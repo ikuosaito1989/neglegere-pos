@@ -71,17 +71,29 @@ header > div {
 }
 header .brand {
   min-height: 44px;
-  color: var(--ink);
-  font-weight: 700;
-  text-decoration: none;
-  font-size: 21px;
-  letter-spacing: -1px;
-  gap: 5px;
+  gap: 8px;
 }
-header .brand svg {
+header .brand img {
+  border-radius: 6px;
+  background: white;
+  object-fit: contain;
+}
+.settings-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settings-links a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
   color: var(--brand-ink);
-  margin-right: 3px;
-  stroke-width: 2.6;
+}
+.settings-links a:hover {
+  background: var(--brand-muted);
 }
 header b {
   font-size: 12px;

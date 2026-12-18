@@ -20,6 +20,7 @@ if (process.argv.includes("--sw")) {
     "/reader.js",
     "/reader.wasm",
     "/manifest.webmanifest",
+    "/neglegere-logo.webp",
     "/192.png",
     "/512.png",
     ...readdirSync(".next/static", { recursive: true })
