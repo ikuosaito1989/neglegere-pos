@@ -53,10 +53,16 @@ export default function App() {
     <>
       <header>
         <div>
-          <strong>
-            <QrCode />
+          <a
+            className="brand"
+            href="https://neglegere.com"
+            aria-label="neglegere ホーム"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <QrCode aria-hidden="true" />
             neglegere <b>POS</b>
-          </strong>
+          </a>
           <button
             onClick={() => {
               set(4);
