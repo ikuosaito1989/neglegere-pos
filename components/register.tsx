@@ -1,0 +1,265 @@
+import { useState, useCallback } from "react";
+import {
+  ShoppingBasket,
+  Plus,
+  Minus,
+  Trash2,
+  ChevronRight,
+  LayoutGrid,
+  ShoppingCart,
+} from "lucide-react";
+import { Button } from "./button";
+import { Scanner } from "./scanner";
+import { List } from "./products";
+import { usePOS, notify, fail, yen } from "../lib/store";
+import type { Product } from "../lib/db";
+import { checkout } from "../lib/sales";
+const reset = { cart: [], discount: "", id: "" };
+export function Register({ products }: { products: Product[] }) {
+  const { cart, discount } = usePOS();
+  const [pay, set] = useState(false),
+    [paid, cash] = useState(""),
+    [method, choose] = useState("現金"),
+    [busy, lock] = useState(false),
+    [manual, toggle] = useState(false);
+  const add = useCallback((p: Product) => {
+    const { cart, id } = usePOS.getState();
+    const old = cart.find((x) => x.p.id === p.id);
+    if (p.stock !== null && (old?.q ?? 0) >= p.stock) {
+      notify("在庫が不足しています");
+      return false;
+    }
+    usePOS.setState({
+      id: id || crypto.randomUUID(),
+      ...(!cart.length ? { discount: "" } : {}),
+      cart: [
+        { p: old?.p ?? p, q: (old?.q ?? 0) + 1 },
+        ...cart.filter((x) => x !== old),
+      ],
+    });
+    notify(p.name + " を追加しました");
+    return true;
+  }, []);
+  const subtotal = cart.reduce((sum, x) => sum + x.p.price * x.q, 0),
+    total = subtotal - Number(discount),
+    received = method === "現金" ? Number(paid) : total;
+  const valid = Number.isSafeInteger(total) && total >= 0;
+  async function finish() {
+    if (busy) return;
+    lock(true);
+    try {
+      const state = usePOS.getState();
+      await checkout(
+        state.id,
+        state.cart,
+        Number(state.discount),
+        received,
+        method,
+      );
+      usePOS.setState(reset);
+      cash("");
+      choose("現金");
+      set(false);
+      toggle(false);
+      notify("会計完了 ・ お釣り " + yen(received - total));
+      window.scrollTo(0, 0);
+    } catch (e) {
+      fail(e);
+    } finally {
+      lock(false);
+    }
+  }
+  return (
+    <>
+      {pay && (
+        <section>
+          <div className="between">
+            <h2>お支払い</h2>
+            <Button variant="ghost" disabled={busy} onClick={() => set(false)}>
+              レジに戻る
+            </Button>
+          </div>
+          <div className="text-center py-4">
+            <p>お会計金額</p>
+            <strong className="text-5xl">{yen(total)}</strong>
+          </div>
+          <label>
+            支払い方法
+            <select value={method} onChange={(e) => choose(e.target.value)}>
+              {["現金", "QR決済", "クレジットカード", "その他"].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+          {method === "現金" && (
+            <>
+              <label>
+                お預かり（円）
+                <input
+                  autoFocus
+                  inputMode="numeric"
+                  value={paid}
+                  placeholder="0"
+                  onChange={(e) =>
+                    cash(e.target.value.replace(/\D/g, "").slice(0, 12))
+                  }
+                />
+              </label>
+              <div className="row">
+                {[total, 1000, 5000, 10000].map((v, i) => (
+                  <Button
+                    key={i}
+                    disabled={v < total}
+                    variant="outline"
+                    onClick={() => cash(String(v))}
+                  >
+                    {i ? yen(v) : "丁度"}
+                  </Button>
+                ))}
+              </div>
+              <div className="between">
+                <h2>{received < total ? "不足" : "お釣り"}</h2>
+                <b className="total">{yen(Math.abs(received - total))}</b>
+              </div>
+            </>
+          )}
+          <Button disabled={busy || received < total} onClick={finish}>
+            会計を完了
+          </Button>
+        </section>
+      )}
+      <div className="split" style={pay ? { display: "none" } : undefined}>
+        <div className="stack">
+          <Scanner add={add} paused={pay} />
+          <Button variant="outline" onClick={() => toggle(!manual)}>
+            <LayoutGrid size={20} />
+            {manual ? "商品一覧を閉じる" : "商品一覧から追加"}
+          </Button>
+          {manual && (
+            <section>
+              {products.length ? (
+                <List
+                  products={products}
+                  select={(p) => {
+                    if (add(p)) {
+                      toggle(false);
+                      window.scrollTo(0, 0);
+                    }
+                  }}
+                />
+              ) : (
+                <p>下の「商品」から商品を登録してください。</p>
+              )}
+            </section>
+          )}
+        </div>
+        <section>
+          <div className="between">
+            <h2>
+              <ShoppingCart />
+              カート{" "}
+              <span className="text-sm muted">
+                {cart.reduce((s, x) => s + x.q, 0)} 点
+              </span>
+            </h2>
+            {!!cart.length && (
+              <Button
+                variant="ghost"
+                className="danger"
+                onClick={() => {
+                  if (confirm("カートを空にしますか？")) usePOS.setState(reset);
+                }}
+              >
+                クリア
+              </Button>
+            )}
+          </div>
+          {!cart.length ? (
+            <div className="empty">
+              <ShoppingBasket size={42} strokeWidth={1.5} />
+              <p>カートは空です</p>
+            </div>
+          ) : (
+            <>
+              <div className="cart">
+                {cart.map((x) => (
+                  <div className="line" key={x.p.id}>
+                    <div className="flex-1">
+                      <b>{x.p.name}</b>
+                      <p>{yen(x.p.price * x.q)}</p>
+                    </div>
+                    <Button
+                      aria-label="減らす"
+                      variant="ghost"
+                      onClick={() =>
+                        usePOS.setState({
+                          cart: cart
+                            .map((t) => (t === x ? { ...t, q: t.q - 1 } : t))
+                            .filter((t) => t.q),
+                        })
+                      }
+                    >
+                      <Minus />
+                    </Button>
+                    {x.q}
+                    <Button
+                      aria-label="増やす"
+                      variant="ghost"
+                      onClick={() => add(x.p)}
+                    >
+                      <Plus />
+                    </Button>
+                    <Button
+                      aria-label="取り消す"
+                      variant="ghost"
+                      onClick={() =>
+                        usePOS.setState({ cart: cart.filter((t) => t !== x) })
+                      }
+                    >
+                      <Trash2 size={18} />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+              <label className="between">
+                値引き（円）
+                <span className="w-28">
+                  <input
+                    inputMode="numeric"
+                    placeholder="0"
+                    value={discount}
+                    onChange={(e) =>
+                      usePOS.setState({
+                        discount: e.target.value
+                          .replace(/\D/g, "")
+                          .slice(0, 12),
+                      })
+                    }
+                  />
+                </span>
+              </label>
+            </>
+          )}
+          <div className="paybar stack">
+            <div className="between">
+              <b>合計金額</b>
+              <strong className="total">
+                {valid ? yen(total) : "値引き超過"}
+              </strong>
+            </div>
+            <Button
+              disabled={!cart.length || !valid}
+              onClick={() => {
+                set(true);
+                window.scrollTo(0, 0);
+              }}
+            >
+              会計へ進む
+              <ChevronRight size={20} />
+            </Button>
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}

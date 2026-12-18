@@ -1,0 +1,58 @@
+import Papa from "papaparse";
+import { db, blank, save, type Product } from "./db";
+import { download } from "./store";
+export const csv = (rows: object[]) =>
+  Papa.unparse(rows, { escapeFormulae: true });
+export function exportRows(rows: object[], name: string) {
+  download(
+    new Blob(["\ufeff", csv(rows)], { type: "text/csv;charset=utf-8" }),
+    name + ".csv",
+  );
+}
+export const productRows = (products: Product[]) =>
+  products.map((p) => ({
+    商品名: p.name,
+    価格: p.price,
+    在庫: p.stock ?? "",
+    カテゴリー: p.category,
+    JAN: p.jan,
+    ID: p.id,
+  }));
+export async function importRows(data: string) {
+  const {
+    data: rows,
+    errors,
+    meta,
+  } = Papa.parse<Record<string, string>>(data, {
+    header: true,
+    skipEmptyLines: "greedy",
+  });
+  if (errors.length || !rows.length || !meta.fields?.includes("商品名"))
+    throw Error("CSVの見出しと列数を確認してください");
+  await db.transaction(
+    "rw",
+    db.products,
+    db.productImages,
+    db.categories,
+    async () => {
+      for (const r of rows) {
+        if (!/^\d+$/.test(r.価格) || !/^\d*$/.test(r.在庫 ?? ""))
+          throw Error("価格・在庫は半角整数を指定してください");
+        const old = r.ID ? await db.products.get(r.ID) : undefined;
+        await save(
+          {
+            ...(old ?? blank()),
+            ...(r.ID ? { id: r.ID } : {}),
+            deleted: false,
+            name: r.商品名,
+            price: Number(r.価格),
+            stock: r.在庫 === "" ? null : Number(r.在庫 ?? 1),
+            category: r.カテゴリー ?? "",
+            jan: r.JAN ?? "",
+          },
+          !!old,
+        );
+      }
+    },
+  );
+}

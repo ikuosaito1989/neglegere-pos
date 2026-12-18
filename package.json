@@ -1,0 +1,63 @@
+{
+  "name": "neglegere-pos",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "vitest run tests/unit.test.ts",
+    "dev": "node build.mjs && next dev",
+    "build": "node build.mjs && next build && node build.mjs --sw",
+    "start": "next start",
+    "lint": "eslint .",
+    "e2e": "playwright test",
+    "check": "tsc --noEmit",
+    "worker": "opennextjs-cloudflare build --skipNextBuild"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ikuosaito1989/neglegere-pos.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/ikuosaito1989/neglegere-pos/issues"
+  },
+  "homepage": "https://github.com/ikuosaito1989/neglegere-pos#readme",
+  "dependencies": {
+    "@radix-ui/react-slot": "^1.5.4",
+    "class-variance-authority": "^0.7.1",
+    "dexie": "^4.4.7",
+    "dexie-react-hooks": "^4.4.0",
+    "lucide-react": "^1.94.0",
+    "next": "^16.5.3",
+    "papaparse": "^5.7.2",
+    "pdf-lib": "^1.17.1",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "serwist": "^9.6.0",
+    "zod": "^4.6.7",
+    "zustand": "^5.1.0",
+    "zxing-wasm": "^3.1.9"
+  },
+  "devDependencies": {
+    "@opennextjs/cloudflare": "^1.21.1",
+    "@playwright/test": "^1.66.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/papaparse": "^5.5.3",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.3",
+    "fake-indexeddb": "^6.2.9",
+    "prettier": "^3.10.3",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.0"
+  }
+}

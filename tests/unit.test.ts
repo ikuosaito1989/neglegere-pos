@@ -1,0 +1,104 @@
+import "fake-indexeddb/auto";
+import { it, expect, beforeEach } from "vitest";
+import { blank, db, lookup, save, remove } from "../lib/db";
+import { amount, cancel, checkout, summarize } from "../lib/sales";
+import { backup, restore } from "../lib/backup";
+import { csv, importRows, productRows } from "../lib/csv";
+import QR from "qrcode";
+const p = {
+  ...blank(),
+  price: 150,
+  name: '茶, "緑"',
+  jan: "4901234567894",
+  category: "飲料",
+  stock: 3,
+};
+const lines = [{ p, q: 2 }];
+const buy = () => checkout("a", lines, 10, 500, "現金");
+beforeEach(async () => {
+  await db.delete();
+  await db.open();
+  await save(p);
+});
+it("product CRUD and JAN lookup", async () => {
+  const current = (await lookup(p.jan))!;
+  await save({ ...current, name: "変更" }, true);
+  expect((await lookup(p.id))?.name).toBe("変更");
+  await remove(p.id);
+  expect(await lookup(p.id)).toBeUndefined();
+});
+it("unique id, version 1 QR and duplicate rejection", async () => {
+  expect(new Set(Array.from({ length: 10000 }, () => blank().id)).size).toBe(
+    10000,
+  );
+  expect(QR.create(p.id).version).toBe(1);
+  await expect(save({ ...p, jan: "" })).rejects.toThrow();
+});
+it("totals, change and validation", () => {
+  expect(amount(lines, 10, 500)).toEqual({
+    total: 290,
+    change: 210,
+    gross: 300,
+  });
+  for (const d of [301, -1, 1.5]) expect(() => amount(lines, d, 500)).toThrow();
+  expect(() => amount(lines, 0, 299)).toThrow();
+});
+it("duplicate submission, stock and cancellation", async () => {
+  const results = await Promise.allSettled([buy(), buy()]);
+  expect(results.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+  expect((await lookup(p.id))?.stock).toBe(1);
+  await cancel("a");
+  await expect(cancel("a")).rejects.toThrow();
+  expect((await lookup(p.id))?.stock).toBe(3);
+  expect(
+    summarize(await db.sales.toArray(), await db.saleItems.toArray(), "日別"),
+  ).toEqual([]);
+});
+it("atomic rollback on second item shortage", async () => {
+  await expect(
+    checkout("bad", [...lines, ...lines], 0, 600, "現金"),
+  ).rejects.toThrow();
+  expect((await lookup(p.id))?.stock).toBe(3);
+  expect(await db.sales.count()).toBe(0);
+  expect(await db.saleItems.count()).toBe(0);
+});
+it("immutable sale snapshot, discount allocation and untracked stock", async () => {
+  const other = { ...blank(), price: 101, name: "珈琲", stock: null };
+  await save(other);
+  await checkout("x", [...lines, { p: other, q: 1 }], 10, 500, "現金");
+  await save(
+    { ...(await lookup(p.id)!), name: "別の商品", price: 999 } as typeof p,
+    true,
+  );
+  const items = await db.saleItems.toArray();
+  expect(items.find((x) => x.productId === p.id)).toMatchObject({
+    name: p.name,
+    price: 150,
+  });
+  expect(summarize(await db.sales.toArray(), items, "月別")[0]).toMatchObject({
+    count: 3,
+    value: 391,
+  });
+  await cancel("x");
+  expect((await lookup(other.id))?.stock).toBeNull();
+});
+it("CSV round trip, malformed batch rollback", async () => {
+  await remove(p.id);
+  await importRows(csv(productRows([p])));
+  expect(await lookup(p.id)).toMatchObject({ name: p.name, price: p.price });
+  await expect(importRows("商品名,価格\n芋,30\n茶,-1")).rejects.toThrow();
+  expect(await db.products.count()).toBe(1);
+});
+it("backup validation, consent, photos and atomic restore", async () => {
+  await save((await lookup(p.id))!, true, "data:image/jpeg;base64,/9j/");
+  await buy();
+  const text = await backup();
+  await remove(p.id);
+  await expect(
+    restore(text.replace('"version":1', '"version":2'), () => true),
+  ).rejects.toThrow();
+  expect(await restore(text, () => false)).toBe(false);
+  expect(await lookup(p.id)).toBeUndefined();
+  await restore(text, () => true);
+  expect(await backup()).toEqual(text);
+});

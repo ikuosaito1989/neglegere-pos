@@ -1,0 +1,123 @@
+import Dexie, { type Table } from "dexie";
+import { z } from "zod";
+const integer = z.number().int().nonnegative();
+const meta = z.object({
+  id: z.string().min(1),
+  createdAt: integer,
+  updatedAt: integer,
+});
+export const product = meta.extend({
+  deleted: z.boolean().optional(),
+  id: z.string().regex(/^P[0-9A-F]{16}$/),
+  name: z.string().trim().min(1).max(100),
+  price: integer.max(99999999),
+  stock: integer.max(99999999).nullable(),
+  category: z.string(),
+  jan: z.string().regex(/^(?:\d{8,14})?$/),
+});
+export const sale = meta.extend({
+  total: integer,
+  paid: integer,
+  discount: integer,
+  method: z.string().min(1),
+  void: z.boolean(),
+});
+export const item = meta.extend({
+  saleId: z.string(),
+  productId: z.string(),
+  name: z.string(),
+  price: integer,
+  quantity: integer.positive(),
+  tracked: z.boolean(),
+  net: integer,
+});
+export const photo = meta.extend({
+  src: z.string().regex(/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/),
+});
+export const named = meta.extend({ name: z.string() });
+export type Product = z.infer<typeof product>;
+export type Sale = z.infer<typeof sale>;
+export type Item = z.infer<typeof item>;
+export type Photo = z.infer<typeof photo>;
+type Named = z.infer<typeof named>;
+export const db = new Dexie("neglegere-pos") as Dexie & {
+  products: Table<Product, string>;
+  sales: Table<Sale, string>;
+  saleItems: Table<Item, string>;
+  categories: Table<Named, string>;
+  productImages: Table<Photo, string>;
+  settings: Table<Named, string>;
+};
+db.version(1).stores({
+  products: "id,jan,updatedAt",
+  categories: "id,&name",
+  productImages: "id",
+  sales: "id,createdAt",
+  saleItems: "id,saleId,productId",
+  settings: "id",
+});
+export const stamp = (id: string) => ({
+  id,
+  createdAt: Date.now(),
+  updatedAt: Date.now(),
+});
+export const blank = (): Product => ({
+  ...stamp(
+    "P" + crypto.randomUUID().replaceAll("-", "").slice(-16).toUpperCase(),
+  ),
+  name: "",
+  price: 0,
+  stock: 1,
+  category: "",
+  jan: "",
+});
+export async function lookup(code: string) {
+  const p = code.startsWith("P")
+    ? await db.products.get(code)
+    : await db.products.where("jan").equals(code).first();
+  return p?.deleted ? undefined : p;
+}
+export async function save(input: Product, edit = false, src?: string) {
+  const p = product.parse(input);
+  await db.transaction(
+    "rw",
+    db.products,
+    db.categories,
+    db.productImages,
+    async () => {
+      const old = await db.products.get(p.id);
+      if (edit && old?.updatedAt !== p.updatedAt)
+        throw Error("商品が更新されました。開き直してください");
+      if (
+        p.jan &&
+        (await db.products.where("jan").equals(p.jan).toArray()).some(
+          (x) => x.id !== p.id,
+        )
+      )
+        throw Error("JANコードは登録済みです");
+      if (
+        p.category &&
+        !(await db.categories.where("name").equals(p.category).count())
+      )
+        await db.categories.add({
+          ...stamp(crypto.randomUUID()),
+          name: p.category,
+        });
+      p.updatedAt = Math.max(Date.now(), p.updatedAt + 1);
+      if (edit) await db.products.put(p);
+      else await db.products.add(p);
+      if (src) await db.productImages.put(photo.parse({ ...stamp(p.id), src }));
+      else if (src === "") await db.productImages.delete(p.id);
+    },
+  );
+}
+export function remove(id: string) {
+  return db.transaction("rw", db.products, db.productImages, async () => {
+    await db.productImages.delete(id);
+    await db.products.update(id, {
+      deleted: true,
+      jan: "",
+      updatedAt: Date.now(),
+    });
+  });
+}
