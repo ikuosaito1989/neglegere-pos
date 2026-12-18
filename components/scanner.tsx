@@ -1,15 +1,48 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, CameraOff, QrCode } from "lucide-react";
+import { Camera, CameraOff, QrCode, Maximize, Minimize } from "lucide-react";
 import { lookup, type Product } from "../lib/db";
-import { notify, fail } from "../lib/store";
+import { notify, fail, usePOS } from "../lib/store";
 import { Button } from "./button";
 export function Scanner({
   add,
   paused,
+  total,
 }: {
   paused: boolean;
+  total: string;
   add: (p: Product) => boolean;
 }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const [full, expand] = useState(false);
+  const { cart, message } = usePOS();
+  function collapse() {
+    expand(false);
+    if (document.fullscreenElement === panel.current && panel.current)
+      void document.exitFullscreen().catch(() => {});
+  }
+  async function enlarge() {
+    expand(true);
+    // Keep the viewport layout when embedded browsers or iPhones reject fullscreen.
+    try {
+      await panel.current?.requestFullscreen?.();
+    } catch {
+      return;
+    }
+  }
+  useEffect(() => {
+    const sync = () => {
+      if (document.fullscreenElement !== panel.current) expand(false);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") collapse();
+    };
+    document.addEventListener("fullscreenchange", sync);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("fullscreenchange", sync);
+      document.removeEventListener("keydown", escape);
+    };
+  }, []);
   const suspended = useRef(paused);
   useEffect(() => {
     suspended.current = paused;
@@ -37,6 +70,7 @@ export function Scanner({
     function error() {
       if (!closed) {
         notify("カメラ権限またはオフライン準備を確認してください");
+        collapse();
         set(false);
       }
     }
@@ -138,6 +172,8 @@ export function Scanner({
   }, [active, add]);
   return (
     <div
+      ref={panel}
+      data-full={full}
       className={
         "scanner " + (active ? "active " : "") + (flash ? "flash" : "")
       }
@@ -156,9 +192,29 @@ export function Scanner({
       </div>
       {active ? (
         <>
+          <Button className="stop expand" onClick={full ? collapse : enlarge}>
+            {full ? <Minimize size={19} /> : <Maximize size={19} />}
+            {full ? "通常表示" : "全画面"}
+          </Button>
+          {full && (
+            <div className="scanSummary">
+              <div aria-live="polite">
+                {message ||
+                  (cart.length
+                    ? cart[0].p.name + " × " + cart[0].q
+                    : "コードを枠に合わせてください")}
+              </div>
+              <div className="between">
+                <span>{cart.reduce((n, l) => n + l.q, 0)} 点</span>
+                <strong>{total}</strong>
+                <Button onClick={collapse}>カートを見る</Button>
+              </div>
+            </div>
+          )}
           <Button
             className="stop"
             onClick={() => {
+              collapse();
               set(false);
               blink(false);
             }}
@@ -166,7 +222,9 @@ export function Scanner({
             <CameraOff size={19} />
             停止
           </Button>
-          <small>{timing || "コードを枠に合わせてください"}</small>
+          {(!full || timing) && (
+            <small>{timing || "コードを枠に合わせてください"}</small>
+          )}
         </>
       ) : (
         <>
