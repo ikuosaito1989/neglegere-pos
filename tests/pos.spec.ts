@@ -1,3 +1,4 @@
+import QR from "qrcode";
 import { test, expect } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import { readFile } from "node:fs/promises";
@@ -104,11 +105,11 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
         if (!stream?.active) clearInterval(timer);
         ctx.fillStyle = "white";
         ctx.fillRect(0, 0, 480, 360);
-        // The 480x360 feed is cropped to the portrait viewport. The guide is centered at (240,163).
+        // The 480x360 feed is cropped to the portrait viewport. The guide is centered at (240,144).
         const mode = document.body.dataset.blank;
         ctx.drawImage(img, 200, 0, 80, 80);
-        if (mode === "side") ctx.drawImage(img, 249, 140, 46, 46);
-        if (!mode) ctx.drawImage(img, 197, 120, 86, 86);
+        if (mode === "side") ctx.drawImage(img, 246, 125, 38, 38);
+        if (!mode) ctx.drawImage(img, 197, 101, 86, 86);
       }, 60);
       stream = c.captureStream(15);
       return stream;
@@ -123,9 +124,23 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   const panel = page.locator(".scanner[data-full=true]");
   await expect(panel).toBeVisible();
   await page.waitForTimeout(1300);
-  await expect(panel.getByText("¥0")).toBeVisible();
+  await expect(button("バーコードを表示する")).toBeVisible();
+  await panel
+    .locator("input[type=file]")
+    .setInputFiles({
+      name: "unknown.png",
+      mimeType: "image/png",
+      buffer: await QR.toBuffer("P0000000000000000"),
+    });
+  await expect(page.getByText("未登録の商品コードです")).toBeVisible();
+  await button("閉じる").click();
+  await button("バーコードを表示する").click();
+  await page.getByLabel("表示する商品").selectOption({ index: 1 });
+  await expect(page.getByAltText("商品QR")).toBeVisible();
+  await button("閉じる").click();
   await page.evaluate(() => delete document.body.dataset.blank);
   await expect(panel.getByText("¥100")).toBeVisible();
+  await expect(panel.locator(".aim.found")).toBeVisible();
   await page.waitForTimeout(1100);
   await button("カートを見る").click();
   await expect(page.locator("video")).toHaveAttribute("data-timing", /解析/);
