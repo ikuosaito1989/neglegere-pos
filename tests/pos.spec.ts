@@ -79,7 +79,7 @@ test("offline WASM decodes QR on worker", async ({ page, context }) => {
   expect(code).toMatch(/^P[A-F0-9]{16}$/);
   await expect(page.getByText(code)).toBeVisible();
 });
-test("camera stream suppresses repeated frames and resumes after payment", async ({
+test("fullscreen only scanner releases camera on cart, checkout and exit", async ({
   page,
 }) => {
   await page.goto("/");
@@ -97,15 +97,17 @@ test("camera stream suppresses repeated frames and resumes after payment", async
     c.width = 480;
     c.height = 360;
     const ctx = c.getContext("2d")!;
-    let calls = 0;
+    let stream: MediaStream | undefined;
     navigator.mediaDevices.getUserMedia = async () => {
-      if (++calls > 1) throw Error("unexpected restart");
-      setInterval(() => {
+      if (stream?.active) throw Error("camera still running");
+      const timer = setInterval(() => {
+        if (!stream?.active) clearInterval(timer);
         ctx.fillStyle = "white";
         ctx.fillRect(0, 0, 480, 360);
         if (!document.body.dataset.blank) ctx.drawImage(img, 140, 80, 200, 200);
       }, 60);
-      return c.captureStream(15);
+      stream = c.captureStream(15);
+      return stream;
     };
   });
   await button("保存する").click();
@@ -118,25 +120,29 @@ test("camera stream suppresses repeated frames and resumes after payment", async
   await expect(panel.getByText("¥100")).toBeVisible();
   await page.waitForTimeout(1100);
   await button("カートを見る").click();
-  await expect(page.getByText(/解析/)).toBeVisible();
+  await expect(page.locator("video")).toHaveAttribute("data-timing", /解析/);
   await expect(panel).toHaveCount(0);
+  await expect(page.locator("video")).toBeHidden();
+  await expect(button("全画面")).toHaveCount(0);
+  await page.evaluate(() => (document.body.dataset.blank = "yes"));
   await page.evaluate(() =>
     Object.defineProperty(HTMLElement.prototype, "requestFullscreen", {
       value: undefined,
     }),
   );
-  await button("全画面").click();
+  await button("カメラを起動").click();
   await expect(panel).toHaveCSS("height", "844px");
   await expect(panel.getByText("1 点", { exact: true })).toBeVisible();
-  await page.evaluate(() => (document.body.dataset.blank = "yes"));
+
   await page.waitForTimeout(900);
   await panel.getByRole("button", { name: "会計へ進む" }).click();
   await button("丁度").click();
   await button("会計を完了").click();
   await expect(page.getByText("カートは空です")).toBeVisible();
+  await expect(button("カメラを起動")).toBeVisible();
   await page.evaluate(() => delete document.body.dataset.blank);
-  await expect(page.getByText("1 点", { exact: true })).toBeVisible();
-  await button("全画面").click();
+  await button("カメラを起動").click();
+  await expect(panel.getByText("1 点", { exact: true })).toBeVisible();
   await button("停止").click();
   await expect(button("カメラを起動")).toBeVisible();
 });
