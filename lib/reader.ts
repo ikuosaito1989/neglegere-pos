@@ -1,4 +1,4 @@
-import { centerHit } from "./scan";
+import { centerHit, sharpen } from "./scan";
 import { prepareZXingModule, readBarcodes } from "zxing-wasm/reader";
 const ready = prepareZXingModule({
   overrides: { locateFile: () => "/reader.wasm" },
@@ -8,11 +8,19 @@ self.onmessage = async ({ data }: { data: ImageData }) => {
   try {
     await ready;
     const start = performance.now();
-    const hits = await readBarcodes(data, {
+    let hits = await readBarcodes(data, {
       formats: ["QRCode", "EAN13", "EAN8", "Code128", "UPCA"],
       maxNumberOfSymbols: 12,
-      tryHarder: false,
+      tryHarder: true,
     });
+    if (!hits.length) {
+      sharpen(data);
+      hits = await readBarcodes(data, {
+        formats: ["QRCode"],
+        tryHarder: true,
+        maxNumberOfSymbols: 12,
+      });
+    }
     const hit = centerHit(hits, data.width, data.height);
     const code = hit === null ? null : hit?.text;
     const corners = hit ? Object.values(hit.position) : [];

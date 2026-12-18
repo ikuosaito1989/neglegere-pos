@@ -19,7 +19,7 @@ export function Scanner({
   const [active, set] = useState(false),
     [box, mark] = useState<React.CSSProperties>(),
     [lit, light] = useState(false),
-    [sheet, show] = useState(""),
+    [sheet, show] = useState<string | Product>(""),
     [timing, measure] = useState("");
   const guide = useRef<HTMLDivElement>(null);
   const [locked, lock] = useState(false);
@@ -28,7 +28,7 @@ export function Scanner({
   const { cart, message } = usePOS();
   const paused = useRef(false);
   const version = useRef(0);
-  const display = useCallback((detail: string) => {
+  const display = useCallback((detail: string | Product) => {
     version.current++;
     paused.current = !!detail;
     show(detail);
@@ -46,8 +46,7 @@ export function Scanner({
             ? "未登録の商品コードです"
             : "コードが1つだけ写った写真を選んでください",
         );
-      display("");
-      add(p);
+      display(p);
     } catch {
       if (version.current === key) display("写真を読み取れませんでした");
     }
@@ -128,8 +127,10 @@ export function Scanner({
         v.videoHeight,
       );
       const scale = Math.min(1, 960 / Math.max(area.width, area.height));
-      canvas.width = Math.round(area.width * scale);
-      canvas.height = Math.round(area.height * scale);
+      const w = Math.round(area.width * scale);
+      if (canvas.width !== w) canvas.width = w;
+      const h = Math.round(area.height * scale);
+      if (canvas.height !== h) canvas.height = h;
       ctx.drawImage(
         v,
         area.x,
@@ -167,7 +168,8 @@ export function Scanner({
               return;
             }
             if (!p) display("未登録の商品コードです");
-            else if (add(p)) {
+            else {
+              display(p);
               requestAnimationFrame(() =>
                 requestAnimationFrame(() =>
                   measure(
@@ -196,10 +198,17 @@ export function Scanner({
             fail(e);
           }
         }
-        timer = window.setTimeout(frame, 65);
+        timer = window.setTimeout(
+          frame,
+          Math.max(0, 33 - (performance.now() - captured)),
+        );
       };
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } },
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
         audio: false,
       });
       if (closed) {
@@ -207,6 +216,16 @@ export function Scanner({
         return;
       }
       v.srcObject = stream;
+      const track = stream.getVideoTracks()[0];
+      const caps = track.getCapabilities?.() as
+        (MediaTrackCapabilities & { focusMode?: string[] }) | undefined;
+      if (caps?.focusMode?.includes("continuous")) {
+        void track
+          .applyConstraints({
+            advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet],
+          })
+          .catch(() => {});
+      }
       await v.play();
       camera = Math.round(performance.now() - start);
       frame();
@@ -222,7 +241,7 @@ export function Scanner({
       audio.current?.close();
       audio.current = null;
     };
-  }, [active, add, stopCamera, display]);
+  }, [active, stopCamera, display]);
   return (
     <div
       ref={panel}
@@ -306,6 +325,11 @@ export function Scanner({
           {sheet && (
             <ScanSheet
               detail={sheet}
+              confirm={(p) => {
+                if (!paused.current) return;
+                display("");
+                add(p);
+              }}
               products={products}
               close={() => display("")}
             />
