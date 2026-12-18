@@ -137,4 +137,7 @@ test("camera stream suppresses repeated frames and resumes after payment", async
   await expect(page.getByText("カートは空です")).toBeVisible();
   await page.evaluate(() => delete document.body.dataset.blank);
   await expect(page.getByText("1 点", { exact: true })).toBeVisible();
+  await button("全画面").click();
+  await button("停止").click();
+  await expect(button("カメラを起動")).toBeVisible();
 });

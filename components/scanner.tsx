@@ -222,7 +222,9 @@ export function Scanner({
             <CameraOff size={19} />
             停止
           </Button>
-          <small>{timing || "コードを枠に合わせてください"}</small>
+          {(!full || timing) && (
+            <small>{timing || "コードを枠に合わせてください"}</small>
+          )}
         </>
       ) : (
         <>
