@@ -189,6 +189,25 @@ export function Preferences({ status }: { status: string }) {
           />
         </label>
       </section>
+      <section>
+        <h2>お問い合わせ・運営</h2>
+        <div className="settings-links">
+          <a
+            href="https://neglegere.com/contact"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            お問い合わせ
+          </a>
+          <a
+            href="https://festive-yonath-a04e1e.netlify.app/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            運営
+          </a>
+        </div>
+      </section>
     </div>
   );
 }

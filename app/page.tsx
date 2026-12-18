@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 import { useState, useEffect } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
@@ -10,7 +11,6 @@ import {
   WifiOff,
   CircleCheck,
   Loader,
-  QrCode,
 } from "lucide-react";
 import { db } from "../lib/db";
 import { Products } from "../components/products";
@@ -60,8 +60,14 @@ export default function App() {
             target="_blank"
             rel="noopener noreferrer"
           >
-            <QrCode aria-hidden="true" />
-            neglegere <b>POS</b>
+            <Image
+              src="/neglegere-logo.webp"
+              alt=""
+              width={80}
+              height={50}
+              unoptimized
+            />
+            <b>POS</b>
           </a>
           <button
             onClick={() => {
