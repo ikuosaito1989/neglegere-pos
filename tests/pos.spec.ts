@@ -88,6 +88,15 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
     page.getByRole("button", { name, exact: true });
   await button("商品").click();
   await button("商品を登録").click();
+  await page.getByLabel("商品名").fill("緑茶");
+  await page.getByLabel("価格（円）").fill("200");
+  await page.getByAltText("商品QR").evaluate(async (el) => {
+    const img = el as HTMLImageElement;
+    await img.decode();
+    document.body.dataset.second = img.src;
+  });
+  await button("保存する").click();
+  await button("商品を登録").click();
   await page.getByLabel("商品名").fill("紅茶");
   await page.getByLabel("価格（円）").fill("100");
   await page.getByLabel("在庫数").fill("5");
@@ -95,6 +104,9 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
     const img = el as HTMLImageElement;
     await img.decode();
     const c = document.createElement("canvas");
+    const second = new Image();
+    second.src = document.body.dataset.second!;
+    await second.decode();
     c.width = 480;
     c.height = 360;
     const ctx = c.getContext("2d")!;
@@ -109,6 +121,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
         const mode = document.body.dataset.blank;
         ctx.drawImage(img, 200, 0, 80, 80);
         if (mode === "side") ctx.drawImage(img, 246, 125, 38, 38);
+        if (mode === "second") ctx.drawImage(second, 197, 101, 86, 86);
         if (!mode) ctx.drawImage(img, 197, 101, 86, 86);
       }, 60);
       stream = c.captureStream(15);
@@ -136,13 +149,11 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await page.getByLabel("表示する商品").selectOption({ index: 1 });
   const photo = await page.getByAltText("商品QR").getAttribute("src");
   await button("閉じる").click();
-  await panel
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "registered.png",
-      mimeType: "image/png",
-      buffer: Buffer.from(photo!.split(",")[1], "base64"),
-    });
+  await panel.locator("input[type=file]").setInputFiles({
+    name: "registered.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(photo!.split(",")[1], "base64"),
+  });
   await expect(button("カートに入れる")).toBeVisible();
   await button("キャンセル").click();
   await expect(button("カートを見る")).toHaveCount(0);
@@ -153,6 +164,9 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await button("カートに入れる").click();
   await page.waitForTimeout(1100);
   await expect(button("カートに入れる")).toHaveCount(0);
+  await page.evaluate(() => (document.body.dataset.blank = "second"));
+  await expect(panel.getByRole("dialog").getByText("緑茶")).toBeVisible();
+  await button("キャンセル").click();
   await button("カートを見る").click();
   await expect(page.locator("video")).toHaveAttribute("data-timing", /解析/);
   await expect(panel).toHaveCount(0);

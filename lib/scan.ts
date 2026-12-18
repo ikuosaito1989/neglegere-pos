@@ -32,9 +32,12 @@ export function centered(hits: Hit[], width: number, height: number) {
   return hit === null ? null : hit?.text;
 }
 
-// One addition per presentation, even if the decoder alternates between IDs.
+// Only suppress the last code. Adjacent labels may never leave a blank frame.
 export class ScanGate {
-  locked = false;
+  private last?: string;
+  get locked() {
+    return this.last !== undefined;
+  }
 
   private clearSince: number | undefined;
   private previous = -Infinity;
@@ -43,19 +46,20 @@ export class ScanGate {
       this.clearSince = undefined;
     }
     this.previous = now;
-    if (this.locked) {
+    if (this.locked && (!code || code === this.last)) {
       if (code !== undefined) this.clearSince = undefined;
       else {
         this.clearSince ??= now;
         if (now - this.clearSince >= 700) {
-          this.locked = false;
+          this.last = undefined;
           this.clearSince = undefined;
         }
       }
       return;
     }
     if (!code) return;
-    this.locked = true;
+    this.last = code;
+    this.clearSince = undefined;
     return code;
   }
 }
