@@ -295,7 +295,7 @@ export function Scanner({
           <div className="scanFoot">
             {(message || locked) && (
               <div className="scanNotice" aria-live="polite">
-                {message || "中央からコードを外してください"}
+                {message || "次の商品を枠に合わせてください"}
               </div>
             )}
             {cart.length > 0 ? (
