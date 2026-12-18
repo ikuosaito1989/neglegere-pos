@@ -130,7 +130,11 @@ export function Register({ products }: { products: Product[] }) {
       )}
       <div className="split" style={pay ? { display: "none" } : undefined}>
         <div className="stack">
-          <Scanner add={add} paused={pay} />
+          <Scanner
+            total={valid ? yen(total) : "値引き超過"}
+            add={add}
+            paused={pay}
+          />
           <Button variant="outline" onClick={() => toggle(!manual)}>
             <LayoutGrid size={20} />
             {manual ? "商品一覧を閉じる" : "商品一覧から追加"}
