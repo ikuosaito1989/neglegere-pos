@@ -433,11 +433,6 @@ summary {
   .cart {
     max-height: 22dvh;
   }
-  .paybar {
-    position: sticky;
-    bottom: calc(74px + env(safe-area-inset-bottom));
-    background: var(--paper);
-  }
 }
 [role="status"] {
   pointer-events: none;
@@ -454,5 +449,43 @@ summary {
   }
   .paybar {
     gap: 6px;
+  }
+}
+@media (max-width: 740px) {
+  main:has(.cart) .scanner:not(.active) {
+    height: 118px;
+    display: grid;
+    grid-template-columns: 30% 65%;
+    gap: 0;
+    grid-template-rows: 65% 35%;
+  }
+  main:has(.cart) .scanner:not(.active) .target {
+    grid-row: span 2;
+    width: 100%;
+    scale: 0.75;
+  }
+  main:has(.cart) .scanner:not(.active) button {
+    min-width: 0;
+    align-self: end;
+  }
+  main:has(.cart) .scanner:not(.active) p {
+    align-self: start;
+    padding-top: 6px;
+    text-align: center;
+  }
+  main:has(.cart) .scanner.active {
+    height: 180px;
+  }
+  main:has(.cart) .split {
+    gap: 9px;
+  }
+  main:has(.cart) h1 {
+    margin: 7px 0;
+  }
+  main:has(.cart) .stack {
+    gap: 9px;
+  }
+  main:has(.cart) .paybar {
+    padding-top: 4px;
   }
 }

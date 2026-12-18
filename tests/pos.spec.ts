@@ -32,9 +32,15 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("レジ").click();
   await button("商品一覧から追加").click();
   await page.getByText("いちご", { exact: true }).click();
+  await page.setViewportSize({ width: 360, height: 740 });
+  const discount = page.getByLabel("値引き（円）");
+  await expect(discount).toBeInViewport({ ratio: 1 });
+  await discount.fill("50");
+  await expect(page.getByText("¥300", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
   await button("会計へ進む").click();
   await page.getByLabel("お預かり").fill("500");
-  await expect(page.getByText("¥150")).toBeVisible();
+  await expect(page.getByText("¥200")).toBeVisible();
   await button("会計を完了").click();
   await expect(page.getByText(/会計完了/)).toBeVisible();
   await button("商品").click();
