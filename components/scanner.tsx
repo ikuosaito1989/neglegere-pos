@@ -104,6 +104,20 @@ export function Scanner({
     const v = video.current!,
       canvas = document.createElement("canvas"),
       ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    // Give WebKit a video layer with the actual cover dimensions on each stream.
+    const container = panel.current!;
+    function fitVideo() {
+      if (!v.videoWidth || !v.videoHeight || closed) return;
+      const scale = Math.max(
+        container.clientWidth / v.videoWidth,
+        container.clientHeight / v.videoHeight,
+      );
+      v.style.width = Math.ceil(v.videoWidth * scale) + "px";
+      v.style.height = Math.ceil(v.videoHeight * scale) + "px";
+    }
+    const resize = new ResizeObserver(fitVideo);
+    resize.observe(container);
+    v.addEventListener("resize", fitVideo);
     function error() {
       if (!closed) {
         notify("カメラ権限またはオフライン準備を確認してください");
@@ -238,6 +252,7 @@ export function Scanner({
           .catch(() => {});
       }
       await v.play();
+      fitVideo();
       camera = Math.round(performance.now() - start);
       frame();
     }
@@ -245,6 +260,9 @@ export function Scanner({
     return () => {
       closed = true;
       clearTimeout(timer);
+      resize.disconnect();
+      v.removeEventListener("resize", fitVideo);
+      v.pause();
 
       stream?.getTracks().forEach((t) => t.stop());
       worker?.terminate();
@@ -260,6 +278,7 @@ export function Scanner({
       className={"scanner " + (active ? "active " : "")}
     >
       <video
+        key={active ? "live" : "idle"}
         data-timing={timing}
         ref={video}
         muted
