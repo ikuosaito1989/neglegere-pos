@@ -44,6 +44,10 @@ export function Register({ products }: { products: Product[] }) {
     total = subtotal - Number(discount),
     received = method === "現金" ? Number(paid) : total;
   const valid = Number.isSafeInteger(total) && total >= 0;
+  function beginPayment() {
+    set(true);
+    window.scrollTo(0, 0);
+  }
   async function finish() {
     if (busy) return;
     lock(true);
@@ -134,6 +138,7 @@ export function Register({ products }: { products: Product[] }) {
             total={valid ? yen(total) : "値引き超過"}
             add={add}
             paused={pay}
+            checkout={valid && cart.length ? beginPayment : undefined}
           />
           <Button variant="outline" onClick={() => toggle(!manual)}>
             <LayoutGrid size={20} />
@@ -251,13 +256,7 @@ export function Register({ products }: { products: Product[] }) {
                 {valid ? yen(total) : "値引き超過"}
               </strong>
             </div>
-            <Button
-              disabled={!cart.length || !valid}
-              onClick={() => {
-                set(true);
-                window.scrollTo(0, 0);
-              }}
-            >
+            <Button disabled={!cart.length || !valid} onClick={beginPayment}>
               会計へ進む
               <ChevronRight size={20} />
             </Button>

@@ -7,9 +7,11 @@ export function Scanner({
   add,
   paused,
   total,
+  checkout,
 }: {
   paused: boolean;
   total: string;
+  checkout?: () => void;
   add: (p: Product) => boolean;
 }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -194,20 +196,29 @@ export function Scanner({
         <>
           <Button className="stop expand" onClick={full ? collapse : enlarge}>
             {full ? <Minimize size={19} /> : <Maximize size={19} />}
-            {full ? "通常表示" : "全画面"}
+            {full ? "カートを見る" : "全画面"}
           </Button>
+          {full && <div className="scanHint">コードを枠に合わせてください</div>}
           {full && (
             <div className="scanSummary">
               <div aria-live="polite">
                 {message ||
                   (cart.length
                     ? cart[0].p.name + " × " + cart[0].q
-                    : "コードを枠に合わせてください")}
+                    : "QRコード・JANコードに対応")}
               </div>
               <div className="between">
                 <span>{cart.reduce((n, l) => n + l.q, 0)} 点</span>
                 <strong>{total}</strong>
-                <Button onClick={collapse}>カートを見る</Button>
+                <Button
+                  disabled={!checkout}
+                  onClick={() => {
+                    collapse();
+                    checkout?.();
+                  }}
+                >
+                  会計へ進む
+                </Button>
               </div>
             </div>
           )}
@@ -222,9 +233,7 @@ export function Scanner({
             <CameraOff size={19} />
             停止
           </Button>
-          {(!full || timing) && (
-            <small>{timing || "コードを枠に合わせてください"}</small>
-          )}
+          {!full && <small>{timing || "コードを枠に合わせてください"}</small>}
         </>
       ) : (
         <>
@@ -235,6 +244,7 @@ export function Scanner({
                 void audio.current.resume();
               }
               set(true);
+              void enlarge();
             }}
           >
             <Camera size={21} />

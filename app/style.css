@@ -517,9 +517,11 @@ main:has(.cart) .scanner.active[data-full="true"],
   z-index: -1;
 }
 .scanner[data-full="true"] .target {
-  width: min(72vw, 55dvh, 440px);
-  height: min(65vw, 48dvh, 390px);
-  margin-bottom: 60px;
+  width: min(74vw, 44dvh, 410px);
+  height: min(74vw, 44dvh, 410px);
+  margin-bottom: 80px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 150vmax #0014167a;
 }
 .scanner[data-full="true"] .stop {
   top: calc(env(safe-area-inset-top) + 12px);
@@ -552,18 +554,50 @@ main:has(.cart) .scanner.active[data-full="true"],
   padding: 10px;
   min-height: 44px;
 }
-.scanner[data-full="true"] small {
-  bottom: calc(env(safe-area-inset-bottom) + 134px);
+
+.scanHint {
+  position: absolute;
+  top: calc(50% - 40px + min(37vw, 22dvh, 205px) + 16px);
+  color: #fff;
+  font-weight: 600;
+  font-size: 14px;
+  text-shadow: 0 1px 5px #000;
 }
-@media (max-height: 480px) {
-  .scanner[data-full="true"] small {
+.scanner[data-full="true"] .target i {
+  border-color: #fff;
+  width: 34px;
+  height: 34px;
+  border-width: 4px 0 0 4px;
+}
+.scanner[data-full="true"] .target:after {
+  width: 98%;
+  animation: sweep 2.6s ease-in-out infinite alternate;
+}
+@keyframes sweep {
+  from {
+    top: 12%;
+  }
+  to {
+    top: 88%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scanner[data-full="true"] .target:after {
+    animation: none;
+  }
+}
+@media (max-height: 650px) {
+  .scanHint {
     display: none;
   }
+}
+@media (max-height: 480px) {
   .scanSummary {
     padding: 8px 14px;
     bottom: calc(env(safe-area-inset-bottom) + 4px);
   }
   .scanner[data-full="true"] .target {
     height: 38dvh;
+    margin-bottom: 52px;
   }
 }
