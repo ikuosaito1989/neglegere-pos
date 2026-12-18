@@ -285,28 +285,12 @@ export function Scanner({
         playsInline
         hidden={!active}
       />
-      <div ref={guide} className="target">
-        {active ? (
-          <>
-            <span className="searchFrame" data-found={!!box} />
-            <span className={box ? "aim found" : "aim"} style={box} />
-          </>
-        ) : (
-          <>
-            <i />
-            <i />
-            <i />
-            <i />
-          </>
-        )}
-        {!active && (
-          <div className="ticket">
-            <QrCode size={66} strokeWidth={1.85} />
-          </div>
-        )}
-      </div>
       {active ? (
         <>
+          <div ref={guide} className="target">
+            <span className="searchFrame" data-found={!!box} />
+            <span className={box ? "aim found" : "aim"} style={box} />
+          </div>
           <div className="scanTop">
             <button aria-label="停止" onClick={stopCamera}>
               <X size={28} strokeWidth={1.6} />
@@ -380,7 +364,21 @@ export function Scanner({
         </>
       ) : (
         <>
+          <div className="scanIllustration" aria-hidden="true">
+            <div>
+              <svg viewBox="0 0 80 60" fill="currentColor">
+                <path d="M0 0h2v60H0zm5 0h4v60H5zm7 0h2v60h-2zm5 0h5v60h-5zm8 0h2v60h-2zm5 0h6v60h-6zm9 0h3v60h-3zm6 0h2v60h-2zm5 0h6v60h-6zm9 0h2v60h-2zm5 0h4v60h-4zm7 0h2v60h-2zm5 0h4v60h-4z" />
+              </svg>
+              <span>JAN</span>
+            </div>
+            <div>
+              <QrCode strokeWidth={1.35} />
+              <span>QR</span>
+            </div>
+          </div>
+          <h2>スキャンして会計</h2>
           <Button
+            className="startScan"
             onClick={() => {
               if (window.AudioContext) {
                 audio.current = new AudioContext();
