@@ -137,7 +137,6 @@ export function Register({ products }: { products: Product[] }) {
           <Scanner
             total={valid ? yen(total) : "値引き超過"}
             add={add}
-            paused={pay}
             checkout={valid && cart.length ? beginPayment : undefined}
           />
           <Button variant="outline" onClick={() => toggle(!manual)}>
