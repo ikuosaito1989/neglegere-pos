@@ -82,3 +82,31 @@ export function sharpen({
           gray[i] + 2 * (gray[i] - mean);
     }
 }
+
+// Local threshold for dim labels and uneven shadows. Integral sums keep
+// each neighborhood lookup constant-time regardless of the camera resolution.
+export function threshold({
+  width: w,
+  height: h,
+  data,
+}: Pick<ImageData, "width" | "height" | "data">) {
+  const stride = w + 1;
+  const sums = new Int32Array(stride * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) {
+      row += data[(y * w + x) * 4 + 1];
+      sums[(y + 1) * stride + x + 1] = sums[y * stride + x + 1] + row;
+    }
+  }
+  const r = Math.max(4, Math.round(Math.min(w, h) / 30));
+  for (let y = r; y < h - r; y++)
+    for (let x = r; x < w - r; x++) {
+      const a = (y - r) * stride + x - r,
+        b = a + 2 * r * stride,
+        k = (y * w + x) * 4;
+      const mean =
+        (sums[b + 2 * r] - sums[b] - sums[a + 2 * r] + sums[a]) / (4 * r * r);
+      data[k] = data[k + 1] = data[k + 2] = data[k + 1] < mean - 3 ? 0 : 255;
+    }
+}
