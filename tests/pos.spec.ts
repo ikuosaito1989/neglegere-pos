@@ -182,7 +182,37 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
     }),
   );
   await button("カメラを起動").click();
+  async function expectCameraCover() {
+    await expect
+      .poll(() =>
+        panel.evaluate((el) => {
+          const video = el.querySelector("video")!;
+          const bounds = video.getBoundingClientRect();
+          const view = el.getBoundingClientRect();
+          return (
+            video.readyState >= 2 &&
+            bounds.left <= view.left &&
+            bounds.top <= view.top &&
+            bounds.right >= view.right &&
+            bounds.bottom >= view.bottom &&
+            Math.abs(
+              bounds.width / bounds.height -
+                video.videoWidth / video.videoHeight,
+            ) < 0.005
+          );
+        }),
+      )
+      .toBe(true);
+  }
   await expect(panel).toHaveCSS("height", "844px");
+  await expectCameraCover();
+  await page.setViewportSize({ width: 360, height: 475 });
+  await expectCameraCover();
+  await button("停止").click();
+  await button("カメラを起動").click();
+  await expectCameraCover();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectCameraCover();
   await expect(panel.getByText("1 点", { exact: true })).toBeVisible();
 
   await page.waitForTimeout(900);
