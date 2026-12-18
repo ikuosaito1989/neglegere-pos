@@ -1,25 +1,25 @@
 @import "tailwindcss";
 :root {
-  --bg: #f4f6f6;
+  --bg: #f7f5ef;
   --paper: white;
-  --ink: #162e30;
-  --sub: #607476;
-  --line: #e0e7e6;
-  --green: #007665;
-  --mint: #def5ed;
+  --ink: #0f172a;
+  --sub: #475569;
+  --line: #e2e8f0;
+  --brand-ink: #0f172a;
+  --brand-muted: #e2e8f0;
   --red: #b53737;
-  --shadow: 0 3px 12px #153b3606;
+  --shadow: 0 3px 12px #02061708;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #10191a;
-    --paper: #192728;
-    --ink: #eff9f6;
-    --line: #334747;
-    --sub: #aec2c1;
-    --green: #66dec2;
-    --mint: #18423c;
+    --bg: #020617;
+    --paper: #0f172a;
+    --ink: #f8fafc;
+    --line: #334155;
+    --sub: #cbd5e1;
+    --brand-ink: #f1f5f9;
+    --brand-muted: #334155;
     --red: #ff9898;
   }
 }
@@ -27,7 +27,8 @@ body {
   background: var(--bg);
   color: var(--ink);
   font:
-    15px/1.5 -apple-system,
+    15px/1.5 system-ui,
+    -apple-system,
     BlinkMacSystemFont,
     "Hiragino Sans",
     "Yu Gothic",
@@ -51,7 +52,7 @@ header {
   border-bottom: 1px solid var(--line);
 }
 header > div,
-header strong,
+header .brand,
 header button,
 .row,
 .between,
@@ -68,27 +69,31 @@ header > div,
 header > div {
   height: 62px;
 }
-header strong {
+header .brand {
+  min-height: 44px;
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: none;
   font-size: 21px;
   letter-spacing: -1px;
   gap: 5px;
 }
-header strong svg {
-  color: var(--green);
+header .brand svg {
+  color: var(--brand-ink);
   margin-right: 3px;
   stroke-width: 2.6;
 }
 header b {
   font-size: 12px;
   letter-spacing: 0.5px;
-  background: var(--mint);
-  color: var(--green);
+  background: var(--brand-muted);
+  color: var(--brand-ink);
   padding: 2px 6px;
   border-radius: 6px;
 }
 header button {
   font-size: 12px;
-  color: var(--green);
+  color: var(--brand-ink);
   gap: 5px;
   font-weight: 600;
 }
@@ -109,7 +114,7 @@ h2 {
 }
 h2 svg {
   width: 21px;
-  color: var(--green);
+  color: var(--brand-ink);
 }
 h3 {
   font-weight: 700;
@@ -125,7 +130,7 @@ nav {
   bottom: 0;
   width: 100%;
   padding-bottom: env(safe-area-inset-bottom);
-  box-shadow: 0 -3px 18px #13322d08;
+  box-shadow: 0 -3px 18px #02061708;
   border-top: 1px solid var(--line);
   z-index: 5;
 }
@@ -144,9 +149,9 @@ nav svg {
   margin: 0 auto 5px;
 }
 nav [aria-current="true"] {
-  color: var(--green);
-  background: linear-gradient(var(--mint), transparent);
-  border-top: 3px solid var(--green);
+  color: var(--brand-ink);
+  background: linear-gradient(var(--brand-muted), transparent);
+  border-top: 3px solid var(--brand-ink);
 }
 section,
 .card {
@@ -189,17 +194,17 @@ button:disabled {
   min-height: 50px;
 }
 .primary {
-  background: #007665;
+  background: #0f172a;
   color: white;
 }
 .outlineBtn {
-  color: var(--green);
+  color: var(--brand-ink);
   border: 1px solid var(--line);
   background: var(--paper);
 }
 .ghost {
   padding: 6px;
-  color: var(--green);
+  color: var(--brand-ink);
 }
 .danger {
   color: var(--red);
@@ -219,7 +224,7 @@ select {
 input[type="checkbox"] {
   width: 20px;
   height: 20px;
-  accent-color: var(--green);
+  accent-color: var(--brand-ink);
   vertical-align: middle;
 }
 label {
@@ -237,7 +242,7 @@ summary {
   left: 50%;
   transform: translateX(-50%);
   border-radius: 16px;
-  background: #133330;
+  background: #0f172a;
   color: white;
   padding: 14px 20px;
   z-index: 12;
@@ -256,8 +261,8 @@ summary {
   height: 54px;
   border-radius: 13px;
   object-fit: cover;
-  background: var(--mint);
-  color: var(--green);
+  background: var(--brand-muted);
+  color: var(--brand-ink);
   flex: none;
 }
 .total {
@@ -291,7 +296,7 @@ summary {
   overflow: hidden;
   background:
     radial-gradient(#ffffff16 1px, transparent 1.4px) 0 0/17px 17px,
-    radial-gradient(ellipse at top, #195c59, #103435 85%);
+    radial-gradient(ellipse at top, #334155, #0f172a 85%);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -302,12 +307,12 @@ summary {
 }
 .scanner p,
 .scanner small {
-  color: #d0eae5;
+  color: #e2e8f0;
   font-size: 12px;
 }
 .scanner button {
-  background: #b9f698;
-  color: #153d34;
+  background: #f7f5ef;
+  color: #0f172a;
   min-width: 215px;
 }
 .target {
@@ -322,7 +327,7 @@ summary {
   position: absolute;
   width: 26px;
   height: 26px;
-  border: 3px solid #9fead0;
+  border: 3px solid #cbd5e1;
   border-width: 3px 0 0 3px;
   border-radius: 11px 0 0 0;
   top: 0;
@@ -349,10 +354,10 @@ summary {
   background: white;
   padding: 10px;
   border-radius: 15px;
-  color: #123939;
+  color: #0f172a;
   box-shadow:
     0 10px 18px #021f2440,
-    10px 8px 0 #b7ed98;
+    10px 8px 0 #cbd5e1;
   transform: rotate(-10deg) translate(-4px, -5px);
 }
 .target:after {
@@ -363,11 +368,11 @@ summary {
   background: linear-gradient(
     90deg,
     transparent,
-    #60ffbf 18%,
-    #60ffbf 82%,
+    #e2e8f0 18%,
+    #e2e8f0 82%,
     transparent
   );
-  filter: drop-shadow(0 0 4px #14eba7);
+  filter: drop-shadow(0 0 4px #94a3b8);
 }
 .scanner video {
   position: absolute;
@@ -487,7 +492,7 @@ main:has(.cart) .scanner.active[data-full="true"],
   width: 100%;
   height: 100dvh;
   border-radius: 0;
-  background: #081e20;
+  background: #020617;
   isolation: isolate;
 }
 .scanner[data-full="true"] video {
@@ -643,7 +648,7 @@ main:has(.cart) .scanner.active[data-full="true"],
 }
 .scanner.active .scanCart button:last-child,
 .scanner.active .scanSheet button {
-  background: #3286fa;
+  background: #1e3a8a;
   border-radius: 8px;
   padding: 0 12px;
   font-weight: bold;
