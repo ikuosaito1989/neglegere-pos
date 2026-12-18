@@ -122,7 +122,7 @@ it("selects only one centered target, regardless of decode order", () => {
   expect(centered([hit("A", 16), hit("C", 84)], 100, 100)).toBeUndefined();
   expect(centered([hit("A", 40), hit("B", 60)], 100, 100)).toBeNull();
 });
-it("requires a stable ID and continuous empty center before rearming", () => {
+it("accepts the first frame and requires a continuous empty center before rearming", () => {
   const gate = new ScanGate();
   const results: string[] = [];
   let t = 0;
@@ -133,8 +133,8 @@ it("requires a stable ID and continuous empty center before rearming", () => {
       t += 80;
     }
   }
-  for (let i = 0; i < 12; i++) feed(i % 2 ? "A" : "B", 1);
-  expect(results).toEqual([]);
+  feed("A", 1);
+  expect(results).toEqual(["A"]);
   feed("A", 5);
   feed("B", 15);
   feed("A", 10);

@@ -687,3 +687,11 @@ main:has(.cart) .scanner.active[data-full="true"],
     width: 40dvh;
   }
 }
+.scanSheet h2 {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.scanner.active .scanSheet button + button {
+  background: #eef2f7;
+  color: #26374c;
+}

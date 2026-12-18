@@ -125,23 +125,34 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await expect(panel).toBeVisible();
   await page.waitForTimeout(1300);
   await expect(button("バーコードを表示する")).toBeVisible();
-  await panel
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "unknown.png",
-      mimeType: "image/png",
-      buffer: await QR.toBuffer("P0000000000000000"),
-    });
+  await panel.locator("input[type=file]").setInputFiles({
+    name: "unknown.png",
+    mimeType: "image/png",
+    buffer: await QR.toBuffer("P0000000000000000"),
+  });
   await expect(page.getByText("未登録の商品コードです")).toBeVisible();
   await button("閉じる").click();
   await button("バーコードを表示する").click();
   await page.getByLabel("表示する商品").selectOption({ index: 1 });
-  await expect(page.getByAltText("商品QR")).toBeVisible();
+  const photo = await page.getByAltText("商品QR").getAttribute("src");
   await button("閉じる").click();
+  await panel
+    .locator("input[type=file]")
+    .setInputFiles({
+      name: "registered.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(photo!.split(",")[1], "base64"),
+    });
+  await expect(button("カートに入れる")).toBeVisible();
+  await button("キャンセル").click();
+  await expect(button("カートを見る")).toHaveCount(0);
   await page.evaluate(() => delete document.body.dataset.blank);
   await expect(panel.getByText("¥100")).toBeVisible();
   await expect(panel.locator(".aim.found")).toBeVisible();
+  await expect(button("カートを見る")).toHaveCount(0);
+  await button("カートに入れる").click();
   await page.waitForTimeout(1100);
+  await expect(button("カートに入れる")).toHaveCount(0);
   await button("カートを見る").click();
   await expect(page.locator("video")).toHaveAttribute("data-timing", /解析/);
   await expect(panel).toHaveCount(0);
@@ -165,7 +176,8 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await expect(button("カメラを起動")).toBeVisible();
   await page.evaluate(() => delete document.body.dataset.blank);
   await button("カメラを起動").click();
-  await expect(panel.getByText("1 点", { exact: true })).toBeVisible();
+  await button("キャンセル").click();
+  await expect(button("カートを見る")).toHaveCount(0);
   await button("停止").click();
   await expect(button("カメラを起動")).toBeVisible();
 });

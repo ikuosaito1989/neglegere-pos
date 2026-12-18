@@ -77,10 +77,12 @@ export function ScanTools({
 
 export function ScanSheet({
   detail,
+  confirm,
   products,
   close,
 }: {
-  detail: string;
+  detail: string | Product;
+  confirm: (product: Product) => void;
   products: Product[];
   close: () => void;
 }) {
@@ -93,7 +95,14 @@ export function ScanSheet({
         aria-modal="true"
         aria-label="スキャン結果"
       >
-        {detail === "products" ? (
+        {typeof detail !== "string" ? (
+          <>
+            <h2>{detail.name}</h2>
+            <strong className="text-3xl">{yen(detail.price)}</strong>
+            {detail.stock !== null && <p>在庫 {detail.stock} 点</p>}
+            <button onClick={() => confirm(detail)}>カートに入れる</button>
+          </>
+        ) : detail === "products" ? (
           <>
             <QrCode size={32} />
             <h2>商品コードを表示</h2>
@@ -129,7 +138,9 @@ export function ScanSheet({
             <p>別のコードで再度お試しください</p>
           </>
         )}
-        <button onClick={close}>閉じる</button>
+        <button onClick={close}>
+          {typeof detail === "string" ? "閉じる" : "キャンセル"}
+        </button>
       </div>
     </div>
   );
