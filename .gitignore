@@ -1,0 +1,11 @@
+node_modules
+.next
+.open-next
+.wrangler
+.env*
+*.tsbuildinfo
+next-env.d.ts
+public/*.js
+public/*.wasm
+playwright-report
+test-results

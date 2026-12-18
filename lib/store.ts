@@ -1,0 +1,30 @@
+import { create } from "zustand";
+import type { Product } from "./db";
+export type Line = { p: Product; q: number };
+export const usePOS = create(() => ({
+  message: "",
+  cart: [] as Line[],
+  discount: "",
+  id: "",
+}));
+let timer: ReturnType<typeof setTimeout>;
+export function notify(message: string) {
+  clearTimeout(timer);
+  usePOS.setState({ message });
+  timer = setTimeout(() => usePOS.setState({ message: "" }), 2600);
+}
+export function fail(e: unknown) {
+  notify(
+    e instanceof Error && e.message.length < 70
+      ? e.message
+      : "データまたは端末の空き容量を確認してください",
+  );
+}
+export const yen = (v: number) => "¥" + v.toLocaleString("ja-JP");
+export function download(blob: Blob, name: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
