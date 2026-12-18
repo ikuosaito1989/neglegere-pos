@@ -1,3 +1,4 @@
+import { centered, ScanGate } from "../lib/scan";
 import "fake-indexeddb/auto";
 import { it, expect, beforeEach } from "vitest";
 import { blank, db, lookup, save, remove } from "../lib/db";
@@ -101,4 +102,52 @@ it("backup validation, consent, photos and atomic restore", async () => {
   expect(await lookup(p.id)).toBeUndefined();
   await restore(text, () => true);
   expect(await backup()).toEqual(text);
+});
+it("selects only one centered target, regardless of decode order", () => {
+  const hit = (text: string, x: number) => {
+    const point = { x, y: 50 };
+    return {
+      text,
+      position: {
+        topLeft: point,
+        topRight: point,
+        bottomRight: point,
+        bottomLeft: point,
+      },
+    };
+  };
+  expect(centered([hit("A", 16), hit("B", 50), hit("C", 84)], 100, 100)).toBe(
+    "B",
+  );
+  expect(centered([hit("A", 16), hit("C", 84)], 100, 100)).toBeUndefined();
+  expect(centered([hit("A", 40), hit("B", 60)], 100, 100)).toBeNull();
+});
+it("requires a stable ID and continuous empty center before rearming", () => {
+  const gate = new ScanGate();
+  const results: string[] = [];
+  let t = 0;
+  function feed(id: string | null | undefined, n: number) {
+    for (let i = 0; i < n; i++) {
+      const added = gate.sample(id, t);
+      if (added) results.push(added);
+      t += 80;
+    }
+  }
+  for (let i = 0; i < 12; i++) feed(i % 2 ? "A" : "B", 1);
+  expect(results).toEqual([]);
+  feed("A", 5);
+  feed("B", 15);
+  feed("A", 10);
+  feed(null, 15);
+  feed("B", 10);
+  feed(undefined, 5);
+  t += 2000;
+  feed(undefined, 4);
+  feed("A", 10);
+  expect(results).toEqual(["A"]);
+  feed(undefined, 11);
+  feed("A", 10);
+  feed(undefined, 11);
+  feed("B", 10);
+  expect(results).toEqual(["A", "A", "B"]);
 });

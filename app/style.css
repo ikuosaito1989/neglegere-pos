@@ -601,3 +601,10 @@ main:has(.cart) .scanner.active[data-full="true"],
     margin-bottom: 52px;
   }
 }
+.aim {
+  width: 26%;
+  height: 26%;
+  border: 2px dashed #fff;
+  border-radius: 10px;
+  box-shadow: 0 0 3px #0006;
+}

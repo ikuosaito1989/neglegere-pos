@@ -1,3 +1,4 @@
+import { ScanGate, scanArea } from "../lib/scan";
 import { useEffect, useRef, useState } from "react";
 import { Camera, CameraOff, QrCode, ShoppingCart } from "lucide-react";
 import { lookup, type Product } from "../lib/db";
@@ -15,10 +16,13 @@ export function Scanner({
   const [active, set] = useState(false),
     [flash, blink] = useState(false),
     [timing, measure] = useState("");
+  const guide = useRef<HTMLDivElement>(null);
+  const [locked, lock] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
 
   const { cart, message } = usePOS();
   function stopCamera() {
+    lock(false);
     set(false);
     blink(false);
     if (document.fullscreenElement === panel.current && panel.current)
@@ -57,11 +61,10 @@ export function Scanner({
       worker: Worker | undefined,
       timer = 0,
       pulse = 0,
-      last = "",
-      absent = 0,
       start = performance.now(),
       camera = 0,
       captured = 0;
+    const gate = new ScanGate();
     const v = video.current!,
       canvas = document.createElement("canvas"),
       ctx = canvas.getContext("2d", { willReadFrequently: true })!;
@@ -73,15 +76,36 @@ export function Scanner({
     }
     function frame() {
       if (closed) return;
-      if (document.hidden || v.readyState < 2) {
+      if (
+        document.hidden ||
+        v.readyState < 2 ||
+        !v.clientWidth ||
+        !guide.current
+      ) {
         timer = window.setTimeout(frame, 45);
         return;
       }
       captured = performance.now();
-      const scale = Math.min(1, 960 / Math.max(v.videoWidth, v.videoHeight));
-      canvas.width = v.videoWidth * scale;
-      canvas.height = v.videoHeight * scale;
-      ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+      const area = scanArea(
+        v.getBoundingClientRect(),
+        guide.current.getBoundingClientRect(),
+        v.videoWidth,
+        v.videoHeight,
+      );
+      const scale = Math.min(1, 960 / Math.max(area.width, area.height));
+      canvas.width = Math.round(area.width * scale);
+      canvas.height = Math.round(area.height * scale);
+      ctx.drawImage(
+        v,
+        area.x,
+        area.y,
+        area.width,
+        area.height,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      );
       const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
       worker?.postMessage(img, [img.data.buffer]);
     }
@@ -91,49 +115,44 @@ export function Scanner({
       worker.onmessage = async ({ data }) => {
         if (closed) return;
         if (data.error) return error();
-        const code = data.code;
-        if (!code) {
-          if (!absent) absent = performance.now();
-          if (performance.now() - absent > 650) last = "";
-        } else {
-          absent = 0;
-          if (code !== last) {
-            last = code;
-            try {
-              const p = await lookup(code);
-              if (closed) return;
-              if (!p) notify("未登録のコードです");
-              else if (add(p)) {
-                blink(true);
-                clearTimeout(pulse);
-                pulse = window.setTimeout(() => blink(false), 320);
+        const wasLocked = gate.locked;
+        const code = gate.sample(data.code, captured);
+        if (wasLocked !== gate.locked) lock(gate.locked);
+        if (code) {
+          try {
+            const p = await lookup(code);
+            if (closed) return;
+            if (!p) notify("未登録のコードです");
+            else if (add(p)) {
+              blink(true);
+              clearTimeout(pulse);
+              pulse = window.setTimeout(() => blink(false), 320);
+              requestAnimationFrame(() =>
                 requestAnimationFrame(() =>
-                  requestAnimationFrame(() =>
-                    measure(
-                      "起動 " +
-                        camera +
-                        " ms ・ 解析 " +
-                        Math.round(data.ms) +
-                        " ms ・ 表示 " +
-                        Math.round(performance.now() - captured) +
-                        " ms",
-                    ),
+                  measure(
+                    "起動 " +
+                      camera +
+                      " ms ・ 解析 " +
+                      Math.round(data.ms) +
+                      " ms ・ 表示 " +
+                      Math.round(performance.now() - captured) +
+                      " ms",
                   ),
-                );
-                const a = audio.current;
-                if (a) {
-                  const osc = a.createOscillator(),
-                    gain = a.createGain();
-                  gain.gain.value = 0.08;
-                  osc.frequency.value = 1100;
-                  osc.connect(gain).connect(a.destination);
-                  osc.start();
-                  osc.stop(a.currentTime + 0.09);
-                }
+                ),
+              );
+              const a = audio.current;
+              if (a) {
+                const osc = a.createOscillator(),
+                  gain = a.createGain();
+                gain.gain.value = 0.08;
+                osc.frequency.value = 1100;
+                osc.connect(gain).connect(a.destination);
+                osc.start();
+                osc.stop(a.currentTime + 0.09);
               }
-            } catch (e) {
-              fail(e);
             }
+          } catch (e) {
+            fail(e);
           }
         }
         timer = window.setTimeout(frame, 65);
@@ -178,7 +197,8 @@ export function Scanner({
         playsInline
         hidden={!active}
       />
-      <div className="target">
+      <div ref={guide} className="target">
+        {active && <span className="aim" aria-hidden="true" />}
         <i />
         <i />
         <i />
@@ -195,7 +215,11 @@ export function Scanner({
             <ShoppingCart size={19} />
             カートを見る
           </Button>
-          <div className="scanHint">コードを枠に合わせてください</div>
+          <div className="scanHint">
+            {locked
+              ? "中央からコードを外してください"
+              : "読みたいコードを中央に合わせてください"}
+          </div>
 
           <div className="scanSummary">
             <div aria-live="polite">
