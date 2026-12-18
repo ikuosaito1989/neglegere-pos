@@ -1,4 +1,4 @@
-import { centered } from "./scan";
+import { centerHit } from "./scan";
 import { prepareZXingModule, readBarcodes } from "zxing-wasm/reader";
 const ready = prepareZXingModule({
   overrides: { locateFile: () => "/reader.wasm" },
@@ -13,8 +13,23 @@ self.onmessage = async ({ data }: { data: ImageData }) => {
       maxNumberOfSymbols: 12,
       tryHarder: false,
     });
+    const hit = centerHit(hits, data.width, data.height);
+    const code = hit === null ? null : hit?.text;
+    const corners = hit ? Object.values(hit.position) : [];
+    const xs = corners.map((p) => (100 * p.x) / data.width),
+      ys = corners.map((p) => (100 * p.y) / data.height);
+    const box = hit
+      ? {
+          left: Math.min(...xs) + "%",
+          top: Math.min(...ys) + "%",
+          width: Math.max(...xs) - Math.min(...xs) + "%",
+          height: Math.max(...ys) - Math.min(...ys) + "%",
+        }
+      : undefined;
     self.postMessage({
-      code: centered(hits, data.width, data.height),
+      code,
+      box,
+      single: hits.length === 1 ? hits[0].text : undefined,
       ms: performance.now() - start,
     });
   } catch {

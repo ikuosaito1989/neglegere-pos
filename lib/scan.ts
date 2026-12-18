@@ -15,7 +15,7 @@ type Hit = {
     { x: number; y: number }
   >;
 };
-export function centered(hits: Hit[], width: number, height: number) {
+export function centerHit(hits: Hit[], width: number, height: number) {
   const targets = hits.filter((hit) => {
     const corners = Object.values(hit.position);
     const x = corners.reduce((sum, p) => sum + p.x, 0) / 4;
@@ -25,7 +25,11 @@ export function centered(hits: Hit[], width: number, height: number) {
       Math.abs(y - height / 2) <= height * 0.13
     );
   });
-  return targets.length > 1 ? null : targets[0]?.text;
+  return targets.length > 1 ? null : targets[0];
+}
+export function centered(hits: Hit[], width: number, height: number) {
+  const hit = centerHit(hits, width, height);
+  return hit === null ? null : hit?.text;
 }
 
 // One addition per presentation, even if the decoder alternates between IDs.

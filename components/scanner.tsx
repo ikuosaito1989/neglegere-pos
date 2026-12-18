@@ -1,34 +1,69 @@
 import { ScanGate, scanArea } from "../lib/scan";
-import { useEffect, useRef, useState } from "react";
-import { Camera, CameraOff, QrCode, ShoppingCart } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Camera, X, QrCode, ShoppingCart } from "lucide-react";
 import { lookup, type Product } from "../lib/db";
 import { notify, fail, usePOS } from "../lib/store";
 import { Button } from "./button";
+import { ScanTools, ScanSheet, toggleLight, fromPhoto } from "./scan-tools";
 export function Scanner({
+  products,
   add,
   total,
   checkout,
 }: {
+  products: Product[];
   total: string;
   checkout?: () => void;
   add: (p: Product) => boolean;
 }) {
   const [active, set] = useState(false),
-    [flash, blink] = useState(false),
+    [box, mark] = useState<React.CSSProperties>(),
+    [lit, light] = useState(false),
+    [sheet, show] = useState(""),
     [timing, measure] = useState("");
   const guide = useRef<HTMLDivElement>(null);
   const [locked, lock] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
 
   const { cart, message } = usePOS();
-  function stopCamera() {
+  const paused = useRef(false);
+  const version = useRef(0);
+  const display = useCallback((detail: string) => {
+    version.current++;
+    paused.current = !!detail;
+    show(detail);
+  }, []);
+  async function readPhoto(file: File) {
+    display("busy");
+    const key = version.current;
+    try {
+      const code = await fromPhoto(file);
+      const p = code ? await lookup(code) : undefined;
+      if (version.current !== key) return;
+      if (!p)
+        return display(
+          code
+            ? "未登録の商品コードです"
+            : "コードが1つだけ写った写真を選んでください",
+        );
+      display("");
+      add(p);
+    } catch {
+      if (version.current === key) display("写真を読み取れませんでした");
+    }
+  }
+  const stopCamera = useCallback(() => {
+    display("");
+    light(false);
+    mark(undefined);
     lock(false);
     set(false);
-    blink(false);
+
     if (document.fullscreenElement === panel.current && panel.current)
       void document.exitFullscreen().catch(() => {});
-  }
+  }, [display]);
   async function startCamera() {
+    usePOS.setState({ message: "" });
     set(true);
     // Keep the viewport layout when embedded browsers or iPhones reject fullscreen.
     try {
@@ -51,7 +86,7 @@ export function Scanner({
       document.removeEventListener("fullscreenchange", sync);
       document.removeEventListener("keydown", escape);
     };
-  }, [active]);
+  }, [active, stopCamera]);
   const video = useRef<HTMLVideoElement>(null),
     audio = useRef<AudioContext | null>(null);
   useEffect(() => {
@@ -60,7 +95,6 @@ export function Scanner({
       stream: MediaStream | undefined,
       worker: Worker | undefined,
       timer = 0,
-      pulse = 0,
       start = performance.now(),
       camera = 0,
       captured = 0;
@@ -77,6 +111,7 @@ export function Scanner({
     function frame() {
       if (closed) return;
       if (
+        paused.current ||
         document.hidden ||
         v.readyState < 2 ||
         !v.clientWidth ||
@@ -115,6 +150,11 @@ export function Scanner({
       worker.onmessage = async ({ data }) => {
         if (closed) return;
         if (data.error) return error();
+        if (paused.current) {
+          timer = window.setTimeout(frame, 80);
+          return;
+        }
+        mark(data.box);
         const wasLocked = gate.locked;
         const code = gate.sample(data.code, captured);
         if (wasLocked !== gate.locked) lock(gate.locked);
@@ -122,11 +162,12 @@ export function Scanner({
           try {
             const p = await lookup(code);
             if (closed) return;
-            if (!p) notify("未登録のコードです");
+            if (paused.current) {
+              timer = window.setTimeout(frame, 80);
+              return;
+            }
+            if (!p) display("未登録の商品コードです");
             else if (add(p)) {
-              blink(true);
-              clearTimeout(pulse);
-              pulse = window.setTimeout(() => blink(false), 320);
               requestAnimationFrame(() =>
                 requestAnimationFrame(() =>
                   measure(
@@ -174,21 +215,19 @@ export function Scanner({
     return () => {
       closed = true;
       clearTimeout(timer);
-      clearTimeout(pulse);
+
       stream?.getTracks().forEach((t) => t.stop());
       worker?.terminate();
       v.srcObject = null;
       audio.current?.close();
       audio.current = null;
     };
-  }, [active, add]);
+  }, [active, add, stopCamera, display]);
   return (
     <div
       ref={panel}
       data-full={active}
-      className={
-        "scanner " + (active ? "active " : "") + (flash ? "flash" : "")
-      }
+      className={"scanner " + (active ? "active " : "")}
     >
       <video
         data-timing={timing}
@@ -198,11 +237,16 @@ export function Scanner({
         hidden={!active}
       />
       <div ref={guide} className="target">
-        {active && <span className="aim" aria-hidden="true" />}
-        <i />
-        <i />
-        <i />
-        <i />
+        {active ? (
+          <span className={box ? "aim found" : "aim"} style={box} />
+        ) : (
+          <>
+            <i />
+            <i />
+            <i />
+            <i />
+          </>
+        )}
         {!active && (
           <div className="ticket">
             <QrCode size={66} strokeWidth={1.85} />
@@ -211,41 +255,61 @@ export function Scanner({
       </div>
       {active ? (
         <>
-          <Button className="stop expand" onClick={stopCamera}>
-            <ShoppingCart size={19} />
-            カートを見る
-          </Button>
-          <div className="scanHint">
-            {locked
-              ? "中央からコードを外してください"
-              : "読みたいコードを中央に合わせてください"}
+          <div className="scanTop">
+            <button aria-label="停止" onClick={stopCamera}>
+              <X size={28} strokeWidth={1.6} />
+            </button>
+            スキャン
           </div>
-
-          <div className="scanSummary">
-            <div aria-live="polite">
-              {message ||
-                (cart.length
-                  ? cart[0].p.name + " × " + cart[0].q
-                  : "QRコード・JANコードに対応")}
-            </div>
-            <div className="between">
-              <span>{cart.reduce((n, l) => n + l.q, 0)} 点</span>
-              <strong>{total}</strong>
-              <Button
-                disabled={!checkout}
-                onClick={() => {
-                  stopCamera();
-                  checkout?.();
-                }}
-              >
-                会計へ進む
-              </Button>
-            </div>
+          <ScanTools
+            lit={lit}
+            onFile={readPhoto}
+            onLight={async () => {
+              try {
+                await toggleLight(video.current!, !lit);
+                light(!lit);
+              } catch {
+                notify("この端末ではライトを使用できません");
+              }
+            }}
+          />
+          <div className="scanFoot">
+            {(message || locked) && (
+              <div className="scanNotice" aria-live="polite">
+                {message || "中央からコードを外してください"}
+              </div>
+            )}
+            {cart.length > 0 ? (
+              <div className="scanCart">
+                <button aria-label="カートを見る" onClick={stopCamera}>
+                  <ShoppingCart size={18} />
+                  <span>{cart.reduce((n, l) => n + l.q, 0)} 点</span>
+                  <strong>{total}</strong>
+                </button>
+                <button
+                  disabled={!checkout}
+                  onClick={() => {
+                    stopCamera();
+                    checkout?.();
+                  }}
+                >
+                  会計へ進む
+                </button>
+              </div>
+            ) : (
+              <button className="showCode" onClick={() => display("products")}>
+                <QrCode size={22} />
+                バーコードを表示する
+              </button>
+            )}
           </div>
-          <Button className="stop" onClick={stopCamera}>
-            <CameraOff size={19} />
-            停止
-          </Button>
+          {sheet && (
+            <ScanSheet
+              detail={sheet}
+              products={products}
+              close={() => display("")}
+            />
+          )}
         </>
       ) : (
         <>
