@@ -1,4 +1,4 @@
-import { centerHit, sharpen } from "./scan";
+import { centerHit, sharpen, threshold } from "./scan";
 import { prepareZXingModule, readBarcodes } from "zxing-wasm/reader";
 const ready = prepareZXingModule({
   overrides: { locateFile: () => "/reader.wasm" },
@@ -13,6 +13,20 @@ self.onmessage = async ({ data }: { data: ImageData }) => {
       maxNumberOfSymbols: 12,
       tryHarder: true,
     });
+    if (!hits.length && Math.max(data.width, data.height) <= 960) {
+      const contrast = new ImageData(
+        new Uint8ClampedArray(data.data),
+        data.width,
+        data.height,
+      );
+      threshold(contrast);
+      const extra = await readBarcodes(contrast, {
+        formats: ["QRCode"],
+        tryHarder: true,
+        maxNumberOfSymbols: 12,
+      });
+      if (centerHit(extra, data.width, data.height) !== undefined) hits = extra;
+    }
     if (!hits.length) {
       sharpen(data);
       hits = await readBarcodes(data, {
@@ -28,10 +42,7 @@ self.onmessage = async ({ data }: { data: ImageData }) => {
       ys = corners.map((p) => (100 * p.y) / data.height);
     const box = hit
       ? {
-          left: Math.min(...xs) + "%",
-          top: Math.min(...ys) + "%",
-          width: Math.max(...xs) - Math.min(...xs) + "%",
-          height: Math.max(...ys) - Math.min(...ys) + "%",
+          transform: `translate3d(${Math.min(...xs)}%,${Math.min(...ys)}%,0) scale(${(Math.max(...xs) - Math.min(...xs)) / 100},${(Math.max(...ys) - Math.min(...ys)) / 100})`,
         }
       : undefined;
     self.postMessage({

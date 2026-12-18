@@ -502,29 +502,46 @@ main:has(.cart) .scanner.active[data-full="true"],
 .scanner.active .target:after {
   display: none;
 }
+.searchFrame,
 .aim {
   position: absolute;
   inset: 0;
-  border: 3px solid #328aff;
-  animation: focusBox 2s ease-in-out infinite;
   pointer-events: none;
+  border: 3px solid #328aff;
+  border-radius: 12px;
+}
+.searchFrame {
+  animation: focusBox 2.8s ease-in-out infinite alternate;
+  transition: opacity 0.16s ease;
+}
+.searchFrame[data-found="true"] {
+  opacity: 0;
 }
 @keyframes focusBox {
-  0%,
-  100% {
-    transform: scale(0.72);
+  from {
+    transform: scale(0.9);
   }
-  25% {
+  to {
     transform: scale(1);
   }
-  75% {
-    transform: scale(0.55);
-  }
+}
+.aim {
+  opacity: 0;
+  transform-origin: top left;
+  background: #308bff33;
+  border-width: 7px;
+  transition:
+    transform 0.14s ease-out,
+    opacity 0.14s ease;
 }
 .aim.found {
-  animation: none;
-  background: #308bff55;
-  transition: all 0.14s ease-out;
+  opacity: 1;
+}
+.scanner.active .retryScan {
+  min-height: 44px;
+  padding: 0 16px;
+  background: #0009;
+  border-radius: 22px;
 }
 .scanner.active button,
 .scanTools label {
@@ -672,7 +689,9 @@ main:has(.cart) .scanner.active[data-full="true"],
 }
 @media (prefers-reduced-motion: reduce) {
   .aim,
+  .searchFrame,
   .scanSheet {
+    transition: none;
     animation: none;
   }
 }

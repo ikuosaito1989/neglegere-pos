@@ -26,6 +26,7 @@ export function Scanner({
   const panel = useRef<HTMLDivElement>(null);
 
   const { cart, message } = usePOS();
+  const retry = useRef(false);
   const paused = useRef(false);
   const version = useRef(0);
   const display = useCallback((detail: string | Product) => {
@@ -53,6 +54,7 @@ export function Scanner({
   }
   const stopCamera = useCallback(() => {
     display("");
+    retry.current = false;
     light(false);
     mark(undefined);
     lock(false);
@@ -94,10 +96,11 @@ export function Scanner({
       stream: MediaStream | undefined,
       worker: Worker | undefined,
       timer = 0,
+      lastHit = -Infinity,
       start = performance.now(),
       camera = 0,
       captured = 0;
-    const gate = new ScanGate();
+    let gate = new ScanGate();
     const v = video.current!,
       canvas = document.createElement("canvas"),
       ctx = canvas.getContext("2d", { willReadFrequently: true })!;
@@ -155,7 +158,15 @@ export function Scanner({
           timer = window.setTimeout(frame, 80);
           return;
         }
-        mark(data.box);
+        if (data.box) {
+          lastHit = captured;
+          mark(data.box);
+        } else if (captured - lastHit > 180) mark(undefined);
+        if (retry.current) {
+          gate = new ScanGate();
+          retry.current = false;
+          lock(false);
+        }
         const wasLocked = gate.locked;
         const code = gate.sample(data.code, captured);
         if (wasLocked !== gate.locked) lock(gate.locked);
@@ -257,7 +268,10 @@ export function Scanner({
       />
       <div ref={guide} className="target">
         {active ? (
-          <span className={box ? "aim found" : "aim"} style={box} />
+          <>
+            <span className="searchFrame" data-found={!!box} />
+            <span className={box ? "aim found" : "aim"} style={box} />
+          </>
         ) : (
           <>
             <i />
@@ -297,6 +311,16 @@ export function Scanner({
               <div className="scanNotice" aria-live="polite">
                 {message || "次の商品を枠に合わせてください"}
               </div>
+            )}
+            {locked && !sheet && (
+              <button
+                className="retryScan"
+                onClick={() => {
+                  retry.current = true;
+                }}
+              >
+                同じ商品を再スキャン
+              </button>
             )}
             {cart.length > 0 ? (
               <div className="scanCart">

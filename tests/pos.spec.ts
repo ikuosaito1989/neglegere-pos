@@ -164,6 +164,9 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await button("カートに入れる").click();
   await page.waitForTimeout(1100);
   await expect(button("カートに入れる")).toHaveCount(0);
+  await button("同じ商品を再スキャン").click();
+  await expect(panel.getByRole("dialog").getByText("紅茶")).toBeVisible();
+  await button("キャンセル").click();
   await page.evaluate(() => (document.body.dataset.blank = "second"));
   await expect(panel.getByRole("dialog").getByText("緑茶")).toBeVisible();
   await button("キャンセル").click();
