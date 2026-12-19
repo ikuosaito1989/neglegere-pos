@@ -112,6 +112,7 @@ export function Products({ products }: { products: Product[] }) {
         <label>
           カテゴリーで絞り込む
           <select
+            aria-label="カテゴリーで絞り込む"
             value={
               categoryFilter === undefined
                 ? "all"
@@ -315,6 +316,7 @@ export function Products({ products }: { products: Product[] }) {
         <label>
           カテゴリー
           <select
+            aria-label="カテゴリー"
             value={addingCategory ? "new" : "category:" + p.category}
             onChange={(e) => {
               setAddingCategory(e.target.value === "new");
