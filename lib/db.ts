@@ -1,6 +1,9 @@
 import { currentShopId, shopGeneration } from "./shops";
 import Dexie, { type Table } from "dexie";
 import { z } from "zod";
+export const taxRate = z
+  .union([z.literal(0), z.literal(8), z.literal(10)])
+  .default(0);
 const integer = z.number().int().nonnegative();
 const meta = z.object({
   id: z.string().min(1),
@@ -11,6 +14,7 @@ export const product = meta.extend({
   deleted: z.boolean().optional(),
   id: z.string().regex(/^P[0-9A-F]{16}$/),
   name: z.string().trim().min(1).max(100),
+  taxRate,
   price: integer.max(99999999),
   stock: integer.max(99999999).nullable(),
   category: z.string(),
@@ -26,6 +30,7 @@ export const item = meta.extend({
   saleId: z.string(),
   productId: z.string(),
   name: z.string(),
+  taxRate,
   price: integer,
   quantity: integer.positive(),
   tracked: z.boolean(),
@@ -79,6 +84,18 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
           delete product.jan;
         }),
     );
+  database
+    .version(3)
+    .stores({})
+    .upgrade(async (tx) => {
+      for (const table of ["products", "saleItems"])
+        await tx
+          .table(table)
+          .toCollection()
+          .modify((row) => {
+            row.taxRate ??= 0;
+          });
+    });
   return database;
 }
 export const db = openShopDatabase(currentShopId);
@@ -93,6 +110,7 @@ export const blank = (): Product => ({
   ),
   name: "",
   price: 0,
+  taxRate: 0,
   stock: 1,
   category: "",
 });

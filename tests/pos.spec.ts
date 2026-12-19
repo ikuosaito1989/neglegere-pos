@@ -36,6 +36,11 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("バーコード").click();
   await expect(page.getByLabel("QR（mm）")).toHaveValue("25");
   await expect(page.getByLabel("余白（mm）").locator("option")).toHaveCount(3);
+  await page.getByRole("searchbox", { name: "商品検索" }).fill("該当なし");
+  await expect(page.getByLabel("いちごの枚数")).toHaveCount(0);
+  await page.getByRole("searchbox", { name: "商品検索" }).fill("いちご");
+  await page.getByLabel("カテゴリーで絞り込む").selectOption("category:");
+  await expect(page.getByLabel("いちごの枚数")).toBeVisible();
   await button("全選択").click();
   await expect(page.getByLabel("いちごの枚数")).toHaveValue("1");
   await button("すべて解除").click();
@@ -60,6 +65,8 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("商品一覧から追加").click();
   await button("戻る").click();
   await button("商品一覧から追加").click();
+  await page.getByLabel("カテゴリーで絞り込む").selectOption("category:");
+  await page.getByRole("searchbox", { name: "商品検索" }).fill("いちご");
   await page.getByText("いちご", { exact: true }).click();
   await expect(scanIllustration).toBeVisible();
   const sizeAfter = await scanCard.boundingBox();

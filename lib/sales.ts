@@ -44,6 +44,7 @@ export function checkout(
         !current ||
         current.deleted ||
         current.price !== p.price ||
+        (current.taxRate ?? 0) !== (p.taxRate ?? 0) ||
         current.name !== p.name
       )
         throw Error("商品が変更されました。カートを入れ直してください");
@@ -66,6 +67,7 @@ export function checkout(
           productId: p.id,
           name: p.name,
           price: p.price,
+          taxRate: p.taxRate ?? 0,
           quantity: q,
           tracked: current.stock !== null,
           net,
@@ -106,13 +108,22 @@ export function summarize(sales: Sale[], items: Item[], mode: string) {
     const s = active.get(l.saleId);
     if (!s) continue;
     const key =
-      mode === "商品別"
-        ? l.productId
-        : mode === "支払い別"
-          ? s.method
-          : day(s.createdAt).slice(0, mode === "月別" ? 7 : 10);
+      mode === "税率別"
+        ? String(l.taxRate ?? 0)
+        : mode === "商品別"
+          ? l.productId
+          : mode === "支払い別"
+            ? s.method
+            : day(s.createdAt).slice(0, mode === "月別" ? 7 : 10);
     const row = map.get(key) ?? {
-      label: mode === "商品別" ? l.name : key,
+      label:
+        mode === "税率別"
+          ? key === "0"
+            ? "税設定なし"
+            : key + "%"
+          : mode === "商品別"
+            ? l.name
+            : key,
       count: 0,
       value: 0,
     };
@@ -121,4 +132,8 @@ export function summarize(sales: Sale[], items: Item[], mode: string) {
     map.set(key, row);
   }
   return [...map.values()];
+}
+
+export function includedTax(amount: number, rate: number) {
+  return Number((BigInt(amount) * BigInt(rate)) / BigInt(100 + rate));
 }
