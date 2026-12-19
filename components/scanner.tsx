@@ -1,6 +1,6 @@
 import { ScanGate, scanArea } from "../lib/scan";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, X, QrCode, ShoppingCart } from "lucide-react";
+import { X, QrCode, ShoppingCart } from "lucide-react";
 import { lookup, type Product } from "../lib/db";
 import { notify, fail, usePOS } from "../lib/store";
 import { Button } from "./button";
@@ -345,7 +345,7 @@ export function Scanner({
             ) : (
               <button className="showCode" onClick={() => display("products")}>
                 <QrCode size={22} />
-                バーコードを表示する
+                商品QRを表示する
               </button>
             )}
           </div>
@@ -364,19 +364,6 @@ export function Scanner({
         </>
       ) : (
         <>
-          <div className="scanIllustration" aria-hidden="true">
-            <div>
-              <svg viewBox="0 0 80 60" fill="currentColor">
-                <path d="M0 0h2v60H0zm5 0h4v60H5zm7 0h2v60h-2zm5 0h5v60h-5zm8 0h2v60h-2zm5 0h6v60h-6zm9 0h3v60h-3zm6 0h2v60h-2zm5 0h6v60h-6zm9 0h2v60h-2zm5 0h4v60h-4zm7 0h2v60h-2zm5 0h4v60h-4z" />
-              </svg>
-              <span>JAN</span>
-            </div>
-            <div>
-              <QrCode strokeWidth={1.35} />
-              <span>QR</span>
-            </div>
-          </div>
-          <h2>スキャンして会計</h2>
           <Button
             className="startScan"
             onClick={() => {
@@ -387,10 +374,11 @@ export function Scanner({
               void startCamera();
             }}
           >
-            <Camera size={21} />
-            カメラを起動
+            <span className="scanIllustration" aria-hidden="true">
+              <QrCode strokeWidth={1.45} />
+            </span>
+            <span>QRコードをスキャン</span>
           </Button>
-          <p>QRコード・JANコードに対応</p>
         </>
       )}
     </div>

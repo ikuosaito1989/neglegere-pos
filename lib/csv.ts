@@ -15,7 +15,6 @@ export const productRows = (products: Product[]) =>
     価格: p.price,
     在庫: p.stock ?? "",
     カテゴリー: p.category,
-    JAN: p.jan,
     ID: p.id,
   }));
 export async function importRows(data: string) {
@@ -48,7 +47,6 @@ export async function importRows(data: string) {
             price: Number(r.価格),
             stock: r.在庫 === "" ? null : Number(r.在庫 ?? 1),
             category: r.カテゴリー ?? "",
-            jan: r.JAN ?? "",
           },
           !!old,
         );

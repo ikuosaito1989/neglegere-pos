@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { db, product, sale, item, named, photo } from "./db";
+import { db, product, sale, item, named, photo, paymentQr } from "./db";
 const schema = z.object({
   format: z.literal("neglegere-pos"),
   version: z.literal(1),
@@ -9,6 +9,7 @@ const schema = z.object({
   categories: named.array(),
   productImages: photo.array(),
   settings: named.array(),
+  paymentQrs: paymentQr.array().default([]),
 });
 export function backup() {
   return db.transaction("r", db.tables, async () =>
@@ -26,16 +27,11 @@ export function backup() {
 export function validate(text: string) {
   const data = schema.parse(JSON.parse(text));
   const products = new Set(data.products.map((p) => p.id)),
-    sales = new Set(data.sales.map((s) => s.id)),
-    jan = data.products.map((p) => p.jan).filter(Boolean);
+    sales = new Set(data.sales.map((s) => s.id));
   const invalid = () => {
     throw Error("バックアップの整合性を確認できません");
   };
-  if (
-    new Set(jan).size !== jan.length ||
-    data.productImages.some((x) => !products.has(x.id))
-  )
-    invalid();
+  if (data.productImages.some((x) => !products.has(x.id))) invalid();
   const sums = new Map<string, [number, number]>();
   for (const l of data.saleItems) {
     if (

@@ -1,3 +1,5 @@
+import { useLiveQuery } from "dexie-react-hooks";
+import { PaymentQrCard } from "./payment-qr";
 import { useState, useCallback } from "react";
 import {
   ShoppingBasket,
@@ -12,7 +14,7 @@ import { Button } from "./button";
 import { Scanner } from "./scanner";
 import { List } from "./products";
 import { usePOS, notify, fail, yen } from "../lib/store";
-import type { Product } from "../lib/db";
+import { db, type Product } from "../lib/db";
 import { checkout } from "../lib/sales";
 const reset = { cart: [], discount: "", id: "" };
 export function Register({ products }: { products: Product[] }) {
@@ -22,6 +24,17 @@ export function Register({ products }: { products: Product[] }) {
     [method, choose] = useState("現金"),
     [busy, lock] = useState(false),
     [manual, toggle] = useState(false);
+  const paymentQrs = useLiveQuery(() => db.paymentQrs.toArray()) ?? [];
+  const qrPayment = paymentQrs.find((payment) => payment.id === method);
+  const methodIds = [
+    ...new Set([
+      "現金",
+      "QR決済",
+      ...paymentQrs.map((payment) => payment.id),
+      "クレジットカード",
+      "その他",
+    ]),
+  ];
   const add = useCallback((p: Product) => {
     const { cart, id } = usePOS.getState();
     const old = cart.find((x) => x.p.id === p.id);
@@ -58,7 +71,7 @@ export function Register({ products }: { products: Product[] }) {
         state.cart,
         Number(state.discount),
         received,
-        method,
+        qrPayment?.name ?? method,
       );
       usePOS.setState(reset);
       cash("");
@@ -90,8 +103,10 @@ export function Register({ products }: { products: Product[] }) {
           <label>
             支払い方法
             <select value={method} onChange={(e) => choose(e.target.value)}>
-              {["現金", "QR決済", "クレジットカード", "その他"].map((x) => (
-                <option key={x}>{x}</option>
+              {methodIds.map((x) => (
+                <option key={x} value={x}>
+                  {paymentQrs.find((payment) => payment.id === x)?.name ?? x}
+                </option>
               ))}
             </select>
           </label>
@@ -124,6 +139,14 @@ export function Register({ products }: { products: Product[] }) {
                 <h2>{received < total ? "不足" : "お釣り"}</h2>
                 <b className="total">{yen(Math.abs(received - total))}</b>
               </div>
+            </>
+          )}
+          {qrPayment && (
+            <>
+              <PaymentQrCard payment={qrPayment} />
+              <small>
+                決済アプリで入金を確認してから会計を完了してください。
+              </small>
             </>
           )}
           <Button disabled={busy || received < total} onClick={finish}>

@@ -9,7 +9,7 @@ self.onmessage = async ({ data }: { data: ImageData }) => {
     await ready;
     const start = performance.now();
     let hits = await readBarcodes(data, {
-      formats: ["QRCode", "EAN13", "EAN8", "Code128", "UPCA"],
+      formats: ["QRCode"],
       maxNumberOfSymbols: 12,
       tryHarder: true,
     });
