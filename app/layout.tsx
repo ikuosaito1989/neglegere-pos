@@ -19,6 +19,8 @@ export const metadata: Metadata = {
     icon: { url: "/192.png", sizes: "192x192", type: "image/png" },
     apple: { url: "/180.png", sizes: "180x180", type: "image/png" },
   },
+  // Next.js emits only the unprefixed mobile-web-app-capable for capable: true.
+  other: { "apple-mobile-web-app-capable": "yes" },
   appleWebApp: {
     capable: true,
     title: "neglegere POS",
@@ -26,7 +28,7 @@ export const metadata: Metadata = {
     startupImage: screens.flatMap(([w, h, dpr]) =>
       ["portrait", "landscape"].map((orientation) => ({
         url: "/launch/" + w * dpr + "-" + h * dpr + "-" + orientation + ".png",
-        media: `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr}) and (orientation: ${orientation})`,
+        media: `screen and (device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr}) and (orientation: ${orientation})`,
       })),
     ),
   },

@@ -379,6 +379,9 @@ test.describe("iPhone SE startup", () => {
     await page.goto("/", { waitUntil: "commit" });
     const logo = page.locator("#ios-startup img");
     await expect(logo).toBeVisible();
+    await expect(
+      page.locator('head meta[name="apple-mobile-web-app-capable"]'),
+    ).toHaveAttribute("content", "yes");
     const matches = await page
       .locator('head link[rel="apple-touch-startup-image"]')
       .evaluateAll((links) =>
