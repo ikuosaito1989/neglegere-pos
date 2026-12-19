@@ -821,7 +821,7 @@ test("小サイズの横長・縦長ラベルから商品コードを読み戻�
   await button("全選択").click();
   await page.getByLabel("ラベルサイズ").selectOption("小");
   for(const kind of ["シール","タグ"]){
-    await page.getByLabel("種類",{exact:true}).selectOption(kind);
+    await page.getByLabel("種類").selectOption(kind);
     await page.getByText(/プレビューを作成/).click();
     const code=await page.getByAltText("プレビュー 1").evaluate(async (node,portrait)=>{
       const image=node as HTMLImageElement;
