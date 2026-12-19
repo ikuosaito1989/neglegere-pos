@@ -6,7 +6,7 @@ export function useTabNavigation(initial: number) {
   const [tab, setTab] = useState(initial);
   const history = useRef<number[]>([]);
   const pane = useRef<HTMLElement>(null);
-  const start = useRef<React.Touch | null>(null);
+  const start = useRef<{ touch: React.Touch; time: number } | null>(null);
   const direction = useRef(0);
   function visit(next: number) {
     if (next !== tab) {
@@ -37,10 +37,13 @@ export function useTabNavigation(initial: number) {
     start.current = null;
     const target = event.target as Element;
     const touch = event.touches[0];
-    // Reserve the screen edges for browser and operating system navigation.
+    // Safari reserves the edge for browser history outside Home Screen mode.
+    const installedIOS = document.documentElement.hasAttribute(
+      "data-ios-standalone",
+    );
     if (
       event.touches.length !== 1 ||
-      touch.clientX < 32 ||
+      (!installedIOS && touch.clientX < 32) ||
       touch.clientX > innerWidth * 0.42 ||
       target.closest(
         "button,input,textarea,select,label,a,summary,dialog,[contenteditable]",
@@ -48,13 +51,15 @@ export function useTabNavigation(initial: number) {
       window.getSelection()?.toString()
     )
       return;
-    start.current = touch;
+    start.current = { touch, time: event.timeStamp };
   }
   function onTouchEnd(event: TouchEvent<HTMLElement>) {
-    const origin = start.current;
+    const gesture = start.current;
+    const origin = gesture?.touch;
     start.current = null;
     const end = event.changedTouches[0];
     if (
+      !gesture ||
       !origin ||
       end.identifier !== origin.identifier ||
       event.touches.length ||
@@ -62,8 +67,9 @@ export function useTabNavigation(initial: number) {
     )
       return;
     const dx = end.clientX - origin.clientX;
+    const fastFlick = dx >= 48 && dx >= (event.timeStamp - gesture.time) * 0.45;
     if (
-      dx < Math.min(120, innerWidth * 0.24) ||
+      (!fastFlick && dx < Math.min(120, innerWidth * 0.24)) ||
       Math.abs(end.clientY - origin.clientY) > dx * 0.35
     )
       return;
