@@ -1,5 +1,15 @@
+import { shop, shops, currentShopId, publishShops } from "./shops";
 import { z } from "zod";
-import { db, product, sale, item, named, photo, paymentQr } from "./db";
+import {
+  db,
+  openShopDatabase,
+  product,
+  sale,
+  item,
+  named,
+  photo,
+  paymentQr,
+} from "./db";
 const schema = z.object({
   format: z.literal("neglegere-pos"),
   version: z.literal(1),
@@ -11,21 +21,23 @@ const schema = z.object({
   settings: named.array(),
   paymentQrs: paymentQr.array().default([]),
 });
-export function backup() {
-  return db.transaction("r", db.tables, async () =>
+export function backup(database = db) {
+  return database.transaction("r", database.tables, async () =>
     JSON.stringify({
       format: "neglegere-pos",
       version: 1,
       ...Object.fromEntries(
         await Promise.all(
-          db.tables.map(async (t) => [t.name, await t.toArray()]),
+          database.tables.map(async (t) => [t.name, await t.toArray()]),
         ),
       ),
     }),
   );
 }
 export function validate(text: string) {
-  const data = schema.parse(JSON.parse(text));
+  return validateStore(schema.parse(JSON.parse(text)));
+}
+function validateStore(data: z.infer<typeof schema>) {
   const products = new Set(data.products.map((p) => p.id)),
     sales = new Set(data.sales.map((s) => s.id));
   const invalid = () => {
@@ -58,13 +70,78 @@ export function validate(text: string) {
 export async function restore(text: string, confirmRestore: () => boolean) {
   const data = validate(text);
   if (!confirmRestore()) return false;
-  await db.transaction("rw", db.tables, async () => {
-    for (const t of db.tables) {
-      await t.clear();
-      await t.bulkAdd(
-        data[t.name as keyof Omit<typeof data, "format" | "version">],
+  await writeStore(db, data);
+  return true;
+}
+
+async function writeStore(database: typeof db, data: z.infer<typeof schema>) {
+  await database.transaction("rw", database.tables, async () => {
+    for (const table of database.tables) {
+      await table.clear();
+      await table.bulkAdd(
+        data[table.name as keyof Omit<typeof data, "format" | "version">],
       );
     }
   });
-  return true;
+}
+
+const archive = z.object({
+  format: z.literal("neglegere-pos"),
+  version: z.literal(2),
+  active: z.string(),
+  stores: z.array(shop.extend({ data: schema })).min(1),
+});
+export async function backupDevice() {
+  const stores = [];
+  for (const store of shops()) {
+    const database = openShopDatabase(store.id);
+    try {
+      stores.push({ ...store, data: JSON.parse(await backup(database)) });
+    } finally {
+      database.close();
+    }
+  }
+  return JSON.stringify({
+    format: "neglegere-pos",
+    version: 2,
+    active: currentShopId,
+    stores,
+  });
+}
+
+export async function restoreDevice(
+  text: string,
+  confirmRestore: (all: boolean) => boolean,
+) {
+  const input = JSON.parse(text);
+  if (input?.version === 1)
+    return (await restore(text, () => confirmRestore(false))) ? "shop" : false;
+  const { stores, active } = archive.parse(input);
+  const ids = new Set(stores.map((store) => store.id));
+  if (ids.size !== stores.length || !ids.has(active))
+    throw Error("店舗情報を確認できません");
+  for (const store of stores) validateStore(store.data);
+  if (!confirmRestore(true)) return false;
+
+  // Stage every store before exposing the restored set. The original stays
+  // available if a write or the final registry update fails.
+  const generation = crypto.randomUUID();
+  const staged: (typeof db)[] = [];
+  try {
+    for (const store of stores) {
+      const database = openShopDatabase(store.id, generation);
+      staged.push(database);
+      await writeStore(database, store.data);
+      database.close();
+    }
+    publishShops(
+      generation,
+      stores.map(({ id, name }) => ({ id, name })),
+      active,
+    );
+  } catch (error) {
+    await Promise.allSettled(staged.map((database) => database.delete()));
+    throw error;
+  }
+  return "device";
 }

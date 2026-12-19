@@ -1,20 +1,50 @@
 import { z } from "zod";
 
-const prefix = "neglegere-pos:shop:";
+const legacyPrefix = "neglegere-pos:shop:";
 const selection = "neglegere-pos:active";
 const initial = { id: "default", name: "店舗1" };
-const shop = z.object({
+export const shop = z.object({
   id: z.union([z.literal("default"), z.uuid()]),
   name: z.string().trim().min(1).max(40),
 });
 export type Shop = z.infer<typeof shop>;
 
+const registryKey = "neglegere-pos:registry";
+const registrySchema = z.object({
+  generation: z.uuid(),
+  stores: shop.array().min(1),
+  active: z.string(),
+});
+const registry =
+  typeof window === "undefined"
+    ? undefined
+    : registrySchema.safeParse(
+        JSON.parse(localStorage.getItem(registryKey) ?? "null"),
+      ).data;
+const prefix = registry
+  ? legacyPrefix + registry.generation + ":"
+  : legacyPrefix;
+const activeKey = registry ? selection + ":" + registry.generation : selection;
+export const shopGeneration = registry?.generation;
+export function publishShops(
+  generation: string,
+  stores: Shop[],
+  active: string,
+) {
+  localStorage.setItem(
+    registryKey,
+    JSON.stringify(registrySchema.parse({ generation, stores, active })),
+  );
+}
+
 export function shops() {
-  const list = new Map([[initial.id, initial]]);
+  const list = new Map(
+    (registry?.stores ?? [initial]).map((item) => [item.id, item]),
+  );
   for (const key of Object.keys(localStorage)) {
     if (!key.startsWith(prefix)) continue;
-    const item = shop.parse(JSON.parse(localStorage.getItem(key)!));
-    if (key === prefix + item.id) list.set(item.id, item);
+    const item = shop.safeParse(JSON.parse(localStorage.getItem(key)!)).data;
+    if (item && key === prefix + item.id) list.set(item.id, item);
   }
   return Array.from(list.values());
 }
@@ -23,8 +53,12 @@ export function shops() {
 export const currentShopId =
   typeof window === "undefined"
     ? initial.id
-    : (shops().find((item) => item.id === localStorage.getItem(selection))
-        ?.id ?? initial.id);
+    : (shops().find(
+        (item) =>
+          item.id === (localStorage.getItem(activeKey) ?? registry?.active),
+      )?.id ??
+      registry?.stores[0].id ??
+      initial.id);
 
 export function saveShop(name: string, id: string = crypto.randomUUID()) {
   const item = shop.parse({ name, id });
@@ -42,6 +76,6 @@ export function saveShop(name: string, id: string = crypto.randomUUID()) {
 export function switchShop(id: string) {
   if (!shops().some((item) => item.id === id))
     throw Error("店舗が見つかりません");
-  localStorage.setItem(selection, id);
+  localStorage.setItem(activeKey, id);
   window.location.reload();
 }
