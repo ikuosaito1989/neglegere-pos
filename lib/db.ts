@@ -77,6 +77,17 @@ export async function lookup(code: string) {
     : await db.products.where("jan").equals(code).first();
   return p?.deleted ? undefined : p;
 }
+export const productNameKey = (name: string) =>
+  name.normalize("NFKC").trim().toLowerCase();
+
+export function hasProductName(name: string, exceptId: string) {
+  const key = productNameKey(name);
+  return db.products
+    .filter(
+      (p) => !p.deleted && p.id !== exceptId && productNameKey(p.name) === key,
+    )
+    .first();
+}
 export async function save(input: Product, edit = false, src?: string) {
   const p = product.parse(input);
   await db.transaction(
@@ -88,6 +99,8 @@ export async function save(input: Product, edit = false, src?: string) {
       const old = await db.products.get(p.id);
       if (edit && old?.updatedAt !== p.updatedAt)
         throw Error("商品が更新されました。開き直してください");
+      if (await hasProductName(p.name, p.id))
+        throw Error("同じ名前の商品が登録済みです");
       if (
         p.jan &&
         (await db.products.where("jan").equals(p.jan).toArray()).some(

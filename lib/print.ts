@@ -12,7 +12,7 @@ export const defaults = {
   paper: "A4" as keyof typeof sizes,
   kind: "シール",
   margin: 5,
-  qr: 20,
+  qr: 25,
   name: true,
   price: true,
   photo: true,

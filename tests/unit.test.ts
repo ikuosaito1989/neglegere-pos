@@ -191,3 +191,30 @@ it("reports sales at checkout date and returns at cancellation date", async () =
   expect([...bytes.slice(0, 3)]).toEqual([239, 187, 191]);
   expect(new TextDecoder().decode(bytes)).toContain("取引番号");
 });
+
+it("rejects equivalent active names in saves and CSV imports", async () => {
+  const original = await db.products.get(p.id);
+  expect(original).toBeDefined();
+  await save(original!, true);
+  await expect(
+    save({ ...blank(), name: "  " + p.name, price: 10 }),
+  ).rejects.toThrow("同じ名前");
+  await expect(importRows(csv([{ 商品名: p.name, 価格: 10 }]))).rejects.toThrow(
+    "同じ名前",
+  );
+  await remove(p.id);
+  await save({ ...blank(), name: p.name, price: 10 });
+});
+
+it("cancel restores stock without exposing an archived duplicate name", async () => {
+  await buy();
+  await remove(p.id);
+  const replacement = { ...blank(), name: p.name, price: 10 };
+  await save(replacement);
+  await cancel("a");
+  expect(await db.products.get(p.id)).toMatchObject({
+    stock: 3,
+    deleted: true,
+  });
+  expect(await db.products.get(replacement.id)).toMatchObject({ stock: 1 });
+});
