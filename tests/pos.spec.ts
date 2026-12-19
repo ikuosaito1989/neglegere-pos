@@ -630,7 +630,7 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
     "none",
   );
   await page.getByRole("button", { name: "商品", exact: true }).click();
-  await page.getByText("商品を登録").click();
+  await page.getByRole("button", { name: "商品を登録" }).click();
   await expect(page.getByLabel("商品名", { exact: true })).toHaveCSS(
     "user-select",
     "text",
@@ -664,14 +664,14 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
       }),
   );
   await page.getByRole("button", { name: "売上", exact: true }).click();
-  const rows = page.locator("main summary");
+  const rows = page.locator("main summary:not(.shop-select)");
   await expect(rows).toHaveCount(5);
   await expect(rows.first()).toContainText("¥6");
   await expect(rows.last()).toContainText("¥2");
   await page.getByRole("button", { name: /すべて見る/ }).click();
   await expect(rows).toHaveCount(6);
   await rows.last().click();
-  await expect(page.getByText("会計取消")).toBeVisible();
+  await expect(page.getByRole("button", { name: "会計取消" })).toBeVisible();
   await page.getByText("売上に戻る", { exact: false }).click();
   await expect(rows).toHaveCount(5);
 });
