@@ -290,7 +290,7 @@ export function Scanner({
             <span className={box ? "aim found" : "aim"} style={box} />
           </div>
           <div className="scanTop">
-            <button aria-label="停止" onClick={stopCamera}>
+            <button data-back aria-label="停止" onClick={stopCamera}>
               <X size={28} strokeWidth={1.6} />
             </button>
             スキャン

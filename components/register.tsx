@@ -1,3 +1,4 @@
+import { useRegisterWakeLock } from "./use-register-wake-lock";
 import { ShopSwitcher } from "./shops";
 import { playSound, prepareAudio, readSound } from "../lib/scan-sound";
 import { scrollToPageTop } from "../lib/scroll";
@@ -21,6 +22,7 @@ import { db, type Product } from "../lib/db";
 import { checkout } from "../lib/sales";
 const reset = { cart: [], discount: "", id: "" };
 export function Register({ products }: { products: Product[] }) {
+  useRegisterWakeLock();
   const { cart, discount } = usePOS();
   const [pay, set] = useState(false),
     [paid, cash] = useState(""),
@@ -113,7 +115,12 @@ export function Register({ products }: { products: Product[] }) {
         <section>
           <div className="between">
             <h2>お支払い</h2>
-            <Button variant="ghost" disabled={busy} onClick={() => set(false)}>
+            <Button
+              data-back
+              variant="ghost"
+              disabled={busy}
+              onClick={() => set(false)}
+            >
               レジに戻る
             </Button>
           </div>
@@ -210,7 +217,11 @@ export function Register({ products }: { products: Product[] }) {
             add={add}
             checkout={valid && cart.length ? beginPayment : undefined}
           />
-          <Button variant="outline" onClick={() => toggle(!manual)}>
+          <Button
+            data-back={manual || undefined}
+            variant="outline"
+            onClick={() => toggle(!manual)}
+          >
             <LayoutGrid size={20} />
             {manual ? "商品一覧を閉じる" : "商品一覧から追加"}
           </Button>

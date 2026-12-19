@@ -103,6 +103,7 @@ export function ShopSwitcher() {
               <Button
                 type="button"
                 variant="ghost"
+                data-back
                 onClick={() => setMode(undefined)}
               >
                 キャンセル
