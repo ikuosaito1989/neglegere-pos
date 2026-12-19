@@ -4,7 +4,7 @@ import { db } from "../lib/db";
 import { backup, restore } from "../lib/backup";
 import { cancel, day, summarize } from "../lib/sales";
 import { download, fail, notify, usePOS, yen } from "../lib/store";
-import { exportRows } from "../lib/csv";
+import { SalesExport } from "./sales-export";
 import { Button } from "./button";
 export function Reports() {
   const [mode, set] = useState("日別");
@@ -22,6 +22,7 @@ export function Reports() {
   );
   return (
     <div className="split">
+      <SalesExport sales={sales} items={items} today={result.currentDay} />
       <section>
         <h2>本日の売上</h2>
         <div className="between">
@@ -46,33 +47,6 @@ export function Reports() {
             <b>{yen(r.value)}</b>
           </div>
         ))}
-        <Button
-          variant="outline"
-          disabled={!sales.length}
-          onClick={() =>
-            exportRows(
-              sales.flatMap((s) =>
-                items
-                  .filter((l) => l.saleId === s.id)
-                  .map((l) => ({
-                    会計ID: s.id,
-                    日時: new Date(s.createdAt).toLocaleString("ja-JP"),
-                    状態: s.void ? "取消" : "完了",
-                    支払い: s.method,
-                    商品ID: l.productId,
-                    商品名: l.name,
-                    単価: l.price,
-                    数量: l.quantity,
-                    値引: l.price * l.quantity - l.net,
-                    売上: l.net,
-                  })),
-              ),
-              "売上",
-            )
-          }
-        >
-          売上CSVを保存
-        </Button>
       </section>
       <section>
         <h2>売上履歴</h2>
