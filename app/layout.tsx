@@ -24,12 +24,19 @@ export const metadata: Metadata = {
     capable: true,
     title: "neglegere POS",
     statusBarStyle: "default",
-    startupImage: screens.flatMap(([w, h, dpr]) =>
-      ["portrait", "landscape"].map((orientation) => ({
+    startupImage: screens.flatMap(([w, h, dpr]) => {
+      const device = `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr})`;
+      const se2 = w === 375 && h === 667 && dpr === 2;
+      // WebKit uses the first matching startup image. Try the portrait fallback
+      // without an orientation constraint on the iPhone SE's display size.
+      return ["landscape", "portrait"].map((orientation) => ({
         url: "/launch/" + w * dpr + "-" + h * dpr + "-" + orientation + ".png",
-        media: `screen and (device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr}) and (orientation: ${orientation})`,
-      })),
-    ),
+        media:
+          se2 && orientation === "portrait"
+            ? device
+            : `screen and ${device} and (orientation: ${orientation})`,
+      }));
+    }),
   },
   openGraph: {
     title,

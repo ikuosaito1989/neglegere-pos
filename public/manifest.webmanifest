@@ -4,6 +4,7 @@
   "lang": "ja",
   "start_url": "/",
   "display": "standalone",
+  "orientation": "any",
   "theme_color": "#0f172a",
   "background_color": "#faf9f6",
   "icons": [
