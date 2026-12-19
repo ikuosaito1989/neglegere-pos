@@ -128,7 +128,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
     expect(shortSide).toBeCloseTo(595.28);
     expect(longSide).toBeCloseTo(841.89);
   }
-  await page.locator("summary").click();
+  await page.locator("summary").filter({ hasText: "¥300" }).click();
   page.on("dialog", (d) => d.accept());
   await button("会計取消").click();
   await button("商品").click();
