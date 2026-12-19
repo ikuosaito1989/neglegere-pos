@@ -167,6 +167,8 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await button("商品").click();
   await button("商品を登録").click();
   await page.getByLabel("商品名").fill("緑茶");
+  await button("絵文字を使う").click();
+  await button("🍪").click();
   await page.getByLabel("価格（円）").fill("200");
   const photo = await page.getByAltText("商品QR").getAttribute("src");
   await page.getByAltText("商品QR").evaluate(async (el) => {
@@ -244,6 +246,9 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await button("キャンセル").click();
   await page.evaluate(() => (document.body.dataset.blank = "second"));
   await expect(panel.getByRole("dialog").getByText("緑茶")).toBeVisible();
+  await expect(
+    panel.getByRole("img", { name: "緑茶の商品画像" }),
+  ).toBeVisible();
   await button("キャンセル").click();
   await button("カートを見る").click();
   await expect(page.locator("video")).toHaveAttribute("data-timing", /解析/);
