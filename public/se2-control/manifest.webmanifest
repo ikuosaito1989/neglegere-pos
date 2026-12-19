@@ -1,0 +1,32 @@
+{
+  "name": "SE2 検証A",
+  "short_name": "SE2 検証A",
+  "lang": "ja",
+  "start_url": "/se2-control/start.html",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#0f172a",
+  "background_color": "#faf9f6",
+  "icons": [
+    {
+      "src": "/192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/512.png",
+      "purpose": "any",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "id": "/se2-control/",
+  "scope": "/se2-control/",
+  "description": "iPhone SEの起動画像の検証"
+}
