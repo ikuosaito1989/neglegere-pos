@@ -1,4 +1,5 @@
 "use client";
+import { ShopSwitcher } from "../components/shops";
 import { useTabNavigation } from "../components/use-tab-navigation";
 import Image from "next/image";
 import { useEffect } from "react";
@@ -57,6 +58,7 @@ export default function App() {
         </div>
       </header>
       <main {...gestures} key={tab} aria-label={tabs[tab]}>
+        <ShopSwitcher />
         {tab === 0 ? (
           <Products products={products} />
         ) : tab === 1 ? (

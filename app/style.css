@@ -972,13 +972,36 @@ dialog[open]::backdrop,
 .shop-select svg {
   flex-shrink: 0;
 }
-.shop-select select {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
-  height: 100%;
-}
 .shop-select:focus-within {
   outline: 2px solid var(--ink);
+}
+
+.shop-bar {
+  margin-bottom: 14px;
+}
+.shop-menu {
+  position: relative;
+  align-self: flex-start;
+  max-width: 100%;
+}
+.shop-select::-webkit-details-marker {
+  display: none;
+}
+.shop-menu-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  inset-inline-start: 0;
+  z-index: 5;
+  min-width: min(240px, 85vw);
+  max-height: 48dvh;
+  overflow: auto;
+  gap: 4px;
+  padding: 8px;
+}
+.shop-menu-panel button {
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.shop-menu-panel [aria-current="true"] {
+  background: var(--brand-muted);
 }
