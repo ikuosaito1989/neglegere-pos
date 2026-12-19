@@ -47,6 +47,28 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("商品").click();
   await expect(page.getByText("在庫 0")).toBeVisible();
   await button("売上").click();
+  await page.getByLabel("集計期間").selectOption("任意期間");
+  await expect(page.getByLabel("開始日")).toHaveValue(/\d{4}-\d{2}-\d{2}/);
+  await page.getByLabel("集計期間").selectOption("月次");
+  for (const report of ["売上報告書", "商品別売上表", "売上明細表"]) {
+    await page.getByLabel("帳票").selectOption(report);
+    const csvFile = page.waitForEvent("download");
+    await button("CSVを保存").click();
+    const csvBytes = await readFile(await (await csvFile).path());
+    expect([...csvBytes.subarray(0, 3)]).toEqual([239, 187, 191]);
+    expect(csvBytes.toString("utf8")).toContain("300");
+    const pdfFile = page.waitForEvent("download");
+    await button("PDFを保存").click();
+    const reportPdf = await PDFDocument.load(
+      await readFile(await (await pdfFile).path()),
+    );
+    expect(reportPdf.getPageCount()).toBe(1);
+    const [shortSide, longSide] = Object.values(
+      reportPdf.getPage(0).getSize(),
+    ).sort((a, b) => a - b);
+    expect(shortSide).toBeCloseTo(595.28);
+    expect(longSide).toBeCloseTo(841.89);
+  }
   await page.locator("summary").click();
   page.on("dialog", (d) => d.accept());
   await button("会計取消").click();

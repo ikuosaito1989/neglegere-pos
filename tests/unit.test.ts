@@ -151,3 +151,43 @@ it("accepts the first frame and waits for an empty center only for repeats", () 
   feed("B", 10);
   expect(results).toEqual(["A", "A", "B"]);
 });
+
+it("reports sales at checkout date and returns at cancellation date", async () => {
+  const { salesDocuments, reportCsv } = await import("../lib/sales-documents");
+  const { day } = await import("../lib/sales");
+  await buy();
+  await cancel("a");
+  const sales = await db.sales.toArray();
+  const items = await db.saleItems.toArray();
+  sales[0].createdAt = +new Date(2026, 11, 31, 23, 58);
+  sales[0].updatedAt = +new Date(2027, 0, 1, 0, 2);
+  const original = day(sales[0].createdAt);
+  const returned = day(sales[0].updatedAt);
+  const salesReport = salesDocuments(sales, items, {
+    start: original,
+    end: original,
+  });
+  expect(salesReport.売上報告書.rows).toContainEqual(["売上合計", 290]);
+  expect(salesReport.商品別売上表.rows).toEqual([
+    [p.id, p.name, 150, 2, 10, 290],
+  ]);
+  const refundReport = salesDocuments(sales, items, {
+    start: returned,
+    end: returned,
+  });
+  expect(refundReport.売上報告書.rows).toContainEqual(["返品金額", 290]);
+  expect(refundReport.売上報告書.rows).toContainEqual(["売上合計", -290]);
+  expect(refundReport.売上明細表.rows[0].slice(4)).toEqual([
+    150,
+    -2,
+    -10,
+    -290,
+    "現金",
+    "返品",
+  ]);
+  const bytes = new Uint8Array(
+    await reportCsv(refundReport.売上明細表).arrayBuffer(),
+  );
+  expect([...bytes.slice(0, 3)]).toEqual([239, 187, 191]);
+  expect(new TextDecoder().decode(bytes)).toContain("取引番号");
+});

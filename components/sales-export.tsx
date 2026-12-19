@@ -1,0 +1,155 @@
+import { useState } from "react";
+import type { Item, Sale } from "../lib/db";
+import { day } from "../lib/sales";
+import {
+  reportCsv,
+  reportNames,
+  salesDocuments,
+  type ReportName,
+} from "../lib/sales-documents";
+import { reportPdf } from "../lib/report-pdf";
+import { download, fail } from "../lib/store";
+import { Button } from "./button";
+
+export function SalesExport({
+  sales,
+  items,
+  today,
+}: {
+  sales: Sale[];
+  items: Item[];
+  today: string;
+}) {
+  const [name, setName] = useState<ReportName>("売上報告書");
+  const [mode, setMode] = useState("日次");
+  const [date, setDate] = useState(today);
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const [start, setStart] = useState(today);
+  const [end, setEnd] = useState(today);
+  const [busy, setBusy] = useState(false);
+  const validDate = (value: string) => {
+    const parsed = new Date(value + "T00:00:00");
+    return (
+      /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+      Number.isFinite(+parsed) &&
+      day(+parsed) === value
+    );
+  };
+  const monthStart = new Date(month + "-01T00:00:00");
+  const period =
+    mode === "日次"
+      ? { start: date, end: date }
+      : mode === "月次"
+        ? {
+            start: month + "-01",
+            end: day(
+              +new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0),
+            ),
+          }
+        : { start, end };
+  const valid =
+    validDate(period.start) &&
+    validDate(period.end) &&
+    period.start <= period.end;
+
+  async function save(format: "pdf" | "csv") {
+    if (!valid || busy) return;
+    setBusy(true);
+    try {
+      const table = salesDocuments(sales, items, period)[name];
+      const blob =
+        format === "pdf"
+          ? await reportPdf(name, period, table)
+          : reportCsv(table);
+      download(
+        blob,
+        name + "_" + period.start + "_" + period.end + "." + format,
+      );
+    } catch (error) {
+      fail(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="sales-export">
+      <h2>帳票出力</h2>
+      <label>
+        帳票
+        <select
+          value={name}
+          onChange={(e) => setName(e.target.value as ReportName)}
+        >
+          {reportNames.map((report) => (
+            <option key={report}>{report}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        集計期間
+        <select value={mode} onChange={(e) => setMode(e.target.value)}>
+          {["日次", "月次", "任意期間"].map((option) => (
+            <option key={option}>{option}</option>
+          ))}
+        </select>
+      </label>
+      {mode === "日次" ? (
+        <label>
+          日付
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+          />
+        </label>
+      ) : mode === "月次" ? (
+        <label>
+          対象月
+          <input
+            type="month"
+            value={month}
+            placeholder="YYYY-MM"
+            onChange={(e) => setMonth(e.target.value)}
+          />
+        </label>
+      ) : (
+        <div className="sales-export-dates">
+          <label>
+            開始日
+            <input
+              type="date"
+              value={start}
+              onChange={(e) => setStart(e.target.value)}
+            />
+          </label>
+          <label>
+            終了日
+            <input
+              type="date"
+              value={end}
+              onChange={(e) => setEnd(e.target.value)}
+            />
+          </label>
+        </div>
+      )}
+      {!valid && <p role="alert">集計期間を確認してください。</p>}
+      <p>
+        会計取消は取消日の返品として記録します。売上・値引きは返品分を差し引いた金額です。
+      </p>
+      <div className="sales-export-dates">
+        <Button disabled={!valid || busy} onClick={() => void save("pdf")}>
+          PDFを保存
+        </Button>
+        <Button
+          variant="outline"
+          disabled={!valid || busy}
+          onClick={() => void save("csv")}
+        >
+          CSVを保存
+        </Button>
+      </div>
+      {busy && <p aria-live="polite">帳票を作成中…</p>}
+    </section>
+  );
+}
