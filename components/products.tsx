@@ -4,13 +4,7 @@ import { scrollToPageTop } from "../lib/scroll";
 import { emojiPhoto, resizePhoto } from "../lib/photo";
 import { useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import {
-  Package,
-  Plus,
-  Copy,
-  Trash2,
-  ChevronRight,
-} from "lucide-react";
+import { Package, Plus, Copy, Trash2, ChevronRight } from "lucide-react";
 import QR from "qrcode";
 import {
   blank,
@@ -213,6 +207,7 @@ export function Products({ products }: { products: Product[] }) {
                 ? String(f.get("newCategory")).trim()
                 : p.category,
               price: Number(f.get("price")),
+              taxRate: Number(f.get("taxRate")) as 0 | 8 | 10,
               stock: p.stock === null ? null : Number(f.get("stock")),
             },
             edit,
@@ -382,6 +377,14 @@ export function Products({ products }: { products: Product[] }) {
             </>
           )}
         </div>
+        <label>
+          税率（内税）
+          <select name="taxRate" defaultValue={p.taxRate ?? 0}>
+            <option value="0">税設定なし</option>
+            <option value="10">10％（標準税率）</option>
+            <option value="8">8％（軽減税率）</option>
+          </select>
+        </label>
         <label>
           カテゴリー
           <select

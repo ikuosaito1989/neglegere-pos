@@ -7,7 +7,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { scrollToPageTop } from "../lib/scroll";
 import { db, type Sale, type Item } from "../lib/db";
 import { backupDevice, restoreDevice } from "../lib/backup";
-import { cancel, day, summarize } from "../lib/sales";
+import { cancel, day, summarize, includedTax } from "../lib/sales";
 import { download, fail, notify, usePOS, yen } from "../lib/store";
 import { SalesExport } from "./sales-export";
 import { Button } from "./button";
@@ -52,7 +52,7 @@ export function Reports() {
           value={mode}
           onChange={(e) => set(e.target.value)}
         >
-          {["日別", "月別", "商品別", "支払い別"].map((x) => (
+          {["日別", "月別", "商品別", "支払い別", "税率別"].map((x) => (
             <option key={x}>{x}</option>
           ))}
         </select>
@@ -63,6 +63,22 @@ export function Reports() {
             <b>{yen(r.value)}</b>
           </div>
         ))}
+      </section>
+      <section>
+        <h2>税率別売上（取消を除く全期間）</h2>
+        {[0, 8, 10].map((rate) => {
+          const active = new Set(sales.filter((s) => !s.void).map((s) => s.id));
+          const total = items
+            .filter((i) => active.has(i.saleId) && (i.taxRate ?? 0) === rate)
+            .reduce((sum, i) => sum + i.net, 0);
+          return (
+            <div className="line" key={rate}>
+              <span>{rate ? rate + "％" : "税設定なし"}</span>
+              <b>{yen(total)}</b>
+              <small>内税 {yen(includedTax(total, rate))}</small>
+            </div>
+          );
+        })}
       </section>
       <section>
         <h2>売上履歴</h2>

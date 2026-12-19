@@ -25,13 +25,13 @@ export async function pages(products: Product[], o: Options) {
     tag = o.kind === "タグ",
     q = o.qr;
   const cols = Math.floor(
-      (w - m * 2) / (menu ? Math.min(80, w - m * 2) : tag ? 52 : q + 10),
+      (w - m * 2) / (menu ? Math.min(80, w - m * 2) : tag ? 52 : q + 42),
     ),
     width = (w - m * 2) / cols;
   const height = menu
     ? Math.max(34, q + 6)
     : q +
-      4 +
+      10 +
       (o.name ? 6 : 0) +
       (o.price ? 6 : 0) +
       (tag ? 8 : 0) +
@@ -73,10 +73,11 @@ export async function pages(products: Product[], o: Options) {
       scale: 12,
       errorCorrectionLevel: "M",
     });
+    const horizontal = !menu && !tag;
     const top = menu ? (height - q) / 2 : tag ? 8 : 2;
-    ctx.drawImage(qr, menu ? 1 : (width - q) / 2, top, q, q);
-    let x = menu ? q + 2 : width / 2,
-      y = menu ? height / 2 - 5 : top + q + 3;
+    ctx.drawImage(qr, menu || horizontal ? 1 : (width - q) / 2, top, q, q);
+    let x = menu || horizontal ? q + 2 : width / 2,
+      y = menu || horizontal ? height / 2 - 5 : top + q + 3;
     if ((tag || menu) && o.photo) {
       const img = await db.productImages.get(p.id);
       if (img) {
@@ -103,12 +104,12 @@ export async function pages(products: Product[], o: Options) {
         }
       }
     }
-    ctx.textAlign = menu ? "left" : "center";
+    ctx.textAlign = menu || horizontal ? "left" : "center";
     ctx.textBaseline = "middle";
-    function text(value: string, size: number, color = "#132323") {
+    function text(value: string, size: number, color = "#000") {
       ctx.fillStyle = color;
       ctx.font = "bold " + size + "px sans-serif";
-      const available = width - (menu ? x : 0) - 2;
+      const available = width - (menu || horizontal ? x : 0) - 2;
       if (ctx.measureText(value).width > available) {
         const characters = Array.from(
           new Intl.Segmenter("ja").segment(value),
@@ -126,7 +127,8 @@ export async function pages(products: Product[], o: Options) {
     }
     if (menu) text(p.category || "未分類", 3, "#007665");
     if (o.name) text(p.name, 3.6);
-    if (o.price) text(yen(p.price), 4.5);
+    if (o.price) text(yen(p.price) + (p.taxRate ? " 税込" : ""), 4.5);
+    if (!menu) text(p.id, 2.1, "#000");
     ctx.restore();
     if (n === cols * rows - 1 || i === products.length - 1)
       result.push(c.toDataURL("image/jpeg", 0.98));

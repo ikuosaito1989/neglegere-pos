@@ -16,6 +16,7 @@ export const productRows = (products: Product[]) =>
     在庫: p.stock ?? "",
     カテゴリー: p.category,
     ID: p.id,
+    税率: p.taxRate ?? 0,
   }));
 export async function importRows(data: string) {
   const {
@@ -45,6 +46,7 @@ export async function importRows(data: string) {
             deleted: false,
             name: r.商品名,
             price: Number(r.価格),
+            taxRate: (r.税率 === undefined ? old?.taxRate ?? 0 : Number(r.税率)) as 0 | 8 | 10,
             stock: r.在庫 === "" ? null : Number(r.在庫 ?? 1),
             category: r.カテゴリー ?? "",
           },

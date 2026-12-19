@@ -239,3 +239,14 @@ it("round trips payment QR settings and accepts old backups", async () => {
   expect(await db.products.get(p.id)).not.toHaveProperty("jan");
   expect(await lookup("4901234567894")).toBeUndefined();
 });
+
+it("税率を販売時点で保存しバックアップで維持する", async () => {
+  const taxed = {...p, taxRate: 10 as const, price:110};
+  await save(taxed);
+  await checkout("tax",[{p:taxed,q:1}],0,110,"現金");
+  await save({...taxed,taxRate:8}, true);
+  expect((await db.saleItems.toArray())[0].taxRate).toBe(10);
+  const data=await backup();
+  await restore(data,()=>true);
+  expect((await db.saleItems.toArray())[0].taxRate).toBe(10);
+});
