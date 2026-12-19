@@ -1,13 +1,38 @@
 import { useState } from "react";
 import { Button } from "./button";
 import { defaults, pages, pdf, sizes, type Options } from "../lib/print";
-import { download, fail, yen } from "../lib/store";
+import { download, fail, notify, yen } from "../lib/store";
 import type { Product } from "../lib/db";
 export function Print({ products }: { products: Product[] }) {
   const [o, set] = useState(defaults),
     [counts, count] = useState<Record<string, number>>({}),
     [images, show] = useState<string[]>([]),
     [busy, wait] = useState(false);
+  const [printFile, setPrintFile] = useState<File>();
+  const appleStandalone =
+    typeof navigator !== "undefined" &&
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+
+  async function print() {
+    if (!appleStandalone) {
+      window.print();
+      return;
+    }
+    if (!printFile) return;
+    const data = { files: [printFile] };
+    if (!navigator.canShare?.(data)) {
+      download(printFile, printFile.name);
+      notify("保存したPDFを開き、共有メニューからプリントしてください");
+      return;
+    }
+    try {
+      await navigator.share(data);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      download(printFile, printFile.name);
+      notify("保存したPDFを開き、共有メニューからプリントしてください");
+    }
+  }
   const allSelected = products.every((product) => counts[product.id] > 0);
   const selected = products.flatMap((p) =>
     Array(Math.min(500, Math.max(0, Math.floor(counts[p.id] || 0)))).fill(p),
@@ -151,7 +176,15 @@ export function Print({ products }: { products: Product[] }) {
           onClick={async () => {
             wait(true);
             try {
-              show(await pages(selected, o));
+              const preview = await pages(selected, o);
+              setPrintFile(
+                appleStandalone
+                  ? new File([await pdf(preview, o.paper)], "印刷.pdf", {
+                      type: "application/pdf",
+                    })
+                  : undefined,
+              );
+              show(preview);
               setTimeout(
                 () => document.querySelector("#preview")?.scrollIntoView(),
                 80,
@@ -185,10 +218,13 @@ export function Print({ products }: { products: Product[] }) {
                   PDFを保存
                 </Button>
               )}
-              <Button variant="outline" onClick={() => window.print()}>
-                直接印刷
+              <Button variant="outline" onClick={print}>
+                {appleStandalone ? "共有から印刷" : "直接印刷"}
               </Button>
             </div>
+            {appleStandalone && (
+              <p>共有メニューで「プリント」を選んでください。</p>
+            )}
             <style>
               {"@media print{@page{size:" +
                 w +
@@ -198,7 +234,7 @@ export function Print({ products }: { products: Product[] }) {
                 w +
                 "mm}#sheets img{break-after:page;width:100%;height:" +
                 h +
-                "mm}#sheets a{display:none}nav,header,main h1,.split>section:first-child{display:none}}"}
+                "mm}#sheets a{display:none}nav,header,.split>section:first-child{display:none}}"}
             </style>
             <div id="sheets">
               {images.map((src, i) => (
