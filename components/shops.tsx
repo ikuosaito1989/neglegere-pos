@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Store, ChevronDown, Plus } from "lucide-react";
 import {
   shops,
@@ -13,6 +13,7 @@ import { Button } from "./button";
 export function ShopSwitcher() {
   const [items, setItems] = useState<Shop[]>([]);
   const [mode, setMode] = useState<"add" | "rename">();
+  const menu = useRef<HTMLDetailsElement>(null);
   const cart = usePOS((s) => s.cart);
   useEffect(() => {
     function refresh() {
@@ -36,33 +37,46 @@ export function ShopSwitcher() {
     }
   }
   return (
-    <div className="stack">
-      <div className="between">
-        <label className="shop-select">
-          <Store size={18} />
+    <div className="shop-bar stack">
+      <details
+        ref={menu}
+        className="shop-menu"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !menu.current?.open) return;
+          menu.current.open = false;
+          menu.current.querySelector("summary")?.focus();
+        }}
+      >
+        <summary className="shop-select">
+          <Store size={18} aria-hidden="true" />
           <span className="truncate">{active.name}</span>
-          <ChevronDown size={16} />
-          <select
-            aria-label="店舗を切り替える"
-            value={active.id}
-            onChange={(event) => select(event.target.value)}
+          <ChevronDown size={16} aria-hidden="true" />
+        </summary>
+        <section className="shop-menu-panel" aria-label="店舗一覧">
+          {items.map((item) => (
+            <Button
+              key={item.id}
+              variant="ghost"
+              aria-current={item.id === active.id ? "true" : undefined}
+              onClick={() => {
+                if (menu.current) menu.current.open = false;
+                select(item.id);
+              }}
+            >
+              {item.name}
+            </Button>
+          ))}
+          <Button
+            variant="outline"
+            onClick={() => {
+              if (menu.current) menu.current.open = false;
+              setMode(mode ? undefined : "rename");
+            }}
           >
-            {items.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-            <option value="add">＋ 店舗を追加</option>
-          </select>
-        </label>
-        <Button
-          variant="outline"
-          className="shrink-0"
-          onClick={() => setMode(mode ? undefined : "rename")}
-        >
-          店舗管理
-        </Button>
-      </div>
+            店舗管理
+          </Button>
+        </section>
+      </details>
       {mode && (
         <section>
           <h2>{mode === "add" ? "店舗を追加" : "店舗名を変更"}</h2>

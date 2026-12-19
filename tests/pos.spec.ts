@@ -128,7 +128,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
     expect(shortSide).toBeCloseTo(595.28);
     expect(longSide).toBeCloseTo(841.89);
   }
-  await page.locator("summary").click();
+  await page.locator("summary").filter({ hasText: "¥300" }).click();
   page.on("dialog", (d) => d.accept());
   await button("会計取消").click();
   await button("商品").click();
@@ -491,6 +491,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   });
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
+  await page.locator(".shop-select").click();
   await button("店舗管理").click();
   await page.getByLabel("店舗名", { exact: true }).fill("本店");
   await button("店舗名を保存").click();
@@ -500,10 +501,14 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   await page.getByLabel("価格（円）").fill("300");
   await button("保存する").click();
   await expect(page.getByText("本店限定", { exact: true })).toBeVisible();
-  await button("レジ").click();
+  for (const tab of ["印刷", "レジ", "売上", "設定"]) {
+    await button(tab).click();
+    await expect(page.locator(".shop-select")).toHaveText("本店");
+  }
   await context.setOffline(true);
-  const selector = page.getByLabel("店舗を切り替える");
-  await selector.selectOption("add");
+  await page.locator(".shop-select").click();
+  await button("店舗管理").click();
+  await button("店舗を追加").click();
   await page.getByLabel("店舗名", { exact: true }).fill("支店");
   await Promise.all([
     page.waitForNavigation(),
@@ -512,11 +517,8 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   await expect(page.locator(".shop-select span")).toHaveText("支店");
   await button("商品").click();
   await expect(page.getByText("本店限定", { exact: true })).toHaveCount(0);
-  await button("レジ").click();
-  await Promise.all([
-    page.waitForNavigation(),
-    selector.selectOption({ label: "本店" }),
-  ]);
+  await page.locator(".shop-select").click();
+  await Promise.all([page.waitForNavigation(), button("本店").click()]);
   await expect(page.locator(".shop-select span")).toHaveText("本店");
   await button("商品").click();
   await expect(page.getByText("本店限定", { exact: true })).toBeVisible();

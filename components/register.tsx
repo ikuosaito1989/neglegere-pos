@@ -1,5 +1,4 @@
 import { useRegisterWakeLock } from "./use-register-wake-lock";
-import { ShopSwitcher } from "./shops";
 import { playSound, prepareAudio, readSound } from "../lib/scan-sound";
 import { scrollToPageTop } from "../lib/scroll";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -211,7 +210,6 @@ export function Register({ products }: { products: Product[] }) {
       )}
       <div className="split" style={pay ? { display: "none" } : undefined}>
         <div className="stack">
-          <ShopSwitcher />
           <Scanner
             total={valid ? yen(total) : "値引き超過"}
             add={add}
