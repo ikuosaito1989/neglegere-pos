@@ -57,10 +57,12 @@ export async function pages(products: Product[], o: Options) {
     }
     ctx.save();
     ctx.translate(m + (n % cols) * width, m + Math.floor(n / cols) * height);
-    ctx.strokeStyle = "#949494";
-    ctx.lineWidth = 0.15;
-    ctx.setLineDash([1, 1]);
-    ctx.strokeRect(0, 0, width, height);
+    if (menu) {
+      ctx.strokeStyle = "#949494";
+      ctx.lineWidth = 0.15;
+      ctx.setLineDash([1, 1]);
+      ctx.strokeRect(0, 0, width, height);
+    }
     const qr = document.createElement("canvas");
     await QR.toCanvas(qr, p.id, {
       margin: 4,
