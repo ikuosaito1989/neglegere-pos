@@ -437,12 +437,6 @@ summary {
   }
 }
 @media (max-width: 740px) {
-  main:has(.cart .line) .scanner:not(.active) {
-    gap: 8px;
-  }
-  main:has(.cart .line) .scanIllustration {
-    display: none;
-  }
   main:has(.cart) .split {
     gap: 9px;
   }
