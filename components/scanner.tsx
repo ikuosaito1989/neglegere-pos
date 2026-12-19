@@ -1,6 +1,7 @@
+import { BackHeading } from "./back-heading";
 import { ScanGate, scanArea } from "../lib/scan";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { X, QrCode, ShoppingCart } from "lucide-react";
+import { QrCode, ShoppingCart } from "lucide-react";
 import { lookup, type Product } from "../lib/db";
 import { notify, fail, usePOS } from "../lib/store";
 import { Button } from "./button";
@@ -290,10 +291,7 @@ export function Scanner({
             <span className={box ? "aim found" : "aim"} style={box} />
           </div>
           <div className="scanTop">
-            <button data-back aria-label="停止" onClick={stopCamera}>
-              <X size={28} strokeWidth={1.6} />
-            </button>
-            スキャン
+            <BackHeading title="スキャン" onBack={stopCamera} />
           </div>
           <ScanTools
             lit={lit}

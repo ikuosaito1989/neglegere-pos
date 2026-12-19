@@ -564,18 +564,12 @@ main:has(.cart) .scanner.active[data-full="true"],
 .scanTop {
   position: absolute;
   inset: 0 0 auto;
-  padding: calc(env(safe-area-inset-top) + 13px) 0 64px;
-  font-weight: bold;
-  letter-spacing: 0.04em;
+  padding: calc(env(safe-area-inset-top) + 2px)
+    calc(env(safe-area-inset-right) + 16px) 54px
+    calc(env(safe-area-inset-left) + 16px);
+  color: white;
   background: linear-gradient(#0009, transparent);
   width: 100%;
-  text-align: center;
-}
-.scanTop button {
-  position: absolute;
-  left: calc(env(safe-area-inset-left) + 16px);
-  top: calc(env(safe-area-inset-top) + 2px);
-  width: 44px;
 }
 .scanTools {
   position: absolute;
@@ -758,9 +752,6 @@ main:has(.cart) .scanner.active[data-full="true"],
 }
 .customer-view::backdrop {
   background: #020617b3;
-}
-.customer-view > button {
-  justify-self: start;
 }
 .customer-view-content {
   display: grid;

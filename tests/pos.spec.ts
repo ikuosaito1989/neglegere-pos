@@ -57,6 +57,8 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   });
   const sizeBefore = await scanCard.boundingBox();
   await button("商品一覧から追加").click();
+  await button("戻る").click();
+  await button("商品一覧から追加").click();
   await page.getByText("いちご", { exact: true }).click();
   await expect(scanIllustration).toBeVisible();
   const sizeAfter = await scanCard.boundingBox();
@@ -66,6 +68,9 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await discount.fill("50");
   await expect(page.getByText("¥300", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
+  await button("会計へ進む").click();
+  await button("戻る").click();
+  await expect(discount).toHaveValue("50");
   await button("会計へ進む").click();
   await expect(page.getByLabel("お預かり")).not.toBeFocused();
   await page.getByLabel("お預かり").fill("500");
@@ -98,7 +103,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
     "rotate",
     "180deg",
   );
-  await button("通常表示に戻す").click();
+  await page.getByRole("dialog").getByRole("button", { name: "戻る" }).click();
   await expect(customerView).toBeHidden();
 
   await button("会計を完了").click();
@@ -293,7 +298,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await expectCameraCover();
   await page.setViewportSize({ width: 360, height: 475 });
   await expectCameraCover();
-  await button("停止").click();
+  await button("戻る").click();
   await button("QRコードをスキャン").click();
   await expectCameraCover();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -310,7 +315,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await button("QRコードをスキャン").click();
   await button("キャンセル").click();
   await expect(button("カートを見る")).toHaveCount(0);
-  await button("停止").click();
+  await button("戻る").click();
   await expect(button("QRコードをスキャン")).toBeVisible();
 });
 
@@ -672,6 +677,6 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
   await expect(rows).toHaveCount(6);
   await rows.last().click();
   await expect(page.getByRole("button", { name: "会計取消" })).toBeVisible();
-  await page.getByText("売上に戻る", { exact: false }).click();
+  await page.getByRole("button", { name: "戻る" }).click();
   await expect(rows).toHaveCount(5);
 });
