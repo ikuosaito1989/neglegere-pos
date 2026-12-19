@@ -323,3 +323,39 @@ test("Apple standalone layout keeps all tabs below the status area", async ({
   }
   await expect(page.locator("html")).toHaveCSS("overflow", "hidden");
 });
+
+test("Apple Home Screen printing shares a PDF without an HTML splash", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "standalone", { value: true });
+    Object.defineProperty(navigator, "canShare", { value: () => true });
+    Object.defineProperty(navigator, "share", {
+      value: async ({ files }: ShareData) => {
+        const file = files?.[0];
+        if (!file || !(await file.text()).startsWith("%PDF-"))
+          throw Error("PDF missing");
+        document.documentElement.dataset.sharedPrint = file.name;
+      },
+    });
+  });
+  await page.goto("/");
+  await expect(
+    page.locator('link[rel="apple-touch-startup-image"]').first(),
+  ).toBeAttached();
+  await expect(page.locator(".launch")).toHaveCount(0);
+  await page.getByRole("button", { name: "商品", exact: true }).click();
+  await expect(page.locator("main h1")).toHaveCount(0);
+  await page.getByRole("button", { name: "商品を登録", exact: true }).click();
+  await page.getByLabel("商品名").fill("印刷テスト");
+  await page.getByLabel("価格（円）").fill("100");
+  await page.getByRole("button", { name: "保存する" }).click();
+  await page.getByRole("button", { name: "印刷", exact: true }).click();
+  await page.getByRole("button", { name: "全選択", exact: true }).click();
+  await page.getByRole("button", { name: /プレビューを作成/ }).click();
+  await page.getByRole("button", { name: "共有から印刷" }).click();
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-shared-print",
+    "印刷.pdf",
+  );
+});
