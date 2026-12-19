@@ -1,7 +1,8 @@
+import { playSound, prepareAudio, readSound } from "../lib/scan-sound";
 import { scrollToPageTop } from "../lib/scroll";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PaymentQrCard } from "./payment-qr";
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import {
   ShoppingBasket,
   Plus,
@@ -27,6 +28,14 @@ export function Register({ products }: { products: Product[] }) {
     [manual, toggle] = useState(false);
   const customerView = useRef<HTMLDialogElement>(null);
   const paymentQrs = useLiveQuery(() => db.paymentQrs.toArray()) ?? [];
+  const sound = useLiveQuery(readSound);
+  const audio = useRef<AudioContext | null>(null);
+  useEffect(
+    () => () => {
+      void audio.current?.close().catch(console.warn);
+    },
+    [],
+  );
   const qrPayment = paymentQrs.find((payment) => payment.id === method);
   const methodIds = [
     ...new Set([
@@ -47,10 +56,9 @@ export function Register({ products }: { products: Product[] }) {
     usePOS.setState({
       id: id || crypto.randomUUID(),
       ...(!cart.length ? { discount: "" } : {}),
-      cart: [
-        { p: old?.p ?? p, q: (old?.q ?? 0) + 1 },
-        ...cart.filter((x) => x !== old),
-      ],
+      cart: old
+        ? cart.map((line) => (line === old ? { ...line, q: line.q + 1 } : line))
+        : [{ p, q: 1 }, ...cart],
     });
     notify(p.name + " を追加しました");
     return true;
@@ -67,6 +75,8 @@ export function Register({ products }: { products: Product[] }) {
   async function finish() {
     if (busy) return;
     lock(true);
+    if (sound?.enabled && sound.volume)
+      audio.current = prepareAudio(audio.current);
     try {
       const state = usePOS.getState();
       await checkout(
@@ -76,6 +86,13 @@ export function Register({ products }: { products: Product[] }) {
         received,
         qrPayment?.name ?? method,
       );
+      if (sound) {
+        try {
+          playSound(audio.current, { ...sound, tone: "チャリン" });
+        } catch (error) {
+          console.warn(error);
+        }
+      }
       usePOS.setState(reset);
       cash("");
       choose("現金");

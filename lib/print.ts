@@ -108,7 +108,20 @@ export async function pages(products: Product[], o: Options) {
     function text(value: string, size: number, color = "#132323") {
       ctx.fillStyle = color;
       ctx.font = "bold " + size + "px sans-serif";
-      ctx.fillText(value, x, y, width - (menu ? x : 0) - 2);
+      const available = width - (menu ? x : 0) - 2;
+      if (ctx.measureText(value).width > available) {
+        const characters = Array.from(
+          new Intl.Segmenter("ja").segment(value),
+          (part) => part.segment,
+        );
+        while (
+          characters.length &&
+          ctx.measureText(characters.join("") + "…").width > available
+        )
+          characters.pop();
+        value = characters.join("") + "…";
+      }
+      ctx.fillText(value, x, y);
       y += 6;
     }
     if (menu) text(p.category || "未分類", 3, "#007665");
