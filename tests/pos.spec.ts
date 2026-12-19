@@ -50,6 +50,11 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   const scanCard = button("QRコードをスキャン");
   const scanIllustration = scanCard.locator(".scanIllustration");
   await expect(scanIllustration).toBeVisible();
+  await page.locator("main").evaluate(async (main) => {
+    await Promise.all(
+      main.getAnimations().map((animation) => animation.finished),
+    );
+  });
   const sizeBefore = await scanCard.boundingBox();
   await button("商品一覧から追加").click();
   await page.getByText("いちご", { exact: true }).click();
