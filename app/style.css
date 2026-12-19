@@ -674,8 +674,11 @@ main:has(.cart) .scanner.active[data-full="true"],
   color: #666;
   font-size: 15px;
 }
-.scanSheet img {
-  max-height: 32dvh;
+.scanSheet .scanProductImage {
+  width: 80px;
+  height: min(80px, 18dvh);
+  flex-shrink: 0;
+  border-radius: 12px;
   object-fit: contain;
 }
 .scanSheet button {

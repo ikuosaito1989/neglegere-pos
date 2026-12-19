@@ -1,5 +1,6 @@
+import { useLiveQuery } from "dexie-react-hooks";
 import { Image as Photo, Zap, ZapOff, TriangleAlert } from "lucide-react";
-import type { Product } from "../lib/db";
+import { db, type Product } from "../lib/db";
 import { yen } from "../lib/store";
 
 export async function toggleLight(video: HTMLVideoElement, on: boolean) {
@@ -76,6 +77,11 @@ export function ScanSheet({
   confirm: (product: Product) => void;
   close: () => void;
 }) {
+  const productId = typeof detail === "string" ? undefined : detail.id;
+  const image = useLiveQuery(
+    () => (productId ? db.productImages.get(productId) : undefined),
+    [productId],
+  );
   return (
     <div className="scanBackdrop">
       <div
@@ -86,6 +92,13 @@ export function ScanSheet({
       >
         {typeof detail !== "string" ? (
           <>
+            {image && image.id === productId && (
+              <img
+                className="scanProductImage"
+                src={image.src}
+                alt={detail.name + "の商品画像"}
+              />
+            )}
             <h2>{detail.name}</h2>
             <strong className="text-3xl">{yen(detail.price)}</strong>
             {detail.stock !== null && <p>在庫 {detail.stock} 点</p>}
