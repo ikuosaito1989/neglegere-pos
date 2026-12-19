@@ -32,7 +32,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await page.getByRole("button", { name: /いちご/ }).click();
   await expect(page.getByAltText("商品画像プレビュー")).toBeVisible();
   await button("戻る").click();
-  await button("印刷").click();
+  await button("バーコード").click();
   await expect(page.getByLabel("QR（mm）")).toHaveValue("25");
   await expect(page.getByLabel("余白（mm）").locator("option")).toHaveCount(3);
   await button("全選択").click();
@@ -323,7 +323,7 @@ test("Apple standalone layout keeps all tabs below the status area", async ({
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("data-ios-standalone", "");
   const pane = page.locator("main");
-  for (const tab of ["商品", "印刷", "レジ", "売上", "設定"]) {
+  for (const tab of ["商品", "バーコード", "レジ", "売上", "設定"]) {
     await page.getByRole("button", { name: tab, exact: true }).click();
     await expect(pane).toHaveCSS("overflow-y", "auto");
     const bounds = await pane.boundingBox();
@@ -358,7 +358,7 @@ test("Apple Home Screen printing shares a PDF", async ({ page }) => {
   await page.getByLabel("商品名").fill("印刷テスト");
   await page.getByLabel("価格（円）").fill("100");
   await page.getByRole("button", { name: "保存する" }).click();
-  await page.getByRole("button", { name: "印刷", exact: true }).click();
+  await page.getByRole("button", { name: "バーコード", exact: true }).click();
   await page.getByRole("button", { name: "全選択", exact: true }).click();
   await page.getByRole("button", { name: /プレビューを作成/ }).click();
   await page.getByRole("button", { name: "共有から印刷" }).click();
@@ -501,7 +501,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   await page.getByLabel("価格（円）").fill("300");
   await button("保存する").click();
   await expect(page.getByText("本店限定", { exact: true })).toBeVisible();
-  for (const tab of ["印刷", "レジ", "売上", "設定"]) {
+  for (const tab of ["バーコード", "レジ", "売上", "設定"]) {
     await button(tab).click();
     await expect(page.locator(".shop-select")).toHaveText("本店");
   }
