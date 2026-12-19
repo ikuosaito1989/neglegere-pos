@@ -1,8 +1,15 @@
 import { scrollToPageTop } from "../lib/scroll";
-import { resizePhoto } from "../lib/photo";
+import { emojiPhoto, resizePhoto } from "../lib/photo";
 import { useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Package, Plus, Copy, Trash2, ChevronRight } from "lucide-react";
+import {
+  Package,
+  Plus,
+  Copy,
+  Trash2,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import QR from "qrcode";
 import {
   blank,
@@ -90,6 +97,17 @@ export function Products({ products }: { products: Product[] }) {
       ].filter(Boolean),
     ),
   ).sort((a, b) => a.localeCompare(b, "ja"));
+  const [emoji, setEmoji] = useState("");
+  const picker = useRef<HTMLDetailsElement>(null);
+  function chooseEmoji(value: string) {
+    try {
+      image(emojiPhoto(value));
+      setEmoji("");
+      if (picker.current) picker.current.open = false;
+    } catch (error) {
+      fail(error);
+    }
+  }
   const photoInput = useRef<HTMLInputElement>(null);
   const photoRequest = useRef(0);
 
@@ -99,6 +117,7 @@ export function Products({ products }: { products: Product[] }) {
     code(await QR.toDataURL(p.id, { margin: 4, scale: 6 }));
     set(p);
     editing(existing);
+    setEmoji("");
     setAddingCategory(false);
     scrollToPageTop();
   }
@@ -208,19 +227,21 @@ export function Products({ products }: { products: Product[] }) {
       key={p.id}
     >
       <section>
-        <div className="between">
-          <h2>{edit ? "商品を編集" : "新規商品"}</h2>
+        <div className="flex items-center gap-1">
           <Button
             type="button"
+            size="icon"
             variant="ghost"
+            aria-label="戻る"
             onClick={() => {
               photoRequest.current++;
               wait(false);
               set(undefined);
             }}
           >
-            閉じる
+            <ChevronLeft />
           </Button>
+          <h2>{edit ? "商品を編集" : "新規商品"}</h2>
         </div>
         <label>
           商品名
@@ -266,7 +287,7 @@ export function Products({ products }: { products: Product[] }) {
         </label>
         <div className="stack">
           <p>
-            <b>商品写真</b>（任意）
+            <b>商品画像</b>（任意）
           </p>
           <input
             ref={photoInput}
@@ -308,10 +329,48 @@ export function Products({ products }: { products: Product[] }) {
                 disabled={busy}
                 onClick={() => image("")}
               >
-                写真を外す
+                画像を外す
               </Button>
             )}
           </div>
+          <details ref={picker}>
+            <summary>絵文字を選ぶ</summary>
+            <div className="grid grid-cols-5 gap-1">
+              {Array.from("🍪🍰🍞🍙🍎☕🥤🧸👕🎁🌷📚🎨💍👜").map((symbol) => (
+                <button
+                  key={symbol}
+                  className="min-h-11 text-2xl"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => chooseEmoji(symbol)}
+                >
+                  {symbol}
+                </button>
+              ))}
+            </div>
+            <div className="row">
+              <input
+                aria-label="好きな絵文字"
+                placeholder="好きな絵文字を入力"
+                value={emoji}
+                onChange={(e) => setEmoji(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    if (!busy) chooseEmoji(emoji);
+                  }
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy || !emoji.trim()}
+                onClick={() => chooseEmoji(emoji)}
+              >
+                適用
+              </Button>
+            </div>
+          </details>
         </div>
         <label>
           カテゴリー

@@ -31,7 +31,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await expect(page.getByText("在庫 1")).toBeVisible();
   await page.getByRole("button", { name: /いちご/ }).click();
   await expect(page.getByAltText("商品写真プレビュー")).toBeVisible();
-  await button("閉じる").click();
+  await button("戻る").click();
   await button("印刷").click();
   await expect(page.getByLabel("QR（mm）")).toHaveValue("25");
   await expect(page.getByLabel("余白（mm）").locator("option")).toHaveCount(3);
@@ -397,9 +397,17 @@ test("商品カテゴリーの追加、再利用、絞り込み", async ({ page 
   const category = page.getByLabel("カテゴリー", { exact: true });
   const save = page.getByRole("button", { name: "保存する" });
   await register("クッキー");
+  await page.getByText("絵文字を選ぶ").click();
+  await page.getByRole("button", { name: "🍪" }).click();
+  const preview = page.getByAltText("商品写真プレビュー");
+  await expect(preview).toHaveAttribute("src", /^data:image\/jpeg/);
+  const cookie = await preview.getAttribute("src");
   await category.selectOption({ label: "新しいカテゴリーを追加" });
   await page.getByLabel("新しいカテゴリー名").fill("焼き菓子");
   await save.click();
+  await page.getByRole("button", { name: /クッキー/ }).click();
+  await expect(preview).toHaveAttribute("src", cookie!);
+  await page.getByRole("button", { name: "戻る" }).click();
   await register("マフィン");
   await category.selectOption({ label: "焼き菓子" });
   await save.click();
