@@ -1,9 +1,8 @@
-import { shops, currentShopId } from "../lib/shops";
 import { PaymentQrSettings } from "./payment-qr";
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../lib/db";
-import { backup, restore } from "../lib/backup";
+import { backupDevice, restoreDevice } from "../lib/backup";
 import { cancel, day, summarize } from "../lib/sales";
 import { download, fail, notify, usePOS, yen } from "../lib/store";
 import { SalesExport } from "./sales-export";
@@ -96,26 +95,27 @@ export function Reports() {
 }
 import { SoundSettings } from "./sound-settings";
 export function Preferences() {
-  const shopName = useLiveQuery(
-    () => shops().find((item) => item.id === currentShopId)?.name,
-  );
+  const [backupBusy, setBackupBusy] = useState(false);
   return (
     <div className="split">
       <SoundSettings />
       <section>
         <h2>バックアップ</h2>
-        <p>「{shopName}」のデータが対象です。</p>
+        <p>この端末のこのPOSに保存した全店舗の名前とデータが対象です。</p>
         <Button
-          onClick={() =>
-            backup()
+          disabled={backupBusy}
+          onClick={() => {
+            setBackupBusy(true);
+            void backupDevice()
               .then((data) =>
                 download(
                   new Blob([data], { type: "application/json" }),
-                  "POS-" + shopName + "-" + day(Date.now()) + ".json",
+                  "POS-全店舗-" + day(Date.now()) + ".json",
                 ),
               )
               .catch(fail)
-          }
+              .finally(() => setBackupBusy(false));
+          }}
         >
           全データを保存
         </Button>
@@ -124,18 +124,22 @@ export function Preferences() {
           <input
             type="file"
             accept=".json"
+            disabled={backupBusy}
             onChange={async (e) => {
               const file = e.target.files?.[0];
               e.target.value = "";
               if (!file) return;
+              setBackupBusy(true);
               try {
-                if (
-                  await restore(await file.text(), () =>
-                    confirm(
-                      `「${shopName}」の全データとカートを置き換えます。復元しますか？`,
-                    ),
-                  )
-                ) {
+                const result = await restoreDevice(await file.text(), (all) =>
+                  confirm(
+                    all
+                      ? "このPOSの全店舗とカートを置き換えます。他のタブを閉じてから復元してください。"
+                      : "旧形式のバックアップです。選択中の店舗のデータとカートを置き換えますか？",
+                  ),
+                );
+                if (result === "device") window.location.reload();
+                else if (result) {
                   usePOS.setState({ cart: [], id: "", discount: "" });
                   notify("復元しました");
                 }
@@ -143,6 +147,8 @@ export function Preferences() {
                 notify(
                   "復元できません。形式・バージョン・空き容量を確認してください",
                 );
+              } finally {
+                setBackupBusy(false);
               }
             }}
           />

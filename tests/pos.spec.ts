@@ -522,6 +522,42 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   await expect(page.locator(".shop-select span")).toHaveText("本店");
   await button("商品").click();
   await expect(page.getByText("本店限定", { exact: true })).toBeVisible();
+  await button("設定").click();
+  const download = page.waitForEvent("download");
+  await button("全データを保存").click();
+  const buffer = await readFile(await (await download).path());
+  const data = JSON.parse(buffer.toString());
+  expect(data.version).toBe(2);
+  expect(data.stores.map((store: { name: string }) => store.name)).toEqual([
+    "本店",
+    "支店",
+  ]);
+  const cleanContext = await context.browser()!.newContext();
+  try {
+    const clean = await cleanContext.newPage();
+    await clean.goto(page.url());
+    await clean.getByRole("button", { name: "設定", exact: true }).click();
+    clean.once("dialog", (dialog) => dialog.accept());
+    await Promise.all([
+      clean.waitForNavigation(),
+      clean
+        .getByLabel("ファイルから復元")
+        .setInputFiles({
+          name: "all.json",
+          mimeType: "application/json",
+          buffer,
+        }),
+    ]);
+    await expect(clean.locator(".shop-select span")).toHaveText("本店");
+    await clean.locator(".shop-select").click();
+    await expect(
+      clean.getByRole("button", { name: "支店", exact: true }),
+    ).toBeVisible();
+    await clean.getByRole("button", { name: "商品", exact: true }).click();
+    await expect(clean.getByText("本店限定", { exact: true })).toBeVisible();
+  } finally {
+    await cleanContext.close();
+  }
 });
 
 test("右スワイプで商品編集とタブを戻り、レジだけ画面を維持", async ({
