@@ -1,3 +1,4 @@
+import { scrollToPageTop } from "../lib/scroll";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PaymentQrCard } from "./payment-qr";
 import { useState, useCallback, useRef } from "react";
@@ -61,7 +62,7 @@ export function Register({ products }: { products: Product[] }) {
   const valid = Number.isSafeInteger(total) && total >= 0;
   function beginPayment() {
     set(true);
-    window.scrollTo(0, 0);
+    scrollToPageTop();
   }
   async function finish() {
     if (busy) return;
@@ -81,7 +82,7 @@ export function Register({ products }: { products: Product[] }) {
       set(false);
       toggle(false);
       notify("会計完了 ・ お釣り " + yen(received - total));
-      window.scrollTo(0, 0);
+      scrollToPageTop();
     } catch (e) {
       fail(e);
     } finally {
@@ -202,7 +203,7 @@ export function Register({ products }: { products: Product[] }) {
                   select={(p) => {
                     if (add(p)) {
                       toggle(false);
-                      window.scrollTo(0, 0);
+                      scrollToPageTop();
                     }
                   }}
                 />

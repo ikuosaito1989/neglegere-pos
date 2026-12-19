@@ -1,4 +1,5 @@
 "use client";
+import { scrollToPageTop } from "../lib/scroll";
 import Image from "next/image";
 import { useState, useEffect } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -36,6 +37,14 @@ export default function App() {
         .toArray(),
     ) ?? [];
   const message = usePOS((s) => s.message);
+  useEffect(() => {
+    // WebKit exposes this flag when an Apple device launches from its Home Screen.
+    if ((navigator as Navigator & { standalone?: boolean }).standalone !== true)
+      return;
+    const root = document.documentElement;
+    root.setAttribute("data-ios-standalone", "");
+    return () => root.removeAttribute("data-ios-standalone");
+  }, []);
   useEffect(() => {
     if (process.env.NODE_ENV === "production" && navigator.serviceWorker) {
       void navigator.serviceWorker.register("/sw.js").catch(console.warn);
@@ -112,7 +121,7 @@ export default function App() {
                 aria-current={i === tab}
                 onClick={() => {
                   set(i);
-                  window.scrollTo(0, 0);
+                  scrollToPageTop();
                 }}
               >
                 <I />

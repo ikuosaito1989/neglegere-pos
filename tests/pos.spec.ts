@@ -303,3 +303,23 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await button("停止").click();
   await expect(button("QRコードをスキャン")).toBeVisible();
 });
+
+test("Apple standalone layout keeps all tabs below the status area", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "standalone", { value: true });
+  });
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-ios-standalone", "");
+  const pane = page.locator("main");
+  for (const tab of ["商品", "印刷", "レジ", "売上", "設定"]) {
+    await page.getByRole("button", { name: tab, exact: true }).click();
+    await expect(pane).toHaveCSS("overflow-y", "auto");
+    const bounds = await pane.boundingBox();
+    const nav = await page.locator("nav").boundingBox();
+    expect(bounds!.y).toBeGreaterThanOrEqual(16);
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(nav!.y + 1);
+  }
+  await expect(page.locator("html")).toHaveCSS("overflow", "hidden");
+});

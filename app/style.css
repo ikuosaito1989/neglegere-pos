@@ -913,3 +913,39 @@ dialog[open]::backdrop,
     scale: 1;
   }
 }
+
+@media screen {
+  html[data-ios-standalone],
+  html[data-ios-standalone] body {
+    overflow: hidden;
+    background: var(--bg);
+  }
+
+  /* Keep page text outside the status bar and the iOS scroll edge. */
+  [data-ios-standalone] body::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    height: calc(env(safe-area-inset-top, 0px) + 16px);
+    background: var(--bg);
+    pointer-events: none;
+  }
+
+  [data-ios-standalone] header {
+    display: none;
+  }
+
+  [data-ios-standalone] main {
+    position: fixed;
+    inset: calc(env(safe-area-inset-top, 0px) + 16px) 0
+      calc(75px + env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    overscroll-behavior-y: none;
+    padding-top: 0;
+    padding-bottom: 24px;
+  }
+
+  [data-ios-standalone] body:has(.scanner[data-full="true"]) > nav {
+    visibility: hidden;
+  }
+}
