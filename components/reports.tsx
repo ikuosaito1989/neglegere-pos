@@ -93,32 +93,9 @@ export function Reports() {
     </div>
   );
 }
-export function Preferences({ status }: { status: string }) {
+export function Preferences() {
   return (
     <div className="split">
-      <section>
-        <h2>端末とオフライン</h2>
-        <b>{status}</b>
-        <p>
-          準備完了後、ホーム画面に追加してご利用ください。データはこのブラウザに保存されます。削除に備えて定期的にバックアップしてください。
-        </p>
-        <Button
-          variant="outline"
-          onClick={async () => {
-            try {
-              notify(
-                (await navigator.storage.persist())
-                  ? "永続保存が有効です"
-                  : "許可されませんでした",
-              );
-            } catch {
-              notify("この端末は未対応です");
-            }
-          }}
-        >
-          永続ストレージを要求
-        </Button>
-      </section>
       <section>
         <h2>バックアップ</h2>
         <Button

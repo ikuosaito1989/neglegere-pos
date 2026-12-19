@@ -186,7 +186,6 @@ export function Register({ products }: { products: Product[] }) {
       <div className="split" style={pay ? { display: "none" } : undefined}>
         <div className="stack">
           <Scanner
-            products={products}
             total={valid ? yen(total) : "値引き超過"}
             add={add}
             checkout={valid && cart.length ? beginPayment : undefined}

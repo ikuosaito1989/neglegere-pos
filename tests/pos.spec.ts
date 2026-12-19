@@ -11,8 +11,9 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   page.on("pageerror", (e) => console.log(e.message));
   await page.goto("/");
   await expect(page.locator("header").getByRole("button")).toHaveCount(0);
-  await button("設定").click();
-  await expect(page.getByText("オフライン対応", { exact: true })).toBeVisible();
+  await page.evaluate(() =>
+    navigator.serviceWorker.ready.then(() => undefined),
+  );
   await page.screenshot({ path: "/tmp/pos.png" });
   await context.setOffline(true);
   await page.reload();
@@ -33,6 +34,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("閉じる").click();
   await button("印刷").click();
   await expect(page.getByLabel("QR（mm）")).toHaveValue("25");
+  await expect(page.getByLabel("余白（mm）").locator("option")).toHaveCount(3);
   await button("全選択").click();
   await expect(page.getByLabel("いちごの枚数")).toHaveValue("1");
   await button("すべて解除").click();
@@ -130,8 +132,9 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
 });
 test("offline WASM decodes QR on worker", async ({ page, context }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "設定", exact: true }).click();
-  await expect(page.getByText("オフライン対応", { exact: true })).toBeVisible();
+  await page.evaluate(() =>
+    navigator.serviceWorker.ready.then(() => undefined),
+  );
   await context.setOffline(true);
   await page.reload();
   await page.getByRole("button", { name: "商品", exact: true }).click();
@@ -165,6 +168,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await button("商品を登録").click();
   await page.getByLabel("商品名").fill("緑茶");
   await page.getByLabel("価格（円）").fill("200");
+  const photo = await page.getByAltText("商品QR").getAttribute("src");
   await page.getByAltText("商品QR").evaluate(async (el) => {
     const img = el as HTMLImageElement;
     await img.decode();
@@ -212,17 +216,13 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   const panel = page.locator(".scanner[data-full=true]");
   await expect(panel).toBeVisible();
   await page.waitForTimeout(1300);
-  await expect(button("商品QRを表示する")).toBeVisible();
+  await expect(button("商品QRを表示する")).toHaveCount(0);
   await panel.locator("input[type=file]").setInputFiles({
     name: "unknown.png",
     mimeType: "image/png",
     buffer: await QR.toBuffer("P0000000000000000"),
   });
   await expect(page.getByText("未登録の商品コードです")).toBeVisible();
-  await button("閉じる").click();
-  await button("商品QRを表示する").click();
-  await page.getByLabel("表示する商品").selectOption({ index: 1 });
-  const photo = await page.getByAltText("商品QR").getAttribute("src");
   await button("閉じる").click();
   await panel.locator("input[type=file]").setInputFiles({
     name: "registered.png",

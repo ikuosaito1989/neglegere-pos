@@ -26,8 +26,7 @@ export default function App() {
     const timer = window.setTimeout(() => setLaunched(true), 1100);
     return () => window.clearTimeout(timer);
   }, [logoReady]);
-  const [tab, set] = useState(2),
-    [status, update] = useState("準備中");
+  const [tab, set] = useState(2);
   const products =
     useLiveQuery(() =>
       db.products
@@ -38,15 +37,9 @@ export default function App() {
     ) ?? [];
   const message = usePOS((s) => s.message);
   useEffect(() => {
-    if (process.env.NODE_ENV !== "production" || !navigator.serviceWorker) {
-      queueMicrotask(() => update("未準備"));
-      return;
+    if (process.env.NODE_ENV === "production" && navigator.serviceWorker) {
+      void navigator.serviceWorker.register("/sw.js").catch(console.warn);
     }
-    navigator.serviceWorker
-      .register("/sw.js")
-      .then(() => navigator.serviceWorker.ready)
-      .then(() => update("オフライン対応"))
-      .catch(() => update("準備失敗"));
   }, []);
   return (
     <>
@@ -95,7 +88,7 @@ export default function App() {
         ) : tab === 3 ? (
           <Reports />
         ) : (
-          <Preferences status={status} />
+          <Preferences />
         )}
       </main>
       {message && (
