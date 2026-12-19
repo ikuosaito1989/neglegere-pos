@@ -1,3 +1,4 @@
+import { catalogPages } from "./catalog";
 import { drawLabel, dimensions } from "./label";
 import QR from "qrcode";
 import { PDFDocument } from "pdf-lib";
@@ -23,6 +24,7 @@ export const defaults = {
 };
 export type Options = typeof defaults;
 export async function pages(products: Product[], o: Options) {
+  if (o.kind === "商品一覧") return catalogPages(products, o.margin);
   const [w, h] = sizes[o.paper],
     m = o.margin,
     menu = o.kind === "メニュー",

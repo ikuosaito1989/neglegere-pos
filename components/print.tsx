@@ -37,9 +37,14 @@ export function Print({ products }: { products: Product[] }) {
   }
   const { filtered, controls } = useProductFilter(products);
   const allSelected = filtered.every((product) => counts[product.id] > 0);
-  const selected = products.flatMap((p) =>
-    Array(Math.min(500, Math.max(0, Math.floor(counts[p.id] || 0)))).fill(p),
-  );
+  const catalog = o.kind === "商品一覧";
+  const selected = catalog
+    ? products.filter((p) => counts[p.id] > 0)
+    : products.flatMap((p) =>
+        Array(Math.min(500, Math.max(0, Math.floor(counts[p.id] || 0)))).fill(
+          p,
+        ),
+      );
   const [w, h] = sizes[o.paper];
   return (
     <div className="split">
@@ -55,7 +60,7 @@ export function Print({ products }: { products: Product[] }) {
                   set({ ...o, kind: e.target.value, paper: "A4" })
                 }
               >
-                {["シール", "タグ", "メニュー"].map((v) => (
+                {["シール", "タグ", "商品一覧", "メニュー"].map((v) => (
                   <option key={v} value={v}>
                     {v === "シール"
                       ? "横長（シール）"
@@ -75,7 +80,9 @@ export function Print({ products }: { products: Product[] }) {
                 }
               >
                 {Object.keys(sizes)
-                  .filter((k) => k !== "A3" || o.kind === "メニュー")
+                  .filter((k) =>
+                    catalog ? k === "A4" : k !== "A3" || o.kind === "メニュー",
+                  )
                   .map((v) => (
                     <option key={v} value={v}>
                       {v}
@@ -86,7 +93,9 @@ export function Print({ products }: { products: Product[] }) {
             </label>
           </div>
           <div className="row">
-            {o.kind === "メニュー" ? (
+            {catalog ? (
+              <small>A4縦・1ページ9商品</small>
+            ) : o.kind === "メニュー" ? (
               <label>
                 QR（mm）
                 <select
@@ -127,7 +136,7 @@ export function Print({ products }: { products: Product[] }) {
               </select>
             </label>
           </div>
-          {o.kind !== "メニュー" && o.size === "カスタム" && (
+          {!catalog && o.kind !== "メニュー" && o.size === "カスタム" && (
             <>
               <div className="row">
                 {(["long", "short"] as const).map((key) => (
@@ -149,23 +158,28 @@ export function Print({ products }: { products: Product[] }) {
               <p>最小は長辺40mm・短辺20mm。QRは自動調整されます。</p>
             </>
           )}
-          <div className="row">
-            {(["name", "price", "photo"] as const).map((k, i) =>
-              k === "photo" && o.kind !== "メニュー" ? null : (
-                <label key={k}>
-                  <input
-                    type="checkbox"
-                    checked={o[k]}
-                    onChange={() => set({ ...o, [k]: !o[k] })}
-                  />{" "}
-                  {["商品名", "価格", "写真"][i]}
-                </label>
-              ),
-            )}
-          </div>
-          <h2>商品と枚数</h2>
+          {!catalog && (
+            <div className="row">
+              {(["name", "price", "photo"] as const).map((k, i) =>
+                k === "photo" && o.kind !== "メニュー" ? null : (
+                  <label key={k}>
+                    <input
+                      type="checkbox"
+                      checked={o[k]}
+                      onChange={() => set({ ...o, [k]: !o[k] })}
+                    />{" "}
+                    {["商品名", "価格", "写真"][i]}
+                  </label>
+                ),
+              )}
+            </div>
+          )}
+          <h2>{catalog ? "掲載する商品" : "商品と枚数"}</h2>
           {selected.length > 0 && (
-            <p>印刷対象 {selected.length}枚（絞り込みで非表示の商品を含む）</p>
+            <p>
+              印刷対象 {selected.length}
+              {catalog ? "商品" : "枚"}（絞り込みで非表示の商品を含む）
+            </p>
           )}
           {products.length > 0 && controls}
           {filtered.length > 0 && (
@@ -206,26 +220,30 @@ export function Print({ products }: { products: Product[] }) {
                 />{" "}
                 {p.name} <small>{productPrice(p.price, p.taxRate)}</small>
               </label>
-              <div className="w-20">
-                <input
-                  aria-label={p.name + "の枚数"}
-                  type="number"
-                  min={0}
-                  max={500}
-                  value={counts[p.id] || ""}
-                  placeholder="0"
-                  onChange={(e) =>
-                    count({
-                      ...counts,
-                      [p.id]: Math.min(
-                        500,
-                        Math.max(0, Math.floor(+e.target.value)),
-                      ),
-                    })
-                  }
-                />
-              </div>
-              枚
+              {!catalog && (
+                <>
+                  <div className="w-20">
+                    <input
+                      aria-label={p.name + "の枚数"}
+                      type="number"
+                      min={0}
+                      max={500}
+                      value={counts[p.id] || ""}
+                      placeholder="0"
+                      onChange={(e) =>
+                        count({
+                          ...counts,
+                          [p.id]: Math.min(
+                            500,
+                            Math.max(0, Math.floor(+e.target.value)),
+                          ),
+                        })
+                      }
+                    />
+                  </div>
+                  枚
+                </>
+              )}
             </div>
           ))}
         </fieldset>

@@ -808,7 +808,7 @@ test("ピンチ・ダブルタップ・入力で拡大せず縦スクロール�
   expect(await scale()).toBe(1);
 });
 
-test("小サイズの横長・縦長ラベルから商品コードを読み戻す", async ({page}) => {
+test("小サイズの横長・縦長ラベルと商品一覧から商品コードを読み戻す", async ({page}) => {
   await page.goto("/");
   const button = (name:string) => page.getByRole("button",{name,exact:true});
   await button("商品").click();
@@ -820,22 +820,25 @@ test("小サイズの横長・縦長ラベルから商品コードを読み戻�
   await button("バーコード").click();
   await button("全選択").click();
   await page.getByLabel("ラベルサイズ").selectOption("小");
-  for(const kind of ["シール","タグ"]){
+  for(const kind of ["シール","タグ","商品一覧"]){
     await page.getByLabel("種類").selectOption(kind);
     await page.getByText(/プレビューを作成/).click();
-    const code=await page.getByAltText("プレビュー 1").evaluate(async (node,portrait)=>{
+    const code=await page.getByAltText("プレビュー 1").evaluate(async (node,layout)=>{
       const image=node as HTMLImageElement;
       await image.decode();
       const ctx=document.createElement("canvas").getContext("2d")!;
       ctx.canvas.width=ctx.canvas.height=240;
-      ctx.drawImage(image,-60,portrait?-300:-60);
+      if (layout === "商品一覧") {
+        // A4、余白5mm、先頭カード右下のQRを切り出す
+        ctx.drawImage(image,536,952,276,276,0,0,240,240);
+      } else ctx.drawImage(image,-60,layout==="タグ"?-300:-60);
       return new Promise<string>((resolve,reject)=>{
         const worker=new Worker("/reader.js");
         worker.onmessage=e=>{worker.terminate();resolve(e.data.code)};
         worker.onerror=reject;
         worker.postMessage(ctx.getImageData(0,0,240,240));
       });
-    },kind==="タグ");
+    },kind);
     expect(code).toBe(id);
   }
 });
