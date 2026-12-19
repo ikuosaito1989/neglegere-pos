@@ -26,11 +26,11 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
     mimeType: "image/png",
     buffer: await QR.toBuffer("product photo test"),
   });
-  await expect(page.getByAltText("商品写真プレビュー")).toBeVisible();
+  await expect(page.getByAltText("商品画像プレビュー")).toBeVisible();
   await button("保存する").click();
   await expect(page.getByText("在庫 1")).toBeVisible();
   await page.getByRole("button", { name: /いちご/ }).click();
-  await expect(page.getByAltText("商品写真プレビュー")).toBeVisible();
+  await expect(page.getByAltText("商品画像プレビュー")).toBeVisible();
   await button("戻る").click();
   await button("印刷").click();
   await expect(page.getByLabel("QR（mm）")).toHaveValue("25");
@@ -397,9 +397,9 @@ test("商品カテゴリーの追加、再利用、絞り込み", async ({ page 
   const category = page.getByLabel("カテゴリー", { exact: true });
   const save = page.getByRole("button", { name: "保存する" });
   await register("クッキー");
-  await page.getByText("絵文字を選ぶ").click();
+  await page.getByText("絵文字を使う").click();
   await page.getByRole("button", { name: "🍪" }).click();
-  const preview = page.getByAltText("商品写真プレビュー");
+  const preview = page.getByAltText("商品画像プレビュー");
   await expect(preview).toHaveAttribute("src", /^data:image\/jpeg/);
   const cookie = await preview.getAttribute("src");
   await category.selectOption({ label: "新しいカテゴリーを追加" });

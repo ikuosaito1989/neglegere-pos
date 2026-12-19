@@ -98,12 +98,12 @@ export function Products({ products }: { products: Product[] }) {
     ),
   ).sort((a, b) => a.localeCompare(b, "ja"));
   const [emoji, setEmoji] = useState("");
-  const picker = useRef<HTMLDetailsElement>(null);
+  const [showEmoji, setShowEmoji] = useState(false);
   function chooseEmoji(value: string) {
     try {
       image(emojiPhoto(value));
       setEmoji("");
-      if (picker.current) picker.current.open = false;
+      setShowEmoji(false);
     } catch (error) {
       fail(error);
     }
@@ -118,6 +118,7 @@ export function Products({ products }: { products: Product[] }) {
     set(p);
     editing(existing);
     setEmoji("");
+    setShowEmoji(false);
     setAddingCategory(false);
     scrollToPageTop();
   }
@@ -312,17 +313,9 @@ export function Products({ products }: { products: Product[] }) {
               }
             }}
           />
-          {src && <img className="thumb" src={src} alt="商品写真プレビュー" />}
-          <div className="row">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => photoInput.current?.click()}
-            >
-              {src ? "写真を変更" : "写真を追加"}
-            </Button>
-            {src && (
+          {src && (
+            <div className="row">
+              <img className="thumb" src={src} alt="商品画像プレビュー" />
               <Button
                 type="button"
                 variant="ghost"
@@ -331,46 +324,69 @@ export function Products({ products }: { products: Product[] }) {
               >
                 画像を外す
               </Button>
-            )}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                setShowEmoji(false);
+                photoInput.current?.click();
+              }}
+            >
+              写真を使う
+            </Button>
+            <Button
+              type="button"
+              variant={showEmoji ? "default" : "outline"}
+              disabled={busy}
+              aria-expanded={showEmoji}
+              onClick={() => setShowEmoji(!showEmoji)}
+            >
+              絵文字を使う
+            </Button>
           </div>
-          <details ref={picker}>
-            <summary>絵文字を選ぶ</summary>
-            <div className="grid grid-cols-5 gap-1">
-              {Array.from("🍪🍰🍞🍙🍎☕🥤🧸👕🎁🌷📚🎨💍👜").map((symbol) => (
-                <button
-                  key={symbol}
-                  className="min-h-11 text-2xl"
+          {showEmoji && (
+            <>
+              <div className="grid grid-cols-5 gap-1">
+                {Array.from("🍪🍰🍞🍙🍎☕🥤🧸👕🎁🌷📚🎨💍👜").map((symbol) => (
+                  <button
+                    key={symbol}
+                    className="min-h-11 text-2xl"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => chooseEmoji(symbol)}
+                  >
+                    {symbol}
+                  </button>
+                ))}
+              </div>
+              <div className="row">
+                <input
+                  aria-label="好きな絵文字"
+                  placeholder="好きな絵文字を入力"
+                  value={emoji}
+                  onChange={(e) => setEmoji(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      if (!busy) chooseEmoji(emoji);
+                    }
+                  }}
+                />
+                <Button
                   type="button"
-                  disabled={busy}
-                  onClick={() => chooseEmoji(symbol)}
+                  variant="outline"
+                  disabled={busy || !emoji.trim()}
+                  onClick={() => chooseEmoji(emoji)}
                 >
-                  {symbol}
-                </button>
-              ))}
-            </div>
-            <div className="row">
-              <input
-                aria-label="好きな絵文字"
-                placeholder="好きな絵文字を入力"
-                value={emoji}
-                onChange={(e) => setEmoji(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    if (!busy) chooseEmoji(emoji);
-                  }
-                }}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy || !emoji.trim()}
-                onClick={() => chooseEmoji(emoji)}
-              >
-                適用
-              </Button>
-            </div>
-          </details>
+                  適用
+                </Button>
+              </div>
+            </>
+          )}
         </div>
         <label>
           カテゴリー
