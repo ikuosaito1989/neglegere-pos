@@ -341,17 +341,7 @@ test("Apple Home Screen printing shares a PDF", async ({ page }) => {
   await expect(
     page.locator('link[rel="apple-touch-startup-image"]').first(),
   ).toBeAttached();
-  const fallback = page.locator(
-    'head link[rel="apple-touch-startup-image"]:not([media])',
-  );
-  await expect(fallback).toHaveAttribute("href", "/startup/default.png");
-  expect(
-    await page.evaluate(async () => {
-      const response = await fetch("/startup/default.png");
-      return response.headers.get("content-type");
-    }),
-  ).toBe("image/png");
-  await expect(page.locator(".launch")).toHaveCount(0);
+  await expect(page.locator("#ios-startup")).toBeHidden();
   await page.getByRole("button", { name: "商品", exact: true }).click();
   await expect(page.locator("main h1")).toHaveCount(0);
   await page.getByRole("button", { name: "商品を登録", exact: true }).click();
@@ -368,26 +358,45 @@ test("Apple Home Screen printing shares a PDF", async ({ page }) => {
   );
 });
 
-test("iPhone SE shows the centered logo before hydration and clears it once", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 375, height: 667 });
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, "standalone", { value: true });
+test.describe("iPhone SE startup", () => {
+  test.use({
+    viewport: { width: 375, height: 667 },
+    screen: { width: 375, height: 667 },
+    deviceScaleFactor: 2,
   });
-  await page.route("**/*.js*", (route) => route.abort());
-  await page.goto("/", { waitUntil: "domcontentloaded" });
-  const logo = () =>
-    page.evaluate(() => {
-      const style = getComputedStyle(document.documentElement, "::after");
-      return [
-        style.visibility,
-        style.backgroundPosition,
-        style.backgroundImage,
-      ];
+  test("keeps the launch logo until hydration finishes", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "standalone", { value: true });
     });
-  await expect
-    .poll(logo)
-    .toEqual(["visible", "50% 50%", expect.stringContaining("/pos-logo.webp")]);
-  await expect.poll(async () => (await logo())[0]).toBe("hidden");
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    await page.route("**/*.js*", async (route) => {
+      await gate;
+      await route.continue();
+    });
+    await page.goto("/", { waitUntil: "commit" });
+    const logo = page.locator("#ios-startup img");
+    await expect(logo).toBeVisible();
+    const matches = await page
+      .locator('head link[rel="apple-touch-startup-image"]')
+      .evaluateAll((links) =>
+        (links as HTMLLinkElement[])
+          .filter((link) => matchMedia(link.media).matches)
+          .map((link) => link.getAttribute("href")),
+      );
+    expect(matches).toEqual(["/launch/750-1334-portrait.png"]);
+    await expect
+      .poll(() =>
+        page
+          .locator("#ios-startup")
+          .evaluate((el) => getComputedStyle(el, "::after").opacity),
+      )
+      .toBe("1");
+    expect((await logo.boundingBox())?.width).toBe(120);
+    resume();
+    await expect(page.locator("html")).toHaveAttribute("data-ready", "");
+    await expect(logo).toBeHidden();
+  });
 });

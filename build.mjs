@@ -21,7 +21,7 @@ if (process.argv.includes("--sw")) {
     "/reader.wasm",
     "/manifest.webmanifest",
     "/pos-logo.webp",
-    "/startup/default.png",
+    ...readdirSync("public/launch").map((name) => "/launch/" + name),
     "/180.png",
     "/maskable-512.png",
     "/192.png",

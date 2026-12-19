@@ -1,4 +1,5 @@
 import "./style.css";
+import Image from "next/image";
 import screens from "./startup.json";
 import type { Metadata } from "next";
 
@@ -22,17 +23,12 @@ export const metadata: Metadata = {
     capable: true,
     title: "neglegere POS",
     statusBarStyle: "default",
-    startupImage: [
-      // The default gives WebKit an image when no device-specific media query matches.
-      { url: "/startup/default.png" },
-      ...screens.flatMap(([w, h, dpr]) =>
-        ["portrait", "landscape"].map((orientation) => ({
-          url:
-            "/startup/" + w * dpr + "-" + h * dpr + "-" + orientation + ".png",
-          media: `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr}) and (orientation: ${orientation})`,
-        })),
-      ),
-    ],
+    startupImage: screens.flatMap(([w, h, dpr]) =>
+      ["portrait", "landscape"].map((orientation) => ({
+        url: "/launch/" + w * dpr + "-" + h * dpr + "-" + orientation + ".png",
+        media: `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr}) and (orientation: ${orientation})`,
+      })),
+    ),
   },
   openGraph: {
     title,
@@ -66,7 +62,19 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           }}
         />
       </head>
-      <body>{children}</body>
+      <body>
+        <div id="ios-startup" aria-hidden="true">
+          <Image
+            src="/pos-logo.webp"
+            width={120}
+            height={82}
+            loading="eager"
+            unoptimized
+            alt=""
+          />
+        </div>
+        {children}
+      </body>
     </html>
   );
 }
