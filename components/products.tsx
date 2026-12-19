@@ -1,3 +1,4 @@
+import { scrollToPageTop } from "../lib/scroll";
 import { resizePhoto } from "../lib/photo";
 import { useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -84,7 +85,7 @@ export function Products({ products }: { products: Product[] }) {
     code(await QR.toDataURL(p.id, { margin: 4, scale: 6 }));
     set(p);
     editing(existing);
-    window.scrollTo(0, 0);
+    scrollToPageTop();
   }
   if (!draft)
     return (
