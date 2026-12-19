@@ -1,3 +1,4 @@
+import release from "../version.json";
 import { BackHeading } from "./back-heading";
 import { SoundSettings } from "./sound-settings";
 import { PaymentQrSettings } from "./payment-qr";
@@ -205,6 +206,10 @@ export function Preferences() {
           </a>
         </div>
       </section>
+      <footer className="col-span-full py-3 text-center">
+        <p>neglegere POS</p>
+        <small>バージョン {release.version}</small>
+      </footer>
     </div>
   );
 }

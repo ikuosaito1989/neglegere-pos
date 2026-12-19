@@ -1,3 +1,4 @@
+import release from "../version.json";
 import QR from "qrcode";
 import { test, expect } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
@@ -76,6 +77,9 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await page.getByLabel("お預かり").fill("500");
   await expect(page.getByText("¥200")).toBeVisible();
   await button("設定").click();
+  await expect(page.locator("main footer")).toContainText(
+    `バージョン ${release.version}`,
+  );
   await page.getByLabel("QRコード画像").setInputFiles({
     name: "paypay.png",
     mimeType: "image/png",
