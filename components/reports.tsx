@@ -1,3 +1,4 @@
+import { UpdateSettings } from "./app-update";
 import release from "../version.json";
 import { BackHeading } from "./back-heading";
 import { SoundSettings } from "./sound-settings";
@@ -225,6 +226,7 @@ export function Preferences() {
       <footer className="col-span-full py-3 text-center">
         <p>neglegere POS</p>
         <small>バージョン {release.version}</small>
+        <UpdateSettings />
       </footer>
     </div>
   );

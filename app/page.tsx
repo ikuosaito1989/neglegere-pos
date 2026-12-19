@@ -2,7 +2,7 @@
 import { ShopSwitcher } from "../components/shops";
 import { useTabNavigation } from "../components/use-tab-navigation";
 import Image from "next/image";
-import { useEffect } from "react";
+import { UpdateNotice } from "../components/app-update";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   Package,
@@ -31,11 +31,6 @@ export default function App() {
         .toArray(),
     ) ?? [];
   const message = usePOS((s) => s.message);
-  useEffect(() => {
-    if (process.env.NODE_ENV === "production" && navigator.serviceWorker) {
-      void navigator.serviceWorker.register("/sw.js").catch(console.warn);
-    }
-  }, []);
   function screen(index: number, isPreview = false) {
     return (
       <>
@@ -88,6 +83,7 @@ export default function App() {
           <main>{screen(preview.tab, true)}</main>
         </div>
       )}
+      <UpdateNotice settings={tab === 4} />
       {message && (
         <div role="status">
           {message.startsWith("会計完了") && <CircleCheck aria-hidden="true" />}
