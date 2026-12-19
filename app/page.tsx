@@ -8,9 +8,6 @@ import {
   ScanLine,
   ChartNoAxesColumn,
   Settings,
-  WifiOff,
-  CircleCheck,
-  Loader,
 } from "lucide-react";
 import { db } from "../lib/db";
 import { Products } from "../components/products";
@@ -43,12 +40,6 @@ export default function App() {
       .then(() => update("オフライン対応"))
       .catch(() => update("準備失敗"));
   }, []);
-  const Icon =
-    status === "準備中"
-      ? Loader
-      : status === "オフライン対応"
-        ? CircleCheck
-        : WifiOff;
   return (
     <>
       <header>
@@ -69,15 +60,6 @@ export default function App() {
             />
             <b>POS</b>
           </a>
-          <button
-            onClick={() => {
-              set(4);
-              window.scrollTo(0, 0);
-            }}
-          >
-            <Icon size={15} />
-            {status}
-          </button>
         </div>
       </header>
       <main>
