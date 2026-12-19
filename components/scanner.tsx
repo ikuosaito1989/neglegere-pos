@@ -5,18 +5,8 @@ import { lookup, type Product } from "../lib/db";
 import { notify, fail, usePOS } from "../lib/store";
 import { Button } from "./button";
 import { ScanTools, ScanSheet, toggleLight, fromPhoto } from "./scan-tools";
-function playSuccess(audio: AudioContext | null) {
-  if (!audio || audio.state === "closed") return;
-  const tone = audio.createOscillator();
-  const volume = audio.createGain();
-  const now = audio.currentTime;
-  tone.frequency.value = 1100;
-  volume.gain.setValueAtTime(0.08, now);
-  volume.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-  tone.connect(volume).connect(audio.destination);
-  tone.start(now);
-  tone.stop(now + 0.12);
-}
+import { useLiveQuery } from "dexie-react-hooks";
+import { readSound, prepareAudio, playSound } from "../lib/scan-sound";
 export function Scanner({
   add,
   total,
@@ -33,6 +23,11 @@ export function Scanner({
     [timing, measure] = useState("");
   const video = useRef<HTMLVideoElement>(null),
     audio = useRef<AudioContext | null>(null);
+  const sound = useLiveQuery(readSound);
+  const latestSound = useRef(sound);
+  useEffect(() => {
+    latestSound.current = sound;
+  }, [sound]);
   const guide = useRef<HTMLDivElement>(null);
   const [locked, lock] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
@@ -61,7 +56,7 @@ export function Scanner({
             : "コードが1つだけ写った写真を選んでください",
         );
       display(p);
-      playSuccess(audio.current);
+      playSound(audio.current, latestSound.current);
     } catch {
       if (version.current === key) display("写真を読み取れませんでした");
     }
@@ -220,7 +215,7 @@ export function Scanner({
                   ),
                 ),
               );
-              playSuccess(audio.current);
+              playSound(audio.current, latestSound.current);
             }
           } catch (e) {
             fail(e);
@@ -366,10 +361,7 @@ export function Scanner({
           <Button
             className="startScan"
             onClick={() => {
-              if (window.AudioContext) {
-                audio.current = new AudioContext();
-                void audio.current.resume();
-              }
+              audio.current = prepareAudio(audio.current);
               void startCamera();
             }}
           >
