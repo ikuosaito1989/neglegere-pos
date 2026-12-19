@@ -55,7 +55,17 @@ export const metadata: Metadata = {
 export const viewport = { viewportFit: "cover", themeColor: "#0f172a" };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ja">
+    <html lang="ja" suppressHydrationWarning>
+      <head>
+        <link rel="preload" as="image" href="/pos-logo.webp" />
+        {/* Set before first paint, including when hydration is delayed. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              'if (navigator.standalone === true) document.documentElement.setAttribute("data-ios-standalone", "")',
+          }}
+        />
+      </head>
       <body>{children}</body>
     </html>
   );
