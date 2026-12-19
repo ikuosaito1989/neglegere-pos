@@ -86,14 +86,8 @@ export function drawLabel(
       }
       lines.push(value);
     }
-    ctx.textAlign = portrait ? "center" : "left";
     lines.forEach((v, i) =>
-      ctx.fillText(
-        v,
-        portrait ? center : 20.8,
-        lines.length === 1 ? 4.3 : 2.55 + i * 3.1,
-        17.7,
-      ),
+      ctx.fillText(v, center, lines.length === 1 ? 4.3 : 2.55 + i * 3.1, 17.7),
     );
   }
   if (price) {
@@ -101,7 +95,6 @@ export function drawLabel(
     const taxed = !!product.taxRate;
     const y = taxed ? 11.65 : 13.4;
     ctx.font = "bold 4.4px sans-serif";
-    ctx.textAlign = "center";
     const badgeWidth = 4.6;
     const gap = 0.6;
     const reserved = taxed ? badgeWidth + gap : 0;
