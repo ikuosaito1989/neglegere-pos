@@ -428,3 +428,28 @@ test("商品カテゴリーの追加、再利用、絞り込み", async ({ page 
   await expect(page.getByRole("button", { name: /紙袋/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /マフィン/ })).toHaveCount(0);
 });
+
+test("スキャン音の試聴と設定の保存", async ({ page }) => {
+  await page.goto("/");
+  const settings = page.getByRole("button", { name: "設定", exact: true });
+  await settings.click();
+  const toggle = page.getByLabel("読み取り時に音を鳴らす");
+  const preview = page.getByRole("button", { name: "試聴する" });
+  await page
+    .getByRole("combobox", { name: "音の種類" })
+    .selectOption("チャリン");
+  const slider = page.getByRole("slider", { name: "スキャン音量" });
+  await slider.press("Home");
+  await expect(preview).toBeDisabled();
+  await slider.press("End");
+  await preview.click();
+  await toggle.uncheck();
+  await expect(preview).toBeDisabled();
+  await page.reload();
+  await settings.click();
+  await expect(slider).toHaveValue("100");
+  await expect(slider).toBeDisabled();
+  await expect(page.getByRole("combobox", { name: "音の種類" })).toHaveValue(
+    "チャリン",
+  );
+});

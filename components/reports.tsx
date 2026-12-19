@@ -93,9 +93,11 @@ export function Reports() {
     </div>
   );
 }
+import { SoundSettings } from "./sound-settings";
 export function Preferences() {
   return (
     <div className="split">
+      <SoundSettings />
       <section>
         <h2>バックアップ</h2>
         <Button
