@@ -7,6 +7,18 @@ const description =
   "QRコードで商品登録・会計・売上管理ができる、オフライン対応のスマホレジ。";
 const imageAlt = "neglegere POSのロゴ";
 
+const startupImages = screens.flatMap(([w, h, dpr]) => {
+  const device = `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr})`;
+  const se2 = w === 375 && h === 667 && dpr === 2;
+  const orientations = se2 ? ["portrait"] : ["landscape", "portrait"];
+  return orientations.map((orientation) => ({
+    url: "/launch/" + w * dpr + "-" + h * dpr + "-" + orientation + ".png",
+    media: se2
+      ? device
+      : `screen and ${device} and (orientation: ${orientation})`,
+  }));
+});
+
 export const metadata: Metadata = {
   metadataBase: new URL("https://neglegere-pos.ikuosaito1989.workers.dev"),
   title,
@@ -24,17 +36,6 @@ export const metadata: Metadata = {
     capable: true,
     title: "neglegere POS",
     statusBarStyle: "default",
-    startupImage: screens.flatMap(([w, h, dpr]) => {
-      const device = `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr})`;
-      const se2 = w === 375 && h === 667 && dpr === 2;
-      const orientations = se2 ? ["portrait"] : ["landscape", "portrait"];
-      return orientations.map((orientation) => ({
-        url: "/launch/" + w * dpr + "-" + h * dpr + "-" + orientation + ".png",
-        media: se2
-          ? device
-          : `screen and ${device} and (orientation: ${orientation})`,
-      }));
-    }),
   },
   openGraph: {
     title,
@@ -59,6 +60,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ja" suppressHydrationWarning>
       <head>
+        {startupImages.map(({ url, media }) => (
+          <link
+            key={url}
+            rel="apple-touch-startup-image"
+            href={url}
+            media={media}
+          />
+        ))}
         {/* Set before first paint, including when hydration is delayed. */}
         <script
           dangerouslySetInnerHTML={{
