@@ -324,9 +324,7 @@ test("Apple standalone layout keeps all tabs below the status area", async ({
   await expect(page.locator("html")).toHaveCSS("overflow", "hidden");
 });
 
-test("Apple Home Screen printing shares a PDF without an HTML splash", async ({
-  page,
-}) => {
+test("Apple Home Screen printing shares a PDF", async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "standalone", { value: true });
     Object.defineProperty(navigator, "canShare", { value: () => true });
@@ -368,4 +366,28 @@ test("Apple Home Screen printing shares a PDF without an HTML splash", async ({
     "data-shared-print",
     "印刷.pdf",
   );
+});
+
+test("iPhone SE shows the centered logo before hydration and clears it once", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "standalone", { value: true });
+  });
+  await page.route("**/*.js*", (route) => route.abort());
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const logo = () =>
+    page.evaluate(() => {
+      const style = getComputedStyle(document.documentElement, "::after");
+      return [
+        style.visibility,
+        style.backgroundPosition,
+        style.backgroundImage,
+      ];
+    });
+  await expect
+    .poll(logo)
+    .toEqual(["visible", "50% 50%", expect.stringContaining("/pos-logo.webp")]);
+  await expect.poll(async () => (await logo())[0]).toBe("hidden");
 });

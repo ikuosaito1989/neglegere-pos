@@ -920,3 +920,26 @@ dialog[open]::backdrop,
     visibility: hidden;
   }
 }
+
+/* Continue the native launch artwork when WebKit supplies a blank snapshot.
+   Only visibility changes, including under reduced motion. */
+@media screen {
+  html[data-ios-standalone]::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    background: #faf9f6 url("/pos-logo.webp") center / min(64vw, 240px) auto
+      no-repeat;
+    visibility: hidden;
+    animation: iosStartup 1s step-end !important;
+  }
+}
+@keyframes iosStartup {
+  from {
+    visibility: visible;
+  }
+  to {
+    visibility: hidden;
+  }
+}
