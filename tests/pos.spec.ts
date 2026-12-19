@@ -10,7 +10,9 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
     page.getByRole("button", { name, exact: true });
   page.on("pageerror", (e) => console.log(e.message));
   await page.goto("/");
-  await expect(button("オフライン対応")).toBeVisible();
+  await expect(page.locator("header").getByRole("button")).toHaveCount(0);
+  await button("設定").click();
+  await expect(page.getByText("オフライン対応", { exact: true })).toBeVisible();
   await page.screenshot({ path: "/tmp/pos.png" });
   await context.setOffline(true);
   await page.reload();
@@ -110,7 +112,8 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
 });
 test("offline WASM decodes QR on worker", async ({ page, context }) => {
   await page.goto("/");
-  await expect(page.getByText("オフライン対応")).toBeVisible();
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await expect(page.getByText("オフライン対応", { exact: true })).toBeVisible();
   await context.setOffline(true);
   await page.reload();
   await page.getByRole("button", { name: "商品", exact: true }).click();
