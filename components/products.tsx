@@ -1,3 +1,4 @@
+import { ClearableInput } from "./clearable-input";
 import { scrollToPageTop } from "../lib/scroll";
 import { emojiPhoto, resizePhoto } from "../lib/photo";
 import { useRef, useState } from "react";
@@ -50,11 +51,11 @@ export function List({
   );
   return (
     <>
-      <input
+      <ClearableInput
         placeholder="商品名・カテゴリー・商品コードで検索"
         type="search"
         value={query}
-        onChange={(e) => set(e.target.value)}
+        onValueChange={set}
       />
       {matches.map((p) => (
         <button className="line text-left" key={p.id} onClick={() => select(p)}>
@@ -246,7 +247,7 @@ export function Products({ products }: { products: Product[] }) {
         </div>
         <label>
           商品名
-          <input
+          <ClearableInput
             name="name"
             required
             maxLength={100}
@@ -257,7 +258,7 @@ export function Products({ products }: { products: Product[] }) {
         <div className="row">
           <label>
             価格（円）
-            <input
+            <ClearableInput
               name="price"
               required
               inputMode="numeric"
@@ -268,7 +269,7 @@ export function Products({ products }: { products: Product[] }) {
           </label>
           <label>
             在庫数
-            <input
+            <ClearableInput
               name="stock"
               required
               disabled={p.stock === null}
@@ -364,11 +365,11 @@ export function Products({ products }: { products: Product[] }) {
                 ))}
               </div>
               <div className="row">
-                <input
+                <ClearableInput
                   aria-label="好きな絵文字"
                   placeholder="好きな絵文字を入力"
                   value={emoji}
-                  onChange={(e) => setEmoji(e.target.value)}
+                  onValueChange={setEmoji}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                       e.preventDefault();
@@ -414,7 +415,7 @@ export function Products({ products }: { products: Product[] }) {
         {addingCategory && (
           <label>
             新しいカテゴリー名
-            <input name="newCategory" required />
+            <ClearableInput name="newCategory" required />
           </label>
         )}
         <Button disabled={busy}>保存する</Button>

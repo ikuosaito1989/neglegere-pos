@@ -94,45 +94,47 @@ export function SalesExport({
           ))}
         </select>
       </label>
-      {mode === "日次" ? (
-        <label>
-          日付
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-          />
-        </label>
-      ) : mode === "月次" ? (
-        <label>
-          対象月
-          <input
-            type="month"
-            value={month}
-            placeholder="YYYY-MM"
-            onChange={(e) => setMonth(e.target.value)}
-          />
-        </label>
-      ) : (
-        <div className="sales-export-dates">
+      <div className="sales-export-period">
+        {mode === "日次" ? (
           <label>
-            開始日
+            日付
             <input
               type="date"
-              value={start}
-              onChange={(e) => setStart(e.target.value)}
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
             />
           </label>
+        ) : mode === "月次" ? (
           <label>
-            終了日
+            対象月
             <input
-              type="date"
-              value={end}
-              onChange={(e) => setEnd(e.target.value)}
+              type="month"
+              value={month}
+              placeholder="YYYY-MM"
+              onChange={(e) => setMonth(e.target.value)}
             />
           </label>
-        </div>
-      )}
+        ) : (
+          <div className="sales-export-dates">
+            <label>
+              開始日
+              <input
+                type="date"
+                value={start}
+                onChange={(e) => setStart(e.target.value)}
+              />
+            </label>
+            <label>
+              終了日
+              <input
+                type="date"
+                value={end}
+                onChange={(e) => setEnd(e.target.value)}
+              />
+            </label>
+          </div>
+        )}
+      </div>
       {!valid && <p role="alert">集計期間を確認してください。</p>}
       <p>
         会計取消は取消日の返品として記録します。売上・値引きは返品分を差し引いた金額です。

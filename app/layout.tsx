@@ -34,7 +34,7 @@ export const metadata: Metadata = {
   other: { "apple-mobile-web-app-capable": "yes" },
   appleWebApp: {
     capable: true,
-    title: "neglegere POS",
+    title: "neglegereぽす",
     statusBarStyle: "default",
   },
   openGraph: {

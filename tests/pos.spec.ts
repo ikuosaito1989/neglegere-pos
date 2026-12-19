@@ -414,6 +414,7 @@ test("商品カテゴリーの追加、再利用、絞り込み", async ({ page 
   await expect(preview).toHaveAttribute("src", cookie!);
   await page.getByRole("button", { name: "戻る" }).click();
   await register("マフィン");
+  await page.getByLabel("在庫数").fill("2");
   await category.selectOption({ label: "焼き菓子" });
   await save.click();
   await register("紙袋");
@@ -428,10 +429,23 @@ test("商品カテゴリーの追加、再利用、絞り込み", async ({ page 
   await search.fill("マフィン");
   await expect(page.getByRole("button", { name: /クッキー/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /マフィン/ })).toBeVisible();
-  await search.clear();
+  await page.getByRole("button", { name: "入力を消去" }).click();
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
   await filter.selectOption({ label: "カテゴリーなし" });
   await expect(page.getByRole("button", { name: /紙袋/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /マフィン/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "レジ", exact: true }).click();
+  const manual = page.getByRole("button", { name: "商品一覧から追加" });
+  for (const name of ["マフィン", "クッキー"]) {
+    await manual.click();
+    await page.getByRole("button", { name: new RegExp(name) }).click();
+  }
+  const lines = page.locator(".cart .line");
+  await expect(lines.locator("b")).toHaveText(["クッキー", "マフィン"]);
+  await lines.nth(1).getByRole("button", { name: "増やす" }).click();
+  await expect(lines.locator("b")).toHaveText(["クッキー", "マフィン"]);
+  await expect(lines.nth(1).locator(".quantity")).toHaveText("2");
 });
 
 test("スキャン音の試聴と設定の保存", async ({ page }) => {
