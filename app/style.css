@@ -932,6 +932,7 @@ dialog[open]::backdrop,
     background: #faf9f6 url("/pos-logo.webp") center / min(64vw, 240px) auto
       no-repeat;
     visibility: hidden;
+    background-blend-mode: multiply;
     animation: iosStartup 1s step-end !important;
   }
 }
