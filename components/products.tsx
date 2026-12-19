@@ -1,3 +1,4 @@
+import { resizePhoto } from "../lib/photo";
 import { useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Package, Plus, Copy, Trash2, ChevronRight } from "lucide-react";
@@ -32,14 +33,14 @@ export function List({
   return (
     <>
       <input
-        placeholder="商品名・カテゴリー・JANで検索"
+        placeholder="商品名・カテゴリー・商品コードで検索"
         type="search"
         value={query}
         onChange={(e) => set(e.target.value)}
       />
       {products
         .filter((p) =>
-          [p.name, p.category, p.jan, p.id]
+          [p.name, p.category, p.id]
             .join(" ")
             .toLowerCase()
             .includes(query.toLowerCase()),
@@ -67,28 +68,6 @@ export function List({
       )}
     </>
   );
-}
-async function resize(file: File) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const c = document.createElement("canvas");
-    const scale = Math.min(
-      1,
-      960 / Math.max(img.naturalWidth, img.naturalHeight),
-    );
-    c.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    c.height = Math.max(1, Math.round(img.naturalHeight * scale));
-    const context = c.getContext("2d")!;
-    context.fillStyle = "white";
-    context.fillRect(0, 0, c.width, c.height);
-    context.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.85);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }
 export function Products({ products }: { products: Product[] }) {
   const [draft, set] = useState<Product>(),
@@ -118,7 +97,7 @@ export function Products({ products }: { products: Product[] }) {
         <details>
           <summary>CSV 入出力</summary>
           <p>
-            商品名,価格,在庫,カテゴリー,JAN,ID（UTF-8）
+            商品名,価格,在庫,カテゴリー,ID（UTF-8）
             <br />
             在庫の空欄は管理なし。同じIDは上書きします。
           </p>
@@ -251,7 +230,7 @@ export function Products({ products }: { products: Product[] }) {
               const request = ++photoRequest.current;
               wait(true);
               try {
-                const photo = await resize(file);
+                const photo = await resizePhoto(file);
                 if (request === photoRequest.current) image(photo);
               } catch {
                 if (request === photoRequest.current)
@@ -297,15 +276,6 @@ export function Products({ products }: { products: Product[] }) {
             <option key={c}>{c}</option>
           ))}
         </datalist>
-        <label>
-          JAN・バーコード
-          <input
-            inputMode="numeric"
-            pattern="[0-9]{8,14}"
-            value={p.jan}
-            onChange={(e) => set({ ...p, jan: e.target.value })}
-          />
-        </label>
         <div className="row">
           <img style={{ maxWidth: 124 }} src={qr} alt="商品QR" />
           <small>{p.id}</small>
@@ -328,7 +298,7 @@ export function Products({ products }: { products: Product[] }) {
                   name = p.name.slice(0, 100 - suffix.length) + suffix;
                   index++;
                 } while (names.has(productNameKey(name)));
-                void open({ ...p, ...stampCopy(), name, jan: "" }, false, src);
+                void open({ ...p, ...stampCopy(), name }, false, src);
               }}
             >
               <Copy />

@@ -13,7 +13,6 @@ export const product = meta.extend({
   price: integer.max(99999999),
   stock: integer.max(99999999).nullable(),
   category: z.string(),
-  jan: z.string().regex(/^(?:\d{8,14})?$/),
 });
 export const sale = meta.extend({
   total: integer,
@@ -34,6 +33,10 @@ export const item = meta.extend({
 export const photo = meta.extend({
   src: z.string().regex(/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/),
 });
+export const paymentQr = photo.extend({
+  name: z.string().trim().min(1).max(40),
+});
+export type PaymentQr = z.infer<typeof paymentQr>;
 export const named = meta.extend({ name: z.string() });
 export type Product = z.infer<typeof product>;
 export type Sale = z.infer<typeof sale>;
@@ -47,6 +50,7 @@ export const db = new Dexie("neglegere-pos") as Dexie & {
   categories: Table<Named, string>;
   productImages: Table<Photo, string>;
   settings: Table<Named, string>;
+  paymentQrs: Table<PaymentQr, string>;
 };
 db.version(1).stores({
   products: "id,jan,updatedAt",
@@ -56,6 +60,16 @@ db.version(1).stores({
   saleItems: "id,saleId,productId",
   settings: "id",
 });
+db.version(2)
+  .stores({ products: "id,updatedAt", paymentQrs: "id" })
+  .upgrade((tx) =>
+    tx
+      .table("products")
+      .toCollection()
+      .modify((product) => {
+        delete product.jan;
+      }),
+  );
 export const stamp = (id: string) => ({
   id,
   createdAt: Date.now(),
@@ -69,12 +83,11 @@ export const blank = (): Product => ({
   price: 0,
   stock: 1,
   category: "",
-  jan: "",
 });
 export async function lookup(code: string) {
-  const p = code.startsWith("P")
+  const p = /^P[0-9A-F]{16}$/.test(code)
     ? await db.products.get(code)
-    : await db.products.where("jan").equals(code).first();
+    : undefined;
   return p?.deleted ? undefined : p;
 }
 export const productNameKey = (name: string) =>
@@ -102,13 +115,6 @@ export async function save(input: Product, edit = false, src?: string) {
       if (await hasProductName(p.name, p.id))
         throw Error("同じ名前の商品が登録済みです");
       if (
-        p.jan &&
-        (await db.products.where("jan").equals(p.jan).toArray()).some(
-          (x) => x.id !== p.id,
-        )
-      )
-        throw Error("JANコードは登録済みです");
-      if (
         p.category &&
         !(await db.categories.where("name").equals(p.category).count())
       )
@@ -129,7 +135,6 @@ export function remove(id: string) {
     await db.productImages.delete(id);
     await db.products.update(id, {
       deleted: true,
-      jan: "",
       updatedAt: Date.now(),
     });
   });

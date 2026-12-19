@@ -10,7 +10,6 @@ const p = {
   ...blank(),
   price: 150,
   name: '茶, "緑"',
-  jan: "4901234567894",
   category: "飲料",
   stock: 3,
 };
@@ -21,8 +20,8 @@ beforeEach(async () => {
   await db.open();
   await save(p);
 });
-it("product CRUD and JAN lookup", async () => {
-  const current = (await lookup(p.jan))!;
+it("product CRUD and QR lookup", async () => {
+  const current = (await lookup(p.id))!;
   await save({ ...current, name: "変更" }, true);
   expect((await lookup(p.id))?.name).toBe("変更");
   await remove(p.id);
@@ -33,7 +32,7 @@ it("unique id, version 1 QR and duplicate rejection", async () => {
     10000,
   );
   expect(QR.create(p.id).version).toBe(1);
-  await expect(save({ ...p, jan: "" })).rejects.toThrow();
+  await expect(save(p)).rejects.toThrow();
 });
 it("totals, change and validation", () => {
   expect(amount(lines, 10, 500)).toEqual({
@@ -217,4 +216,26 @@ it("cancel restores stock without exposing an archived duplicate name", async ()
     deleted: true,
   });
   expect(await db.products.get(replacement.id)).toMatchObject({ stock: 1 });
+});
+
+it("round trips payment QR settings and accepts old backups", async () => {
+  const details = {
+    id: "PayPay",
+    name: "店舗PayPay",
+    src: "data:image/jpeg;base64,/9j/",
+    createdAt: 1,
+    updatedAt: 2,
+  };
+  await db.paymentQrs.put(details);
+  const data = await backup();
+  await db.paymentQrs.clear();
+  await restore(data, () => true);
+  expect(await db.paymentQrs.get("PayPay")).toEqual(details);
+  const old = JSON.parse(data);
+  delete old.paymentQrs;
+  old.products[0].jan = "4901234567894";
+  await restore(JSON.stringify(old), () => true);
+  expect(await db.paymentQrs.count()).toBe(0);
+  expect(await db.products.get(p.id)).not.toHaveProperty("jan");
+  expect(await lookup("4901234567894")).toBeUndefined();
 });

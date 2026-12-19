@@ -54,6 +54,19 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await expect(page.getByLabel("お預かり")).not.toBeFocused();
   await page.getByLabel("お預かり").fill("500");
   await expect(page.getByText("¥200")).toBeVisible();
+  await button("設定").click();
+  await page.getByLabel("QRコード画像").setInputFiles({
+    name: "paypay.png",
+    mimeType: "image/png",
+    buffer: await QR.toBuffer("payment example"),
+  });
+  await expect(page.getByAltText("PayPayの決済QRコード")).toBeVisible();
+  await button("決済方法を保存").click();
+  await expect(page.getByText("決済方法を保存しました")).toBeVisible();
+  await button("レジ").click();
+  await button("会計へ進む").click();
+  await page.getByLabel("支払い方法").selectOption("PayPay");
+  await expect(page.getByAltText("PayPayの決済QRコード")).toBeVisible();
   await button("会計を完了").click();
   await expect(page.getByText(/会計完了/)).toBeVisible();
   await button("商品").click();
@@ -166,12 +179,12 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await expect(page.getByText("在庫 5")).toBeVisible();
   await button("レジ").click();
   await page.evaluate(() => (document.body.dataset.blank = "side"));
-  await button("カメラを起動").click();
+  await button("QRコードをスキャン").click();
 
   const panel = page.locator(".scanner[data-full=true]");
   await expect(panel).toBeVisible();
   await page.waitForTimeout(1300);
-  await expect(button("バーコードを表示する")).toBeVisible();
+  await expect(button("商品QRを表示する")).toBeVisible();
   await panel.locator("input[type=file]").setInputFiles({
     name: "unknown.png",
     mimeType: "image/png",
@@ -179,7 +192,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   });
   await expect(page.getByText("未登録の商品コードです")).toBeVisible();
   await button("閉じる").click();
-  await button("バーコードを表示する").click();
+  await button("商品QRを表示する").click();
   await page.getByLabel("表示する商品").selectOption({ index: 1 });
   const photo = await page.getByAltText("商品QR").getAttribute("src");
   await button("閉じる").click();
@@ -215,7 +228,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
       value: undefined,
     }),
   );
-  await button("カメラを起動").click();
+  await button("QRコードをスキャン").click();
   async function expectCameraCover() {
     await expect
       .poll(() =>
@@ -243,7 +256,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await page.setViewportSize({ width: 360, height: 475 });
   await expectCameraCover();
   await button("停止").click();
-  await button("カメラを起動").click();
+  await button("QRコードをスキャン").click();
   await expectCameraCover();
   await page.setViewportSize({ width: 390, height: 844 });
   await expectCameraCover();
@@ -254,11 +267,11 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await button("丁度").click();
   await button("会計を完了").click();
   await expect(page.getByText("カートは空です")).toBeVisible();
-  await expect(button("カメラを起動")).toBeVisible();
+  await expect(button("QRコードをスキャン")).toBeVisible();
   await page.evaluate(() => delete document.body.dataset.blank);
-  await button("カメラを起動").click();
+  await button("QRコードをスキャン").click();
   await button("キャンセル").click();
   await expect(button("カートを見る")).toHaveCount(0);
   await button("停止").click();
-  await expect(button("カメラを起動")).toBeVisible();
+  await expect(button("QRコードをスキャン")).toBeVisible();
 });

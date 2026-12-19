@@ -1,3 +1,4 @@
+import { PaymentQrSettings } from "./payment-qr";
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../lib/db";
@@ -163,6 +164,7 @@ export function Preferences({ status }: { status: string }) {
           />
         </label>
       </section>
+      <PaymentQrSettings />
       <section>
         <h2>お問い合わせ・運営</h2>
         <div className="settings-links">
