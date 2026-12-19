@@ -8,6 +8,7 @@ export function Print({ products }: { products: Product[] }) {
     [counts, count] = useState<Record<string, number>>({}),
     [images, show] = useState<string[]>([]),
     [busy, wait] = useState(false);
+  const allSelected = products.every((product) => counts[product.id] > 0);
   const selected = products.flatMap((p) =>
     Array(Math.min(500, Math.max(0, Math.floor(counts[p.id] || 0)))).fill(p),
   );
@@ -64,18 +65,14 @@ export function Print({ products }: { products: Product[] }) {
             </label>
             <label>
               余白（mm）
-              <input
-                type="number"
-                min={0}
-                max={20}
+              <select
                 value={o.margin}
-                onChange={(e) =>
-                  set({
-                    ...o,
-                    margin: Math.min(20, Math.max(0, +e.target.value)),
-                  })
-                }
-              />
+                onChange={(e) => set({ ...o, margin: Number(e.target.value) })}
+              >
+                <option value={0}>なし（0 mm）</option>
+                <option value={5}>標準（5 mm）</option>
+                <option value={10}>広め（10 mm）</option>
+              </select>
             </label>
           </div>
           <div className="row">
@@ -100,24 +97,16 @@ export function Print({ products }: { products: Product[] }) {
                 variant="outline"
                 onClick={() => {
                   count(
-                    Object.fromEntries(
-                      products.map((p) => [p.id, counts[p.id] || 1]),
-                    ),
+                    allSelected
+                      ? {}
+                      : Object.fromEntries(
+                          products.map((p) => [p.id, counts[p.id] || 1]),
+                        ),
                   );
                   show([]);
                 }}
               >
-                全選択
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  count({});
-                  show([]);
-                }}
-              >
-                すべて解除
+                {allSelected ? "すべて解除" : "全選択"}
               </Button>
             </div>
           )}

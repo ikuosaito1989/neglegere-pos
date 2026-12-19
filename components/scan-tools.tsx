@@ -1,12 +1,4 @@
-import { useState } from "react";
-import {
-  Image as Photo,
-  Zap,
-  ZapOff,
-  TriangleAlert,
-  QrCode,
-} from "lucide-react";
-import QR from "qrcode";
+import { Image as Photo, Zap, ZapOff, TriangleAlert } from "lucide-react";
 import type { Product } from "../lib/db";
 import { yen } from "../lib/store";
 
@@ -78,15 +70,12 @@ export function ScanTools({
 export function ScanSheet({
   detail,
   confirm,
-  products,
   close,
 }: {
   detail: string | Product;
   confirm: (product: Product) => void;
-  products: Product[];
   close: () => void;
 }) {
-  const [qr, setQR] = useState("");
   return (
     <div className="scanBackdrop">
       <div
@@ -101,33 +90,6 @@ export function ScanSheet({
             <strong className="text-3xl">{yen(detail.price)}</strong>
             {detail.stock !== null && <p>在庫 {detail.stock} 点</p>}
             <button onClick={() => confirm(detail)}>カートに入れる</button>
-          </>
-        ) : detail === "products" ? (
-          <>
-            <QrCode size={32} />
-            <h2>商品コードを表示</h2>
-            {products.length ? (
-              <select
-                aria-label="表示する商品"
-                defaultValue=""
-                onChange={async (e) => {
-                  const code = e.target.value;
-                  setQR(await QR.toDataURL(code, { scale: 10, margin: 4 }));
-                }}
-              >
-                <option value="" disabled>
-                  商品を選択
-                </option>
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}　{yen(p.price)}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <p>登録済みの商品がありません</p>
-            )}
-            {qr && <img alt="商品QR" src={qr} />}
           </>
         ) : detail === "busy" ? (
           <h2>写真を確認中…</h2>

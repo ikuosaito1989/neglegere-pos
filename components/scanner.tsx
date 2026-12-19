@@ -18,12 +18,10 @@ function playSuccess(audio: AudioContext | null) {
   tone.stop(now + 0.12);
 }
 export function Scanner({
-  products,
   add,
   total,
   checkout,
 }: {
-  products: Product[];
   total: string;
   checkout?: () => void;
   add: (p: Product) => boolean;
@@ -349,12 +347,7 @@ export function Scanner({
                   会計へ進む
                 </button>
               </div>
-            ) : (
-              <button className="showCode" onClick={() => display("products")}>
-                <QrCode size={22} />
-                商品QRを表示する
-              </button>
-            )}
+            ) : null}
           </div>
           {sheet && (
             <ScanSheet
@@ -364,7 +357,6 @@ export function Scanner({
                 display("");
                 add(p);
               }}
-              products={products}
               close={() => display("")}
             />
           )}
