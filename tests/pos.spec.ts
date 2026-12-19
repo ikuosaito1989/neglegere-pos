@@ -680,3 +680,60 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
   await page.getByRole("button", { name: "戻る" }).click();
   await expect(rows).toHaveCount(5);
 });
+
+test("指に追従する戻り先とキャンセル、下部メニューのドラッグ", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "standalone", { value: true }),
+  );
+  await page.goto("/");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const client = await page.context().newCDPSession(page);
+  async function touch(
+    type: "touchStart" | "touchMove" | "touchEnd",
+    x: number,
+    y = 115,
+  ) {
+    await client.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: type === "touchEnd" ? [] : [{ x, y }],
+    });
+  }
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名").fill("編集中");
+  await page.getByLabel("商品名").blur();
+  await touch("touchStart", 12);
+  await touch("touchMove", 168);
+  const preview = page.locator(".back-preview");
+  await expect(preview.getByText("商品を登録", { exact: true })).toBeVisible();
+  await expect
+    .poll(async () => (await page.locator("body > main").boundingBox())?.x)
+    .toBeGreaterThan(120);
+  await touch("touchMove", 27);
+  await touch("touchEnd", 27);
+  await expect(preview).toHaveCount(0);
+  await expect(page.getByLabel("商品名")).toHaveValue("編集中");
+  await touch("touchStart", 12);
+  await touch("touchMove", 235);
+  await touch("touchEnd", 235);
+  await expect(button("商品を登録")).toBeVisible();
+  const bar = await page.locator("nav > div").boundingBox();
+  const y = bar!.y + 32;
+  await touch("touchStart", 50, y);
+  await touch("touchMove", 260, y);
+  await expect
+    .poll(async () => (await page.locator(".tab-marker").boundingBox())?.x)
+    .toBeGreaterThan(190);
+  await expect(button("商品")).toHaveAttribute("aria-current", "true");
+  await touch("touchMove", 340, y);
+  await touch("touchEnd", 340, y);
+  await expect(button("設定")).toHaveAttribute("aria-current", "true");
+  await touch("touchStart", 12);
+  await touch("touchMove", 200);
+  await expect(preview.getByText("商品を登録", { exact: true })).toBeVisible();
+  await touch("touchEnd", 200);
+  await expect(button("商品")).toHaveAttribute("aria-current", "true");
+});
