@@ -18,7 +18,7 @@ import {
 import { Button } from "./button";
 import { Scanner } from "./scanner";
 import { List } from "./products";
-import { usePOS, notify, fail, yen } from "../lib/store";
+import { usePOS, notify, fail, productPrice, yen } from "../lib/store";
 import { db, type Product } from "../lib/db";
 import { checkout } from "../lib/sales";
 const reset = { cart: [], discount: "", id: "" };
@@ -278,7 +278,7 @@ export function Register({
                   <div className="line" key={x.p.id}>
                     <div className="flex-1">
                       <b>{x.p.name}</b>
-                      <p>{yen(x.p.price * x.q)}</p>
+                      <p>{productPrice(x.p.price * x.q, x.p.taxRate)}</p>
                     </div>
                     <Button
                       aria-label="減らす"

@@ -1,7 +1,7 @@
 import QR from "qrcode";
 import { PDFDocument } from "pdf-lib";
 import { db, type Product } from "./db";
-import { yen } from "./store";
+import { productPrice } from "./store";
 export const sizes = {
   A4: [210, 297],
   A3: [297, 420],
@@ -127,7 +127,7 @@ export async function pages(products: Product[], o: Options) {
     }
     if (menu) text(p.category || "未分類", 3, "#007665");
     if (o.name) text(p.name, 3.6);
-    if (o.price) text(yen(p.price) + (p.taxRate ? " 税込" : ""), 4.5);
+    if (o.price) text(productPrice(p.price, p.taxRate), 4.5);
     if (!menu) text(p.id, 2.1, "#000");
     ctx.restore();
     if (n === cols * rows - 1 || i === products.length - 1)

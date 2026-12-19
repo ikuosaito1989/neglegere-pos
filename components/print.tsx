@@ -2,7 +2,7 @@ import { useProductFilter } from "./product-filter";
 import { useState } from "react";
 import { Button } from "./button";
 import { defaults, pages, pdf, sizes, type Options } from "../lib/print";
-import { download, fail, notify, yen } from "../lib/store";
+import { download, fail, notify, productPrice } from "../lib/store";
 import type { Product } from "../lib/db";
 export function Print({ products }: { products: Product[] }) {
   const [o, set] = useState(defaults),
@@ -157,7 +157,7 @@ export function Print({ products }: { products: Product[] }) {
                     count({ ...counts, [p.id]: +e.target.checked })
                   }
                 />{" "}
-                {p.name} <small>{yen(p.price)}</small>
+                {p.name} <small>{productPrice(p.price, p.taxRate)}</small>
               </label>
               <div className="w-20">
                 <input

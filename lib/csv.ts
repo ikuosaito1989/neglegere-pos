@@ -39,14 +39,15 @@ export async function importRows(data: string) {
         if (!/^\d+$/.test(r.価格) || !/^\d*$/.test(r.在庫 ?? ""))
           throw Error("価格・在庫は半角整数を指定してください");
         const old = r.ID ? await db.products.get(r.ID) : undefined;
+        const base = old ?? blank();
         await save(
           {
-            ...(old ?? blank()),
+            ...base,
             ...(r.ID ? { id: r.ID } : {}),
             deleted: false,
             name: r.商品名,
             price: Number(r.価格),
-            taxRate: (r.税率 === undefined ? old?.taxRate ?? 0 : Number(r.税率)) as 0 | 8 | 10,
+            taxRate: (r.税率 === undefined ? base.taxRate ?? 0 : Number(r.税率)) as 0 | 8 | 10,
             stock: r.在庫 === "" ? null : Number(r.在庫 ?? 1),
             category: r.カテゴリー ?? "",
           },

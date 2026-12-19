@@ -110,7 +110,7 @@ export const blank = (): Product => ({
   ),
   name: "",
   price: 0,
-  taxRate: 0,
+  taxRate: 10,
   stock: 1,
   category: "",
 });

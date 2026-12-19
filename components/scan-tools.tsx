@@ -1,7 +1,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { Image as Photo, Zap, ZapOff, TriangleAlert } from "lucide-react";
 import { db, type Product } from "../lib/db";
-import { yen } from "../lib/store";
+import { productPrice } from "../lib/store";
 
 export async function toggleLight(video: HTMLVideoElement, on: boolean) {
   const track = (video.srcObject as MediaStream | null)?.getVideoTracks()[0];
@@ -100,7 +100,7 @@ export function ScanSheet({
               />
             )}
             <h2>{detail.name}</h2>
-            <strong className="text-3xl">{yen(detail.price)}</strong>
+            <strong className="text-3xl">{productPrice(detail.price, detail.taxRate)}</strong>
             {detail.stock !== null && <p>在庫 {detail.stock} 点</p>}
             <button onClick={() => confirm(detail)}>カートに入れる</button>
           </>
