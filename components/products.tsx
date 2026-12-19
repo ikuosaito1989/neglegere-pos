@@ -14,7 +14,7 @@ import {
   save,
   type Product,
 } from "../lib/db";
-import { notify, fail, yen } from "../lib/store";
+import { notify, fail, productPrice } from "../lib/store";
 import { importRows, productRows, exportRows } from "../lib/csv";
 import { Button } from "./button";
 export function Thumb({ id }: { id: string }) {
@@ -65,7 +65,7 @@ export function List({
               {p.stock === null ? "在庫管理なし" : "在庫 " + p.stock}
             </p>
           </div>
-          <b>{yen(p.price)}</b>
+          <b>{productPrice(p.price, p.taxRate)}</b>
           <ChevronRight size={16} />
         </button>
       ))}

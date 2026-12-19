@@ -8,7 +8,7 @@ import { scrollToPageTop } from "../lib/scroll";
 import { db, type Sale, type Item } from "../lib/db";
 import { backupDevice, restoreDevice } from "../lib/backup";
 import { cancel, day, summarize, includedTax } from "../lib/sales";
-import { download, fail, notify, usePOS, yen } from "../lib/store";
+import { download, fail, notify, usePOS, productPrice, yen } from "../lib/store";
 import { SalesExport } from "./sales-export";
 import { Button } from "./button";
 export function Reports() {
@@ -112,7 +112,7 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
           {lines.get(s.id)?.map((l) => (
             <div key={l.id} className="line">
               {l.name} × {l.quantity}
-              <b>{yen(l.price)} / 点</b>
+              <b>{productPrice(l.price, l.taxRate)} / 点</b>
             </div>
           ))}
           <p>

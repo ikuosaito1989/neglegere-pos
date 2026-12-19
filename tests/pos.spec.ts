@@ -21,6 +21,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("商品").click();
   await button("商品を登録").click();
   await page.getByLabel("商品名").fill("いちご");
+  await expect(page.getByLabel("税率（内税）")).toHaveValue("10");
   await page.getByLabel("価格（円）").fill("350");
   await page.getByLabel("商品写真", { exact: true }).setInputFiles({
     name: "product.png",
@@ -30,6 +31,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await expect(page.getByAltText("商品画像プレビュー")).toBeVisible();
   await button("保存する").click();
   await expect(page.getByText("在庫 1")).toBeVisible();
+  await expect(page.getByText("¥350 税込")).toBeVisible();
   await page.getByRole("button", { name: /いちご/ }).click();
   await expect(page.getByAltText("商品画像プレビュー")).toBeVisible();
   await button("戻る").click();
