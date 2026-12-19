@@ -69,13 +69,31 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
     mimeType: "image/png",
     buffer: await QR.toBuffer("payment example"),
   });
-  await expect(page.getByAltText("PayPayの決済QRコード")).toBeVisible();
+  await expect(
+    page.getByRole("img", { name: "PayPayの決済QRコード" }),
+  ).toBeVisible();
   await button("決済方法を保存").click();
   await expect(page.getByText("決済方法を保存しました")).toBeVisible();
   await button("レジ").click();
   await button("会計へ進む").click();
   await page.getByLabel("支払い方法").selectOption("PayPay");
-  await expect(page.getByAltText("PayPayの決済QRコード")).toBeVisible();
+  await expect(
+    page.getByRole("img", { name: "PayPayの決済QRコード" }),
+  ).toBeVisible();
+  await button("お客さま向けに反転").click();
+  const customerView = page.getByRole("dialog", {
+    name: "お客さま向け会計表示",
+  });
+  await expect(customerView).toBeVisible();
+  await expect(customerView.getByText("¥300")).toBeVisible();
+  await expect(customerView.getByAltText("PayPayの決済QRコード")).toBeVisible();
+  await expect(customerView.locator(".customer-view-content")).toHaveCSS(
+    "rotate",
+    "180deg",
+  );
+  await button("通常表示に戻す").click();
+  await expect(customerView).toBeHidden();
+
   await button("会計を完了").click();
   await expect(page.getByText(/会計完了/)).toBeVisible();
   await button("商品").click();

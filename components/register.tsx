@@ -1,6 +1,6 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { PaymentQrCard } from "./payment-qr";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import {
   ShoppingBasket,
   Plus,
@@ -24,6 +24,7 @@ export function Register({ products }: { products: Product[] }) {
     [method, choose] = useState("現金"),
     [busy, lock] = useState(false),
     [manual, toggle] = useState(false);
+  const customerView = useRef<HTMLDialogElement>(null);
   const paymentQrs = useLiveQuery(() => db.paymentQrs.toArray()) ?? [];
   const qrPayment = paymentQrs.find((payment) => payment.id === method);
   const methodIds = [
@@ -100,6 +101,33 @@ export function Register({ products }: { products: Product[] }) {
             <p>お会計金額</p>
             <strong className="text-5xl">{yen(total)}</strong>
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => customerView.current?.showModal()}
+          >
+            お客さま向けに反転
+          </Button>
+          <dialog
+            ref={customerView}
+            className="customer-view"
+            aria-label="お客さま向け会計表示"
+          >
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => customerView.current?.close()}
+            >
+              通常表示に戻す
+            </Button>
+            <div className="customer-view-content">
+              <div className="text-center">
+                <p>お会計金額</p>
+                <strong>{yen(total)}</strong>
+              </div>
+              {qrPayment && <PaymentQrCard payment={qrPayment} />}
+            </div>
+          </dialog>
           <label>
             支払い方法
             <select value={method} onChange={(e) => choose(e.target.value)}>
