@@ -22,12 +22,17 @@ export const metadata: Metadata = {
     capable: true,
     title: "neglegere POS",
     statusBarStyle: "default",
-    startupImage: screens.flatMap(([w, h, dpr]) =>
-      ["portrait", "landscape"].map((orientation) => ({
-        url: "/startup/" + w * dpr + "-" + h * dpr + "-" + orientation + ".png",
-        media: `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr}) and (orientation: ${orientation})`,
-      })),
-    ),
+    startupImage: [
+      // The default gives WebKit an image when no device-specific media query matches.
+      { url: "/startup/default.png" },
+      ...screens.flatMap(([w, h, dpr]) =>
+        ["portrait", "landscape"].map((orientation) => ({
+          url:
+            "/startup/" + w * dpr + "-" + h * dpr + "-" + orientation + ".png",
+          media: `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr}) and (orientation: ${orientation})`,
+        })),
+      ),
+    ],
   },
   openGraph: {
     title,

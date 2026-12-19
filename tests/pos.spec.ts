@@ -343,6 +343,13 @@ test("Apple Home Screen printing shares a PDF without an HTML splash", async ({
   await expect(
     page.locator('link[rel="apple-touch-startup-image"]').first(),
   ).toBeAttached();
+  const fallback = page.locator(
+    'head link[rel="apple-touch-startup-image"]:not([media])',
+  );
+  await expect(fallback).toHaveAttribute("href", "/startup/default.png");
+  expect(
+    (await page.request.get("/startup/default.png")).headers()["content-type"],
+  ).toBe("image/png");
   await expect(page.locator(".launch")).toHaveCount(0);
   await page.getByRole("button", { name: "商品", exact: true }).click();
   await expect(page.locator("main h1")).toHaveCount(0);
