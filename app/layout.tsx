@@ -55,7 +55,14 @@ export const metadata: Metadata = {
     images: [{ url: "/pos-social.jpg", alt: imageAlt }],
   },
 };
-export const viewport = { viewportFit: "cover", themeColor: "#0f172a" };
+export const viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+  viewportFit: "cover",
+  themeColor: "#0f172a",
+};
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ja" suppressHydrationWarning>
@@ -72,8 +79,15 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         {/* Set before first paint, including when hydration is delayed. */}
         <script
           dangerouslySetInnerHTML={{
-            __html:
-              'if (navigator.standalone === true) document.documentElement.setAttribute("data-ios-standalone", "")',
+            // WebKit can ignore viewport zoom limits. Leave single-touch events alone.
+            __html: `
+              if (navigator.standalone === true) document.documentElement.setAttribute("data-ios-standalone", "");
+              if ("ontouchstart" in window) {
+                for (const type of ["gesturestart", "gesturechange"]) {
+                  document.addEventListener(type, event => event.preventDefault(), { passive: false });
+                }
+              }
+            `,
           }}
         />
       </head>

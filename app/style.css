@@ -789,7 +789,7 @@ main:has(.cart) .scanner.active[data-full="true"],
 html,
 body {
   overscroll-behavior-y: none;
-  touch-action: manipulation;
+  touch-action: pan-x pan-y;
 }
 header > div {
   padding-inline: max(18px, env(safe-area-inset-left))
@@ -1026,7 +1026,7 @@ dialog[open]::backdrop,
 }
 
 body > main {
-  touch-action: pan-y pinch-zoom;
+  touch-action: pan-y;
 }
 body[data-swiping] {
   overflow-x: clip;
