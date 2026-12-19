@@ -26,11 +26,21 @@ export function Thumb({ id }: { id: string }) {
 export function List({
   products,
   select,
+  category,
 }: {
   products: Product[];
   select: (p: Product) => void;
+  category?: string;
 }) {
   const [query, set] = useState("");
+  const matches = products.filter(
+    (p) =>
+      (category === undefined || p.category === category) &&
+      [p.name, p.category, p.id]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.toLowerCase()),
+  );
   return (
     <>
       <input
@@ -39,31 +49,23 @@ export function List({
         value={query}
         onChange={(e) => set(e.target.value)}
       />
-      {products
-        .filter((p) =>
-          [p.name, p.category, p.id]
-            .join(" ")
-            .toLowerCase()
-            .includes(query.toLowerCase()),
-        )
-        .map((p) => (
-          <button
-            className="line text-left"
-            key={p.id}
-            onClick={() => select(p)}
-          >
-            <Thumb id={p.id} />
-            <div className="flex-1">
-              <b>{p.name}</b>
-              <p>
-                {p.category}{" "}
-                {p.stock === null ? "在庫管理なし" : "在庫 " + p.stock}
-              </p>
-            </div>
-            <b>{yen(p.price)}</b>
-            <ChevronRight size={16} />
-          </button>
-        ))}
+      {matches.map((p) => (
+        <button className="line text-left" key={p.id} onClick={() => select(p)}>
+          <Thumb id={p.id} />
+          <div className="flex-1">
+            <b>{p.name}</b>
+            <p>
+              {p.category}{" "}
+              {p.stock === null ? "在庫管理なし" : "在庫 " + p.stock}
+            </p>
+          </div>
+          <b>{yen(p.price)}</b>
+          <ChevronRight size={16} />
+        </button>
+      ))}
+      {products.length > 0 && matches.length === 0 && (
+        <p>該当する商品はありません。</p>
+      )}
       {!products.length && (
         <p>「商品を登録」から最初の商品を追加しましょう。</p>
       )}
@@ -76,6 +78,18 @@ export function Products({ products }: { products: Product[] }) {
     [src, image] = useState(""),
     [busy, wait] = useState(false),
     [qr, code] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState<string>();
+  const [addingCategory, setAddingCategory] = useState(false);
+  const savedCategories = useLiveQuery(() => db.categories.toArray()) ?? [];
+  const categories = Array.from(
+    new Set(
+      [
+        ...savedCategories.map((category) => category.name),
+        ...products.map((product) => product.category),
+        draft?.category ?? "",
+      ].filter(Boolean),
+    ),
+  ).sort((a, b) => a.localeCompare(b, "ja"));
   const photoInput = useRef<HTMLInputElement>(null);
   const photoRequest = useRef(0);
 
@@ -85,6 +99,7 @@ export function Products({ products }: { products: Product[] }) {
     code(await QR.toDataURL(p.id, { margin: 4, scale: 6 }));
     set(p);
     editing(existing);
+    setAddingCategory(false);
     scrollToPageTop();
   }
   if (!draft)
@@ -94,7 +109,37 @@ export function Products({ products }: { products: Product[] }) {
           <Plus />
           商品を登録
         </Button>
-        <List products={products} select={(p) => open(p, true)} />
+        <label>
+          カテゴリーで絞り込む
+          <select
+            aria-label="カテゴリーで絞り込む"
+            value={
+              categoryFilter === undefined
+                ? "all"
+                : "category:" + categoryFilter
+            }
+            onChange={(e) =>
+              setCategoryFilter(
+                e.target.value === "all"
+                  ? undefined
+                  : e.target.value.slice("category:".length),
+              )
+            }
+          >
+            <option value="all">すべてのカテゴリー</option>
+            <option value="category:">カテゴリーなし</option>
+            {categories.map((name) => (
+              <option key={name} value={"category:" + name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <List
+          products={products}
+          category={categoryFilter}
+          select={(p) => open(p, true)}
+        />
         <details>
           <summary>CSV 入出力</summary>
           <p>
@@ -137,10 +182,15 @@ export function Products({ products }: { products: Product[] }) {
         wait(true);
         try {
           const f = new FormData(e.currentTarget);
+          if (addingCategory && !String(f.get("newCategory")).trim())
+            throw Error("カテゴリー名を入力してください");
           await save(
             {
               ...p,
               name: String(f.get("name")),
+              category: addingCategory
+                ? String(f.get("newCategory")).trim()
+                : p.category,
               price: Number(f.get("price")),
               stock: p.stock === null ? null : Number(f.get("stock")),
             },
@@ -263,20 +313,36 @@ export function Products({ products }: { products: Product[] }) {
             )}
           </div>
         </div>
-        <Button disabled={busy}>保存する</Button>
         <label>
           カテゴリー
-          <input
-            list="categories"
-            value={p.category}
-            onChange={(e) => set({ ...p, category: e.target.value })}
-          />
+          <select
+            aria-label="カテゴリー"
+            value={addingCategory ? "new" : "category:" + p.category}
+            onChange={(e) => {
+              setAddingCategory(e.target.value === "new");
+              if (e.target.value !== "new")
+                set({
+                  ...p,
+                  category: e.target.value.slice("category:".length),
+                });
+            }}
+          >
+            <option value="category:">カテゴリーなし</option>
+            {categories.map((name) => (
+              <option key={name} value={"category:" + name}>
+                {name}
+              </option>
+            ))}
+            <option value="new">新しいカテゴリーを追加</option>
+          </select>
         </label>
-        <datalist id="categories">
-          {Array.from(new Set(products.map((x) => x.category))).map((c) => (
-            <option key={c}>{c}</option>
-          ))}
-        </datalist>
+        {addingCategory && (
+          <label>
+            新しいカテゴリー名
+            <input name="newCategory" required />
+          </label>
+        )}
+        <Button disabled={busy}>保存する</Button>
         <div className="row">
           <img style={{ maxWidth: 124 }} src={qr} alt="商品QR" />
           <small>{p.id}</small>
