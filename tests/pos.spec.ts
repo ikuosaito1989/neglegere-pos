@@ -613,3 +613,65 @@ test("右スワイプで商品編集とタブを戻り、レジだけ画面を�
   await swipe(70);
   await expect(root).toHaveAttribute("data-wake", "on");
 });
+
+test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字選択", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await expect(page.locator("main section h2")).toHaveText([
+    "決済方法の設定",
+    "スキャン音",
+    "バックアップ",
+    "お問い合わせ・運営",
+  ]);
+  await expect(page.getByText("バックアップ", { exact: true })).toHaveCSS(
+    "user-select",
+    "none",
+  );
+  await page.getByRole("button", { name: "商品", exact: true }).click();
+  await page.getByText("商品を登録").click();
+  await expect(page.getByLabel("商品名", { exact: true })).toHaveCSS(
+    "user-select",
+    "text",
+  );
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("neglegere-pos");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction("sales", "readwrite");
+          tx.oncomplete = () => {
+            open.result.close();
+            resolve();
+          };
+          tx.onabort = () => reject(tx.error);
+          for (let i = 1; i <= 6; i++) {
+            const createdAt = Date.now() - 6000 + i * 1000;
+            tx.objectStore("sales").add({
+              id: String(i),
+              createdAt,
+              updatedAt: createdAt,
+              total: i,
+              paid: i,
+              method: "現金",
+              discount: 0,
+              void: false,
+            });
+          }
+        };
+      }),
+  );
+  await page.getByRole("button", { name: "売上", exact: true }).click();
+  const rows = page.locator("main summary");
+  await expect(rows).toHaveCount(5);
+  await expect(rows.first()).toContainText("¥6");
+  await expect(rows.last()).toContainText("¥2");
+  await page.getByRole("button", { name: /すべて見る/ }).click();
+  await expect(rows).toHaveCount(6);
+  await rows.last().click();
+  await expect(page.getByText("会計取消")).toBeVisible();
+  await page.getByText("売上に戻る", { exact: false }).click();
+  await expect(rows).toHaveCount(5);
+});

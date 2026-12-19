@@ -1,13 +1,16 @@
+import { SoundSettings } from "./sound-settings";
 import { PaymentQrSettings } from "./payment-qr";
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { db } from "../lib/db";
+import { scrollToPageTop } from "../lib/scroll";
+import { db, type Sale, type Item } from "../lib/db";
 import { backupDevice, restoreDevice } from "../lib/backup";
 import { cancel, day, summarize } from "../lib/sales";
 import { download, fail, notify, usePOS, yen } from "../lib/store";
 import { SalesExport } from "./sales-export";
 import { Button } from "./button";
 export function Reports() {
+  const [showAll, setShowAll] = useState(false);
   const [mode, set] = useState("日別");
   const result = useLiveQuery(() =>
     db.transaction("r", db.sales, db.saleItems, async () => ({
@@ -18,6 +21,20 @@ export function Reports() {
   );
   if (!result) return null;
   const { sales, items } = result;
+  function navigate(all: boolean) {
+    setShowAll(all);
+    scrollToPageTop();
+  }
+  if (showAll)
+    return (
+      <section>
+        <Button variant="ghost" data-back onClick={() => navigate(false)}>
+          ‹ 売上に戻る
+        </Button>
+        <h2>売上履歴一覧</h2>
+        <SaleRows sales={sales} items={items} />
+      </section>
+    );
   const today = sales.filter(
     (s) => !s.void && day(s.createdAt) === result.currentDay,
   );
@@ -50,54 +67,71 @@ export function Reports() {
       </section>
       <section>
         <h2>売上履歴</h2>
-        {!sales.length && <p>会計を完了すると履歴が表示されます。</p>}
-        {sales.map((s) => (
-          <details key={s.id}>
-            <summary>
-              {new Date(s.createdAt).toLocaleString("ja-JP")}　{yen(s.total)}{" "}
-              {s.void ? "取消済み" : ""}
-            </summary>
-            {items
-              .filter((x) => x.saleId === s.id)
-              .map((l) => (
-                <div key={l.id} className="line">
-                  {l.name} × {l.quantity}
-                  <b>{yen(l.price)} / 点</b>
-                </div>
-              ))}
-            <p>
-              {s.method} ・ 値引き {yen(s.discount)} ・ 預かり {yen(s.paid)}
-            </p>
-            {!s.void && (
-              <Button
-                className="danger"
-                variant="ghost"
-                onClick={() => {
-                  if (
-                    confirm(
-                      "会計を取り消し、在庫を戻しますか？ 削除済みの商品は、同名の商品がない場合に再登録されます。",
-                    )
-                  )
-                    cancel(s.id)
-                      .then(() => notify("取り消しました"))
-                      .catch(fail);
-                }}
-              >
-                会計取消
-              </Button>
-            )}
-          </details>
-        ))}
+        <SaleRows sales={sales.slice(0, 5)} items={items} />
+        {sales.length > 5 && (
+          <Button variant="outline" onClick={() => navigate(true)}>
+            すべて見る（{sales.length}件）
+          </Button>
+        )}
       </section>
       <SalesExport sales={sales} items={items} today={result.currentDay} />
     </div>
   );
 }
-import { SoundSettings } from "./sound-settings";
+function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
+  const lines = new Map<string, Item[]>();
+  for (const item of items) {
+    const group = lines.get(item.saleId);
+    if (group) group.push(item);
+    else lines.set(item.saleId, [item]);
+  }
+  return (
+    <>
+      {!sales.length && <p>会計を完了すると履歴が表示されます。</p>}
+      {sales.map((s) => (
+        <details key={s.id}>
+          <summary>
+            {new Date(s.createdAt).toLocaleString("ja-JP")}　{yen(s.total)}{" "}
+            {s.void ? "取消済み" : ""}
+          </summary>
+          {lines.get(s.id)?.map((l) => (
+            <div key={l.id} className="line">
+              {l.name} × {l.quantity}
+              <b>{yen(l.price)} / 点</b>
+            </div>
+          ))}
+          <p>
+            {s.method} ・ 値引き {yen(s.discount)} ・ 預かり {yen(s.paid)}
+          </p>
+          {!s.void && (
+            <Button
+              className="danger"
+              variant="ghost"
+              onClick={() => {
+                if (
+                  confirm(
+                    "会計を取り消し、在庫を戻しますか？ 削除済みの商品は、同名の商品がない場合に再登録されます。",
+                  )
+                )
+                  cancel(s.id)
+                    .then(() => notify("取り消しました"))
+                    .catch(fail);
+              }}
+            >
+              会計取消
+            </Button>
+          )}
+        </details>
+      ))}
+    </>
+  );
+}
+
 export function Preferences() {
   const [backupBusy, setBackupBusy] = useState(false);
   return (
     <div className="split">
+      <PaymentQrSettings />
       <SoundSettings />
       <section>
         <h2>バックアップ</h2>
@@ -154,7 +188,6 @@ export function Preferences() {
           />
         </label>
       </section>
-      <PaymentQrSettings />
       <section>
         <h2>お問い合わせ・運営</h2>
         <div className="settings-links">
