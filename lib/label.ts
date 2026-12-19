@@ -90,28 +90,34 @@ export function drawLabel(
       ctx.fillText(v, center, lines.length === 1 ? 4.3 : 2.55 + i * 3.1, 17.7),
     );
   }
-  if (price) {
-    const amount = yen(product.price);
-    const taxed = !!product.taxRate;
-    const y = taxed ? 11.65 : 13.4;
-    ctx.font = "bold 4.4px sans-serif";
-    const badgeWidth = 4.6;
-    const gap = 0.6;
-    const reserved = taxed ? badgeWidth + gap : 0;
-    const amountWidth = Math.min(18 - reserved, ctx.measureText(amount).width);
-    ctx.fillText(amount, center - reserved / 2, y, amountWidth);
-    if (taxed) {
-      const badgeX = center + (amountWidth + gap - badgeWidth) / 2;
-      ctx.beginPath();
-      ctx.roundRect(badgeX, y - 1.45, badgeWidth, 2.9, 0.68);
-      ctx.fill();
-      ctx.fillStyle = "#fff";
-      ctx.font = "bold 1.55px sans-serif";
-      ctx.fillText("税込", badgeX + badgeWidth / 2, y, 4);
-      ctx.fillStyle = "#000";
-      ctx.font = "bold 2.05px sans-serif";
-      const net = product.price - includedTax(product.price, product.taxRate);
-      ctx.fillText("（税抜 " + yen(net) + "）", center, 16.05, 18);
-    }
+  if (price) drawPrice(ctx, product, center);
+}
+
+export function drawPrice(
+  ctx: CanvasRenderingContext2D,
+  product: Product,
+  center: number,
+) {
+  const amount = yen(product.price);
+  const taxed = !!product.taxRate;
+  const y = taxed ? 11.65 : 13.4;
+  ctx.font = "bold 4.4px sans-serif";
+  const badgeWidth = 4.6;
+  const gap = 0.6;
+  const reserved = taxed ? badgeWidth + gap : 0;
+  const amountWidth = Math.min(18 - reserved, ctx.measureText(amount).width);
+  ctx.fillText(amount, center - reserved / 2, y, amountWidth);
+  if (taxed) {
+    const badgeX = center + (amountWidth + gap - badgeWidth) / 2;
+    ctx.beginPath();
+    ctx.roundRect(badgeX, y - 1.45, badgeWidth, 2.9, 0.68);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 1.55px sans-serif";
+    ctx.fillText("税込", badgeX + badgeWidth / 2, y, 4);
+    ctx.fillStyle = "#000";
+    ctx.font = "bold 2.05px sans-serif";
+    const net = product.price - includedTax(product.price, product.taxRate);
+    ctx.fillText("（税抜 " + yen(net) + "）", center, 16.05, 18);
   }
 }
