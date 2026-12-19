@@ -364,7 +364,9 @@ test.describe("iPhone SE startup", () => {
     screen: { width: 375, height: 667 },
     deviceScaleFactor: 2,
   });
-  test("uses the native launch image without an HTML splash", async ({ page }) => {
+  test("uses the native launch image without an HTML splash", async ({
+    page,
+  }) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "standalone", { value: true });
     });
@@ -382,4 +384,39 @@ test.describe("iPhone SE startup", () => {
       );
     expect(matches).toEqual(["/launch/750-1334-portrait.png"]);
   });
+});
+
+test("商品カテゴリーの追加、再利用、絞り込み", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "商品", exact: true }).click();
+  const register = async (name: string) => {
+    await page.getByRole("button", { name: "商品を登録", exact: true }).click();
+    await page.getByLabel("商品名", { exact: true }).fill(name);
+    await page.getByLabel("価格（円）").fill("100");
+  };
+  const category = page.getByLabel("カテゴリー", { exact: true });
+  const save = page.getByRole("button", { name: "保存する" });
+  await register("クッキー");
+  await category.selectOption({ label: "新しいカテゴリーを追加" });
+  await page.getByLabel("新しいカテゴリー名").fill("焼き菓子");
+  await save.click();
+  await register("マフィン");
+  await category.selectOption({ label: "焼き菓子" });
+  await save.click();
+  await register("紙袋");
+  await save.click();
+
+  const filter = page.getByLabel("カテゴリーで絞り込む");
+  await filter.selectOption({ label: "焼き菓子" });
+  await expect(page.getByRole("button", { name: /クッキー/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /マフィン/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /紙袋/ })).toHaveCount(0);
+  const search = page.getByRole("searchbox");
+  await search.fill("マフィン");
+  await expect(page.getByRole("button", { name: /クッキー/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /マフィン/ })).toBeVisible();
+  await search.clear();
+  await filter.selectOption({ label: "カテゴリーなし" });
+  await expect(page.getByRole("button", { name: /紙袋/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /マフィン/ })).toHaveCount(0);
 });
