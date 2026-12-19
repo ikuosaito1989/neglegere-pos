@@ -19,6 +19,13 @@ import { usePOS } from "../lib/store";
 const tabs = ["商品", "印刷", "レジ", "売上", "設定"];
 const icons = [Package, Printer, ScanLine, ChartNoAxesColumn, Settings];
 export default function App() {
+  const [logoReady, setLogoReady] = useState(false);
+  const [launched, setLaunched] = useState(false);
+  useEffect(() => {
+    if (!logoReady) return;
+    const timer = window.setTimeout(() => setLaunched(true), 1100);
+    return () => window.clearTimeout(timer);
+  }, [logoReady]);
   const [tab, set] = useState(2),
     [status, update] = useState("準備中");
   const products =
@@ -43,10 +50,12 @@ export default function App() {
   }, []);
   return (
     <>
-      <div className="launch" aria-hidden="true">
+      <div className="launch" data-launched={launched} aria-hidden="true">
         <Image
           src="/pos-logo.webp"
           alt=""
+          onLoad={() => setLogoReady(true)}
+          onError={() => setLogoReady(true)}
           width={230}
           height={157}
           unoptimized

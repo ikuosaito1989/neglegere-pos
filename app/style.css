@@ -796,7 +796,7 @@ header > div {
 }
 @media (display-mode: standalone) {
   header {
-    padding-top: max(8px, env(safe-area-inset-top));
+    padding-top: calc(env(safe-area-inset-top, 0px) + 20px);
   }
   .launch {
     display: grid;
@@ -805,18 +805,16 @@ header > div {
     z-index: 100;
     background: #faf9f6;
     place-items: center;
+    transition: opacity 180ms, visibility 180ms;
+  }
+  .launch[data-launched="true"] {
+    opacity: 0;
+    visibility: hidden;
     pointer-events: none;
-    animation: dismiss-launch 180ms 350ms both;
   }
   .launch img {
     width: min(63vw, 230px);
     mix-blend-mode: multiply;
-  }
-}
-@keyframes dismiss-launch {
-  to {
-    opacity: 0;
-    visibility: hidden;
   }
 }
 button,
@@ -899,9 +897,6 @@ dialog[open]::backdrop,
   dialog::backdrop {
     animation: none !important;
     transition: none !important;
-  }
-  .launch {
-    display: none;
   }
   button:not(:disabled):active,
   summary:active,
