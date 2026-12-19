@@ -1,3 +1,4 @@
+import { shops, currentShopId } from "../lib/shops";
 import { PaymentQrSettings } from "./payment-qr";
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -95,18 +96,22 @@ export function Reports() {
 }
 import { SoundSettings } from "./sound-settings";
 export function Preferences() {
+  const shopName = useLiveQuery(
+    () => shops().find((item) => item.id === currentShopId)?.name,
+  );
   return (
     <div className="split">
       <SoundSettings />
       <section>
         <h2>バックアップ</h2>
+        <p>「{shopName}」のデータが対象です。</p>
         <Button
           onClick={() =>
             backup()
               .then((data) =>
                 download(
                   new Blob([data], { type: "application/json" }),
-                  "POS-" + day(Date.now()) + ".json",
+                  "POS-" + shopName + "-" + day(Date.now()) + ".json",
                 ),
               )
               .catch(fail)
@@ -127,7 +132,7 @@ export function Preferences() {
                 if (
                   await restore(await file.text(), () =>
                     confirm(
-                      "現在の全データとカートを置き換えます。復元しますか？",
+                      `「${shopName}」の全データとカートを置き換えます。復元しますか？`,
                     ),
                   )
                 ) {

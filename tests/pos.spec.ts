@@ -475,3 +475,44 @@ test("スキャン音の試聴と設定の保存", async ({ page }) => {
     "チャリン",
   );
 });
+
+test("オフラインで店舗を追加して商品を切り替える", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("店舗管理").click();
+  await page.getByLabel("店舗名", { exact: true }).fill("本店");
+  await button("店舗名を保存").click();
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名", { exact: true }).fill("本店限定");
+  await page.getByLabel("価格（円）").fill("300");
+  await button("保存する").click();
+  await expect(page.getByText("本店限定", { exact: true })).toBeVisible();
+  await button("レジ").click();
+  await context.setOffline(true);
+  const selector = page.getByLabel("店舗を切り替える");
+  await selector.selectOption("add");
+  await page.getByLabel("店舗名", { exact: true }).fill("支店");
+  await Promise.all([
+    page.waitForNavigation(),
+    button("追加して切り替え").click(),
+  ]);
+  await expect(page.locator(".shop-select span")).toHaveText("支店");
+  await button("商品").click();
+  await expect(page.getByText("本店限定", { exact: true })).toHaveCount(0);
+  await button("レジ").click();
+  await Promise.all([
+    page.waitForNavigation(),
+    selector.selectOption({ label: "本店" }),
+  ]);
+  await expect(page.locator(".shop-select span")).toHaveText("本店");
+  await button("商品").click();
+  await expect(page.getByText("本店限定", { exact: true })).toBeVisible();
+});
