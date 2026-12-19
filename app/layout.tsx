@@ -60,6 +60,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ja" suppressHydrationWarning>
       <head>
+        {/* Declare the links directly here. This placement was verified on iPhone SE. */}
         {startupImages.map(({ url, media }) => (
           <link
             key={url}
