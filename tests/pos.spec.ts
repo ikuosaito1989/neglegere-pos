@@ -444,6 +444,9 @@ test("スキャン音の試聴と設定の保存", async ({ page }) => {
   await slider.press("End");
   await preview.click();
   await toggle.uncheck();
+  await expect(
+    page.getByRole("region", { name: "スキャン音" }),
+  ).toHaveAttribute("aria-busy", "false");
   await expect(preview).toBeDisabled();
   await page.reload();
   await settings.click();

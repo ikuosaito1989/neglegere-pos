@@ -11,6 +11,7 @@ import { Button } from "./button";
 
 export function SoundSettings() {
   const [sound, setSound] = useState<ScanSound>();
+  const [pending, setPending] = useState(0);
   const audio = useRef<AudioContext | null>(null);
   useEffect(() => {
     void readSound().then(setSound).catch(fail);
@@ -21,10 +22,13 @@ export function SoundSettings() {
   if (!sound) return null;
   function change(next: ScanSound) {
     setSound(next);
-    void saveSound(next).catch(fail);
+    setPending((count) => count + 1);
+    void saveSound(next)
+      .catch(fail)
+      .finally(() => setPending((count) => count - 1));
   }
   return (
-    <section>
+    <section aria-label="スキャン音" aria-busy={pending > 0}>
       <h2>スキャン音</h2>
       <label>
         <input
