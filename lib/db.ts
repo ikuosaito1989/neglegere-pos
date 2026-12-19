@@ -1,3 +1,4 @@
+import { currentShopId } from "./shops";
 import Dexie, { type Table } from "dexie";
 import { z } from "zod";
 const integer = z.number().int().nonnegative();
@@ -43,7 +44,11 @@ export type Sale = z.infer<typeof sale>;
 export type Item = z.infer<typeof item>;
 export type Photo = z.infer<typeof photo>;
 type Named = z.infer<typeof named>;
-export const db = new Dexie("neglegere-pos") as Dexie & {
+export const db = new Dexie(
+  currentShopId === "default"
+    ? "neglegere-pos"
+    : "neglegere-pos-" + currentShopId,
+) as Dexie & {
   products: Table<Product, string>;
   sales: Table<Sale, string>;
   saleItems: Table<Item, string>;
