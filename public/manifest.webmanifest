@@ -1,1 +1,30 @@
-{"name":"neglegere POS レジ","short_name":"POSレジ","lang":"ja","start_url":"/","display":"standalone","theme_color":"#0f172a","background_color":"#f7f5ef","icons":[{"src":"/192.png","sizes":"192x192","type":"image/png"},{"src":"/512.png","sizes":"512x512","type":"image/png"}]}
+{
+  "name": "neglegere POS レジ",
+  "short_name": "POSレジ",
+  "lang": "ja",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#0f172a",
+  "background_color": "#f7f5ef",
+  "icons": [
+    {
+      "src": "/192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "id": "/",
+  "scope": "/",
+  "description": "QRコードで商品登録・会計・売上管理ができる、オフライン対応のスマホレジ。"
+}

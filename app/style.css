@@ -699,3 +699,41 @@ main:has(.cart) .scanner.active[data-full="true"],
 .sales-export-dates input {
   width: 100%;
 }
+.customer-view {
+  position: fixed;
+  inset: 0;
+  width: min(100%, 640px);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: auto;
+  padding: max(12px, env(safe-area-inset-top)) 16px
+    max(12px, env(safe-area-inset-bottom));
+  background: var(--paper);
+  color: var(--ink);
+}
+.customer-view[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 12px;
+}
+.customer-view::backdrop {
+  background: #020617b3;
+}
+.customer-view > button {
+  justify-self: start;
+}
+.customer-view-content {
+  display: grid;
+  align-content: safe center;
+  justify-items: center;
+  gap: 10px;
+  overflow: auto;
+  rotate: 180deg;
+}
+.customer-view-content strong {
+  font-size: clamp(30px, 8vw, 58px);
+}
+.customer-view-content .payment-qr img {
+  max-height: min(32dvh, 230px);
+}

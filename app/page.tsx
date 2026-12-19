@@ -52,13 +52,12 @@ export default function App() {
             rel="noopener noreferrer"
           >
             <Image
-              src="/neglegere-logo.webp"
+              src="/pos-logo.webp"
               alt=""
-              width={80}
-              height={50}
+              width={84}
+              height={57}
               unoptimized
             />
-            <b>POS</b>
           </a>
         </div>
       </header>
