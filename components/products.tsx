@@ -1,3 +1,4 @@
+import { BackHeading } from "./back-heading";
 import { ClearableInput } from "./clearable-input";
 import { scrollToPageTop } from "../lib/scroll";
 import { emojiPhoto, resizePhoto } from "../lib/photo";
@@ -8,7 +9,6 @@ import {
   Plus,
   Copy,
   Trash2,
-  ChevronLeft,
   ChevronRight,
 } from "lucide-react";
 import QR from "qrcode";
@@ -229,24 +229,15 @@ export function Products({ products }: { products: Product[] }) {
       key={p.id}
     >
       <section>
-        <div className="flex items-center gap-1">
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            data-back
-            disabled={busy}
-            aria-label="戻る"
-            onClick={() => {
-              photoRequest.current++;
-              wait(false);
-              set(undefined);
-            }}
-          >
-            <ChevronLeft />
-          </Button>
-          <h2>{edit ? "商品を編集" : "新規商品"}</h2>
-        </div>
+        <BackHeading
+          title={edit ? "商品を編集" : "新規商品"}
+          disabled={busy}
+          onBack={() => {
+            photoRequest.current++;
+            wait(false);
+            set(undefined);
+          }}
+        />
         <label>
           商品名
           <ClearableInput

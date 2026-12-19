@@ -1,3 +1,4 @@
+import { BackHeading } from "./back-heading";
 import { SoundSettings } from "./sound-settings";
 import { PaymentQrSettings } from "./payment-qr";
 import { useState } from "react";
@@ -28,10 +29,7 @@ export function Reports() {
   if (showAll)
     return (
       <section>
-        <Button variant="ghost" data-back onClick={() => navigate(false)}>
-          ‹ 売上に戻る
-        </Button>
-        <h2>売上履歴一覧</h2>
+        <BackHeading title="売上履歴一覧" onBack={() => navigate(false)} />
         <SaleRows sales={sales} items={items} />
       </section>
     );

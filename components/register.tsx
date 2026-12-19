@@ -1,3 +1,4 @@
+import { BackHeading } from "./back-heading";
 import { useRegisterWakeLock } from "./use-register-wake-lock";
 import { playSound, prepareAudio, readSound } from "../lib/scan-sound";
 import { scrollToPageTop } from "../lib/scroll";
@@ -112,17 +113,7 @@ export function Register({ products }: { products: Product[] }) {
     <>
       {pay && (
         <section>
-          <div className="between">
-            <h2>お支払い</h2>
-            <Button
-              data-back
-              variant="ghost"
-              disabled={busy}
-              onClick={() => set(false)}
-            >
-              レジに戻る
-            </Button>
-          </div>
+          <BackHeading title="お支払い" disabled={busy} onBack={() => set(false)} />
           <div className="text-center py-4">
             <p>お会計金額</p>
             <strong className="text-5xl">{yen(total)}</strong>
@@ -139,13 +130,10 @@ export function Register({ products }: { products: Product[] }) {
             className="customer-view"
             aria-label="お客さま向け会計表示"
           >
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => customerView.current?.close()}
-            >
-              通常表示に戻す
-            </Button>
+            <BackHeading
+              title="お客さま向け表示"
+              onBack={() => customerView.current?.close()}
+            />
             <div className="customer-view-content">
               <div className="text-center">
                 <p>お会計金額</p>
@@ -215,16 +203,14 @@ export function Register({ products }: { products: Product[] }) {
             add={add}
             checkout={valid && cart.length ? beginPayment : undefined}
           />
-          <Button
-            data-back={manual || undefined}
-            variant="outline"
-            onClick={() => toggle(!manual)}
-          >
-            <LayoutGrid size={20} />
-            {manual ? "商品一覧を閉じる" : "商品一覧から追加"}
-          </Button>
-          {manual && (
+          {!manual ? (
+            <Button variant="outline" onClick={() => toggle(true)}>
+              <LayoutGrid size={20} />
+              商品一覧から追加
+            </Button>
+          ) : (
             <section>
+              <BackHeading title="商品一覧" onBack={() => toggle(false)} />
               {products.length ? (
                 <List
                   products={products}
