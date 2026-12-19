@@ -725,9 +725,21 @@ test("指に追従する戻り先とキャンセル、下部メニューのド�
   await expect
     .poll(async () => (await page.locator("body > main").boundingBox())?.x)
     .toBeGreaterThan(120);
+  // Watch the instant the swipe styles are cleared, before React unmounts the preview.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      if (document.body.hasAttribute("data-swiping")) return;
+      const layer = document.querySelector(".back-preview");
+      if (layer?.getClientRects().length && getComputedStyle(layer).clipPath === "none")
+        document.body.dataset.previewFlash = "true";
+      observer.disconnect();
+    });
+    observer.observe(document.body, { attributes: true, attributeFilter: ["data-swiping"] });
+  });
   await touch("touchMove", 27);
   await touch("touchEnd", 27);
   await expect(preview).toHaveCount(0);
+  await expect(page.locator("body")).not.toHaveAttribute("data-preview-flash", "true");
   await expect(page.getByLabel("商品名")).toHaveValue("編集中");
   await touch("touchStart", 12);
   await touch("touchMove", 235);

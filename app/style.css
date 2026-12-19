@@ -1033,7 +1033,11 @@ body[data-swiping] {
 }
 body[data-swiping] > main:not(:has(.scanner.active)),
 body[data-swiping] > main .scanner.active {
-  transform: translate3d(var(--swipe-x), 0, 0);
+  transform: translate3d(var(--swipe-x, 0px), 0, 0);
+}
+/* A cancelled swipe must never expose the whole preview during unmount. */
+body:not([data-swiping]) > .back-preview {
+  display: none;
 }
 .back-preview {
   position: fixed;
@@ -1041,10 +1045,10 @@ body[data-swiping] > main .scanner.active {
   z-index: 4;
   pointer-events: none;
   background: var(--bg);
-  clip-path: inset(0 calc(100% - var(--swipe-x)) 0 0);
+  clip-path: inset(0 calc(100% - var(--swipe-x, 0px)) 0 0);
 }
 .back-preview main {
-  transform: translate3d(calc((var(--swipe-x) - 100vw) * 0.2), 0, 0);
+  transform: translate3d(calc((var(--swipe-x, 0px) - 100vw) * 0.2), 0, 0);
   animation: none;
 }
 .back-preview * {
@@ -1058,7 +1062,7 @@ body[data-swiping] > main .scanner.active {
     linear-gradient(to left, #02061735, transparent 16px) right / 100% 100%
       no-repeat,
     #02061712;
-  transform: translateX(calc(var(--swipe-x) - 100vw));
+  transform: translateX(calc(var(--swipe-x, 0px) - 100vw));
 }
 body[data-swiping="settle"] > main,
 body[data-swiping="settle"] > main .scanner.active,
