@@ -27,8 +27,7 @@ export function useTabNavigation(initial: number) {
     const transition = animate(
       node,
       {
-        opacity: [0.45, 1],
-        transform: [`translateX(${direction.current * 12}px)`, "none"],
+        opacity: [direction.current > 0 ? 0.45 : 0.65, 1],
       },
       { duration: 0.16, ease: "easeOut" },
     );
