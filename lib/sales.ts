@@ -1,4 +1,12 @@
-import { db, stamp, sale, item, type Sale, type Item } from "./db";
+import {
+  db,
+  stamp,
+  sale,
+  item,
+  hasProductName,
+  type Sale,
+  type Item,
+} from "./db";
 import type { Line } from "./store";
 export function amount(cart: Line[], discount: number, paid: number) {
   const gross = cart.reduce((s, x) => s + x.p.price * x.q, 0),
@@ -79,7 +87,7 @@ export function cancel(id: string) {
       if (!p || p.stock === null)
         throw Error("在庫管理を再開してから取り消してください");
       await db.products.update(p.id, {
-        deleted: false,
+        deleted: !!p.deleted && !!(await hasProductName(p.name, p.id)),
         stock: p.stock + line.quantity,
         updatedAt: Math.max(p.updatedAt + 1, Date.now()),
       });

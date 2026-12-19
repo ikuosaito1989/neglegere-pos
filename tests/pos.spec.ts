@@ -18,13 +18,24 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("商品を登録").click();
   await page.getByLabel("商品名").fill("いちご");
   await page.getByLabel("価格（円）").fill("350");
+  await page.getByLabel("商品写真", { exact: true }).setInputFiles({
+    name: "product.png",
+    mimeType: "image/png",
+    buffer: await QR.toBuffer("product photo test"),
+  });
+  await expect(page.getByAltText("商品写真プレビュー")).toBeVisible();
   await button("保存する").click();
   await expect(page.getByText("在庫 1")).toBeVisible();
+  await page.getByRole("button", { name: /いちご/ }).click();
+  await expect(page.getByAltText("商品写真プレビュー")).toBeVisible();
+  await button("閉じる").click();
   await button("印刷").click();
-  await page
-    .getByLabel(/いちご/)
-    .first()
-    .check();
+  await expect(page.getByLabel("QR（mm）")).toHaveValue("25");
+  await button("全選択").click();
+  await expect(page.getByLabel("いちごの枚数")).toHaveValue("1");
+  await button("すべて解除").click();
+  await expect(page.getByLabel("いちごの枚数")).toHaveValue("");
+  await button("全選択").click();
   await page.getByText(/プレビューを作成/).click();
   const file = page.waitForEvent("download");
   await button("PDFを保存").click();
@@ -40,6 +51,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await expect(page.getByText("¥300", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await button("会計へ進む").click();
+  await expect(page.getByLabel("お預かり")).not.toBeFocused();
   await page.getByLabel("お預かり").fill("500");
   await expect(page.getByText("¥200")).toBeVisible();
   await button("会計を完了").click();

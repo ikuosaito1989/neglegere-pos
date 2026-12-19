@@ -93,6 +93,34 @@ export function Print({ products }: { products: Product[] }) {
             )}
           </div>
           <h2>商品と枚数</h2>
+          {products.length > 0 && (
+            <div className="row">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  count(
+                    Object.fromEntries(
+                      products.map((p) => [p.id, counts[p.id] || 1]),
+                    ),
+                  );
+                  show([]);
+                }}
+              >
+                全選択
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  count({});
+                  show([]);
+                }}
+              >
+                すべて解除
+              </Button>
+            </div>
+          )}
           {!products.length && <p>先に商品を登録してください。</p>}
           {products.map((p) => (
             <div className="between" key={p.id}>

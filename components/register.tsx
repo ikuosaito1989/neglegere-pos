@@ -100,7 +100,6 @@ export function Register({ products }: { products: Product[] }) {
               <label>
                 お預かり（円）
                 <input
-                  autoFocus
                   inputMode="numeric"
                   value={paid}
                   placeholder="0"

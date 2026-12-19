@@ -1,8 +1,15 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Package, Plus, Copy, Trash2, ChevronRight } from "lucide-react";
 import QR from "qrcode";
-import { blank, db, remove, save, type Product } from "../lib/db";
+import {
+  blank,
+  db,
+  productNameKey,
+  remove,
+  save,
+  type Product,
+} from "../lib/db";
 import { notify, fail, yen } from "../lib/store";
 import { importRows, productRows, exportRows } from "../lib/csv";
 import { Button } from "./button";
@@ -62,14 +69,26 @@ export function List({
   );
 }
 async function resize(file: File) {
-  const img = await createImageBitmap(file);
-  const c = document.createElement("canvas"),
-    scale = Math.min(1, 960 / Math.max(img.width, img.height));
-  c.width = img.width * scale;
-  c.height = img.height * scale;
-  c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-  img.close();
-  return c.toDataURL("image/jpeg", 0.85);
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const c = document.createElement("canvas");
+    const scale = Math.min(
+      1,
+      960 / Math.max(img.naturalWidth, img.naturalHeight),
+    );
+    c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const context = c.getContext("2d")!;
+    context.fillStyle = "white";
+    context.fillRect(0, 0, c.width, c.height);
+    context.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.85);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 export function Products({ products }: { products: Product[] }) {
   const [draft, set] = useState<Product>(),
@@ -77,7 +96,11 @@ export function Products({ products }: { products: Product[] }) {
     [src, image] = useState(""),
     [busy, wait] = useState(false),
     [qr, code] = useState("");
+  const photoInput = useRef<HTMLInputElement>(null);
+  const photoRequest = useRef(0);
+
   async function open(p: Product, existing = false, photo = "") {
+    photoRequest.current++;
     image(existing ? ((await db.productImages.get(p.id))?.src ?? "") : photo);
     code(await QR.toDataURL(p.id, { margin: 4, scale: 6 }));
     set(p);
@@ -130,6 +153,7 @@ export function Products({ products }: { products: Product[] }) {
     <form
       onSubmit={async (e) => {
         e.preventDefault();
+        if (busy) return;
         wait(true);
         try {
           const f = new FormData(e.currentTarget);
@@ -156,7 +180,15 @@ export function Products({ products }: { products: Product[] }) {
       <section>
         <div className="between">
           <h2>{edit ? "商品を編集" : "新規商品"}</h2>
-          <Button type="button" variant="ghost" onClick={() => set(undefined)}>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              photoRequest.current++;
+              wait(false);
+              set(undefined);
+            }}
+          >
             閉じる
           </Button>
         </div>
@@ -202,6 +234,55 @@ export function Products({ products }: { products: Product[] }) {
           />{" "}
           在庫を管理しない
         </label>
+        <div className="stack">
+          <p>
+            <b>商品写真</b>（任意）
+          </p>
+          <input
+            ref={photoInput}
+            aria-label="商品写真"
+            hidden
+            type="file"
+            accept="image/*"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              const request = ++photoRequest.current;
+              wait(true);
+              try {
+                const photo = await resize(file);
+                if (request === photoRequest.current) image(photo);
+              } catch {
+                if (request === photoRequest.current)
+                  notify("写真を読み込めません。JPEGまたはPNGを選んでください");
+              } finally {
+                if (request === photoRequest.current) wait(false);
+              }
+            }}
+          />
+          {src && <img className="thumb" src={src} alt="商品写真プレビュー" />}
+          <div className="row">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => photoInput.current?.click()}
+            >
+              {src ? "写真を変更" : "写真を追加"}
+            </Button>
+            {src && (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => image("")}
+              >
+                写真を外す
+              </Button>
+            )}
+          </div>
+        </div>
         <Button disabled={busy}>保存する</Button>
         <label>
           カテゴリー
@@ -225,32 +306,6 @@ export function Products({ products }: { products: Product[] }) {
             onChange={(e) => set({ ...p, jan: e.target.value })}
           />
         </label>
-        <label>
-          商品写真
-          <input
-            type="file"
-            accept="image/*"
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              if (f) {
-                wait(true);
-                try {
-                  image(await resize(f));
-                } catch {
-                  notify("写真を読み込めません");
-                } finally {
-                  wait(false);
-                }
-              }
-            }}
-          />
-        </label>
-        {src && (
-          <button type="button" onClick={() => image("")}>
-            <img className="thumb" src={src} alt="商品写真" />
-            写真を外す
-          </button>
-        )}
         <div className="row">
           <img style={{ maxWidth: 124 }} src={qr} alt="商品QR" />
           <small>{p.id}</small>
@@ -260,9 +315,21 @@ export function Products({ products }: { products: Product[] }) {
             <Button
               type="button"
               variant="outline"
-              onClick={() =>
-                open({ ...p, ...stampCopy(), jan: "" }, false, src)
-              }
+              disabled={busy}
+              onClick={() => {
+                const names = new Set(
+                  products.map((product) => productNameKey(product.name)),
+                );
+                let index = 1;
+                let name: string;
+                do {
+                  const suffix =
+                    index === 1 ? "（コピー）" : `（コピー ${index}）`;
+                  name = p.name.slice(0, 100 - suffix.length) + suffix;
+                  index++;
+                } while (names.has(productNameKey(name)));
+                void open({ ...p, ...stampCopy(), name, jan: "" }, false, src);
+              }}
             >
               <Copy />
               複製
@@ -271,6 +338,7 @@ export function Products({ products }: { products: Product[] }) {
               className="danger"
               variant="ghost"
               type="button"
+              disabled={busy}
               onClick={() => {
                 if (confirm("削除しますか？"))
                   remove(p.id)
