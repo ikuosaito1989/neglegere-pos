@@ -1,5 +1,4 @@
 import "./style.css";
-import Image from "next/image";
 import screens from "./startup.json";
 import type { Metadata } from "next";
 
@@ -55,7 +54,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ja" suppressHydrationWarning>
       <head>
-        <link rel="preload" as="image" href="/pos-logo.webp" />
         {/* Set before first paint, including when hydration is delayed. */}
         <script
           dangerouslySetInnerHTML={{
@@ -64,19 +62,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           }}
         />
       </head>
-      <body>
-        <div id="ios-startup" aria-hidden="true">
-          <Image
-            src="/pos-logo.webp"
-            width={120}
-            height={82}
-            loading="eager"
-            unoptimized
-            alt=""
-          />
-        </div>
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

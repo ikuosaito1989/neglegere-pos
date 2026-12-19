@@ -341,7 +341,7 @@ test("Apple Home Screen printing shares a PDF", async ({ page }) => {
   await expect(
     page.locator('link[rel="apple-touch-startup-image"]').first(),
   ).toBeAttached();
-  await expect(page.locator("#ios-startup")).toBeHidden();
+  await expect(page.locator("#ios-startup")).toHaveCount(0);
   await page.getByRole("button", { name: "商品", exact: true }).click();
   await expect(page.locator("main h1")).toHaveCount(0);
   await page.getByRole("button", { name: "商品を登録", exact: true }).click();
@@ -364,21 +364,12 @@ test.describe("iPhone SE startup", () => {
     screen: { width: 375, height: 667 },
     deviceScaleFactor: 2,
   });
-  test("keeps the launch logo until hydration finishes", async ({ page }) => {
+  test("uses the native launch image without an HTML splash", async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "standalone", { value: true });
     });
-    let resume!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      resume = resolve;
-    });
-    await page.route("**/*.js*", async (route) => {
-      await gate;
-      await route.continue();
-    });
-    await page.goto("/", { waitUntil: "commit" });
-    const logo = page.locator("#ios-startup img");
-    await expect(logo).toBeVisible();
+    await page.goto("/");
+    await expect(page.locator("#ios-startup")).toHaveCount(0);
     await expect(
       page.locator('head meta[name="apple-mobile-web-app-capable"]'),
     ).toHaveAttribute("content", "yes");
@@ -390,16 +381,5 @@ test.describe("iPhone SE startup", () => {
           .map((link) => link.getAttribute("href")),
       );
     expect(matches).toEqual(["/launch/750-1334-portrait.png"]);
-    await expect
-      .poll(() =>
-        page
-          .locator("#ios-startup")
-          .evaluate((el) => getComputedStyle(el, "::after").opacity),
-      )
-      .toBe("1");
-    expect((await logo.boundingBox())?.width).toBe(120);
-    resume();
-    await expect(page.locator("html")).toHaveAttribute("data-ready", "");
-    await expect(logo).toBeHidden();
   });
 });
