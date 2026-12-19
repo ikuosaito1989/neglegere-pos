@@ -737,3 +737,60 @@ test("指に追従する戻り先とキャンセル、下部メニューのド�
   await touch("touchEnd", 200);
   await expect(button("商品")).toHaveAttribute("aria-current", "true");
 });
+
+test("ピンチ・ダブルタップ・入力で拡大せず縦スクロールできる", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "商品", exact: true }).click();
+  await page.getByRole("button", { name: "商品を登録" }).click();
+  const client = await page.context().newCDPSession(page);
+  const scale = () => page.evaluate(() => window.visualViewport?.scale);
+  const pinch = (distance: number) => [
+    { x: 195 - distance, y: 230 },
+    { x: 195 + distance, y: 230 },
+  ];
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: pinch(25),
+  });
+  for (let d = 45; d <= 165; d += 20) {
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: pinch(d),
+    });
+  }
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await page.touchscreen.tap(200, 230);
+  await page.touchscreen.tap(200, 230);
+  for (const name of ["商品名", "価格（円）"]) {
+    const input = page.getByLabel(name, { exact: true });
+    await input.tap();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveCSS("font-size", "16px");
+    expect(await scale()).toBe(1);
+    await input.blur();
+  }
+  expect(
+    await page.evaluate(() =>
+      ["gesturestart", "gesturechange"].every(
+        (type) =>
+          !document.dispatchEvent(new Event(type, { cancelable: true })),
+      ),
+    ),
+  ).toBe(true);
+  for (const y of [610, 470, 280]) {
+    await client.send("Input.dispatchTouchEvent", {
+      type: y === 610 ? "touchStart" : "touchMove",
+      touchPoints: [{ x: 10, y }],
+    });
+  }
+  await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(0);
+  expect(await scale()).toBe(1);
+});
