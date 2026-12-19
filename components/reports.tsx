@@ -22,7 +22,6 @@ export function Reports() {
   );
   return (
     <div className="split">
-      <SalesExport sales={sales} items={items} today={result.currentDay} />
       <section>
         <h2>本日の売上</h2>
         <div className="between">
@@ -89,6 +88,7 @@ export function Reports() {
           </details>
         ))}
       </section>
+      <SalesExport sales={sales} items={items} today={result.currentDay} />
     </div>
   );
 }
