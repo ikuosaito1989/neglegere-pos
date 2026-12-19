@@ -20,7 +20,7 @@ const startupImages = screens.flatMap(([w, h, dpr]) => {
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://neglegere-pos.ikuosaito1989.workers.dev"),
+  metadataBase: new URL("https://pos.neglegere.com"),
   title,
   description,
   applicationName: "neglegere POS",
