@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 
-export function useRegisterWakeLock() {
+export function useRegisterWakeLock(enabled: boolean) {
   useEffect(() => {
-    if (!navigator.wakeLock) return;
+    if (!enabled || !navigator.wakeLock) return;
     let active = true;
     let pending = false;
     let lock: WakeLockSentinel | undefined;
@@ -29,5 +29,5 @@ export function useRegisterWakeLock() {
       window.removeEventListener("pageshow", acquire);
       void lock?.release().catch(console.warn);
     };
-  }, []);
+  }, [enabled]);
 }

@@ -21,7 +21,7 @@ import { usePOS } from "../lib/store";
 const tabs = ["商品", "バーコード", "レジ", "売上", "設定"];
 const icons = [Package, Barcode, ScanLine, ChartNoAxesColumn, Settings];
 export default function App() {
-  const { tab, visit, gestures } = useTabNavigation(2);
+  const { tab, visit, gestures, preview, menu } = useTabNavigation(2);
   const products =
     useLiveQuery(() =>
       db.products
@@ -36,6 +36,24 @@ export default function App() {
       void navigator.serviceWorker.register("/sw.js").catch(console.warn);
     }
   }, []);
+  function screen(index: number, isPreview = false) {
+    return (
+      <>
+        <ShopSwitcher />
+        {index === 0 ? (
+          <Products products={products} />
+        ) : index === 1 ? (
+          <Print products={products} />
+        ) : index === 2 ? (
+          <Register preview={isPreview} products={products} />
+        ) : index === 3 ? (
+          <Reports />
+        ) : (
+          <Preferences />
+        )}
+      </>
+    );
+  }
   return (
     <>
       <header>
@@ -58,27 +76,26 @@ export default function App() {
         </div>
       </header>
       <main {...gestures} key={tab} aria-label={tabs[tab]}>
-        <ShopSwitcher />
-        {tab === 0 ? (
-          <Products products={products} />
-        ) : tab === 1 ? (
-          <Print products={products} />
-        ) : tab === 2 ? (
-          <Register products={products} />
-        ) : tab === 3 ? (
-          <Reports />
-        ) : (
-          <Preferences />
-        )}
+        {screen(tab)}
       </main>
+      {preview !== null && (
+        <div
+          className="back-preview"
+          style={{ top: preview.top }}
+          inert
+          aria-hidden="true"
+        >
+          <main>{screen(preview.tab, true)}</main>
+        </div>
+      )}
       {message && (
         <div role="status">
           {message.startsWith("会計完了") && <CircleCheck aria-hidden="true" />}
           {message}
         </div>
       )}
-      <nav>
-        <div>
+      <nav aria-label="メインメニュー">
+        <div {...menu}>
           <span
             aria-hidden="true"
             className="tab-marker"

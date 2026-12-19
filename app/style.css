@@ -43,8 +43,7 @@ header > div {
   margin: auto;
   padding: 0 18px;
 }
-header,
-nav {
+header {
   background: var(--paper);
 }
 header {
@@ -133,21 +132,32 @@ nav {
   bottom: 0;
   width: 100%;
   padding-bottom: env(safe-area-inset-bottom);
-  box-shadow: 0 -3px 18px #02061708;
-  border-top: 1px solid var(--line);
   z-index: 5;
+  pointer-events: none;
 }
 nav > div {
   position: relative;
   display: flex;
-  padding: 0;
+  padding: 4px;
+  width: calc(100% - 24px);
+  margin-bottom: 7px;
+  border: 1px solid var(--line);
+  border-radius: 40px;
+  background: color-mix(in srgb, var(--paper) 86%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
+  box-shadow: 0 4px 18px #0206171c;
+  touch-action: none;
+  pointer-events: auto;
 }
 nav button {
   flex: 1;
+  min-width: 0;
   font-weight: bold;
   color: var(--sub);
-  font-size: 12px;
-  height: 74px;
+  font-size: clamp(10px, 3vw, 12px);
+  height: 58px;
+  white-space: nowrap;
 }
 nav svg {
   margin: 0 auto 5px;
@@ -157,12 +167,16 @@ nav [aria-current="true"] {
 }
 .tab-marker {
   position: absolute;
-  inset: 0 auto 0 0;
-  width: 20%;
+  inset: 4px auto 4px 4px;
+  width: calc((100% - 8px) / 5);
   pointer-events: none;
-  background: linear-gradient(var(--brand-muted), transparent);
-  border-top: 3px solid var(--brand-ink);
-  transition: transform 200ms ease-out;
+  background: var(--brand-muted);
+  border-radius: 32px;
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.24, 1);
+}
+nav > div[data-dragging] .tab-marker {
+  transform: translateX(var(--drag-x)) !important;
+  transition: none;
 }
 nav button {
   position: relative;
@@ -1009,4 +1023,49 @@ dialog[open]::backdrop,
     user-select: text;
     -webkit-touch-callout: default;
   }
+}
+
+body > main {
+  touch-action: pan-y pinch-zoom;
+}
+body[data-swiping] {
+  overflow-x: clip;
+}
+body[data-swiping] > main:not(:has(.scanner.active)),
+body[data-swiping] > main .scanner.active {
+  transform: translate3d(var(--swipe-x), 0, 0);
+}
+.back-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: var(--bg);
+  clip-path: inset(0 calc(100% - var(--swipe-x)) 0 0);
+}
+.back-preview main {
+  transform: translate3d(calc((var(--swipe-x) - 100vw) * 0.2), 0, 0);
+  animation: none;
+}
+.back-preview * {
+  animation: none !important;
+}
+.back-preview::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to left, #02061735, transparent 16px) right / 100% 100%
+      no-repeat,
+    #02061712;
+  transform: translateX(calc(var(--swipe-x) - 100vw));
+}
+body[data-swiping="settle"] > main,
+body[data-swiping="settle"] > main .scanner.active,
+body[data-swiping="settle"] .back-preview main,
+body[data-swiping="settle"] .back-preview::after {
+  transition: transform 180ms ease-out;
+}
+body[data-swiping="settle"] .back-preview {
+  transition: clip-path 180ms ease-out;
 }

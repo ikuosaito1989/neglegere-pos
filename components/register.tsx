@@ -21,8 +21,14 @@ import { usePOS, notify, fail, yen } from "../lib/store";
 import { db, type Product } from "../lib/db";
 import { checkout } from "../lib/sales";
 const reset = { cart: [], discount: "", id: "" };
-export function Register({ products }: { products: Product[] }) {
-  useRegisterWakeLock();
+export function Register({
+  products,
+  preview,
+}: {
+  products: Product[];
+  preview: boolean;
+}) {
+  useRegisterWakeLock(!preview);
   const { cart, discount } = usePOS();
   const [pay, set] = useState(false),
     [paid, cash] = useState(""),
@@ -113,7 +119,11 @@ export function Register({ products }: { products: Product[] }) {
     <>
       {pay && (
         <section>
-          <BackHeading title="お支払い" disabled={busy} onBack={() => set(false)} />
+          <BackHeading
+            title="お支払い"
+            disabled={busy}
+            onBack={() => set(false)}
+          />
           <div className="text-center py-4">
             <p>お会計金額</p>
             <strong className="text-5xl">{yen(total)}</strong>

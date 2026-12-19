@@ -1,40 +1,64 @@
 import { animate } from "motion/mini";
 import { useRef, useState, useLayoutEffect, type TouchEvent } from "react";
 import { scrollToPageTop } from "../lib/scroll";
+import { useMenuDrag } from "./use-menu-drag";
+
+type Gesture = {
+  touch: React.Touch;
+  time: number;
+  back?: HTMLButtonElement;
+  destination: number;
+  moving: boolean;
+};
+
+function reduced() {
+  return matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 export function useTabNavigation(initial: number) {
   const [tab, setTab] = useState(initial);
+  const [preview, showPreview] = useState<{ tab: number; top: number } | null>(
+    null,
+  );
   const history = useRef<number[]>([]);
   const pane = useRef<HTMLElement>(null);
-  const start = useRef<{ touch: React.Touch; time: number } | null>(null);
-  const direction = useRef(0);
+  const start = useRef<Gesture | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const fade = useRef(false);
+
+  function clear() {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    start.current = null;
+    document.body.removeAttribute("data-swiping");
+    document.body.style.removeProperty("--swipe-x");
+    showPreview(null);
+  }
   function visit(next: number) {
+    clear();
     if (next !== tab) {
       history.current = [...history.current.filter((t) => t !== tab), tab];
-      direction.current = 1;
+      fade.current = true;
       setTab(next);
     }
     scrollToPageTop();
   }
+  const menu = useMenuDrag(visit);
   useLayoutEffect(() => {
     const node = pane.current;
-    if (
-      !node ||
-      !direction.current ||
-      matchMedia("(prefers-reduced-motion: reduce)").matches
-    )
-      return;
+    if (!node || !fade.current || reduced()) return;
+    fade.current = false;
     const transition = animate(
       node,
-      {
-        opacity: [direction.current > 0 ? 0.45 : 0.65, 1],
-      },
+      { opacity: [0.45, 1] },
       { duration: 0.16, ease: "easeOut" },
     );
     return () => transition.cancel();
   }, [tab]);
+
   function onTouchStart(event: TouchEvent<HTMLElement>) {
-    start.current = null;
+    if (timer.current !== undefined) return;
+    if (start.current) clear();
     const target = event.target as Element;
     const touch = event.touches[0];
     // Safari reserves the edge for browser history outside Home Screen mode.
@@ -51,28 +75,6 @@ export function useTabNavigation(initial: number) {
       window.getSelection()?.toString()
     )
       return;
-    start.current = { touch, time: event.timeStamp };
-  }
-  function onTouchEnd(event: TouchEvent<HTMLElement>) {
-    const gesture = start.current;
-    const origin = gesture?.touch;
-    start.current = null;
-    const end = event.changedTouches[0];
-    if (
-      !gesture ||
-      !origin ||
-      end.identifier !== origin.identifier ||
-      event.touches.length ||
-      window.getSelection()?.toString()
-    )
-      return;
-    const dx = end.clientX - origin.clientX;
-    const fastFlick = dx >= 48 && dx >= (event.timeStamp - gesture.time) * 0.45;
-    if (
-      (!fastFlick && dx < Math.min(120, innerWidth * 0.24)) ||
-      Math.abs(end.clientY - origin.clientY) > dx * 0.35
-    )
-      return;
     const main =
       event.currentTarget.querySelector(".scanner.active") ??
       event.currentTarget;
@@ -81,27 +83,96 @@ export function useTabNavigation(initial: number) {
     )
       .reverse()
       .find((button) => button.getClientRects().length);
-    if (back) {
-      back.click();
-      return;
+    const destination = back ? tab : history.current.at(-1);
+    if (destination === undefined || back?.disabled) return;
+    start.current = {
+      touch,
+      time: event.timeStamp,
+      back,
+      destination,
+      moving: false,
+    };
+  }
+
+  function onTouchMove(event: TouchEvent<HTMLElement>) {
+    const g = start.current;
+    if (!g) return;
+    const touch = event.touches[0];
+    if (event.touches.length !== 1 || touch.identifier !== g.touch.identifier)
+      return clear();
+    const dx = touch.clientX - g.touch.clientX;
+    const dy = Math.abs(touch.clientY - g.touch.clientY);
+    if (!g.moving) {
+      if (Math.max(Math.abs(dx), dy) < 8) return;
+      if (dx <= 0 || dy > dx * 0.55) return clear();
+      // Native fullscreen and confirmation sheets stay in their own layer.
+      if (
+        reduced() ||
+        document.fullscreenElement ||
+        (g.back && g.back.dataset.back !== "screen")
+      )
+        return;
+      g.moving = true;
+      showPreview({
+        tab: g.destination,
+        top: Math.max(
+          0,
+          document.querySelector("header")?.getBoundingClientRect().bottom ?? 0,
+        ),
+      });
+      document.body.dataset.swiping = "drag";
     }
-    const previous = history.current.pop();
-    if (previous !== undefined) {
-      direction.current = -1;
-      setTab(previous);
-      scrollToPageTop();
+    document.body.style.setProperty("--swipe-x", Math.max(0, dx) + "px");
+  }
+  function finish(commit: boolean) {
+    const g = start.current;
+    if (!g) return;
+    start.current = null;
+    function done() {
+      clear();
+      if (!commit || !g) return;
+      if (g.back) {
+        if (g.back.isConnected && !g.back.disabled) g.back.click();
+      } else {
+        history.current.pop();
+        setTab(g.destination);
+        scrollToPageTop();
+      }
     }
+    if (!g.moving) return done();
+    document.body.dataset.swiping = "settle";
+    document.body.style.setProperty("--swipe-x", commit ? "100vw" : "0px");
+    timer.current = window.setTimeout(done, 180);
+  }
+  function onTouchEnd(event: TouchEvent<HTMLElement>) {
+    const g = start.current;
+    if (!g) return;
+    const end = event.changedTouches[0];
+    if (
+      !end ||
+      end.identifier !== g.touch.identifier ||
+      event.touches.length ||
+      window.getSelection()?.toString()
+    )
+      return finish(false);
+    const dx = end.clientX - g.touch.clientX;
+    const fast = dx >= 48 && dx >= (event.timeStamp - g.time) * 0.45;
+    finish(
+      (fast || dx >= Math.min(120, innerWidth * 0.3)) &&
+        Math.abs(end.clientY - g.touch.clientY) <= dx * 0.45,
+    );
   }
   return {
     tab,
     visit,
+    preview,
+    menu,
     gestures: {
       ref: pane,
       onTouchStart,
+      onTouchMove,
       onTouchEnd,
-      onTouchCancel: () => {
-        start.current = null;
-      },
+      onTouchCancel: () => finish(false),
     },
   };
 }

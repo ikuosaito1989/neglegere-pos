@@ -16,7 +16,7 @@ export function BackHeading({
         type="button"
         size="icon"
         variant="ghost"
-        data-back
+        data-back="screen"
         disabled={disabled}
         aria-label="戻る"
         onClick={onBack}
