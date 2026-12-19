@@ -6,7 +6,7 @@ import { useEffect } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   Package,
-  Printer,
+  Barcode,
   ScanLine,
   ChartNoAxesColumn,
   Settings,
@@ -18,8 +18,8 @@ import { Print } from "../components/print";
 import { Register } from "../components/register";
 import { Reports, Preferences } from "../components/reports";
 import { usePOS } from "../lib/store";
-const tabs = ["商品", "印刷", "レジ", "売上", "設定"];
-const icons = [Package, Printer, ScanLine, ChartNoAxesColumn, Settings];
+const tabs = ["商品", "バーコード", "レジ", "売上", "設定"];
+const icons = [Package, Barcode, ScanLine, ChartNoAxesColumn, Settings];
 export default function App() {
   const { tab, visit, gestures } = useTabNavigation(2);
   const products =
