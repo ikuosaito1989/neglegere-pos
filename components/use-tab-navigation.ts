@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { animate } from "motion/mini";
 import { useRef, useState, useLayoutEffect, type TouchEvent } from "react";
 import { scrollToPageTop } from "../lib/scroll";
@@ -142,7 +143,8 @@ export function useTabNavigation(initial: number) {
     if (!g.moving) return done();
     document.body.dataset.swiping = "settle";
     document.body.style.setProperty("--swipe-x", commit ? "100vw" : "0px");
-    timer.current = window.setTimeout(done, 180);
+    // Commit the destination and remove the swipe layer before the next paint.
+    timer.current = window.setTimeout(() => flushSync(done), 180);
   }
   function onTouchEnd(event: TouchEvent<HTMLElement>) {
     const g = start.current;
