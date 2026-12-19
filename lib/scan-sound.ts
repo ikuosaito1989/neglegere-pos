@@ -48,16 +48,26 @@ export function playSound(audio: AudioContext | null, sound?: ScanSound) {
     const start = audio.currentTime + delay;
     const tone = audio.createOscillator();
     const gain = audio.createGain();
+    tone.type = "sine";
     tone.frequency.value = frequency;
     gain.gain.setValueAtTime((0.16 * sound.volume) / 100, start);
-    gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+    if (sound.tone === "ピッ") {
+      // Keep the beep steady, then soften the last 5 ms to avoid a click.
+      gain.gain.setValueAtTime(
+        (0.16 * sound.volume) / 100,
+        start + duration - 0.005,
+      );
+      gain.gain.linearRampToValueAtTime(0, start + duration);
+    } else {
+      gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+    }
     tone.connect(gain).connect(audio.destination);
     tone.start(start);
     tone.stop(start + duration);
   };
   switch (sound.tone) {
     case "ピッ":
-      note(1100, 0, 0.12);
+      note(2800, 0, 0.1);
       break;
     case "ポン":
       note(520, 0, 0.26);
