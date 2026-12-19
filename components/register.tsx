@@ -1,3 +1,4 @@
+import { useProductFilter } from "./product-filter";
 import { BackHeading } from "./back-heading";
 import { useRegisterWakeLock } from "./use-register-wake-lock";
 import { playSound, prepareAudio, readSound } from "../lib/scan-sound";
@@ -29,6 +30,7 @@ export function Register({
   preview: boolean;
 }) {
   useRegisterWakeLock(!preview);
+  const { filtered, controls } = useProductFilter(products);
   const { cart, discount } = usePOS();
   const [pay, set] = useState(false),
     [paid, cash] = useState(""),
@@ -221,9 +223,11 @@ export function Register({
           ) : (
             <section>
               <BackHeading title="商品一覧" onBack={() => toggle(false)} />
-              {products.length ? (
+              {products.length > 0 && controls}
+              {filtered.length ? (
                 <List
-                  products={products}
+                  hideSearch
+                  products={filtered}
                   select={(p) => {
                     if (add(p)) {
                       toggle(false);
@@ -232,7 +236,11 @@ export function Register({
                   }}
                 />
               ) : (
-                <p>下の「商品」から商品を登録してください。</p>
+                <p>
+                  {products.length
+                    ? "該当する商品はありません。"
+                    : "下の「商品」から商品を登録してください。"}
+                </p>
               )}
             </section>
           )}

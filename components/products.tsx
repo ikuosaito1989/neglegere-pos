@@ -29,10 +29,12 @@ export function List({
   products,
   select,
   category,
+  hideSearch = false,
 }: {
   products: Product[];
   select: (p: Product) => void;
   category?: string;
+  hideSearch?: boolean;
 }) {
   const [query, set] = useState("");
   const matches = products.filter(
@@ -45,12 +47,14 @@ export function List({
   );
   return (
     <>
-      <ClearableInput
-        placeholder="商品名・カテゴリー・商品コードで検索"
-        type="search"
-        value={query}
-        onValueChange={set}
-      />
+      {!hideSearch && (
+        <ClearableInput
+          placeholder="商品名・カテゴリー・商品コードで検索"
+          type="search"
+          value={query}
+          onValueChange={set}
+        />
+      )}
       {matches.map((p) => (
         <button className="line text-left" key={p.id} onClick={() => select(p)}>
           <Thumb id={p.id} />

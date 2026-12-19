@@ -1,3 +1,4 @@
+import { useProductFilter } from "./product-filter";
 import { useState } from "react";
 import { Button } from "./button";
 import { defaults, pages, pdf, sizes, type Options } from "../lib/print";
@@ -33,7 +34,8 @@ export function Print({ products }: { products: Product[] }) {
       notify("保存したPDFを開き、共有メニューからプリントしてください");
     }
   }
-  const allSelected = products.every((product) => counts[product.id] > 0);
+  const { filtered, controls } = useProductFilter(products);
+  const allSelected = filtered.every((product) => counts[product.id] > 0);
   const selected = products.flatMap((p) =>
     Array(Math.min(500, Math.max(0, Math.floor(counts[p.id] || 0)))).fill(p),
   );
@@ -115,19 +117,25 @@ export function Print({ products }: { products: Product[] }) {
             )}
           </div>
           <h2>商品と枚数</h2>
-          {products.length > 0 && (
+          {selected.length > 0 && (
+            <p>印刷対象 {selected.length}枚（絞り込みで非表示の商品を含む）</p>
+          )}
+          {products.length > 0 && controls}
+          {filtered.length > 0 && (
             <div className="row">
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => {
-                  count(
-                    allSelected
-                      ? {}
-                      : Object.fromEntries(
-                          products.map((p) => [p.id, counts[p.id] || 1]),
-                        ),
-                  );
+                  count((previous) => ({
+                    ...previous,
+                    ...Object.fromEntries(
+                      filtered.map((p) => [
+                        p.id,
+                        allSelected ? 0 : previous[p.id] || 1,
+                      ]),
+                    ),
+                  }));
                   show([]);
                 }}
               >
@@ -136,7 +144,10 @@ export function Print({ products }: { products: Product[] }) {
             </div>
           )}
           {!products.length && <p>先に商品を登録してください。</p>}
-          {products.map((p) => (
+          {products.length > 0 && !filtered.length && (
+            <p>該当する商品はありません。</p>
+          )}
+          {filtered.map((p) => (
             <div className="between" key={p.id}>
               <label className="flex-1">
                 <input
