@@ -5,6 +5,18 @@ import { lookup, type Product } from "../lib/db";
 import { notify, fail, usePOS } from "../lib/store";
 import { Button } from "./button";
 import { ScanTools, ScanSheet, toggleLight, fromPhoto } from "./scan-tools";
+function playSuccess(audio: AudioContext | null) {
+  if (!audio || audio.state === "closed") return;
+  const tone = audio.createOscillator();
+  const volume = audio.createGain();
+  const now = audio.currentTime;
+  tone.frequency.value = 1100;
+  volume.gain.setValueAtTime(0.08, now);
+  volume.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+  tone.connect(volume).connect(audio.destination);
+  tone.start(now);
+  tone.stop(now + 0.12);
+}
 export function Scanner({
   products,
   add,
@@ -48,6 +60,7 @@ export function Scanner({
             : "コードが1つだけ写った写真を選んでください",
         );
       display(p);
+      playSuccess(audio.current);
     } catch {
       if (version.current === key) display("写真を読み取れませんでした");
     }
@@ -208,16 +221,7 @@ export function Scanner({
                   ),
                 ),
               );
-              const a = audio.current;
-              if (a) {
-                const osc = a.createOscillator(),
-                  gain = a.createGain();
-                gain.gain.value = 0.08;
-                osc.frequency.value = 1100;
-                osc.connect(gain).connect(a.destination);
-                osc.start();
-                osc.stop(a.currentTime + 0.09);
-              }
+              playSuccess(audio.current);
             }
           } catch (e) {
             fail(e);
@@ -329,7 +333,12 @@ export function Scanner({
               <div className="scanCart">
                 <button aria-label="カートを見る" onClick={stopCamera}>
                   <ShoppingCart size={18} />
-                  <span>{cart.reduce((n, l) => n + l.q, 0)} 点</span>
+                  <span
+                    className="quantity"
+                    key={cart.reduce((n, l) => n + l.q, 0)}
+                  >
+                    {cart.reduce((n, l) => n + l.q, 0)} 点
+                  </span>
                   <strong>{total}</strong>
                 </button>
                 <button

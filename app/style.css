@@ -66,7 +66,7 @@ header > div,
   justify-content: space-between;
 }
 header > div {
-  height: 62px;
+  min-height: 64px;
 }
 header .brand {
   min-height: 44px;
@@ -140,6 +140,7 @@ nav {
   z-index: 5;
 }
 nav > div {
+  position: relative;
   display: flex;
   padding: 0;
 }
@@ -155,8 +156,19 @@ nav svg {
 }
 nav [aria-current="true"] {
   color: var(--brand-ink);
+}
+.tab-marker {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 20%;
+  pointer-events: none;
   background: linear-gradient(var(--brand-muted), transparent);
   border-top: 3px solid var(--brand-ink);
+  transition: transform 200ms ease-out;
+}
+nav button {
+  position: relative;
+  transition: color 160ms;
 }
 section,
 .card {
@@ -227,9 +239,40 @@ select {
   min-width: 0;
 }
 input[type="checkbox"] {
-  width: 20px;
-  height: 20px;
-  accent-color: var(--brand-ink);
+  appearance: none;
+  display: inline-grid;
+  align-items: center;
+  width: 36px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 20px;
+  padding: 3px;
+  background: #64748b;
+  transition: background-color 160ms;
+}
+input[type="checkbox"]::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: white;
+  transition: transform 160ms;
+}
+input[type="checkbox"]:checked {
+  background: #047857;
+}
+input[type="checkbox"]:checked::before {
+  transform: translateX(14px);
+}
+label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  min-width: 44px;
+  cursor: pointer;
+}
+input[type="checkbox"] {
   vertical-align: middle;
 }
 label {
@@ -291,8 +334,9 @@ summary {
     margin: 14px 0 12px;
     font-size: 23px;
   }
-  header > div {
-    height: 54px;
+  header .brand img {
+    width: 72px;
+    height: auto;
   }
 }
 .scanner {
@@ -655,7 +699,8 @@ main:has(.cart) .scanner.active[data-full="true"],
 }
 @keyframes rise {
   from {
-    transform: translateY(100%);
+    opacity: 0;
+    transform: translateY(26px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -736,4 +781,131 @@ main:has(.cart) .scanner.active[data-full="true"],
 }
 .customer-view-content .payment-qr img {
   max-height: min(32dvh, 230px);
+}
+html,
+body {
+  overscroll-behavior-y: none;
+  touch-action: manipulation;
+}
+header > div {
+  padding-inline: max(18px, env(safe-area-inset-left))
+    max(18px, env(safe-area-inset-right));
+}
+.launch {
+  display: none;
+}
+@media (display-mode: standalone) {
+  header {
+    padding-top: max(8px, env(safe-area-inset-top));
+  }
+  .launch {
+    display: grid;
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background: #faf9f6;
+    place-items: center;
+    pointer-events: none;
+    animation: dismiss-launch 180ms 350ms both;
+  }
+  .launch img {
+    width: min(63vw, 230px);
+    mix-blend-mode: multiply;
+  }
+}
+@keyframes dismiss-launch {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+button,
+summary,
+nav a,
+header a,
+label:has(input[type="checkbox"]),
+.scanTools label {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  min-width: 44px;
+}
+button:not(:disabled),
+summary,
+a {
+  transition:
+    opacity 120ms,
+    scale 120ms,
+    background-color 140ms,
+    color 140ms;
+}
+button:not(:disabled):active,
+summary:active,
+a:active {
+  opacity: 0.76;
+  scale: 0.97;
+}
+.scanner.active button,
+.scanTools label {
+  min-width: 44px;
+  min-height: 44px;
+}
+main,
+main > section,
+main > form,
+.stack > section {
+  animation: reveal 170ms ease-out;
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+  }
+}
+dialog[open] {
+  animation: rise 200ms ease-out;
+}
+dialog[open]::backdrop,
+.scanBackdrop {
+  animation: reveal 180ms ease-out;
+}
+.quantity,
+[role="status"] svg {
+  animation: pop 250ms ease-out;
+}
+[role="status"] svg {
+  display: inline-block;
+  vertical-align: middle;
+  color: #86efac;
+  margin-right: 8px;
+}
+@keyframes pop {
+  from {
+    opacity: 0.4;
+    scale: 0.8;
+  }
+  55% {
+    scale: 1.18;
+  }
+  to {
+    scale: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  dialog::backdrop {
+    animation: none !important;
+    transition: none !important;
+  }
+  .launch {
+    display: none;
+  }
+  button:not(:disabled):active,
+  summary:active,
+  a:active {
+    scale: 1;
+  }
 }

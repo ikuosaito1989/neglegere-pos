@@ -1,4 +1,5 @@
 import "./style.css";
+import screens from "./startup.json";
 import type { Metadata } from "next";
 
 const title = "neglegere POS｜スマホレジ";
@@ -17,7 +18,17 @@ export const metadata: Metadata = {
     icon: { url: "/192.png", sizes: "192x192", type: "image/png" },
     apple: { url: "/180.png", sizes: "180x180", type: "image/png" },
   },
-  appleWebApp: { capable: true, title: "neglegere POS" },
+  appleWebApp: {
+    capable: true,
+    title: "neglegere POS",
+    statusBarStyle: "default",
+    startupImage: screens.flatMap(([w, h, dpr]) =>
+      ["portrait", "landscape"].map((orientation) => ({
+        url: "/startup/" + w * dpr + "-" + h * dpr + "-" + orientation + ".png",
+        media: `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr}) and (orientation: ${orientation})`,
+      })),
+    ),
+  },
   openGraph: {
     title,
     description,
