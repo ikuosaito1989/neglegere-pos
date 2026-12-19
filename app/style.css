@@ -1005,3 +1005,17 @@ dialog[open]::backdrop,
 .shop-menu-panel [aria-current="true"] {
   background: var(--brand-muted);
 }
+
+@media (any-pointer: coarse) {
+  body,
+  body * {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  body :is(input, textarea, [contenteditable="true"]) {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+}
