@@ -33,11 +33,14 @@ export function Scanner({
     [lit, light] = useState(false),
     [sheet, show] = useState<string | Product>(""),
     [timing, measure] = useState("");
+  const video = useRef<HTMLVideoElement>(null),
+    audio = useRef<AudioContext | null>(null);
   const guide = useRef<HTMLDivElement>(null);
   const [locked, lock] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
 
   const { cart, message } = usePOS();
+  const units = cart.reduce((n, l) => n + l.q, 0);
   const retry = useRef(false);
   const paused = useRef(false);
   const version = useRef(0);
@@ -101,8 +104,6 @@ export function Scanner({
       document.removeEventListener("keydown", escape);
     };
   }, [active, stopCamera]);
-  const video = useRef<HTMLVideoElement>(null),
-    audio = useRef<AudioContext | null>(null);
   useEffect(() => {
     if (!active) return;
     let closed = false,
@@ -333,11 +334,8 @@ export function Scanner({
               <div className="scanCart">
                 <button aria-label="カートを見る" onClick={stopCamera}>
                   <ShoppingCart size={18} />
-                  <span
-                    className="quantity"
-                    key={cart.reduce((n, l) => n + l.q, 0)}
-                  >
-                    {cart.reduce((n, l) => n + l.q, 0)} 点
+                  <span className="quantity" key={units}>
+                    {units} 点
                   </span>
                   <strong>{total}</strong>
                 </button>
