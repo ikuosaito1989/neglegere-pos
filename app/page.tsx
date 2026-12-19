@@ -31,29 +31,6 @@ export default function App() {
     ) ?? [];
   const message = usePOS((s) => s.message);
   useEffect(() => {
-    const root = document.documentElement;
-    if (!root.hasAttribute("data-ios-standalone")) return;
-    const logo = document.querySelector<HTMLImageElement>("#ios-startup img");
-    let cancelled = false;
-    let timer: number;
-    let frame: number;
-    const ready = () => {
-      if (cancelled) return;
-      frame = requestAnimationFrame(() => {
-        timer = window.setTimeout(
-          () => root.setAttribute("data-ready", ""),
-          1000,
-        );
-      });
-    };
-    void logo?.decode().then(ready, ready);
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(frame);
-      clearTimeout(timer);
-    };
-  }, []);
-  useEffect(() => {
     if (process.env.NODE_ENV === "production" && navigator.serviceWorker) {
       void navigator.serviceWorker.register("/sw.js").catch(console.warn);
     }
