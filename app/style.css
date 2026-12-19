@@ -103,6 +103,8 @@ header b {
   border-radius: 6px;
 }
 main {
+  padding-inline: max(18px, env(safe-area-inset-left))
+    max(18px, env(safe-area-inset-right));
   padding-top: 16px;
   padding-bottom: calc(114px + env(safe-area-inset-bottom));
 }
@@ -324,7 +326,8 @@ summary {
     padding: 16px;
   }
   main {
-    padding-inline: 14px;
+    padding-inline: max(14px, env(safe-area-inset-left))
+      max(14px, env(safe-area-inset-right));
   }
   header .brand img {
     width: 72px;
@@ -833,7 +836,6 @@ a:active {
   min-width: 44px;
   min-height: 44px;
 }
-main,
 main > section,
 main > form,
 .stack > section {

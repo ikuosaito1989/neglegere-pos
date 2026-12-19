@@ -1,7 +1,7 @@
 "use client";
-import { scrollToPageTop } from "../lib/scroll";
+import { useTabNavigation } from "../components/use-tab-navigation";
 import Image from "next/image";
-import { useState, useEffect } from "react";
+import { useEffect } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   Package,
@@ -20,7 +20,7 @@ import { usePOS } from "../lib/store";
 const tabs = ["商品", "印刷", "レジ", "売上", "設定"];
 const icons = [Package, Printer, ScanLine, ChartNoAxesColumn, Settings];
 export default function App() {
-  const [tab, set] = useState(2);
+  const { tab, visit, gestures } = useTabNavigation(2);
   const products =
     useLiveQuery(() =>
       db.products
@@ -56,7 +56,7 @@ export default function App() {
           </a>
         </div>
       </header>
-      <main key={tab} aria-label={tabs[tab]}>
+      <main {...gestures} key={tab} aria-label={tabs[tab]}>
         {tab === 0 ? (
           <Products products={products} />
         ) : tab === 1 ? (
@@ -89,8 +89,7 @@ export default function App() {
                 key={t}
                 aria-current={i === tab}
                 onClick={() => {
-                  set(i);
-                  scrollToPageTop();
+                  visit(i);
                 }}
               >
                 <I />

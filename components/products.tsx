@@ -234,6 +234,8 @@ export function Products({ products }: { products: Product[] }) {
             type="button"
             size="icon"
             variant="ghost"
+            data-back
+            disabled={busy}
             aria-label="戻る"
             onClick={() => {
               photoRequest.current++;

@@ -113,7 +113,7 @@ export function ScanSheet({
             <p>別のコードで再度お試しください</p>
           </>
         )}
-        <button onClick={close}>
+        <button data-back onClick={close}>
           {typeof detail === "string" ? "閉じる" : "キャンセル"}
         </button>
       </div>

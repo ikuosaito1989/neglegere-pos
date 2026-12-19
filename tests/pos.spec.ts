@@ -516,3 +516,51 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   await button("商品").click();
   await expect(page.getByText("本店限定", { exact: true })).toBeVisible();
 });
+
+test("右スワイプで商品編集とタブを戻り、レジだけ画面を維持", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "wakeLock", {
+      value: {
+        request: async () => {
+          document.documentElement.dataset.wake = "on";
+          return {
+            released: false,
+            release: async () => {
+              document.documentElement.dataset.wake = "off";
+            },
+          };
+        },
+      },
+    });
+  });
+  await page.goto("/");
+  const root = page.locator("html");
+  await expect(root).toHaveAttribute("data-wake", "on");
+  await page.getByRole("button", { name: "商品", exact: true }).click();
+  await expect(root).toHaveAttribute("data-wake", "off");
+  await page.getByRole("button", { name: "商品を登録", exact: true }).click();
+  const swipe = async (x: number) =>
+    page.locator("main").evaluate((el, x) => {
+      const touch = (clientX: number) =>
+        new Touch({ identifier: 1, target: el, clientX, clientY: 120 });
+      el.dispatchEvent(
+        new TouchEvent("touchstart", { bubbles: true, touches: [touch(x)] }),
+      );
+      el.dispatchEvent(
+        new TouchEvent("touchend", {
+          bubbles: true,
+          changedTouches: [touch(280)],
+        }),
+      );
+    }, x);
+  await swipe(5);
+  await expect(page.getByText("新規商品")).toBeVisible();
+  await swipe(70);
+  await expect(
+    page.getByRole("button", { name: "商品を登録", exact: true }),
+  ).toBeVisible();
+  await swipe(70);
+  await expect(root).toHaveAttribute("data-wake", "on");
+});
