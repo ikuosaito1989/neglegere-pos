@@ -36,7 +36,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await expect(page.getByAltText("商品画像プレビュー")).toBeVisible();
   await button("戻る").click();
   await button("バーコード").click();
-  await expect(page.getByLabel("QR（mm）")).toHaveValue("25");
+  await expect(page.getByLabel("ラベルサイズ")).toHaveValue("中");
   await expect(page.getByLabel("余白（mm）").locator("option")).toHaveCount(3);
   await page.getByRole("searchbox", { name: "商品検索" }).fill("該当なし");
   await expect(page.getByLabel("いちごの枚数")).toHaveCount(0);
@@ -806,4 +806,36 @@ test("ピンチ・ダブルタップ・入力で拡大せず縦スクロール�
     .poll(() => page.evaluate(() => window.scrollY))
     .toBeGreaterThan(0);
   expect(await scale()).toBe(1);
+});
+
+test("小サイズの横長・縦長ラベルから商品コードを読み戻す", async ({page}) => {
+  await page.goto("/");
+  const button = (name:string) => page.getByRole("button",{name,exact:true});
+  await button("商品").click();
+  await button("商品を登録").click();
+  const id=await page.getByText(/^P[A-F0-9]{16}$/).innerText();
+  await page.getByLabel("商品名").fill("小さいラベルで二行を超える長い商品名の確認");
+  await page.getByLabel("価格（円）").fill("99999999");
+  await button("保存する").click();
+  await button("バーコード").click();
+  await button("全選択").click();
+  await page.getByLabel("ラベルサイズ").selectOption("小");
+  for(const kind of ["シール","タグ"]){
+    await page.getByLabel("種類",{exact:true}).selectOption(kind);
+    await page.getByText(/プレビューを作成/).click();
+    const code=await page.getByAltText("プレビュー 1").evaluate(async (node,portrait)=>{
+      const image=node as HTMLImageElement;
+      await image.decode();
+      const ctx=document.createElement("canvas").getContext("2d")!;
+      ctx.canvas.width=ctx.canvas.height=240;
+      ctx.drawImage(image,-60,portrait?-300:-60);
+      return new Promise<string>((resolve,reject)=>{
+        const worker=new Worker("/reader.js");
+        worker.onmessage=e=>{worker.terminate();resolve(e.data.code)};
+        worker.onerror=reject;
+        worker.postMessage(ctx.getImageData(0,0,240,240));
+      });
+    },kind==="タグ");
+    expect(code).toBe(id);
+  }
 });

@@ -1,3 +1,4 @@
+import { presets } from "../lib/label";
 import { useProductFilter } from "./product-filter";
 import { useState } from "react";
 import { Button } from "./button";
@@ -55,7 +56,13 @@ export function Print({ products }: { products: Product[] }) {
                 }
               >
                 {["シール", "タグ", "メニュー"].map((v) => (
-                  <option key={v}>{v}</option>
+                  <option key={v} value={v}>
+                    {v === "シール"
+                      ? "横長（シール）"
+                      : v === "タグ"
+                        ? "縦長（タグ）"
+                        : v}
+                  </option>
                 ))}
               </select>
             </label>
@@ -79,17 +86,35 @@ export function Print({ products }: { products: Product[] }) {
             </label>
           </div>
           <div className="row">
-            <label>
-              QR（mm）
-              <select
-                value={o.qr}
-                onChange={(e) => set({ ...o, qr: +e.target.value })}
-              >
-                {[15, 20, 25].map((v) => (
-                  <option key={v}>{v}</option>
-                ))}
-              </select>
-            </label>
+            {o.kind === "メニュー" ? (
+              <label>
+                QR（mm）
+                <select
+                  value={o.qr}
+                  onChange={(e) => set({ ...o, qr: +e.target.value })}
+                >
+                  {[15, 20, 25].map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label>
+                ラベルサイズ
+                <select
+                  value={o.size}
+                  onChange={(e) => set({ ...o, size: e.target.value })}
+                >
+                  {Object.entries(presets).map(([size, n]) => (
+                    <option key={size} value={size}>
+                      {size}（{o.kind === "タグ" ? n : 2 * n}×
+                      {o.kind === "タグ" ? 2 * n : n}mm）
+                    </option>
+                  ))}
+                  <option>カスタム</option>
+                </select>
+              </label>
+            )}
             <label>
               余白（mm）
               <select
@@ -102,9 +127,31 @@ export function Print({ products }: { products: Product[] }) {
               </select>
             </label>
           </div>
+          {o.kind !== "メニュー" && o.size === "カスタム" && (
+            <>
+              <div className="row">
+                {(["long", "short"] as const).map((key) => (
+                  <label key={key}>
+                    {(key === "long") === (o.kind === "シール") ? "幅" : "高さ"}
+                    （mm）
+                    <input
+                      type="number"
+                      min={key === "long" ? 40 : 20}
+                      step="0.1"
+                      value={o[key] || ""}
+                      onChange={(e) =>
+                        set({ ...o, [key]: Number(e.target.value) })
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+              <p>最小は長辺40mm・短辺20mm。QRは自動調整されます。</p>
+            </>
+          )}
           <div className="row">
             {(["name", "price", "photo"] as const).map((k, i) =>
-              k === "photo" && o.kind === "シール" ? null : (
+              k === "photo" && o.kind !== "メニュー" ? null : (
                 <label key={k}>
                   <input
                     type="checkbox"
