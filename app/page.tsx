@@ -8,6 +8,7 @@ import {
   ScanLine,
   ChartNoAxesColumn,
   Settings,
+  CircleCheck,
 } from "lucide-react";
 import { db } from "../lib/db";
 import { Products } from "../components/products";
@@ -42,6 +43,16 @@ export default function App() {
   }, []);
   return (
     <>
+      <div className="launch" aria-hidden="true">
+        <Image
+          src="/pos-logo.webp"
+          alt=""
+          width={230}
+          height={157}
+          unoptimized
+          preload
+        />
+      </div>
       <header>
         <div>
           <a
@@ -61,7 +72,7 @@ export default function App() {
           </a>
         </div>
       </header>
-      <main>
+      <main key={tab}>
         <h1>
           {tabs[tab]}
           {tab === 0 ? "管理" : tab === 3 ? "管理" : ""}
@@ -78,9 +89,19 @@ export default function App() {
           <Preferences status={status} />
         )}
       </main>
-      {message && <div role="status">{message}</div>}
+      {message && (
+        <div role="status">
+          {message.startsWith("会計完了") && <CircleCheck aria-hidden="true" />}
+          {message}
+        </div>
+      )}
       <nav>
         <div>
+          <span
+            aria-hidden="true"
+            className="tab-marker"
+            style={{ transform: `translateX(${tab * 100}%)` }}
+          />
           {tabs.map((t, i) => {
             const I = icons[i];
             return (

@@ -54,6 +54,7 @@ export function Register({ products }: { products: Product[] }) {
     notify(p.name + " を追加しました");
     return true;
   }, []);
+  const units = cart.reduce((sum, line) => sum + line.q, 0);
   const subtotal = cart.reduce((sum, x) => sum + x.p.price * x.q, 0),
     total = subtotal - Number(discount),
     received = method === "現金" ? Number(paid) : total;
@@ -217,8 +218,8 @@ export function Register({ products }: { products: Product[] }) {
             <h2>
               <ShoppingCart />
               カート{" "}
-              <span className="text-sm muted">
-                {cart.reduce((s, x) => s + x.q, 0)} 点
+              <span key={units} className="quantity text-sm muted">
+                {units} 点
               </span>
             </h2>
             {!!cart.length && (
@@ -260,7 +261,9 @@ export function Register({ products }: { products: Product[] }) {
                     >
                       <Minus />
                     </Button>
-                    {x.q}
+                    <span className="quantity" key={x.q}>
+                      {x.q}
+                    </span>
                     <Button
                       aria-label="増やす"
                       variant="ghost"
