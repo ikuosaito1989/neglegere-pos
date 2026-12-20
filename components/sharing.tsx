@@ -320,7 +320,12 @@ function RolePicker({
     </>
   );
 }
-function Management({ account: a }: { account: Account }) {
+function Management({ account, store }: { account: Account; store: SharedShop }) {
+  const stores = [store];
+  const members = account.members.filter((member) => member.store === store.id);
+  const invitations = account.invitations
+    .map((invitation) => ({ ...invitation, roles: JSON.parse(invitation.targets) as Roles }))
+    .filter((invitation) => invitation.roles[store.id]);
   const [roles, set] = useState<Roles>({}),
     [person, edit] = useState(""),
     [assign, change] = useState<Roles>({});
@@ -333,7 +338,7 @@ function Management({ account: a }: { account: Account }) {
     }>(),
     [mode, switchMode] = useState("QR");
   const targetsFor = (r: Roles) =>
-    a.stores
+    stores
       .filter((s) => r[s.id])
       .map((s) => ({ ...s, role: r[s.id] as SharedShop["role"] }));
   async function issue(targets: Roles, previous?: string) {
@@ -351,20 +356,21 @@ function Management({ account: a }: { account: Account }) {
     await refresh();
   }
   async function save() {
-    if (
-      !Object.keys(assign).length &&
-      !confirm("このスタッフを全店舗から退出させますか？")
-    )
+    const role = assign[store.id] || null;
+    if (!role && !confirm(`このスタッフを「${store.name}」から退出させますか？`))
       return;
-    for (const s of a.stores.filter((s) => assign[s.id]))
-      await api("access", { staff: person, role: assign[s.id] }, s.id);
-    for (const m of a.members.filter(
-      (m) => m.staff === person && !assign[m.store],
-    ))
-      await api("access", { staff: person, role: null }, m.store);
+    await api("access", { staff: person, role }, store.id);
     edit("");
     await refresh();
     notify("権限を保存しました");
+  }
+  function confirmLegacyInvite(roles: Roles, reissue = false) {
+    if (Object.keys(roles).length <= 1) return true;
+    return confirm(
+      "この招待コードは複数の店舗を対象にしています。取り消すと、このコードはすべての対象店舗で使えなくなります。" +
+        (reissue ? `新しいコードの対象は「${store.name}」のみです。` : "") +
+        "続けますか？",
+    );
   }
   const text = mode === "コード" ? issued?.code : issued?.message;
   return (
@@ -406,8 +412,8 @@ function Management({ account: a }: { account: Account }) {
         </>
       ) : person ? (
         <>
-          <strong>{a.members.find((m) => m.staff === person)?.name}</strong>
-          <RolePicker roles={assign} set={change} stores={a.stores} />
+          <strong>{members.find((m) => m.staff === person)?.name}</strong>
+          <RolePicker roles={assign} set={change} stores={stores} />
           <Button onClick={() => save().catch(fail)}>権限を保存</Button>
           <Button variant="ghost" onClick={() => edit("")}>
             戻る
@@ -415,26 +421,21 @@ function Management({ account: a }: { account: Account }) {
         </>
       ) : (
         <>
-          {Array.from(new Set(a.members.map((m) => m.staff))).map((id) => {
-            const list = a.members.filter((m) => m.staff === id);
-            return (
-              <Button
-                key={id}
-                variant="outline"
-                onClick={() => {
-                  edit(id);
-                  change(
-                    Object.fromEntries(list.map((m) => [m.store, m.role])),
-                  );
-                }}
-              >
-                {list[0].name} ・ {list.length}店舗　権限を編集
-              </Button>
-            );
-          })}
+          {members.map((member) => (
+            <Button
+              key={member.staff}
+              variant="outline"
+              onClick={() => {
+                edit(member.staff);
+                change({ [store.id]: member.role });
+              }}
+            >
+              {member.name} ・ {labels[member.role]}　権限を編集
+            </Button>
+          ))}
           <details>
             <summary>招待を発行</summary>
-            <RolePicker stores={a.stores} roles={roles} set={set} />
+            <RolePicker stores={stores} roles={roles} set={set} />
             <Button
               disabled={!Object.keys(roles).length}
               onClick={() => issue(roles).catch(fail)}
@@ -444,8 +445,8 @@ function Management({ account: a }: { account: Account }) {
           </details>
           <details>
             <summary>招待履歴</summary>
-            {a.invitations.map((i) => {
-              const r = JSON.parse(i.targets);
+            {invitations.map((i) => {
+              const r = i.roles;
               return (
                 <div key={i.id} className="grid gap-2 py-2">
                   <Stores stores={targetsFor(r)} />
@@ -458,13 +459,17 @@ function Management({ account: a }: { account: Account }) {
                       <Countdown expires={i.expires} />
                       <Button
                         variant="outline"
-                        onClick={() =>
-                          api("revoke", i.id).then(refresh).catch(fail)
-                        }
+                        onClick={() => {
+                          if (confirmLegacyInvite(r))
+                            void api("revoke", i.id).then(refresh).catch(fail);
+                        }}
                       >
                         招待を取消
                       </Button>
-                      <Button onClick={() => issue(r, i.id).catch(fail)}>
+                      <Button onClick={() => {
+                        if (confirmLegacyInvite(r, true))
+                          void issue({ [store.id]: r[store.id] }, i.id).catch(fail);
+                      }}>
                         再発行
                       </Button>
                     </>
@@ -479,7 +484,7 @@ function Management({ account: a }: { account: Account }) {
   );
 }
 export function Sharing() {
-  const { account: a, archived } = useShared();
+  const { account: a, active, archived } = useShared();
   const [busy, setBusy] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   async function login() {
@@ -648,7 +653,9 @@ export function Sharing() {
           </>
         )}
       </section>
-      {a?.owner ? a.stores.length > 0 && <Management account={a} /> : <Join />}
+      {a?.owner ? (
+        active?.role === "owner" && <Management key={active.id} account={a} store={active} />
+      ) : <Join />}
     </>
   );
 }
