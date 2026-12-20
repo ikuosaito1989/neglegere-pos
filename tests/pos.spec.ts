@@ -204,7 +204,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await button("商品を登録").click();
   await page.getByLabel("商品名").fill("紅茶");
   await page.getByLabel("価格（円）").fill("100");
-  await page.getByLabel("在庫数").fill("5");
+  const blackTeaPhoto = await page.getByAltText("商品QR").getAttribute("src");
   await page.getByAltText("商品QR").evaluate(async (el) => {
     const img = el as HTMLImageElement;
     await img.decode();
@@ -234,7 +234,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
     };
   });
   await button("保存する").click();
-  await expect(page.getByText("在庫 5")).toBeVisible();
+  await expect(page.getByText("在庫 1")).toHaveCount(2);
   await button("レジ").click();
   await page.evaluate(() => (document.body.dataset.blank = "side"));
   await button("QRコードをスキャン").click();
@@ -266,8 +266,18 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await page.waitForTimeout(1100);
   await expect(button("カートに入れる")).toHaveCount(0);
   await button("同じ商品を再スキャン").click();
-  await expect(panel.getByRole("dialog").getByText("紅茶")).toBeVisible();
-  await button("キャンセル").click();
+  await expect(panel.getByText("在庫が不足しています")).toBeVisible();
+  await expect(button("カートに入れる")).toHaveCount(0);
+  await page.evaluate(() => (document.body.dataset.blank = "yes"));
+  await expect(panel.getByText("在庫が不足しています")).toBeHidden();
+  await panel.locator("input[type=file]").setInputFiles({
+    name: "sold-out.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(blackTeaPhoto!.split(",")[1], "base64"),
+  });
+  await expect(panel.getByText("在庫が不足しています")).toBeVisible();
+  await expect(button("カートに入れる")).toHaveCount(0);
+  await expect(panel.getByRole("dialog")).toHaveCount(0);
   await page.evaluate(() => (document.body.dataset.blank = "second"));
   await expect(panel.getByRole("dialog").getByText("緑茶")).toBeVisible();
   await expect(
@@ -325,7 +335,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await button("会計を完了").click();
   await expect(page.getByText("カートは空です")).toBeVisible();
   await expect(button("QRコードをスキャン")).toBeVisible();
-  await page.evaluate(() => delete document.body.dataset.blank);
+  await page.evaluate(() => (document.body.dataset.blank = "second"));
   await button("QRコードをスキャン").click();
   await button("キャンセル").click();
   await expect(button("カートを見る")).toHaveCount(0);
