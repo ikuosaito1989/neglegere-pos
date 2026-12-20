@@ -67,7 +67,7 @@ export function InstallGuide() {
     <aside className="install-guide">
       <div className="install-banner">
         <Smartphone size={21} />
-        <strong>アプリのように使えます</strong>
+        <strong>アプリ版なら、もっと快適</strong>
         <button
           className="install-action"
           onClick={() => dialog.current?.showModal()}
@@ -97,9 +97,13 @@ export function InstallGuide() {
           <h2 id="install-title">
             ホーム画面に追加して
             <br />
-            アプリのように使いましょう
+            ぽすをもっと快適に
           </h2>
         </div>
+        <p className="mt-3">
+          ホーム画面からすぐ起動。ブラウザのバーが消え、画面を広く使えます。
+          {!android && " iPhoneでは印刷用PDFを共有できます。"}
+        </p>
         <div className="install-platforms">
           {["iPhone", "Android"].map((os) => (
             <button
