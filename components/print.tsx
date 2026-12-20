@@ -1,6 +1,7 @@
-import { presets } from "../lib/label";
+import QR from "qrcode";
+import { drawLabel, presets } from "../lib/label";
 import { useProductFilter } from "./product-filter";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "./button";
 import { defaults, pages, pdf, sizes, type Options } from "../lib/print";
 import { download, fail, notify, productPrice } from "../lib/store";
@@ -93,14 +94,26 @@ export function Print({ products }: { products: Product[] }) {
             </label>
           </div>
           {!catalog && o.kind !== "メニュー" && (
-            <label>
-              デザイン
-              <select value={o.design} onChange={(e) => set({ ...o, design: e.target.value })}>
+            <fieldset className="min-w-0">
+              <legend className="mb-2 font-bold">デザイン</legend>
+              <div className="design-options">
                 {["シンプル", "スーパー風", "セレクトショップ風", "ナチュラル"].map((design) => (
-                  <option key={design}>{design}</option>
+                  <label key={design}>
+                    <span>
+                      <input
+                        type="radio"
+                        name="label-design"
+                        value={design}
+                        checked={o.design === design}
+                        onChange={() => set({ ...o, design })}
+                      />
+                      {design}
+                    </span>
+                    <DesignSample design={design} portrait={o.kind === "タグ"} />
+                  </label>
                 ))}
-              </select>
-            </label>
+              </div>
+            </fieldset>
           )}
           <div className="row">
             {catalog ? (
@@ -341,4 +354,38 @@ export function Print({ products }: { products: Product[] }) {
       </section>
     </div>
   );
+}
+
+const sample = {
+  id: "P1234567890ABCDEF",
+  name: "手作りポーチ",
+  price: 1500,
+  taxRate: 10,
+} as const;
+
+function DesignSample({ design, portrait }: { design: string; portrait: boolean }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const width = portrait ? 240 : 480;
+  const height = portrait ? 480 : 240;
+  useEffect(() => {
+    const ctx = canvas.current!.getContext("2d")!;
+    let cancelled = false;
+    QR.toCanvas(sample.id, { margin: 4, scale: 12, errorCorrectionLevel: "M" })
+      .then((qr) => {
+        if (cancelled) return;
+        ctx.save();
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, width, height);
+        ctx.imageSmoothingEnabled = false;
+        const pixelsPerMm = 8;
+        ctx.scale(pixelsPerMm, pixelsPerMm);
+        drawLabel(ctx, sample, qr, width / pixelsPerMm, height / pixelsPerMm, true, true, design);
+        ctx.restore();
+      })
+      .catch(fail);
+    return () => {
+      cancelled = true;
+    };
+  }, [design, width, height]);
+  return <canvas ref={canvas} width={width} height={height} aria-hidden="true" />;
 }

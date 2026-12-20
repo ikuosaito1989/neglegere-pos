@@ -18,7 +18,7 @@ export function dimensions(
 
 export function drawLabel(
   ctx: CanvasRenderingContext2D,
-  product: Product,
+  product: Pick<Product, "id" | "name" | "price" | "taxRate">,
   qr: HTMLCanvasElement,
   width: number,
   height: number,
