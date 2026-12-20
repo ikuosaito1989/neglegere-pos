@@ -1,0 +1,113 @@
+import { create } from "zustand";
+import { usePOS, notify } from "./store";
+export type Role = "owner" | "staff" | "cashier";
+export const labels = {
+  owner: "管理者",
+  staff: "スタッフ",
+  cashier: "レジのみ",
+};
+export type SharedShop = { id: string; name: string; role: Role };
+export type Account = {
+  owner: boolean;
+  name: string;
+  stores: SharedShop[];
+  members: { staff: string; role: Role; name: string; store: string }[];
+  invitations: {
+    id: string;
+    targets: string;
+    expires: number;
+    consumed: number;
+    revoked: number;
+  }[];
+};
+export const remoteId =
+  typeof window === "undefined" ? null : sessionStorage.getItem("pos.remote");
+export const useShared = create(() => ({
+  account: null as Account | null,
+  active: null as SharedShop | null,
+  error: "",
+}));
+export function selectShared(id?: string) {
+  if (usePOS.getState().cart.length)
+    return notify("会計を完了するか、カートを空にしてください");
+  if (id) sessionStorage.setItem("pos.remote", id);
+  else sessionStorage.removeItem("pos.remote");
+  location.reload();
+}
+export async function api<T = void>(
+  action: string,
+  payload?: unknown,
+  store = remoteId,
+): Promise<T> {
+  if (!navigator.onLine) throw Error("共有店舗はオンラインで利用してください");
+  const token = localStorage.getItem("pos.session");
+  const res = await fetch("https://neglegere.com/api/pos", {
+    method: "POST",
+    credentials: "omit",
+    cache: "no-store",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+    },
+    body: JSON.stringify({ action, payload, store: store ?? undefined }),
+    signal: AbortSignal.timeout(20000),
+  });
+  const result = await res.json();
+  if (
+    !res.ok &&
+    action === "account" &&
+    result.error === "ログインまたは再招待が必要です"
+  ) {
+    localStorage.removeItem("pos.session");
+    useShared.setState({ account: null, active: null });
+  }
+  if (!res.ok) throw Error(result.error || "共有に失敗しました");
+  if (result.token) localStorage.setItem("pos.session", result.token);
+  return result;
+}
+let serial = Promise.resolve();
+let version = 0;
+export function refresh() {
+  const task = serial.then(async () => {
+    if (!localStorage.getItem("pos.session")) {
+      if (remoteId) throw Error("再ログインしてください");
+      return;
+    }
+    const account = await api<Account>("account");
+    useShared.setState({ account });
+    if (!remoteId) return;
+    const active = account.stores.find((s) => s.id === remoteId);
+    if (!active) throw Error("店舗の権限がありません");
+    const { db } = await import("./db");
+    const result = await api<{
+      role: Role;
+      version: number;
+      data: Record<string, object[]>;
+    }>("read");
+    if (
+      version !== result.version ||
+      result.role !== useShared.getState().active?.role
+    ) {
+      await db.transaction("rw", db.tables, async () => {
+        for (const table of db.tables) {
+          if (table.name === "settings") continue;
+          await table.clear();
+          await table.bulkPut(result.data[table.name]);
+        }
+      });
+      version = result.version;
+    }
+    useShared.setState({ active: { ...active, role: result.role }, error: "" });
+  });
+  serial = task.catch((e) => {
+    if (remoteId) useShared.setState({ active: null, error: e.message });
+  });
+  return task;
+}
+export async function mutate(action: string, payload: unknown) {
+  try {
+    await api(action, payload);
+  } finally {
+    await refresh().catch(() => notify("再接続してください"));
+  }
+}

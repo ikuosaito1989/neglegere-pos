@@ -1,3 +1,4 @@
+import { remoteId, mutate } from "../lib/shared";
 import { currentShopId, shopGeneration } from "./shops";
 import Dexie, { type Table } from "dexie";
 import { z } from "zod";
@@ -20,6 +21,7 @@ export const product = meta.extend({
   category: z.string(),
 });
 export const sale = meta.extend({
+  cashier: z.string().optional(),
   total: integer,
   paid: integer,
   discount: integer,
@@ -98,7 +100,9 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
     });
   return database;
 }
-export const db = openShopDatabase(currentShopId);
+export const db = remoteId
+  ? openShopDatabase(remoteId, "remote")
+  : openShopDatabase(currentShopId);
 export const stamp = (id: string) => ({
   id,
   createdAt: Date.now(),
@@ -133,6 +137,7 @@ export function hasProductName(name: string, exceptId: string) {
 }
 export async function save(input: Product, edit = false, src?: string) {
   const p = product.parse(input);
+  if (remoteId) return mutate("product", { item: p, edit, src });
   await db.transaction(
     "rw",
     db.products,
@@ -160,7 +165,12 @@ export async function save(input: Product, edit = false, src?: string) {
     },
   );
 }
-export function remove(id: string) {
+export async function remove(id: string) {
+  if (remoteId) {
+    const p = await db.products.get(id);
+    if (p) return save({ ...p, deleted: true }, true, "");
+    return;
+  }
   return db.transaction("rw", db.products, db.productImages, async () => {
     await db.productImages.delete(id);
     await db.products.update(id, {

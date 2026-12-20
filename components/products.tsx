@@ -1,3 +1,4 @@
+import { remoteId } from "../lib/shared";
 import { BackHeading } from "./back-heading";
 import { ClearableInput } from "./clearable-input";
 import { scrollToPageTop } from "../lib/scroll";
@@ -159,37 +160,39 @@ export function Products({ products }: { products: Product[] }) {
           category={categoryFilter}
           select={(p) => open(p, true)}
         />
-        <details>
-          <summary>CSV 入出力</summary>
-          <p>
-            商品名,価格,在庫,カテゴリー,ID（UTF-8）
-            <br />
-            在庫の空欄は管理なし。同じIDは上書きします。
-          </p>
-          <input
-            aria-label="CSV取込"
-            type="file"
-            accept=".csv"
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (f && confirm("同じIDの商品を上書きして取り込みますか？"))
-                try {
-                  await importRows(await f.text());
-                  notify("取り込みました");
-                } catch (e) {
-                  fail(e);
-                }
-            }}
-          />
-          <Button
-            variant="ghost"
-            disabled={!products.length}
-            onClick={() => exportRows(productRows(products), "商品")}
-          >
-            商品CSVを保存
-          </Button>
-        </details>
+        {!remoteId && (
+          <details>
+            <summary>CSV 入出力</summary>
+            <p>
+              商品名,価格,在庫,カテゴリー,ID（UTF-8）
+              <br />
+              在庫の空欄は管理なし。同じIDは上書きします。
+            </p>
+            <input
+              aria-label="CSV取込"
+              type="file"
+              accept=".csv"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f && confirm("同じIDの商品を上書きして取り込みますか？"))
+                  try {
+                    await importRows(await f.text());
+                    notify("取り込みました");
+                  } catch (e) {
+                    fail(e);
+                  }
+              }}
+            />
+            <Button
+              variant="ghost"
+              disabled={!products.length}
+              onClick={() => exportRows(productRows(products), "商品")}
+            >
+              商品CSVを保存
+            </Button>
+          </details>
+        )}
       </section>
     );
   const p = draft;

@@ -1,0 +1,560 @@
+import { useEffect, useState } from "react";
+import QR from "qrcode";
+import { Button } from "./button";
+import { fromPhoto } from "./scan-tools";
+import {
+  api,
+  labels,
+  refresh,
+  remoteId,
+  selectShared,
+  useShared,
+  type SharedShop,
+  type Account,
+} from "../lib/shared";
+import { notify, fail, usePOS } from "../lib/store";
+import { currentShopId, shops, shopGeneration } from "../lib/shops";
+import { backup } from "../lib/backup";
+type Preview = { stores: SharedShop[]; expires: number; name?: string };
+type Roles = Record<string, string>;
+const inviteCode = (s: string) =>
+  s.trim().split("#invite=").pop()!.toUpperCase();
+const pending = "pos.approval";
+const challenge = async (v: string) =>
+  Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)),
+    ),
+    (b) => b.toString(16).padStart(2, "0"),
+  ).join("");
+export function useSharing(tab: number) {
+  const [external, set] = useState("");
+  useEffect(() => {
+    if (location.hash.startsWith("#invite=")) {
+      queueMicrotask(() => set(inviteCode(location.hash)));
+      return;
+    }
+    let running = false;
+    async function resume() {
+      if (document.hidden || running) return;
+      running = true;
+      try {
+        const v = localStorage.getItem(pending);
+        if (v) {
+          if (Date.now() > Number(localStorage.getItem("pos.until"))) {
+            localStorage.removeItem(pending);
+            notify("承認期限が切れました");
+          } else if ((await api<{ token?: string }>("exchange", v)).token) {
+            localStorage.removeItem(pending);
+            notify("ログインしました");
+          }
+        }
+        await refresh();
+      } catch (e) {
+        if (navigator.onLine) fail(e);
+      } finally {
+        running = false;
+      }
+    }
+    void resume();
+    const timer = setInterval(() => {
+      if (localStorage.getItem(pending)) void resume();
+    }, 5000);
+    function offline() {
+      if (remoteId)
+        useShared.setState({
+          active: null,
+          error: "共有店舗はオンラインでご利用ください",
+        });
+    }
+    document.addEventListener("visibilitychange", resume);
+    function sessionChanged(e: StorageEvent) {
+      if (e.key === "pos.session") {
+        useShared.setState({ account: null, active: null });
+        void resume();
+      }
+    }
+    window.addEventListener("storage", sessionChanged);
+    window.addEventListener("online", resume);
+    window.addEventListener("offline", offline);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("storage", sessionChanged);
+      window.removeEventListener("online", resume);
+      window.removeEventListener("offline", offline);
+    };
+  }, [tab]);
+  return external;
+}
+function Countdown({ expires }: { expires: number }) {
+  const [now, set] = useState(Date.now);
+  useEffect(() => {
+    const t = setInterval(() => set(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const seconds = Math.ceil((expires - now) / 1000);
+  return (
+    <small>
+      {seconds > 0
+        ? "残り " + Math.floor(seconds / 60) + "分 " + (seconds % 60) + "秒"
+        : "期限切れです。再発行を依頼してください"}
+    </small>
+  );
+}
+function Stores({ stores }: { stores: SharedShop[] }) {
+  return (
+    <>
+      {stores.map((s) => (
+        <p key={s.id}>
+          {s.name} ・ {labels[s.role]}
+        </p>
+      ))}
+    </>
+  );
+}
+function Copy({ text }: { text: string }) {
+  const [copied, set] = useState(false);
+  return (
+    <Button
+      variant="outline"
+      onClick={() =>
+        navigator.clipboard.writeText(text).then(
+          () => set(true),
+          () => alert("長押ししてコピーしてください"),
+        )
+      }
+    >
+      {copied ? "コピーしました" : "コピー"}
+    </Button>
+  );
+}
+export function ExternalInvite({ code }: { code: string }) {
+  const [data, set] = useState<Preview>();
+  const [error, message] = useState("");
+  useEffect(() => {
+    api<Preview>("preview", { code }).then(set, (e) => message(e.message));
+  }, [code]);
+  return (
+    <section>
+      <h1>ぽすへの招待</h1>
+      {error}
+      {data && (
+        <>
+          <Stores stores={data.stores} />
+          <Countdown expires={data.expires} />
+          <h2>{code}</h2>
+          <Copy text={code} />
+          <p>
+            ホーム画面からぽすを起動し、設定の「店舗に参加する」でコードを入力してください。
+          </p>
+          <p>
+            未インストールの場合は下のリンクを開き、ブラウザの共有メニューから「ホーム画面に追加」を選んでください。
+          </p>
+          <Button
+            onClick={() => {
+              history.replaceState(null, "", "/");
+              location.reload();
+            }}
+          >
+            ぽすを開く
+          </Button>
+        </>
+      )}
+    </section>
+  );
+}
+function Join() {
+  const [code, set] = useState(""),
+    [name, rename] = useState(""),
+    [data, show] = useState<Preview>();
+  async function preview(s: string) {
+    set(s);
+    show(await api<Preview>("preview", { code: s }));
+  }
+  return (
+    <section>
+      <h2>店舗に参加する</h2>
+      {data ? (
+        <>
+          <Stores stores={data.stores} />
+          <Countdown expires={data.expires} />
+          {data.name ? (
+            <p>{data.name} として参加</p>
+          ) : (
+            <input
+              placeholder="表示名"
+              maxLength={40}
+              value={name}
+              onChange={(e) => rename(e.target.value)}
+            />
+          )}
+          <Button
+            disabled={!data.name && !name.trim()}
+            onClick={() =>
+              api("join", { code, name: data.name ? undefined : name })
+                .then(() => {
+                  show(undefined);
+                  set("");
+                  notify("店舗に参加しました");
+                  return refresh();
+                })
+                .catch(fail)
+            }
+          >
+            参加する
+          </Button>
+          <Button variant="ghost" onClick={() => show(undefined)}>
+            戻る
+          </Button>
+        </>
+      ) : (
+        <>
+          <input
+            placeholder="招待コード（英数字8桁）"
+            value={code}
+            onChange={(e) => set(inviteCode(e.target.value))}
+          />
+          <Button
+            disabled={!/^[A-Z0-9]{8}$/.test(code)}
+            onClick={() => preview(code).catch(fail)}
+          >
+            招待を確認
+          </Button>
+          <Button asChild variant="outline">
+            <label>
+              QRコードを撮影
+              <input
+                type="file"
+                hidden
+                accept="image/*"
+                capture="environment"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f)
+                    fromPhoto(f)
+                      .then((s) => {
+                        if (!s) throw Error("QRを読み取れませんでした");
+                        return preview(inviteCode(s));
+                      })
+                      .catch(fail);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          </Button>
+        </>
+      )}
+    </section>
+  );
+}
+function RolePicker({
+  stores,
+  roles,
+  set,
+}: {
+  stores: SharedShop[];
+  roles: Roles;
+  set: (v: Roles) => void;
+}) {
+  return (
+    <>
+      {stores.map((s) => (
+        <label key={s.id}>
+          {s.name}
+          <select
+            value={roles[s.id] || ""}
+            onChange={(e) => {
+              const next = { ...roles };
+              if (e.target.value) next[s.id] = e.target.value;
+              else delete next[s.id];
+              set(next);
+            }}
+          >
+            <option value="">対象外</option>
+            <option value="staff">スタッフ</option>
+            <option value="cashier">レジのみ</option>
+          </select>
+        </label>
+      ))}
+    </>
+  );
+}
+function Management({ account: a }: { account: Account }) {
+  const [roles, set] = useState<Roles>({}),
+    [person, edit] = useState(""),
+    [assign, change] = useState<Roles>({});
+  const [issued, show] = useState<{
+      code: string;
+      expires: number;
+      qr: string;
+      url: string;
+      stores: SharedShop[];
+    }>(),
+    [mode, switchMode] = useState("QR");
+  const targetsFor = (r: Roles) =>
+    a.stores
+      .filter((s) => r[s.id])
+      .map((s) => ({ ...s, role: r[s.id] as SharedShop["role"] }));
+  async function issue(targets: Roles, previous?: string) {
+    const result = await api<{ code: string; expires: number }>("invite", {
+      targets,
+      previous,
+    });
+    const url = location.origin + "/#invite=" + result.code;
+    show({
+      ...result,
+      url,
+      qr: await QR.toDataURL(url, { width: 360 }),
+      stores: targetsFor(targets),
+    });
+    await refresh();
+  }
+  async function save() {
+    if (
+      !Object.keys(assign).length &&
+      !confirm("このスタッフを全店舗から退出させますか？")
+    )
+      return;
+    for (const s of a.stores.filter((s) => assign[s.id]))
+      await api("access", { staff: person, role: assign[s.id] }, s.id);
+    for (const m of a.members.filter(
+      (m) => m.staff === person && !assign[m.store],
+    ))
+      await api("access", { staff: person, role: null }, m.store);
+    edit("");
+    await refresh();
+    notify("権限を保存しました");
+  }
+  const text = mode === "コード" ? issued?.code : issued?.url;
+  return (
+    <section>
+      <h2>スタッフ・招待</h2>
+      {issued && text ? (
+        <>
+          <Stores stores={issued.stores} />
+          <Countdown expires={issued.expires} />
+          <div className="flex gap-2">
+            {["QR", "コード", "URL"].map((m) => (
+              <Button
+                key={m}
+                variant={m === mode ? "default" : "outline"}
+                onClick={() => switchMode(m)}
+              >
+                {m}
+              </Button>
+            ))}
+          </div>
+          {mode === "QR" ? (
+            <img className="mx-auto w-52" alt="招待QRコード" src={issued.qr} />
+          ) : (
+            <strong className="break-all">{text}</strong>
+          )}
+          <Copy key={text} text={text} />
+          <Button
+            onClick={() =>
+              navigator.share
+                ? navigator.share({ text }).catch(fail)
+                : notify("コピーをご利用ください")
+            }
+          >
+            共有
+          </Button>
+          <Button variant="outline" onClick={() => show(undefined)}>
+            完了
+          </Button>
+        </>
+      ) : person ? (
+        <>
+          <strong>{a.members.find((m) => m.staff === person)?.name}</strong>
+          <RolePicker roles={assign} set={change} stores={a.stores} />
+          <Button onClick={() => save().catch(fail)}>権限を保存</Button>
+          <Button variant="ghost" onClick={() => edit("")}>
+            戻る
+          </Button>
+        </>
+      ) : (
+        <>
+          {Array.from(new Set(a.members.map((m) => m.staff))).map((id) => {
+            const list = a.members.filter((m) => m.staff === id);
+            return (
+              <Button
+                key={id}
+                variant="outline"
+                onClick={() => {
+                  edit(id);
+                  change(
+                    Object.fromEntries(list.map((m) => [m.store, m.role])),
+                  );
+                }}
+              >
+                {list[0].name} ・ {list.length}店舗　権限を編集
+              </Button>
+            );
+          })}
+          <details>
+            <summary>招待を発行</summary>
+            <RolePicker stores={a.stores} roles={roles} set={set} />
+            <Button
+              disabled={!Object.keys(roles).length}
+              onClick={() => issue(roles).catch(fail)}
+            >
+              発行する（30分・1回限り）
+            </Button>
+          </details>
+          <details>
+            <summary>招待履歴</summary>
+            {a.invitations.map((i) => {
+              const r = JSON.parse(i.targets);
+              return (
+                <div key={i.id} className="grid gap-2 py-2">
+                  <Stores stores={targetsFor(r)} />
+                  {i.consumed ? (
+                    "使用済み"
+                  ) : i.revoked ? (
+                    "取消済み"
+                  ) : (
+                    <>
+                      <Countdown expires={i.expires} />
+                      <Button
+                        variant="outline"
+                        onClick={() =>
+                          api("revoke", i.id).then(refresh).catch(fail)
+                        }
+                      >
+                        招待を取消
+                      </Button>
+                      <Button onClick={() => issue(r, i.id).catch(fail)}>
+                        再発行
+                      </Button>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </details>
+        </>
+      )}
+    </section>
+  );
+}
+export function Sharing() {
+  const { account: a } = useShared();
+  const [proof, setProof] = useState("");
+  async function login() {
+    const v =
+      crypto.randomUUID().replaceAll("-", "") +
+      crypto.randomUUID().replaceAll("-", "");
+    const c = await challenge(v);
+    await api("begin", c);
+    localStorage.setItem("pos.until", String(Date.now() + 300000));
+    localStorage.setItem(pending, v);
+    setProof(c);
+  }
+  async function share() {
+    if (usePOS.getState().cart.length) throw Error("カートを空にしてください");
+    const name = shops().find((s) => s.id === currentShopId)!.name;
+    if (
+      !confirm(
+        name +
+          " の商品・写真・売上・決済QRを共有します。端末内の原本は別に残り、以後同期されません。続けますか？",
+      )
+    )
+      return;
+    const key = "pos.source." + shopGeneration + "." + currentShopId;
+    const source = localStorage.getItem(key) || crypto.randomUUID();
+    localStorage.setItem(key, source);
+    const { id } = await api<{ id: string }>("share", {
+      source,
+      name,
+      data: JSON.parse(await backup()),
+    });
+    selectShared(id);
+  }
+  return (
+    <>
+      <section>
+        <h2>アカウント管理</h2>
+        <small>
+          共有店舗はオンライン専用です。端末内の店舗は登録不要です。
+        </small>
+        {a ? (
+          <>
+            <strong>{a.owner ? "管理者" : a.name}</strong>
+            {a.owner && !remoteId && (
+              <Button onClick={() => share().catch(fail)}>
+                この店舗を共有する
+              </Button>
+            )}
+            {!a.owner &&
+              a.stores.map((s) => (
+                <Button
+                  key={s.id}
+                  variant="outline"
+                  onClick={() => {
+                    if (remoteId === s.id && usePOS.getState().cart.length)
+                      return notify("カートを空にしてください");
+                    if (confirm(s.name + " から退出しますか？"))
+                      api("leave", undefined, s.id)
+                        .then(() =>
+                          remoteId === s.id ? selectShared() : refresh(),
+                        )
+                        .catch(fail);
+                  }}
+                >
+                  {s.name} から退出
+                </Button>
+              ))}
+            <Button
+              variant="ghost"
+              onClick={() => {
+                if (usePOS.getState().cart.length)
+                  return notify("カートを空にしてください");
+                if (
+                  confirm(
+                    "ログアウトしますか？スタッフの再参加には再招待が必要です。",
+                  )
+                )
+                  api("logout")
+                    .then(() => {
+                      localStorage.removeItem("pos.session");
+                      sessionStorage.removeItem("pos.remote");
+                      location.reload();
+                    })
+                    .catch(fail);
+              }}
+            >
+              ログアウト
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="outline" onClick={() => login().catch(fail)}>
+              管理者としてログイン
+            </Button>
+            {proof && (
+              <>
+                <p>
+                  確認番号 {proof.slice(0, 8)} ・
+                  5分以内に承認後、ぽすに戻ってください。
+                </p>
+                <Button asChild>
+                  <a
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    href={
+                      "https://neglegere.com/api/pos/approve?challenge=" + proof
+                    }
+                  >
+                    Googleで認証へ進む
+                  </a>
+                </Button>
+              </>
+            )}
+          </>
+        )}
+      </section>
+      {a?.owner ? a.stores.length > 0 && <Management account={a} /> : <Join />}
+    </>
+  );
+}

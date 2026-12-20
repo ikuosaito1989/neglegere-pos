@@ -1,4 +1,6 @@
 "use client";
+import { useShared, remoteId, selectShared } from "../lib/shared";
+import { useSharing, ExternalInvite } from "../components/sharing";
 import { ShopSwitcher } from "../components/shops";
 import { useTabNavigation } from "../components/use-tab-navigation";
 import Image from "next/image";
@@ -22,6 +24,8 @@ const tabs = ["商品", "バーコード", "レジ", "売上", "設定"];
 const icons = [Package, Barcode, ScanLine, ChartNoAxesColumn, Settings];
 export default function App() {
   const { tab, visit, gestures, preview, menu } = useTabNavigation(2);
+  const external = useSharing(tab);
+  const { active, error } = useShared();
   const products =
     useLiveQuery(() =>
       db.products
@@ -31,7 +35,39 @@ export default function App() {
         .toArray(),
     ) ?? [];
   const message = usePOS((s) => s.message);
+  if (external)
+    return (
+      <main>
+        <ExternalInvite code={external} />
+      </main>
+    );
   function screen(index: number, isPreview = false) {
+    if (remoteId && !active)
+      return (
+        <section>
+          {error || "店舗を確認中…"}
+          <button
+            onClick={() => {
+              if (
+                !usePOS.getState().cart.length ||
+                confirm("カートを破棄して戻りますか？")
+              ) {
+                usePOS.setState({ cart: [] });
+                selectShared();
+              }
+            }}
+          >
+            端末内の店舗へ
+          </button>
+        </section>
+      );
+    if (active?.role === "cashier" && ![2, 4].includes(index))
+      return (
+        <>
+          <ShopSwitcher />
+          <section>レジのみの権限です</section>
+        </>
+      );
     return (
       <>
         <ShopSwitcher />
