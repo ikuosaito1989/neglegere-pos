@@ -60,6 +60,19 @@ export const currentShopId =
       registry?.stores[0].id ??
       initial.id);
 
+// Preserve v1.5.0 source keys. A restore creates a new generation.
+export const sourceKey = (id: string) =>
+  "pos.source." + shopGeneration + "." + id;
+export const archiveKey = (id: string) =>
+  "pos.archived." + shopGeneration + "." + id;
+export function sharedDestination(id: string) {
+  return typeof window === "undefined"
+    ? null
+    : localStorage.getItem(archiveKey(id));
+}
+export function localShops() {
+  return shops().filter((s) => !sharedDestination(s.id));
+}
 export function saveShop(name: string, id: string = crypto.randomUUID()) {
   const item = shop.parse({ name, id });
   if (
@@ -74,7 +87,7 @@ export function saveShop(name: string, id: string = crypto.randomUUID()) {
   return item;
 }
 export function switchShop(id: string) {
-  if (!shops().some((item) => item.id === id))
+  if (!localShops().some((item) => item.id === id))
     throw Error("店舗が見つかりません");
   sessionStorage.removeItem("pos.remote");
   localStorage.setItem(activeKey, id);

@@ -1,3 +1,4 @@
+import { currentShopId, sharedDestination } from "./shops";
 import { remoteId, mutate } from "../lib/shared";
 import {
   db,
@@ -46,6 +47,8 @@ export function checkout(
       })),
     });
   return atomic(async () => {
+    if (sharedDestination(currentShopId))
+      throw Error("共有店舗で会計してください");
     const { total, gross } = amount(cart, discount, paid);
     await db.sales.add(
       sale.parse({ ...stamp(id), total, discount, paid, method, void: false }),

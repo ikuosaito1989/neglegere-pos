@@ -12,9 +12,15 @@ import {
   type SharedShop,
   type Account,
 } from "../lib/shared";
-import { notify, fail, usePOS } from "../lib/store";
-import { currentShopId, shops, shopGeneration } from "../lib/shops";
-import { backup } from "../lib/backup";
+import { notify, fail, usePOS, download } from "../lib/store";
+import {
+  currentShopId,
+  shops,
+  sourceKey,
+  archiveKey,
+  sharedDestination,
+} from "../lib/shops";
+import { backup, backupDevice } from "../lib/backup";
 type Preview = { stores: SharedShop[]; expires: number; name?: string };
 type Roles = Record<string, string>;
 const inviteCode = (s: string) =>
@@ -46,6 +52,7 @@ export function useSharing(tab: number) {
             notify("承認期限が切れました");
           } else if ((await api<{ token?: string }>("exchange", v)).token) {
             localStorage.removeItem(pending);
+            sessionStorage.removeItem("pos.pick");
             notify("ログインしました");
           }
         }
@@ -69,6 +76,10 @@ export function useSharing(tab: number) {
     }
     document.addEventListener("visibilitychange", resume);
     function sessionChanged(e: StorageEvent) {
+      if (e.key === archiveKey(currentShopId)) {
+        useShared.setState({ archived: sharedDestination(currentShopId) });
+        void resume();
+      }
       if (e.key === "pos.session") {
         useShared.setState({ account: null, active: null });
         void resume();
@@ -439,7 +450,8 @@ function Management({ account: a }: { account: Account }) {
   );
 }
 export function Sharing() {
-  const { account: a } = useShared();
+  const { account: a, archived } = useShared();
+  const [busy, setBusy] = useState(false);
   const [proof, setProof] = useState("");
   async function login() {
     const v =
@@ -453,15 +465,15 @@ export function Sharing() {
   }
   async function share() {
     if (usePOS.getState().cart.length) throw Error("カートを空にしてください");
+    if (sharedDestination(currentShopId)) throw Error("この店舗は共有済みです");
     const name = shops().find((s) => s.id === currentShopId)!.name;
     if (
       !confirm(
-        name +
-          " の商品・写真・売上・決済QRを共有します。端末内の原本は別に残り、以後同期されません。続けますか？",
+        `「${name}」を共有店舗に切り替えますか？\n\n商品・在庫・写真・売上・決済QRはそのまま引き継ぎます。データは消えません。\n\n今後の会計や編集にはインターネット接続が必要です。`,
       )
     )
       return;
-    const key = "pos.source." + shopGeneration + "." + currentShopId;
+    const key = sourceKey(currentShopId);
     const source = localStorage.getItem(key) || crypto.randomUUID();
     localStorage.setItem(key, source);
     const { id } = await api<{ id: string }>("share", {
@@ -469,21 +481,54 @@ export function Sharing() {
       name,
       data: JSON.parse(await backup()),
     });
+    localStorage.setItem(archiveKey(currentShopId), id);
+    useShared.setState({ archived: id });
     selectShared(id);
   }
   return (
     <>
       <section>
         <h2>アカウント管理</h2>
+        {archived && (!remoteId || a?.owner) && (
+          <details>
+            <summary>共有前のデータ</summary>
+            <p>
+              共有前のデータは端末に保管しています。保存ファイルには端末内の全店舗が含まれます。共有後の変更は含まれません。
+            </p>
+            <Button
+              variant="outline"
+              onClick={() =>
+                backupDevice()
+                  .then((json) =>
+                    download(
+                      new Blob([json], { type: "application/json" }),
+                      "POS-端末内全店舗.json",
+                    ),
+                  )
+                  .catch(fail)
+              }
+            >
+              端末のバックアップを保存
+            </Button>
+          </details>
+        )}
         <small>
           共有店舗はオンライン専用です。端末内の店舗は登録不要です。
         </small>
         {a ? (
           <>
             <strong>{a.owner ? "管理者" : a.name}</strong>
-            {a.owner && !remoteId && (
-              <Button onClick={() => share().catch(fail)}>
-                この店舗を共有する
+            {a.owner && !remoteId && !archived && (
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  void share()
+                    .catch(fail)
+                    .finally(() => setBusy(false));
+                }}
+              >
+                {busy ? "切り替え中…" : "共有店舗に切り替える"}
               </Button>
             )}
             {!a.owner &&

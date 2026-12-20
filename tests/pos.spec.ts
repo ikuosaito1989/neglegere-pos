@@ -929,3 +929,78 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
   await expect(page.locator(".shop-select")).toContainText("店舗1");
   expect(pageErrors).toEqual([]);
 });
+
+test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照合する", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const store = { id: crypto.randomUUID(), name: "店舗1", role: "owner", source: "" };
+  let calls = 0;
+  let data: unknown;
+  await page.route("https://neglegere.com/api/pos", async (route) => {
+    const { action, payload } = route.request().postDataJSON();
+    const headers = { "access-control-allow-origin": "*" };
+    if (action === "share") {
+      calls++;
+      if (calls === 1)
+        return route.fulfill({ headers, status: 400, json: { error: "送信失敗" } });
+      store.source = payload.source;
+      data = payload.data;
+      return route.fulfill({ headers, json: { id: store.id } });
+    }
+    if (action === "read")
+      return route.fulfill({ headers, json: { role: "owner", version: 1, data } });
+    return route.fulfill({ headers, json: {
+      owner: true, stores: store.source ? [store] : [], members: [], invitations: [],
+    } });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/");
+  await page.evaluate(() => localStorage.setItem("pos.session", "a".repeat(64)));
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名").fill("お茶");
+  await page.getByLabel("価格（円）").fill("100");
+  await button("保存する").click();
+  await expect(page.getByText("在庫 1")).toBeVisible();
+  await button("設定").click();
+  const share = button("共有店舗に切り替える");
+  page.once("dialog", (d) => d.dismiss());
+  await share.click();
+  expect(calls).toBe(0);
+  page.once("dialog", (d) => d.accept());
+  await share.click();
+  await expect(page.getByText("送信失敗")).toBeVisible();
+  await expect(share).toBeEnabled();
+  page.once("dialog", (d) => d.accept());
+  await share.click();
+  const picker = page.locator(".shop-select");
+  await expect(picker).toContainText("管理者");
+  await picker.click();
+  await expect(button("店舗1")).toHaveCount(0);
+  await expect(button("店舗1 ・ 管理者")).toBeVisible();
+  await picker.click();
+  await button("商品").click();
+  await expect(page.getByText("お茶")).toBeVisible();
+  await page.evaluate(() => {
+    localStorage.removeItem("pos.archived.undefined.default");
+    sessionStorage.clear();
+  });
+  await page.reload();
+  await expect(picker).toContainText("管理者");
+  expect(calls).toBe(2);
+  await button("設定").click();
+  await page.getByText("共有前のデータ", { exact:true }).click();
+  const file = page.waitForEvent("download");
+  await button("端末のバックアップを保存").click();
+  const backup = JSON.parse(await readFile(await (await file).path(), "utf8"));
+  expect(backup.stores[0].data.products[0].name).toBe("お茶");
+  page.once("dialog", (d) => d.accept());
+  await button("ログアウト").click();
+  await expect(page.getByText("共有店舗に切り替え済みです")).toBeVisible();
+  await picker.click();
+  await expect(button("店舗1")).toHaveCount(0);
+  await expect(button("端末に店舗を追加")).toBeVisible();
+  expect(errors).toEqual([]);
+});

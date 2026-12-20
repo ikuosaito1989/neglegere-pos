@@ -1,7 +1,7 @@
 "use client";
 import { useSyncExternalStore } from "react";
 import { useShared, remoteId, selectShared } from "../lib/shared";
-import { useSharing, ExternalInvite } from "../components/sharing";
+import { useSharing, ExternalInvite, Sharing } from "../components/sharing";
 import { ShopSwitcher } from "../components/shops";
 import { useTabNavigation } from "../components/use-tab-navigation";
 import Image from "next/image";
@@ -32,7 +32,7 @@ export default function App() {
     () => remoteId,
     () => null,
   );
-  const { active, error } = useShared();
+  const { active, error, archived } = useShared();
   const products =
     useLiveQuery(() =>
       db.products
@@ -49,6 +49,31 @@ export default function App() {
       </main>
     );
   function screen(index: number, isPreview = false) {
+    if (!sharedId && archived)
+      return (
+        <>
+          <ShopSwitcher />
+          <section>
+            <h2>共有店舗に切り替え済みです</h2>
+            <p>
+              共有店舗はオンラインでログインしてご利用ください。端末に保管した共有前のデータは更新されません。
+            </p>
+            {usePOS.getState().cart.length > 0 && (
+              <button
+                onClick={() => {
+                  if (confirm("カートを空にして共有店舗へ移動しますか？")) {
+                    usePOS.setState({ cart: [] });
+                    selectShared(archived);
+                  }
+                }}
+              >
+                共有店舗へ移動
+              </button>
+            )}
+          </section>
+          <Sharing />
+        </>
+      );
     if (sharedId && !active)
       return (
         <section>
@@ -64,7 +89,7 @@ export default function App() {
               }
             }}
           >
-            端末内の店舗へ
+            店舗を選び直す
           </button>
         </section>
       );
