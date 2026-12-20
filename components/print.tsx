@@ -377,7 +377,9 @@ function DesignSample({ design, portrait }: { design: string; portrait: boolean 
         ctx.fillStyle = "white";
         ctx.fillRect(0, 0, width, height);
         ctx.imageSmoothingEnabled = false;
-        drawLabel(ctx, sample, qr, width, height, true, true, design);
+        const pixelsPerMm = 8;
+        ctx.scale(pixelsPerMm, pixelsPerMm);
+        drawLabel(ctx, sample, qr, width / pixelsPerMm, height / pixelsPerMm, true, true, design);
         ctx.restore();
       })
       .catch(fail);
