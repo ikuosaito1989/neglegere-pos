@@ -913,6 +913,7 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
   await page.goto("/#invite=ABCDEF23");
   await expect(page.getByText("共同販売 ・ レジのみ")).toBeVisible();
   await page.getByText("ぽすを開く").click();
+  await expect(page.locator(".shop-select")).toBeVisible();
   await page.getByRole("button", { name: "設定", exact: true }).click();
   await page.getByPlaceholder("招待コード（英数字8桁）").fill("abcdef23");
   await page.getByText("招待を確認").click();
