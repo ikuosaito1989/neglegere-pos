@@ -865,6 +865,8 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
   let joined = false,
     reads = 0;
   const firstRead = Promise.withResolvers<void>();
+  const pulledRead = Promise.withResolvers<void>();
+  let holdRead = false;
   await page.route("https://neglegere.com/api/pos", async (route) => {
     const { action, payload } = route.request().postDataJSON();
     let result: unknown;
@@ -891,6 +893,7 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
       case "read":
         reads++;
         if (reads === 1) await firstRead.promise;
+        if (holdRead) await pulledRead.promise;
         result = {
           role: store.role,
           version: 1,
@@ -928,6 +931,31 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
     firstRead.resolve();
   }
   await expect(page.locator(".shop-select")).toContainText("共同販売");
+  holdRead = true;
+  const beforePull = reads;
+  const client = await page.context().newCDPSession(page);
+  const shop = await page.locator(".shop-select").boundingBox();
+  const y = shop!.y + 20;
+  try {
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchStart", touchPoints: [{ x: 320, y }],
+    });
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchMove", touchPoints: [{ x: 320, y: y + 140 }],
+    });
+    await expect(page.locator(".pull-refresh")).toBeVisible();
+    expect(reads).toBe(beforePull);
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchEnd", touchPoints: [],
+    });
+    await expect(page.locator(".pull-refresh")).toHaveAttribute("data-refreshing", "");
+    await expect.poll(() => reads).toBeGreaterThan(beforePull);
+  } finally {
+    holdRead = false;
+    pulledRead.resolve();
+  }
+  await expect(page.locator(".pull-refresh")).toHaveCSS("height", "0px");
+
   await page.getByRole("button", { name: "売上", exact: true }).click();
   await expect(page.getByText("レジのみの権限です")).toBeVisible();
   await expect.poll(() => reads).toBeGreaterThan(1);
