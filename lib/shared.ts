@@ -78,8 +78,12 @@ export async function api<T = void>(
     },
     body: JSON.stringify({ action, payload, store: store ?? undefined }),
     signal: AbortSignal.timeout(20000),
+  }).catch(() => {
+    throw Error("共有店舗に接続できませんでした。通信状況をご確認ください。");
   });
-  const result = await res.json();
+  const result = await res.json().catch(() => {
+    throw Error("共有店舗からの応答を読み取れませんでした。");
+  });
   if (
     !res.ok &&
     action === "account" &&

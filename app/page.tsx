@@ -2,8 +2,8 @@
 import { useSyncExternalStore } from "react";
 import { InstallGuide } from "../components/install-guide";
 import { LoadingOverlay } from "../components/loading-overlay";
-import { useLoading } from "../lib/loading";
-import { useShared, remoteId, selectShared } from "../lib/shared";
+import { useLoading, withLoading } from "../lib/loading";
+import { useShared, remoteId, refresh, selectShared } from "../lib/shared";
 import { useSharing, ExternalInvite, Sharing } from "../components/sharing";
 import { ShopSwitcher } from "../components/shops";
 import { usePullToRefresh } from "../components/use-pull-to-refresh";
@@ -93,7 +93,15 @@ export default function App() {
     if (sharedId && !active)
       return (
         <section>
-          {error}
+          <p role="alert">{error}</p>
+          <button
+            className="primary"
+            onClick={() => void withLoading("店舗を確認中…", refresh).catch(() => {
+              // refresh reports the failure on this screen.
+            })}
+          >
+            もう一度読み込む
+          </button>
           <button
             onClick={() => {
               if (

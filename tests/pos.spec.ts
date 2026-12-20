@@ -1150,6 +1150,32 @@ test("旧招待リンクからiPhoneの追加手順を開ける", async ({ page 
   await expect(page.getByRole("dialog")).toBeHidden();
 });
 
+test("通信エラー後に同じ共有店舗を読み込み直せる", async ({ page }) => {
+  const store = { id: "retry-store", name: "再試行の店舗", role: "cashier" };
+  let offline = true;
+  await page.addInitScript((id) => {
+    localStorage.setItem("pos.remote", id);
+    localStorage.setItem("pos.session", "a".repeat(64));
+  }, store.id);
+  await page.route("https://neglegere.com/api/pos", async (route) => {
+    if (offline) return route.abort("failed");
+    const { action, store: requestedStore } = route.request().postDataJSON();
+    expect(requestedStore).toBe(store.id);
+    await route.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      json: action === "account"
+        ? { owner: false, stores: [store], members: [], invitations: [] }
+        : { role: store.role, version: 1, data: { products: [], sales: [], saleItems: [], categories: [], productImages: [], paymentQrs: [] } },
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("共有店舗に接続できませんでした");
+  offline = false;
+  await page.getByRole("button", { name: "もう一度読み込む" }).click();
+  await expect(page.locator(".shop-select")).toContainText(store.name);
+  await expect(page.getByRole("button", { name: "もう一度読み込む" })).toHaveCount(0);
+});
+
 test("共有店舗は初回描画からローディングを表示する", async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem("pos.remote", "shared-store"));
   await page.route("**/_next/static/**/*.js", (route) => route.abort());
