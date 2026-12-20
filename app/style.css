@@ -535,7 +535,7 @@ main:has(.cart) .scanner.active[data-full="true"],
   border-radius: 12px;
 }
 .searchFrame {
-  animation: focusBox 2.8s ease-in-out infinite alternate;
+  animation: focusBox 1s ease-in-out infinite alternate;
   transition: opacity 0.16s ease;
 }
 .searchFrame[data-found="true"] {
@@ -543,7 +543,7 @@ main:has(.cart) .scanner.active[data-full="true"],
 }
 @keyframes focusBox {
   from {
-    transform: scale(0.9);
+    transform: scale(0.556);
   }
   to {
     transform: scale(1);
