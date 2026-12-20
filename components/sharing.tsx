@@ -1,3 +1,4 @@
+import { invitationMessage } from "../lib/invite";
 import { useEffect, useState } from "react";
 import QR from "qrcode";
 import { Button } from "./button";
@@ -333,7 +334,7 @@ function Management({ account: a }: { account: Account }) {
       code: string;
       expires: number;
       qr: string;
-      url: string;
+      message: string;
       stores: SharedShop[];
     }>(),
     [mode, switchMode] = useState("QR");
@@ -346,12 +347,12 @@ function Management({ account: a }: { account: Account }) {
       targets,
       previous,
     });
-    const url = location.origin + "/#invite=" + result.code;
+    const stores = targetsFor(targets);
     show({
       ...result,
-      url,
-      qr: await QR.toDataURL(url, { width: 360 }),
-      stores: targetsFor(targets),
+      message: invitationMessage(stores.map((s) => s.name), result.code),
+      qr: await QR.toDataURL(result.code, { width: 360 }),
+      stores,
     });
     await refresh();
   }
@@ -371,7 +372,7 @@ function Management({ account: a }: { account: Account }) {
     await refresh();
     notify("権限を保存しました");
   }
-  const text = mode === "コード" ? issued?.code : issued?.url;
+  const text = mode === "コード" ? issued?.code : issued?.message;
   return (
     <section>
       <h2>スタッフ・招待</h2>
@@ -380,7 +381,7 @@ function Management({ account: a }: { account: Account }) {
           <Stores stores={issued.stores} />
           <Countdown expires={issued.expires} />
           <div className="flex gap-2">
-            {["QR", "コード", "URL"].map((m) => (
+            {["QR", "コード", "招待文"].map((m) => (
               <Button
                 key={m}
                 variant={m === mode ? "default" : "outline"}
@@ -393,13 +394,13 @@ function Management({ account: a }: { account: Account }) {
           {mode === "QR" ? (
             <img className="mx-auto w-52" alt="招待QRコード" src={issued.qr} />
           ) : (
-            <strong className="break-all">{text}</strong>
+            <strong className="whitespace-pre-wrap break-all">{text}</strong>
           )}
           <Copy key={text} text={text} />
           <Button
             onClick={() =>
               navigator.share
-                ? navigator.share({ text }).catch(fail)
+                ? navigator.share({ text: issued.message }).catch(fail)
                 : notify("コピーをご利用ください")
             }
           >

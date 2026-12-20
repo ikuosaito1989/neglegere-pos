@@ -1,3 +1,4 @@
+import { invitationMessage } from "../lib/invite";
 import { centered, ScanGate } from "../lib/scan";
 import "fake-indexeddb/auto";
 import { it, expect, beforeEach } from "vitest";
@@ -249,4 +250,12 @@ it("税率を販売時点で保存しバックアップで維持する", async (
   const data=await backup();
   await restore(data,()=>true);
   expect((await db.saleItems.toArray())[0].taxRate).toBe(10);
+});
+
+it("招待文は複数店舗とコードを本文に載せ、URLは共通にする", () => {
+  const text = invitationMessage(["本店", "支店"], "ABCD1234");
+  expect(text).toContain("本店、支店");
+  expect(text).toContain("招待コード：ABCD1234");
+  expect(text).toContain("30分（1回限り）");
+  expect(text.match(/https?:\/\/\S+/g)).toEqual(["https://pos.neglegere.com/invite"]);
 });
