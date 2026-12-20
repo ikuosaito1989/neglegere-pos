@@ -1,19 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import { useShared, selectShared, labels, remoteId } from "../lib/shared";
+import { api, refresh, useShared, selectShared, labels, remoteId } from "../lib/shared";
 import { Store, ChevronDown, Plus } from "lucide-react";
 import {
   localShops,
+  shops,
+  sharedDestination,
   saveShop,
+  removeShop,
   currentShopId,
   switchShop,
   type Shop,
 } from "../lib/shops";
 import { fail, notify, usePOS } from "../lib/store";
+import { db, openShopDatabase } from "../lib/db";
 import { Button } from "./button";
 
 export function ShopSwitcher() {
   const [items, setItems] = useState<Shop[]>([]);
   const [mode, setMode] = useState<"add" | "rename">();
+  const [busy, setBusy] = useState(false);
   const menu = useRef<HTMLDetailsElement>(null);
   const cart = usePOS((s) => s.cart);
   const { account, active: shared, archived } = useShared();
@@ -38,6 +43,38 @@ export function ShopSwitcher() {
       fail(error);
     }
   }
+  async function deleteShop() {
+    if (!active || busy) return;
+    if (usePOS.getState().cart.length)
+      return notify("カートを空にしてください");
+    const warning = shared
+      ? "共有店舗の商品・在庫・売上・画像・決済QRがすべて削除され、スタッフはアクセスできなくなります。この店舗を含む未使用の招待も無効になります。この端末に共有前のデータがあれば削除します。"
+      : "端末内のこの店舗の商品・在庫・売上・画像・設定・決済QRがすべて削除されます。";
+    if (!confirm(`「${active.name}」を削除しますか？\n\n${warning}\n削除は取り消せません。`))
+      return;
+    setBusy(true);
+    try {
+      if (shared) {
+        await api("deleteStore", { name: active.name, confirmed: true }, shared.id);
+        try {
+          await db.delete();
+          for (const item of shops().filter((item) => sharedDestination(item.id) === shared.id)) {
+            await openShopDatabase(item.id).delete();
+            removeShop(item.id);
+          }
+        } finally {
+          selectShared();
+        }
+      } else {
+        await db.delete();
+        switchShop(removeShop(active.id));
+      }
+    } catch (error) {
+      fail(error);
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="shop-bar stack">
       <details
@@ -86,7 +123,7 @@ export function ShopSwitcher() {
               {item.name}
             </Button>
           ))}
-          {active && !remoteId && (
+          {active && (!remoteId || shared?.role === "owner") && (
             <Button
               variant="outline"
               onClick={() => {
@@ -117,15 +154,23 @@ export function ShopSwitcher() {
           <form
             key={mode}
             className="stack"
-            onSubmit={(event) => {
+            onSubmit={async (event) => {
               event.preventDefault();
               const name = String(
                 new FormData(event.currentTarget).get("shop"),
               ).trim();
+              if (busy) return;
               if (!name) return notify("店舗名を入力してください");
               if (mode === "add" && cart.length)
                 return notify("カートを空にしてください");
+              setBusy(true);
               try {
+                if (mode === "rename" && shared) {
+                  await api("renameStore", { name }, shared.id);
+                  await refresh();
+                  setMode(undefined);
+                  return;
+                }
                 const saved = saveShop(
                   name,
                   mode === "rename" ? active?.id : undefined,
@@ -135,6 +180,8 @@ export function ShopSwitcher() {
                 if (mode === "add") select(saved.id);
               } catch (error) {
                 fail(error);
+              } finally {
+                setBusy(false);
               }
             }}
           >
@@ -156,16 +203,23 @@ export function ShopSwitcher() {
               >
                 キャンセル
               </Button>
-              <Button type="submit">
+              <Button type="submit" disabled={busy}>
                 {mode === "add" ? "追加して切り替え" : "店舗名を保存"}
               </Button>
             </div>
           </form>
           {mode === "rename" && (
-            <Button variant="outline" onClick={() => select("add")}>
-              <Plus size={18} />
-              店舗を追加
-            </Button>
+            <>
+              {!shared && (
+                <Button variant="outline" onClick={() => select("add")}>
+                  <Plus size={18} />
+                  店舗を追加
+                </Button>
+              )}
+              <Button variant="outline" className="danger" disabled={busy} onClick={deleteShop}>
+                店舗を削除
+              </Button>
+            </>
           )}
         </section>
       )}

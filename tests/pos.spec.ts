@@ -573,6 +573,22 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
     ).toBeVisible();
     await clean.getByRole("button", { name: "商品", exact: true }).click();
     await expect(clean.getByText("本店限定", { exact: true })).toBeVisible();
+    await clean.locator(".shop-select").click();
+    await clean.getByRole("button", { name: "店舗管理", exact: true }).click();
+    const remove = clean.getByRole("button", { name: "店舗を削除", exact: true });
+    const canceled = clean.waitForEvent("dialog");
+    const cancelOpen = remove.click();
+    const warning = await canceled;
+    expect(warning.message()).toContain("「本店」を削除しますか？");
+    expect(warning.message()).toContain("売上");
+    await warning.dismiss();
+    await cancelOpen;
+    await expect(clean.getByText("本店限定", { exact: true })).toBeVisible();
+    clean.once("dialog", (dialog) => dialog.accept());
+    await Promise.all([clean.waitForNavigation(), remove.click()]);
+    await expect(clean.locator(".shop-select span")).toHaveText("支店");
+    await clean.locator(".shop-select").click();
+    await expect(clean.getByRole("button", { name: "本店", exact: true })).toHaveCount(0);
   } finally {
     await cleanContext.close();
   }
@@ -1094,4 +1110,51 @@ test("共有店舗は初回描画からローディングを表示する", async
   const initial = page.locator("main[data-shop-initial]");
   await expect(initial.locator(".shop-loading")).toBeVisible();
   await expect(initial.getByText("QRコードをスキャン", { exact: true })).toBeHidden();
+});
+
+test("共有店舗の管理者が名前変更と削除の確認を行える", async ({ page }) => {
+  const id = crypto.randomUUID();
+  await page.addInitScript((store) => {
+    sessionStorage.setItem("pos.remote", store);
+    localStorage.setItem("pos.session", "a".repeat(64));
+  }, id);
+  const store = { id, name: "共有の本店", role: "owner" };
+  let deleted = false;
+  let deleteCalls = 0;
+  await page.route("https://neglegere.com/api/pos", async (route) => {
+    const { action, payload } = route.request().postDataJSON();
+    let json: unknown = {};
+    if (action === "account") {
+      json = { owner: true, stores: deleted ? [] : [store], members: [], invitations: [] };
+    } else if (action === "read") {
+      json = { role: "owner", version: 1, data: {
+        products: [], productImages: [], categories: [], sales: [], saleItems: [], paymentQrs: [],
+      } };
+    } else if (action === "renameStore") {
+      store.name = payload.name;
+    } else if (action === "deleteStore") {
+      expect(payload).toEqual({ name: "共有の新店舗", confirmed: true });
+      deleteCalls++;
+      deleted = true;
+    } else {
+      throw Error(action);
+    }
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/");
+  await page.locator(".shop-select").click();
+  await button("店舗管理").click();
+  await page.getByLabel("店舗名", { exact: true }).fill("共有の新店舗");
+  await button("店舗名を保存").click();
+  await expect(page.locator(".shop-select")).toContainText("共有の新店舗");
+  await page.locator(".shop-select").click();
+  await button("店舗管理").click();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await button("店舗を削除").click();
+  expect(deleteCalls).toBe(0);
+  page.once("dialog", (dialog) => dialog.accept());
+  await Promise.all([page.waitForNavigation(), button("店舗を削除").click()]);
+  await expect(page.locator(".shop-select")).toContainText("店舗1");
+  expect(deleteCalls).toBe(1);
 });

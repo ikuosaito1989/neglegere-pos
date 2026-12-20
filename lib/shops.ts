@@ -37,6 +37,8 @@ export function publishShops(
   );
 }
 
+const deletedKey = (id: string) => prefix + "deleted:" + id;
+
 export function shops() {
   const list = new Map(
     (registry?.stores ?? [initial]).map((item) => [item.id, item]),
@@ -46,19 +48,20 @@ export function shops() {
     const item = shop.safeParse(JSON.parse(localStorage.getItem(key)!)).data;
     if (item && key === prefix + item.id) list.set(item.id, item);
   }
-  return Array.from(list.values());
+  return Array.from(list.values()).filter((item) => !localStorage.getItem(deletedKey(item.id)));
 }
 
 // Pin the database to this page so another tab cannot redirect a checkout.
 export const currentShopId =
   typeof window === "undefined"
     ? initial.id
-    : (shops().find(
-        (item) =>
-          item.id === (localStorage.getItem(activeKey) ?? registry?.active),
-      )?.id ??
-      registry?.stores[0].id ??
-      initial.id);
+    : selectedShopId();
+
+function selectedShopId() {
+  const items = shops();
+  const selected = localStorage.getItem(activeKey) ?? registry?.active;
+  return items.find((item) => item.id === selected)?.id ?? items[0]?.id ?? initial.id;
+}
 
 // Preserve v1.5.0 source keys. A restore creates a new generation.
 export const sourceKey = (id: string) =>
@@ -92,4 +95,20 @@ export function switchShop(id: string) {
   sessionStorage.removeItem("pos.remote");
   localStorage.setItem(activeKey, id);
   window.location.reload();
+}
+
+
+export function removeShop(id: string) {
+  // Registry entries and the original default store need a persistent deletion marker.
+  localStorage.setItem(deletedKey(id), "1");
+  localStorage.removeItem(prefix + id);
+  localStorage.removeItem(sourceKey(id));
+  localStorage.removeItem(archiveKey(id));
+
+  const next = localShops()[0];
+  if (next) return next.id;
+  let number = 1;
+  const names = new Set(shops().map((item) => item.name.normalize("NFKC")));
+  while (names.has("店舗" + number)) number++;
+  return saveShop("店舗" + number).id;
 }
