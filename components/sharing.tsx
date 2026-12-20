@@ -20,7 +20,8 @@ import {
   archiveKey,
   sharedDestination,
 } from "../lib/shops";
-import { backup, backupDevice } from "../lib/backup";
+import { backup } from "../lib/backup";
+import { openShopDatabase } from "../lib/db";
 type Preview = { stores: SharedShop[]; expires: number; name?: string };
 type Roles = Record<string, string>;
 const inviteCode = (s: string) =>
@@ -67,6 +68,11 @@ export function useSharing(tab: number) {
     const timer = setInterval(() => {
       if (localStorage.getItem(pending)) void resume();
     }, 5000);
+    const syncTimer = remoteId
+      ? setInterval(() => {
+          if (!document.hidden && navigator.onLine) void resume();
+        }, 15000)
+      : undefined;
     function offline() {
       if (remoteId)
         useShared.setState({
@@ -90,6 +96,7 @@ export function useSharing(tab: number) {
     window.addEventListener("offline", offline);
     return () => {
       clearInterval(timer);
+      clearInterval(syncTimer);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("storage", sessionChanged);
       window.removeEventListener("online", resume);
@@ -208,6 +215,13 @@ function Join() {
                   show(undefined);
                   set("");
                   notify("店舗に参加しました");
+                  if (
+                    data.stores.length === 1 &&
+                    !usePOS.getState().cart.length
+                  ) {
+                    selectShared(data.stores[0].id);
+                    return;
+                  }
                   return refresh();
                 })
                 .catch(fail)
@@ -485,33 +499,44 @@ export function Sharing() {
     useShared.setState({ archived: id });
     selectShared(id);
   }
+  async function downloadArchive() {
+    const token = localStorage.getItem("pos.session");
+    const account = await api<Account>("account");
+    if (
+      !token ||
+      !archived ||
+      !account.stores.some((s) => s.id === archived && s.role === "owner")
+    )
+      throw Error("共有した管理者でログインしてください");
+    const database = openShopDatabase(currentShopId);
+    try {
+      const json = await backup(database);
+      if (localStorage.getItem("pos.session") !== token) return;
+      download(
+        new Blob([json], { type: "application/json" }),
+        "POS-共有前の店舗.json",
+      );
+    } finally {
+      database.close();
+    }
+  }
   return (
     <>
       <section>
         <h2>アカウント管理</h2>
-        {archived && (!remoteId || a?.owner) && (
-          <details>
-            <summary>共有前のデータ</summary>
-            <p>
-              共有前のデータは端末に保管しています。保存ファイルには端末内の全店舗が含まれます。共有後の変更は含まれません。
-            </p>
-            <Button
-              variant="outline"
-              onClick={() =>
-                backupDevice()
-                  .then((json) =>
-                    download(
-                      new Blob([json], { type: "application/json" }),
-                      "POS-端末内全店舗.json",
-                    ),
-                  )
-                  .catch(fail)
-              }
-            >
-              端末のバックアップを保存
-            </Button>
-          </details>
-        )}
+        {archived &&
+          a?.stores.some((s) => s.id === archived && s.role === "owner") && (
+            <details>
+              <summary>共有前のデータ</summary>
+              <p>共有に切り替えた時点の店舗データを保存できます。</p>
+              <Button
+                variant="outline"
+                onClick={() => void downloadArchive().catch(fail)}
+              >
+                共有前のバックアップを保存
+              </Button>
+            </details>
+          )}
         <small>
           共有店舗はオンライン専用です。端末内の店舗は登録不要です。
         </small>

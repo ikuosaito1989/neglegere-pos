@@ -918,8 +918,6 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
   await page.getByText("招待を確認").click();
   await page.getByPlaceholder("表示名").fill("テスト店員");
   await page.getByRole("button", { name: "参加する", exact: true }).click();
-  await page.locator(".shop-select").click();
-  await page.getByRole("button", { name: "共同販売 ・ レジのみ" }).click();
   await expect(page.locator(".shop-select")).toContainText("共同販売");
   await page.getByRole("button", { name: "売上", exact: true }).click();
   await expect(page.getByText("レジのみの権限です")).toBeVisible();
@@ -993,12 +991,13 @@ test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照
   await button("設定").click();
   await page.getByText("共有前のデータ", { exact:true }).click();
   const file = page.waitForEvent("download");
-  await button("端末のバックアップを保存").click();
+  await button("共有前のバックアップを保存").click();
   const backup = JSON.parse(await readFile(await (await file).path(), "utf8"));
-  expect(backup.stores[0].data.products[0].name).toBe("お茶");
+  expect(backup.products[0].name).toBe("お茶");
   page.once("dialog", (d) => d.accept());
   await button("ログアウト").click();
-  await expect(page.getByText("共有店舗に切り替え済みです")).toBeVisible();
+  await expect(page.getByText("店舗を選択してください")).toBeVisible();
+  await expect(page.getByText("共有前のデータ", { exact: true })).toHaveCount(0);
   await picker.click();
   await expect(button("店舗1")).toHaveCount(0);
   await expect(button("端末に店舗を追加")).toBeVisible();

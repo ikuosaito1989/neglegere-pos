@@ -54,10 +54,8 @@ export default function App() {
         <>
           <ShopSwitcher />
           <section>
-            <h2>共有店舗に切り替え済みです</h2>
-            <p>
-              共有店舗はオンラインでログインしてご利用ください。端末に保管した共有前のデータは更新されません。
-            </p>
+            <h2>店舗を選択してください</h2>
+            <p>店舗を選ぶか、設定からログインしてください。</p>
             {usePOS.getState().cart.length > 0 && (
               <button
                 onClick={() => {
