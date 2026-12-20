@@ -28,11 +28,16 @@ import { Reports, Preferences } from "../components/reports";
 import { usePOS } from "../lib/store";
 const tabs = ["商品", "バーコード", "レジ", "売上", "設定"];
 const icons = [Package, Barcode, ScanLine, ChartNoAxesColumn, Settings];
+const cashierDisabledTabs = [0, 1, 3];
+const allTabsEnabled: number[] = [];
 const subscribeToShop = () => () => {};
 export default function App() {
+  const { active, error, archived } = useShared();
+  const disabledTabs = active?.role === "cashier" ? cashierDisabledTabs : allTabsEnabled;
   const { tab, restored, visit, gestures, preview, menu } = useTabNavigation(
     2,
     tabs.length,
+    disabledTabs,
   );
   const external = useSharing(restored ? tab : undefined);
   const sharedId = useSyncExternalStore(
@@ -40,7 +45,6 @@ export default function App() {
     () => remoteId,
     () => undefined,
   );
-  const { active, error, archived } = useShared();
   const shopLoading = Boolean(sharedId && !active && !error);
   const canRefresh = Boolean(sharedId && !external && !shopLoading);
   usePullToRefresh(gestures.ref, canRefresh, tab);
@@ -105,13 +109,6 @@ export default function App() {
           </button>
         </section>
       );
-    if (active?.role === "cashier" && ![2, 4].includes(index))
-      return (
-        <>
-          <ShopSwitcher />
-          <section>レジのみの権限です</section>
-        </>
-      );
     return (
       <>
         <ShopSwitcher />
@@ -169,7 +166,7 @@ export default function App() {
         {screen(tab)}
       </main>
       {operation && <LoadingOverlay label={operation} />}
-      {preview !== null && (
+      {preview !== null && !disabledTabs.includes(preview.tab) && (
         <div
           className="back-preview"
           style={{ top: preview.top }}
@@ -199,6 +196,7 @@ export default function App() {
               <button
                 key={t}
                 aria-current={i === tab}
+                disabled={disabledTabs.includes(i)}
                 onClick={() => {
                   visit(i);
                 }}
