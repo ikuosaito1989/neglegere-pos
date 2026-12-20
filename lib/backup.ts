@@ -1,4 +1,4 @@
-import { shop, shops, currentShopId, publishShops } from "./shops";
+import { shop, localShops, currentShopId, publishShops } from "./shops";
 import { z } from "zod";
 import {
   db,
@@ -93,7 +93,7 @@ const archive = z.object({
 });
 export async function backupDevice() {
   const stores = [];
-  for (const store of shops()) {
+  for (const store of localShops()) {
     const database = openShopDatabase(store.id);
     try {
       stores.push({ ...store, data: JSON.parse(await backup(database)) });
