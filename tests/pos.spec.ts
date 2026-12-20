@@ -994,17 +994,38 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
   const afterPull = reads;
   await page.clock.fastForward(16000);
   expect(reads).toBe(afterPull);
-  await page.getByRole("button", { name: "売上", exact: true }).click();
-  await expect(page.getByText("レジのみの権限です")).toBeVisible();
-  await expect.poll(() => reads).toBeGreaterThan(afterPull);
-  await page.evaluate(() => sessionStorage.clear());
+  const nav = page.getByRole("navigation", { name: "メインメニュー" });
+  await expect(nav.getByRole("button")).toHaveCount(5);
+  for (const name of ["商品", "バーコード", "売上"])
+    await expect(nav.getByRole("button", { name, exact: true })).toBeDisabled();
+  await expect(nav.getByRole("button", { name: "設定" })).toBeEnabled();
+  const register = nav.getByRole("button", { name: "レジ", exact: true });
+  await expect(register).toBeEnabled();
+  await page.evaluate(() => {
+    sessionStorage.clear();
+    localStorage.setItem("pos.tab", "3");
+  });
   await page.reload();
   await expect(page.locator(".shop-select")).toContainText("共同販売");
-  await expect(page.getByRole("button", { name: "売上", exact: true })).toHaveAttribute("aria-current", "true");
+  await expect(register).toHaveAttribute("aria-current", "true");
+  const start = (await register.boundingBox())!;
+  const end = (await nav.getByRole("button", { name: "売上" }).boundingBox())!;
+  const touchY = start.y + start.height / 2;
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchStart", touchPoints: [{ x: start.x + start.width / 2, y: touchY }],
+  });
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchMove", touchPoints: [{ x: end.x + end.width / 2, y: touchY }],
+  });
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchEnd", touchPoints: [],
+  });
+  await expect(register).toHaveAttribute("aria-current", "true");
   await page.locator(".shop-select").click();
   await page.getByRole("button", { name: "店舗1", exact: true }).click();
   await expect(page.locator(".shop-select")).toContainText("店舗1");
-  await expect(page.getByRole("button", { name: "売上", exact: true })).toHaveAttribute("aria-current", "true");
+  await expect(nav.getByRole("button", { name: "売上", exact: true })).toBeEnabled();
+  await expect(nav.getByRole("button", { name: "売上", exact: true })).toHaveAttribute("aria-current", "true");
   expect(pageErrors).toEqual([]);
 });
 

@@ -19,7 +19,7 @@ function reduced() {
 const tabKey = "pos.tab";
 const subscribe = () => () => {};
 
-export function useTabNavigation(initial: number, count: number) {
+export function useTabNavigation(initial: number, count: number, disabled: number[]) {
   const saved = useSyncExternalStore(
     subscribe,
     () => {
@@ -34,7 +34,8 @@ export function useTabNavigation(initial: number, count: number) {
     () => undefined,
   );
   const [visited, setVisited] = useState<number>();
-  const tab = visited ?? saved ?? initial;
+  const selected = visited ?? saved ?? initial;
+  const tab = disabled.includes(selected) ? initial : selected;
 
   function setTab(next: number) {
     setVisited(next);
@@ -61,6 +62,7 @@ export function useTabNavigation(initial: number, count: number) {
   }
   function visit(next: number) {
     clear();
+    if (disabled.includes(next)) return;
     if (next !== tab) {
       history.current = [...history.current.filter((t) => t !== tab), tab];
       fade.current = true;
@@ -108,7 +110,7 @@ export function useTabNavigation(initial: number, count: number) {
     )
       .reverse()
       .find((button) => button.getClientRects().length);
-    const destination = back ? tab : history.current.at(-1);
+    const destination = back ? tab : history.current.findLast((index) => !disabled.includes(index));
     if (destination === undefined || back?.disabled) return;
     start.current = {
       touch,
@@ -159,7 +161,7 @@ export function useTabNavigation(initial: number, count: number) {
       if (g.back) {
         if (g.back.isConnected && !g.back.disabled) g.back.click();
       } else {
-        history.current.pop();
+        history.current.length = history.current.lastIndexOf(g.destination);
         setTab(g.destination);
         scrollToPageTop();
       }
