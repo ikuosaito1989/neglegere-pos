@@ -1033,3 +1033,15 @@ test("管理者ログインは確認ページを挟まずぽすへ戻る", async
   await page.getByRole("button",{name:"設定",exact:true}).click();
   await expect(page.getByRole("button",{name:"ログアウト"})).toBeVisible();
 });
+
+test("招待説明ページは参加処理をせず専用OGPと入力例を表示する", async ({page}) => {
+  const requests: string[] = [];
+  page.on("request", req => { if (req.url().includes("/api/")) requests.push(req.url()); });
+  const response = await page.goto("/invite");
+  const html = await response!.text();
+  expect(html).toContain('property="og:title" content="ぽす｜店舗への招待"');
+  expect(html).toContain('property="og:image" content="https://pos.neglegere.com/invite-social.png"');
+  await expect(page.getByRole("link",{name:"Web版を開く"})).toHaveAttribute("href","/");
+  await expect(page.locator('img[src="/invite-entry.png"]')).toHaveJSProperty("naturalWidth",724);
+  expect(requests).toEqual([]);
+});
