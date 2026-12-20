@@ -1125,7 +1125,7 @@ test("共有店舗の管理者が名前変更と削除の確認を行える", as
     const { action, payload } = route.request().postDataJSON();
     let json: unknown = {};
     if (action === "account") {
-      json = { owner: true, stores: deleted ? [] : [store], members: [], invitations: [] };
+      json = { owner: true, canManageStores: true, stores: deleted ? [] : [store], members: [], invitations: [] };
     } else if (action === "read") {
       json = { role: "owner", version: 1, data: {
         products: [], productImages: [], categories: [], sales: [], saleItems: [], paymentQrs: [],

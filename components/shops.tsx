@@ -123,7 +123,7 @@ export function ShopSwitcher() {
               {item.name}
             </Button>
           ))}
-          {active && (!remoteId || shared?.role === "owner") && (
+          {active && (!remoteId || (shared?.role === "owner" && account?.canManageStores)) && (
             <Button
               variant="outline"
               onClick={() => {

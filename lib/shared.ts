@@ -20,6 +20,7 @@ export type SharedShop = {
   role: Role;
 };
 export type Account = {
+  canManageStores?: boolean;
   owner: boolean;
   name: string;
   stores: SharedShop[];
