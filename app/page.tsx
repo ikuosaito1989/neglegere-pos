@@ -182,7 +182,7 @@ export default function App() {
       )}
       <UpdateNotice settings={tab === 4} />
       {message && (
-        <div role="status">
+        <div role="status" className="notification-toast">
           {message.startsWith("会計完了") && <CircleCheck aria-hidden="true" />}
           {message}
         </div>

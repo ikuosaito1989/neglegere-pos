@@ -296,7 +296,7 @@ summary {
   font-weight: bold;
   padding: 10px 0;
 }
-[role="status"] {
+.notification-toast {
   position: fixed;
   bottom: calc(90px + env(safe-area-inset-bottom));
   left: 50%;
@@ -468,7 +468,7 @@ summary {
     max-height: 22dvh;
   }
 }
-[role="status"] {
+.notification-toast {
   pointer-events: none;
 }
 @media (max-width: 740px) {
@@ -496,7 +496,7 @@ summary {
 html:has(.scanner[data-full="true"]) {
   overflow: hidden;
 }
-body:has(.scanner[data-full="true"]) > [role="status"] {
+body:has(.scanner[data-full="true"]) > .notification-toast {
   display: none;
 }
 main:has(.cart) .scanner.active[data-full="true"],
@@ -819,10 +819,10 @@ dialog[open]::backdrop,
   animation: reveal 180ms ease-out;
 }
 .quantity,
-[role="status"] svg {
+.notification-toast svg {
   animation: pop 250ms ease-out;
 }
-[role="status"] svg {
+.notification-toast svg {
   display: inline-block;
   vertical-align: middle;
   color: #86efac;
