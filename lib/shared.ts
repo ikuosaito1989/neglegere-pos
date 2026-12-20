@@ -1,3 +1,10 @@
+import {
+  shops,
+  currentShopId,
+  sourceKey,
+  archiveKey,
+  sharedDestination,
+} from "./shops";
 import { create } from "zustand";
 import { usePOS, notify } from "./store";
 export type Role = "owner" | "staff" | "cashier";
@@ -6,7 +13,12 @@ export const labels = {
   staff: "スタッフ",
   cashier: "レジのみ",
 };
-export type SharedShop = { id: string; name: string; role: Role };
+export type SharedShop = {
+  id: string;
+  name: string;
+  source?: string;
+  role: Role;
+};
 export type Account = {
   owner: boolean;
   name: string;
@@ -24,14 +36,20 @@ export const remoteId =
   typeof window === "undefined" ? null : sessionStorage.getItem("pos.remote");
 export const useShared = create(() => ({
   account: null as Account | null,
+  archived: null as string | null,
   active: null as SharedShop | null,
   error: "",
 }));
 export function selectShared(id?: string) {
   if (usePOS.getState().cart.length)
     return notify("会計を完了するか、カートを空にしてください");
-  if (id) sessionStorage.setItem("pos.remote", id);
-  else sessionStorage.removeItem("pos.remote");
+  if (id) {
+    sessionStorage.removeItem("pos.pick");
+    sessionStorage.setItem("pos.remote", id);
+  } else {
+    sessionStorage.setItem("pos.pick", "1");
+    sessionStorage.removeItem("pos.remote");
+  }
   location.reload();
 }
 export async function api<T = void>(
@@ -69,12 +87,34 @@ let serial = Promise.resolve();
 let version = 0;
 export function refresh() {
   const task = serial.then(async () => {
+    useShared.setState({ archived: sharedDestination(currentShopId) });
     if (!localStorage.getItem("pos.session")) {
       if (remoteId) throw Error("再ログインしてください");
       return;
     }
     const account = await api<Account>("account");
-    useShared.setState({ account });
+    // Match pre-upgrade stores by the owner-only migration UUID, never by name.
+    if (account.owner) {
+      for (const local of shops()) {
+        const source = localStorage.getItem(sourceKey(local.id));
+        const match =
+          source &&
+          account.stores.find((s) => s.source === source && s.role === "owner");
+        if (match && sharedDestination(local.id) !== match.id)
+          localStorage.setItem(archiveKey(local.id), match.id);
+      }
+    }
+    const archived = sharedDestination(currentShopId);
+    useShared.setState({ account, archived });
+    if (
+      !remoteId &&
+      !sessionStorage.getItem("pos.pick") &&
+      archived &&
+      account.stores.some((s) => s.id === archived)
+    ) {
+      selectShared(archived);
+      return;
+    }
     if (!remoteId) return;
     const active = account.stores.find((s) => s.id === remoteId);
     if (!active) throw Error("店舗の権限がありません");

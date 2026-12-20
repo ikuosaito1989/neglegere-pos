@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useShared, selectShared, labels, remoteId } from "../lib/shared";
 import { Store, ChevronDown, Plus } from "lucide-react";
 import {
-  shops,
+  localShops,
   saveShop,
   currentShopId,
   switchShop,
@@ -16,17 +16,17 @@ export function ShopSwitcher() {
   const [mode, setMode] = useState<"add" | "rename">();
   const menu = useRef<HTMLDetailsElement>(null);
   const cart = usePOS((s) => s.cart);
+  const { account, active: shared, archived } = useShared();
   useEffect(() => {
     function refresh() {
-      setItems(shops());
+      setItems(localShops());
     }
     refresh();
     window.addEventListener("storage", refresh);
     return () => window.removeEventListener("storage", refresh);
-  }, []);
-  const { account, active: shared } = useShared();
+  }, [account, archived]);
   const active = shared ?? items.find((item) => item.id === currentShopId);
-  if (!active) return null;
+  if (!active && !archived) return null;
   function select(id: string) {
     if (!remoteId && id === currentShopId) return;
     if (cart.length)
@@ -52,13 +52,13 @@ export function ShopSwitcher() {
         <summary className="shop-select">
           <Store size={18} aria-hidden="true" />
           <span className="truncate">
-            {active.name}
+            {active?.name ?? "店舗を選択"}
             {shared && " ・ " + labels[shared.role]}
           </span>
           <ChevronDown size={16} aria-hidden="true" />
         </summary>
         <section className="shop-menu-panel" aria-label="店舗一覧">
-          {account && (
+          {account && account.stores.length > 0 && (
             <>
               <small>共有店舗</small>
               {account.stores.map((s) => (
@@ -70,14 +70,14 @@ export function ShopSwitcher() {
                   {s.name} ・ {labels[s.role]}
                 </Button>
               ))}
-              <small>端末内の店舗</small>
+              {items.length > 0 && <small>端末内の店舗</small>}
             </>
           )}
           {items.map((item) => (
             <Button
               key={item.id}
               variant="ghost"
-              aria-current={item.id === active.id ? "true" : undefined}
+              aria-current={item.id === active?.id ? "true" : undefined}
               onClick={() => {
                 if (menu.current) menu.current.open = false;
                 select(item.id);
@@ -86,7 +86,7 @@ export function ShopSwitcher() {
               {item.name}
             </Button>
           ))}
-          {!remoteId && (
+          {active && !remoteId && (
             <Button
               variant="outline"
               onClick={() => {
@@ -95,6 +95,18 @@ export function ShopSwitcher() {
               }}
             >
               店舗管理
+            </Button>
+          )}
+          {(!active || remoteId) && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                if (menu.current) menu.current.open = false;
+                select("add");
+              }}
+            >
+              <Plus size={18} />
+              端末に店舗を追加
             </Button>
           )}
         </section>
@@ -116,9 +128,9 @@ export function ShopSwitcher() {
               try {
                 const saved = saveShop(
                   name,
-                  mode === "rename" ? active.id : undefined,
+                  mode === "rename" ? active?.id : undefined,
                 );
-                setItems(shops());
+                setItems(localShops());
                 setMode(undefined);
                 if (mode === "add") select(saved.id);
               } catch (error) {
@@ -132,7 +144,7 @@ export function ShopSwitcher() {
                 name="shop"
                 required
                 maxLength={40}
-                defaultValue={mode === "rename" ? active.name : ""}
+                defaultValue={mode === "rename" ? active?.name : ""}
               />
             </label>
             <div className="row">
