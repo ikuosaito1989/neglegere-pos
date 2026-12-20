@@ -82,6 +82,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             // WebKit can ignore viewport zoom limits. Leave single-touch events alone.
             __html: `
               if (navigator.standalone === true) document.documentElement.setAttribute("data-ios-standalone", "");
+              try {
+                if (sessionStorage.getItem("pos.remote")) document.documentElement.setAttribute("data-pos-remote", "");
+              } catch {}
               if ("ontouchstart" in window) {
                 for (const type of ["gesturestart", "gesturechange"]) {
                   document.addEventListener(type, event => event.preventDefault(), { passive: false });

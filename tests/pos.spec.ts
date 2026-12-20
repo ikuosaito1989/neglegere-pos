@@ -1053,3 +1053,13 @@ test("招待説明ページは参加処理をせず専用OGPと入力例を表�
   await expect(page.locator('img[src="/invite-entry.png"]')).toHaveJSProperty("naturalWidth",724);
   expect(requests).toEqual([]);
 });
+
+test("共有店舗は初回描画からローディングを表示する", async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("pos.remote", "shared-store"));
+  await page.route("**/_next/static/**/*.js", (route) => route.abort());
+
+  await page.goto("/");
+  const initial = page.locator("main[data-shop-initial]");
+  await expect(initial.locator(".shop-loading")).toBeVisible();
+  await expect(initial.getByText("QRコードをスキャン", { exact: true })).toBeHidden();
+});
