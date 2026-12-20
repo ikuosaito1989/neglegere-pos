@@ -89,11 +89,6 @@ export function useSharing(tab: number) {
     const timer = setInterval(() => {
       if (localStorage.getItem(pending)) void resume();
     }, 5000);
-    const syncTimer = remoteId
-      ? setInterval(() => {
-          if (!document.hidden && navigator.onLine) void resume();
-        }, 15000)
-      : undefined;
     function offline() {
       if (remoteId)
         useShared.setState({
@@ -117,7 +112,6 @@ export function useSharing(tab: number) {
     window.addEventListener("offline", offline);
     return () => {
       clearInterval(timer);
-      clearInterval(syncTimer);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("storage", sessionChanged);
       window.removeEventListener("online", resume);
