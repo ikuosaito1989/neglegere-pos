@@ -1003,3 +1003,28 @@ test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照
   await expect(button("端末に店舗を追加")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("管理者ログインを1タップで開き、認証完了を取り込む", async ({ page, context }) => {
+  let approved = false;
+  await context.route("https://neglegere.com/api/pos**", async (route) => {
+    if (new URL(route.request().url()).pathname.endsWith("/approve")) {
+      approved = true;
+      return route.fulfill({ body: "承認済み" });
+    }
+    const { action } = route.request().postDataJSON();
+    const json =
+      action === "exchange" ? approved ? { token: "a".repeat(64) } : { pending: true }
+      : action === "account" ? { owner: true, stores: [], members: [], invitations: [] }
+      : {};
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "Googleで管理者ログイン" }).click();
+  const authPage = await popup;
+  await authPage.waitForURL("https://neglegere.com/api/pos/approve?challenge=*");
+  await authPage.close();
+  await page.bringToFront();
+  await expect(page.getByRole("button", { name: "ログアウト" })).toBeVisible();
+});

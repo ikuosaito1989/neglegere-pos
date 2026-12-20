@@ -467,15 +467,30 @@ export function Sharing() {
   const { account: a, archived } = useShared();
   const [busy, setBusy] = useState(false);
   const [proof, setProof] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
+  const loginUrl = (value: string) =>
+    "https://neglegere.com/api/pos/approve?challenge=" + value;
   async function login() {
-    const v =
-      crypto.randomUUID().replaceAll("-", "") +
-      crypto.randomUUID().replaceAll("-", "");
-    const c = await challenge(v);
-    await api("begin", c);
-    localStorage.setItem("pos.until", String(Date.now() + 300000));
-    localStorage.setItem(pending, v);
-    setProof(c);
+    const authWindow = window.open("about:blank", "_blank");
+    if (authWindow) authWindow.opener = null;
+    setSigningIn(true);
+    try {
+      const v =
+        crypto.randomUUID().replaceAll("-", "") +
+        crypto.randomUUID().replaceAll("-", "");
+      const c = await challenge(v);
+      await api("begin", c);
+      localStorage.setItem("pos.until", String(Date.now() + 300000));
+      localStorage.setItem(pending, v);
+      setProof(c);
+      if (authWindow && !authWindow.closed)
+        authWindow.location.replace(loginUrl(c));
+    } catch (error) {
+      authWindow?.close();
+      fail(error);
+    } finally {
+      setSigningIn(false);
+    }
   }
   async function share() {
     if (usePOS.getState().cart.length) throw Error("カートを空にしてください");
@@ -599,8 +614,12 @@ export function Sharing() {
           </>
         ) : (
           <>
-            <Button variant="outline" onClick={() => login().catch(fail)}>
-              管理者としてログイン
+            <Button
+              variant="outline"
+              disabled={signingIn}
+              onClick={() => void login()}
+            >
+              {signingIn ? "認証画面を準備中…" : "Googleで管理者ログイン"}
             </Button>
             {proof && (
               <>
@@ -612,11 +631,9 @@ export function Sharing() {
                   <a
                     target="_blank"
                     rel="noopener noreferrer"
-                    href={
-                      "https://neglegere.com/api/pos/approve?challenge=" + proof
-                    }
+                    href={loginUrl(proof)}
                   >
-                    Googleで認証へ進む
+                    認証画面を開き直す
                   </a>
                 </Button>
               </>
