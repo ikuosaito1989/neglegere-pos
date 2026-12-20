@@ -35,7 +35,7 @@ const challenge = async (v: string) =>
     ),
     (b) => b.toString(16).padStart(2, "0"),
   ).join("");
-export function useSharing(tab: number) {
+export function useSharing() {
   const [external, set] = useState("");
   useEffect(() => {
     if (location.hash.startsWith("#invite=")) {
@@ -87,13 +87,9 @@ export function useSharing(tab: number) {
     }
     void resume();
     const timer = setInterval(() => {
-      if (localStorage.getItem(pending)) void resume();
+      if (navigator.onLine && (remoteId || localStorage.getItem(pending)))
+        void resume();
     }, 5000);
-    const syncTimer = remoteId
-      ? setInterval(() => {
-          if (!document.hidden && navigator.onLine) void resume();
-        }, 15000)
-      : undefined;
     function offline() {
       if (remoteId)
         useShared.setState({
@@ -117,13 +113,12 @@ export function useSharing(tab: number) {
     window.addEventListener("offline", offline);
     return () => {
       clearInterval(timer);
-      clearInterval(syncTimer);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("storage", sessionChanged);
       window.removeEventListener("online", resume);
       window.removeEventListener("offline", offline);
     };
-  }, [tab]);
+  }, []);
   return external;
 }
 function Countdown({ expires }: { expires: number }) {

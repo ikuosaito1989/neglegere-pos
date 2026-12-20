@@ -1063,3 +1063,78 @@ test("共有店舗は初回描画からローディングを表示する", async
   await expect(initial.locator(".shop-loading")).toBeVisible();
   await expect(initial.getByText("QRコードをスキャン", { exact: true })).toBeHidden();
 });
+
+test("別端末の会計を表示中の売上と在庫に自動反映する", async ({
+  page,
+  browser,
+}) => {
+  const staffContext = await browser.newContext();
+  try {
+    const staff = await staffContext.newPage();
+    const storeId = crypto.randomUUID();
+    const now = Date.now();
+    const product = {
+      id: crypto.randomUUID(),
+      code: "P0123456789ABCDEF",
+      name: "共同販売のりんご",
+      price: 350,
+      taxRate: 10,
+      stock: 2,
+      createdAt: now,
+      updatedAt: now,
+    };
+    let sales: object[] = [];
+    for (const [device, role] of [[page, "owner"], [staff, "cashier"]] as const) {
+      await device.addInitScript(({ storeId, role }) => {
+        sessionStorage.setItem("pos.remote", storeId);
+        localStorage.setItem("pos.session", role);
+      }, { storeId, role });
+      await device.route("https://neglegere.com/api/pos", async (route) => {
+        const { action, payload } = route.request().postDataJSON();
+        const headers = { "access-control-allow-origin": "*" };
+        if (action === "account")
+          return route.fulfill({ headers, json: {
+            owner: role === "owner", name: role, members: [], invitations: [],
+            stores: [{ id: storeId, name: "共同販売", role }],
+          } });
+        if (action === "checkout") {
+          expect(role).toBe("cashier");
+          expect(payload.lines).toMatchObject([{ id: product.id, quantity: 1 }]);
+          product.stock -= 1;
+          sales = [{
+            id: payload.id, total: 350, discount: 0, paid: 350,
+            method: "現金", void: false, createdAt: now, updatedAt: now,
+          }];
+          return route.fulfill({ headers, json: {} });
+        }
+        expect(action).toBe("read");
+        return route.fulfill({ headers, json: {
+          role, version: 1 + sales.length,
+          data: {
+            products: [product], sales: role === "owner" ? sales : [], saleItems: [],
+            categories: [], productImages: [], paymentQrs: [],
+          },
+        } });
+      });
+    }
+    await page.goto("/");
+    await page.getByRole("button", { name: "売上", exact: true }).click();
+    const today = page.locator("section").filter({
+      has: page.getByRole("heading", { name: "本日の売上" }),
+    });
+    await expect(today.locator(".total")).toHaveText("¥0");
+
+    await staff.goto("/");
+    await staff.getByRole("button", { name: "商品一覧から追加" }).click();
+    await staff.getByText(product.name, { exact: true }).click();
+    await staff.getByRole("button", { name: "会計へ進む" }).click();
+    await staff.getByLabel("お預かり").fill("350");
+    await staff.getByRole("button", { name: "会計を完了" }).click();
+
+    await expect(today.locator(".total")).toHaveText("¥350", { timeout: 9000 });
+    await page.getByRole("button", { name: "商品", exact: true }).click();
+    await expect(page.getByText("在庫 1", { exact: true })).toBeVisible();
+  } finally {
+    await staffContext.close();
+  }
+});

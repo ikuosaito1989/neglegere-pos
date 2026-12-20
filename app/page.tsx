@@ -27,7 +27,7 @@ const icons = [Package, Barcode, ScanLine, ChartNoAxesColumn, Settings];
 const subscribeToShop = () => () => {};
 export default function App() {
   const { tab, visit, gestures, preview, menu } = useTabNavigation(2);
-  const external = useSharing(tab);
+  const external = useSharing();
   const sharedId = useSyncExternalStore(
     subscribeToShop,
     () => remoteId,
