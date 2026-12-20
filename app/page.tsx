@@ -14,6 +14,7 @@ import {
   ChartNoAxesColumn,
   Settings,
   CircleCheck,
+  LoaderCircle,
 } from "lucide-react";
 import { db } from "../lib/db";
 import { Products } from "../components/products";
@@ -72,10 +73,17 @@ export default function App() {
           <Sharing />
         </>
       );
+    if (sharedId && !active && !error)
+      return (
+        <div aria-live="polite" className="grid min-h-[50dvh] place-items-center">
+          <LoaderCircle aria-hidden="true" className="size-8 motion-safe:animate-spin" />
+          <span className="sr-only">店舗を確認中…</span>
+        </div>
+      );
     if (sharedId && !active)
       return (
         <section>
-          {error || "店舗を確認中…"}
+          {error}
           <button
             onClick={() => {
               if (
