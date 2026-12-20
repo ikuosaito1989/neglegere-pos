@@ -126,7 +126,7 @@ export default function App() {
   }
   return (
     <>
-      <header>
+      <header inert={shopLoading}>
         <div>
           <a
             className="brand"
@@ -152,9 +152,15 @@ export default function App() {
         data-shop-initial={sharedId === undefined ? "" : undefined}
       >
         {(sharedId === undefined || shopLoading) && (
-          <div aria-live="polite" className="shop-loading" data-loading={shopLoading ? "" : undefined}>
-            <LoaderCircle aria-hidden="true" className="size-8 motion-safe:animate-spin" />
-            <span className="sr-only">店舗を確認中…</span>
+          <div
+            role="status"
+            className="shop-loading"
+            data-loading={shopLoading ? "" : undefined}
+          >
+            <div className="shop-loading-card">
+              <LoaderCircle aria-hidden="true" className="size-8 motion-safe:animate-spin" />
+              <span>店舗を確認中…</span>
+            </div>
           </div>
         )}
         {canRefresh && (
@@ -181,7 +187,7 @@ export default function App() {
           {message}
         </div>
       )}
-      <nav aria-label="メインメニュー">
+      <nav aria-label="メインメニュー" inert={shopLoading}>
         <div {...menu}>
           <span
             aria-hidden="true"

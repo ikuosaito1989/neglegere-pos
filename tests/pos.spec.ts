@@ -930,12 +930,14 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
   await page.getByPlaceholder("表示名").fill("テスト店員");
   await page.getByRole("button", { name: "参加する", exact: true }).click();
   try {
-    await expect(page.getByText("店舗を確認中…")).toBeAttached();
+    await expect(page.getByRole("status").filter({ hasText: "店舗を確認中…" })).toBeVisible();
+    await expect(page.locator('nav[aria-label="メインメニュー"]')).toHaveAttribute("inert", "");
     await expect(page.getByRole("button", { name: "店舗を選び直す" })).toHaveCount(0);
   } finally {
     firstRead.resolve();
   }
   await expect(page.locator(".shop-select")).toContainText("共同販売");
+  await expect(page.getByText("店舗を確認中…")).toHaveCount(0);
   holdRead = true;
   const beforePull = reads;
   const client = await page.context().newCDPSession(page);
@@ -1102,7 +1104,10 @@ test("共有店舗は初回描画からローディングを表示する", async
 
   await page.goto("/");
   const initial = page.locator("main[data-shop-initial]");
-  await expect(initial.locator(".shop-loading")).toBeVisible();
+  const overlay = initial.getByRole("status");
+  await expect(overlay).toBeVisible();
+  await expect(overlay).toHaveCSS("position", "fixed");
+  expect(await overlay.boundingBox()).toEqual({ x: 0, y: 0, ...page.viewportSize() });
   await expect(initial.getByText("QRコードをスキャン", { exact: true })).toBeHidden();
 });
 
