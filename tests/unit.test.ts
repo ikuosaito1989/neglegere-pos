@@ -257,5 +257,5 @@ it("招待文は複数店舗とコードを本文に載せ、URLは共通にす�
   expect(text).toContain("本店、支店");
   expect(text).toContain("招待コード：ABCD1234");
   expect(text).toContain("30分（1回限り）");
-  expect(text.match(/https?:\/\/\S+/g)).toEqual(["https://pos.neglegere.com/invite"]);
+  expect(text.match(/https?:\/\/\S+/g)).toEqual(["https://pos.neglegere.com/"]);
 });

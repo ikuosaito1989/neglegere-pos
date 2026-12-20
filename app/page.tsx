@@ -1,5 +1,6 @@
 "use client";
 import { useSyncExternalStore } from "react";
+import { InstallGuide } from "../components/install-guide";
 import { LoadingOverlay } from "../components/loading-overlay";
 import { useLoading } from "../lib/loading";
 import { useShared, remoteId, selectShared } from "../lib/shared";
@@ -149,6 +150,7 @@ export default function App() {
           </a>
         </div>
       </header>
+      {!blocked && <InstallGuide />}
       <main
         {...gestures}
         key={tab}

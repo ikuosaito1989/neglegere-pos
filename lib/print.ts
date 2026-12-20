@@ -13,6 +13,7 @@ export const sizes = {
 export const defaults = {
   paper: "A4" as keyof typeof sizes,
   kind: "シール",
+  design: "シンプル",
   margin: 5,
   size: "中",
   long: 60,
@@ -71,7 +72,7 @@ export async function pages(products: Product[], o: Options) {
       scale: 12,
       errorCorrectionLevel: "M",
     });
-    if (!menu) drawLabel(ctx, p, qr, width, height, o.name, o.price);
+    if (!menu) drawLabel(ctx, p, qr, width, height, o.name, o.price, o.design);
     else {
       ctx.drawImage(qr, 1, (height - q) / 2, q, q);
       let x = q + 2;

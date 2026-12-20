@@ -1135,3 +1135,72 @@ body[data-swiping="settle"] .back-preview {
     animation: spin 0.8s linear infinite;
   }
 }
+
+.install-guide {
+  color: #492817;
+  background: #ffebe9;
+}
+.install-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px;
+  font-size: clamp(11px, 3.4vw, 14px);
+}
+.install-guide button {
+  min-height: 36px;
+  padding: 5px 8px;
+  border-radius: 24px;
+  font-size: inherit;
+  cursor: pointer;
+}
+.install-guide .install-action,
+.install-platforms button[aria-pressed="true"] {
+  background: #c52e50;
+  color: white;
+  font-weight: bold;
+}
+.install-guide dialog {
+  position: fixed;
+  inset: auto 0 0;
+  width: min(100%, 510px);
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 40px 16px calc(18px + env(safe-area-inset-bottom));
+  background: #fff5f4;
+  color: #492817;
+  border-radius: 24px 24px 0 0;
+}
+.install-guide dialog::backdrop { background: #15100e55; }
+.install-guide .install-close { position: absolute; right: 8px; top: 5px; }
+.install-guide h2 { font-size: clamp(15px, 4.2vw, 19px); line-height: 1.4; }
+.install-platforms, .install-guide ol {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 18px;
+  font-size: 13px;
+}
+.install-platforms { background: #f7e6e4; border-radius: 22px; }
+.install-guide ol { grid-template-columns: repeat(3, 1fr); margin: 12px 0; }
+.install-guide li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  text-align: center;
+  gap: 14px;
+  background: white;
+  padding: 12px 6px;
+  border-radius: 14px;
+  font-weight: bold;
+}
+.install-guide li svg { color: #1364c1; }
+.install-guide dialog > .install-action, .install-guide .install-later {
+  width: 100%;
+  margin-top: 8px;
+  min-height: 44px;
+}
+.install-guide .install-later { border: 1px solid #ac928a; }
+@media print { .install-guide { display: none; } }

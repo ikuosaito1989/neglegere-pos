@@ -85,13 +85,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               try {
                 if (localStorage.getItem("pos.remote") ?? sessionStorage.getItem("pos.remote")) document.documentElement.setAttribute("data-pos-remote", "");
               } catch {}
-              if (["/invite", "/invite/"].includes(location.pathname) && /Android/i.test(navigator.userAgent)) {
+              if (/Android/i.test(navigator.userAgent)) {
                 window.addEventListener("beforeinstallprompt", event => {
                   event.preventDefault();
                   window.posInstallPrompt = event;
                   window.dispatchEvent(new Event("posinstallpromptchange"));
                 });
                 window.addEventListener("appinstalled", () => {
+                  window.posInstalled = true;
                   delete window.posInstallPrompt;
                   window.dispatchEvent(new Event("posinstallpromptchange"));
                 });

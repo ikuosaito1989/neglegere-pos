@@ -851,8 +851,13 @@ test("小サイズの横長・縦長ラベルと商品一覧から商品コー�
   await button("バーコード").click();
   await button("全選択").click();
   await page.getByLabel("ラベルサイズ").selectOption("小");
-  for(const kind of ["シール","タグ","商品一覧"]){
+  for(const [kind, design] of [
+    ["シール", "シンプル"], ["シール", "スーパー風"],
+    ["シール", "セレクトショップ風"], ["シール", "ナチュラル"],
+    ["タグ", "シンプル"], ["商品一覧", ""],
+  ]){
     await page.getByLabel("種類").selectOption(kind);
+    if (design) await page.getByLabel("デザイン").selectOption(design);
     await page.getByText(/プレビューを作成/).click();
     const code=await page.getByAltText("プレビュー 1").evaluate(async (node,layout)=>{
       const image=node as HTMLImageElement;
@@ -862,14 +867,14 @@ test("小サイズの横長・縦長ラベルと商品一覧から商品コー�
       if (layout === "商品一覧") {
         // A4、余白5mm、先頭カード右下のQRを切り出す
         ctx.drawImage(image,536,952,276,276,0,0,240,240);
-      } else ctx.drawImage(image,-60,layout==="タグ"?-300:-60);
+      } else ctx.drawImage(image,layout==="右"?-300:-60,layout==="タグ"?-300:-60);
       return new Promise<string>((resolve,reject)=>{
         const worker=new Worker("/reader.js");
         worker.onmessage=e=>{worker.terminate();resolve(e.data.code)};
         worker.onerror=reject;
         worker.postMessage(ctx.getImageData(0,0,240,240));
       });
-    },kind);
+    },["セレクトショップ風", "ナチュラル"].includes(design) ? "右" : kind);
     expect(code).toBe(id);
   }
 });
@@ -1099,16 +1104,14 @@ test("管理者ログインは確認ページを挟まずぽすへ戻る", async
   await expect(page.getByRole("button",{name:"ログアウト"})).toBeVisible();
 });
 
-test("招待説明ページは参加処理をせず専用OGPと入力例を表示する", async ({page}) => {
-  const requests: string[] = [];
-  page.on("request", req => { if (req.url().includes("/api/")) requests.push(req.url()); });
-  const response = await page.goto("/invite");
-  const html = await response!.text();
-  expect(html).toContain('property="og:title" content="ぽす｜店舗への招待"');
-  expect(html).toContain('property="og:image" content="https://pos.neglegere.com/invite-social.png"');
-  await expect(page.getByRole("link",{name:"Web版を開く"})).toHaveAttribute("href","/");
-  await expect(page.locator('img[src="/invite-entry.png"]')).toHaveJSProperty("naturalWidth",724);
-  expect(requests).toEqual([]);
+test("旧招待リンクからiPhoneの追加手順を開ける", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "userAgent", { value: "iPhone" }));
+  await page.goto("/invite");
+  await expect(page).toHaveURL("/");
+  await page.getByText("追加方法を見る").click();
+  await expect(page.getByRole("dialog")).toContainText("共有をタップ");
+  await page.getByText("あとで", { exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
 });
 
 test("共有店舗は初回描画からローディングを表示する", async ({ page }) => {
@@ -1261,14 +1264,15 @@ test("スタッフと招待を選択中の共有店舗だけに表示する", as
   expect(issued).toEqual([{ store: second.id, payload: { targets: { [second.id]: "cashier" } } }]);
 });
 
-test("Androidの招待ページからインストールを開始できる", async ({ browser, baseURL }) => {
+test("AndroidのWeb版からインストールを開始できる", async ({ browser, baseURL }) => {
   const page = await browser.newPage({
     baseURL,
     userAgent: "Mozilla/5.0 (Linux; Android 14) Chrome/131.0.0.0 Mobile Safari/537.36",
   });
   try {
-    await page.goto("/invite");
-    const install = page.getByRole("button", { name: "Androidにぽすをインストール" });
+    await page.goto("/");
+    await page.getByText("追加方法を見る").click();
+    const install = page.getByRole("button", { name: "ホーム画面に追加する" });
     await expect(install).toHaveCount(0);
     const intercepted = await page.evaluate(() => {
       const event = new Event("beforeinstallprompt", { cancelable: true });

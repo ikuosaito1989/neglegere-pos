@@ -7,6 +7,10 @@ export const usePOS = create(() => ({
   discount: "",
   id: "",
 }));
+export function insufficientStock(product: Product) {
+  const line = usePOS.getState().cart.find((item) => item.p.id === product.id);
+  return product.stock !== null && (line?.q ?? 0) >= product.stock;
+}
 let timer: ReturnType<typeof setTimeout>;
 export function notify(message: string) {
   clearTimeout(timer);
