@@ -1115,7 +1115,7 @@ test("共有店舗は初回描画からローディングを表示する", async
 test("共有店舗の管理者が名前変更と削除の確認を行える", async ({ page }) => {
   const id = crypto.randomUUID();
   await page.addInitScript((store) => {
-    sessionStorage.setItem("pos.remote", store);
+    if (!sessionStorage.getItem("pos.pick")) sessionStorage.setItem("pos.remote", store);
     localStorage.setItem("pos.session", "a".repeat(64));
   }, id);
   const store = { id, name: "共有の本店", role: "owner" };
