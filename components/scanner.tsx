@@ -3,11 +3,10 @@ import { ScanGate, scanArea } from "../lib/scan";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QrCode, ShoppingCart } from "lucide-react";
 import { lookup, type Product } from "../lib/db";
-import { notify, fail, usePOS } from "../lib/store";
+import { notify, fail, insufficientStock, usePOS } from "../lib/store";
 import { Button } from "./button";
 import { ScanTools, ScanSheet, toggleLight, fromPhoto } from "./scan-tools";
 import { useLiveQuery } from "dexie-react-hooks";
-import { insufficientStock } from "../lib/store";
 import { readSound, prepareAudio, playSound } from "../lib/scan-sound";
 export function Scanner({
   add,
@@ -44,6 +43,13 @@ export function Scanner({
     paused.current = !!detail;
     show(detail);
   }, []);
+  const showProduct = useCallback((product: Product) => {
+    const unavailable = insufficientStock(product);
+    display(unavailable ? "" : product);
+    if (unavailable) notify("在庫が不足しています");
+    playSound(audio.current, latestSound.current, unavailable);
+    return !unavailable;
+  }, [display]);
   async function readPhoto(file: File) {
     display("busy");
     const key = version.current;
@@ -57,8 +63,7 @@ export function Scanner({
             ? "未登録の商品コードです"
             : "コードが1つだけ写った写真を選んでください",
         );
-      display(p);
-      playSound(audio.current, latestSound.current, insufficientStock(p));
+      showProduct(p);
     } catch {
       if (version.current === key) display("写真を読み取れませんでした");
     }
@@ -202,8 +207,7 @@ export function Scanner({
               return;
             }
             if (!p) display("未登録の商品コードです");
-            else {
-              display(p);
+            else if (showProduct(p)) {
               requestAnimationFrame(() =>
                 requestAnimationFrame(() =>
                   measure(
@@ -217,7 +221,6 @@ export function Scanner({
                   ),
                 ),
               );
-              playSound(audio.current, latestSound.current, insufficientStock(p));
             }
           } catch (e) {
             fail(e);
@@ -270,7 +273,7 @@ export function Scanner({
       audio.current?.close();
       audio.current = null;
     };
-  }, [active, stopCamera, display]);
+  }, [active, stopCamera, display, showProduct]);
   return (
     <div
       ref={panel}
