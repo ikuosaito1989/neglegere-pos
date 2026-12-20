@@ -31,10 +31,10 @@ export function useTabNavigation(initial: number, count: number) {
       } catch {}
       return initial;
     },
-    () => initial,
+    () => undefined,
   );
   const [visited, setVisited] = useState<number>();
-  const tab = visited ?? saved;
+  const tab = visited ?? saved ?? initial;
 
   function setTab(next: number) {
     setVisited(next);
@@ -190,6 +190,7 @@ export function useTabNavigation(initial: number, count: number) {
   }
   return {
     tab,
+    restored: saved !== undefined,
     visit,
     preview,
     menu,

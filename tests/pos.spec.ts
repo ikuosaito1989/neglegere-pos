@@ -936,10 +936,6 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
     firstRead.resolve();
   }
   await expect(page.locator(".shop-select")).toContainText("共同販売");
-  await page.evaluate(() => sessionStorage.clear());
-  await page.reload();
-  await expect(page.locator(".shop-select")).toContainText("共同販売");
-  await expect(page.getByRole("button", { name: "設定", exact: true })).toHaveAttribute("aria-current", "true");
   holdRead = true;
   const beforePull = reads;
   const client = await page.context().newCDPSession(page);
@@ -971,6 +967,10 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
   await page.getByRole("button", { name: "売上", exact: true }).click();
   await expect(page.getByText("レジのみの権限です")).toBeVisible();
   await expect.poll(() => reads).toBeGreaterThan(afterPull);
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  await expect(page.locator(".shop-select")).toContainText("共同販売");
+  await expect(page.getByRole("button", { name: "売上", exact: true })).toHaveAttribute("aria-current", "true");
   await page.locator(".shop-select").click();
   await page.getByRole("button", { name: "店舗1", exact: true }).click();
   await expect(page.locator(".shop-select")).toContainText("店舗1");

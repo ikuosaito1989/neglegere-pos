@@ -36,9 +36,10 @@ const challenge = async (v: string) =>
     ),
     (b) => b.toString(16).padStart(2, "0"),
   ).join("");
-export function useSharing(tab: number) {
+export function useSharing(tab: number | undefined) {
   const [external, set] = useState("");
   useEffect(() => {
+    if (tab === undefined) return;
     if (location.hash.startsWith("#invite=")) {
       queueMicrotask(() => set(inviteCode(location.hash)));
       return;
