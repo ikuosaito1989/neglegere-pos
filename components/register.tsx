@@ -19,7 +19,7 @@ import {
 import { Button } from "./button";
 import { Scanner } from "./scanner";
 import { List } from "./products";
-import { usePOS, notify, fail, productPrice, yen } from "../lib/store";
+import { insufficientStock, usePOS, notify, fail, productPrice, yen } from "../lib/store";
 import { db, type Product } from "../lib/db";
 import { checkout } from "../lib/sales";
 const reset = { cart: [], discount: "", id: "" };
@@ -61,7 +61,11 @@ export function Register({
   const add = useCallback((p: Product) => {
     const { cart, id } = usePOS.getState();
     const old = cart.find((x) => x.p.id === p.id);
-    if (p.stock !== null && (old?.q ?? 0) >= p.stock) {
+    if (insufficientStock(p)) {
+      if (sound?.enabled && sound.volume) {
+        audio.current = prepareAudio(audio.current);
+        playSound(audio.current, sound, true);
+      }
       notify("在庫が不足しています");
       return false;
     }
@@ -74,7 +78,7 @@ export function Register({
     });
     notify(p.name + " を追加しました");
     return true;
-  }, []);
+  }, [sound]);
   const units = cart.reduce((sum, line) => sum + line.q, 0);
   const subtotal = cart.reduce((sum, x) => sum + x.p.price * x.q, 0),
     total = subtotal - Number(discount),

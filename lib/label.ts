@@ -24,23 +24,20 @@ export function drawLabel(
   height: number,
   name: boolean,
   price: boolean,
+  design: string,
 ) {
   const portrait = height > width;
   // Fit a 2:1 design without distorting the QR modules.
   const unit =
     Math.min(Math.min(width, height), Math.max(width, height) / 2) / 20;
-  ctx.setLineDash([]);
-  ctx.strokeStyle = "#bbb";
-  ctx.lineWidth = 0.09 * unit;
-  ctx.beginPath();
-  ctx.roundRect(
-    0.1 * unit,
-    0.1 * unit,
-    width - 0.2 * unit,
-    height - 0.2 * unit,
-    1.6 * unit,
-  );
-  ctx.stroke();
+  const market = design === "スーパー風";
+  const natural = design === "ナチュラル";
+  const framed = natural || design === "セレクトショップ風";
+  ctx.strokeStyle = framed ? "#333" : "#bbb";
+  ctx.lineWidth = 0.1 * unit;
+  ctx.setLineDash(natural ? [0.35 * unit, 0.45 * unit] : []);
+  const inset = (framed ? 0.6 : 0.08) * unit;
+  ctx.strokeRect(inset, inset, width - 2 * inset, height - 2 * inset);
   ctx.translate(
     (width - (portrait ? 20 : 40) * unit) / 2,
     (height - (portrait ? 40 : 20) * unit) / 2,
@@ -50,47 +47,91 @@ export function drawLabel(
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
 
-  function line(x: number, y: number, endX: number, endY: number) {
+  const qrX = portrait ? 10 : framed ? 30.5 : 9.5;
+  const qrY = portrait ? 20 : market && name ? 2.6 : 0.6;
+  ctx.drawImage(qr, qrX - 8.5, qrY, 17, 17);
+  ctx.font = "1.26px monospace";
+  ctx.fillText(product.id, qrX, portrait ? 38 : market && name ? 18.8 : 18, 17);
+
+  const left = portrait || framed ? 1.5 : 19;
+  const available = portrait ? 17 : 19.5;
+  ctx.textAlign = "left";
+  if (framed) {
+    ctx.font = natural ? "italic 1.65px serif" : "1.35px sans-serif";
+    ctx.fillText(
+      natural ? "Handmade" : "C O L L E C T I O N",
+      left,
+      2.75,
+      available,
+    );
     ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(endX, endY);
+    ctx.moveTo(left, 4.2);
+    ctx.lineTo(left + available, 4.2);
     ctx.stroke();
   }
-  const center = portrait ? 10 : 29.5;
-  const top = portrait ? 20 : 0;
-  ctx.drawImage(qr, portrait ? 1.5 : 1, top + 0.3, 17, 17);
-  ctx.font = "bold 1.48px monospace";
-  ctx.fillText(product.id, portrait ? 10 : 9.5, top + 18, 18);
-  if (!portrait) line(19, 1.8, 19, 15.9);
-  else line(1, 19, 19, 19);
-  if (name && price) line(center - 9, 8, center + 9, 8);
   if (name) {
-    ctx.font = "bold 2.85px sans-serif";
-    const chars = Array.from(
-      new Intl.Segmenter("ja").segment(product.name),
-      (s) => s.segment,
-    );
-    const lines: string[] = [];
-    for (let i = 0; i < 2 && chars.length; i++) {
-      let value = chars.shift()!;
-      while (chars.length && ctx.measureText(value + chars[0]).width <= 18)
-        value += chars.shift();
-      if (i === 1 && chars.length) {
-        const parts = Array.from(
-          new Intl.Segmenter("ja").segment(value),
-          (s) => s.segment,
-        );
-        while (parts.length && ctx.measureText(parts.join("") + "…").width > 18)
-          parts.pop();
-        value = parts.join("") + "…";
+    ctx.font = "2.3px sans-serif";
+    if (market) {
+      const span = portrait ? 20 : 40;
+      ctx.fillRect(0, 0, span, 3.8);
+      ctx.fillStyle = "#fff";
+      ctx.textAlign = "center";
+      ctx.fillText(product.name, span / 2, 1.9, span - 2);
+      ctx.fillStyle = "#000";
+      ctx.textAlign = "left";
+    } else {
+      const chars = Array.from(
+        new Intl.Segmenter("ja").segment(product.name),
+        (part) => part.segment,
+      );
+      let first = "";
+      while (
+        chars.length &&
+        ctx.measureText(first + chars[0]).width <= available
+      )
+        first += chars.shift();
+      const y = framed ? 6 : 3.5;
+      ctx.fillText(first, left, y, available);
+      if (chars.length) {
+        const rest = chars.join("");
+        if (ctx.measureText(rest).width > available) {
+          while (
+            chars.length &&
+            ctx.measureText(chars.join("") + "…").width > available
+          )
+            chars.pop();
+          chars.push("…");
+        }
+        ctx.fillText(chars.join(""), left, y + 2.5, available);
       }
-      lines.push(value);
     }
-    lines.forEach((v, i) =>
-      ctx.fillText(v, center, lines.length === 1 ? 4.3 : 2.55 + i * 3.1, 17.7),
+  }
+  if (!price) return;
+  const taxed = !!product.taxRate;
+  const y = framed ? 12.5 : market ? 12 : 11;
+  const amount = yen(product.price);
+  ctx.font = market
+    ? "900 5.6px sans-serif"
+    : framed
+      ? "4.55px sans-serif"
+      : "bold 5px sans-serif";
+  const amountWidth = Math.min(
+    available - (taxed ? 4 : 0),
+    ctx.measureText(amount).width,
+  );
+  ctx.fillText(amount, left, y, amountWidth);
+  if (taxed) {
+    ctx.font = "1.55px sans-serif";
+    ctx.fillText("税込", left + amountWidth + 0.6, y + 1.1, 3.4);
+    ctx.font = "1.75px sans-serif";
+    const net = product.price - includedTax(product.price, product.taxRate);
+    ctx.fillText(
+      (market ? "本体価格 " : "税抜 ") + yen(net),
+      left,
+      market ? 6.8 : 16.9,
+      available,
     );
   }
-  if (price) drawPrice(ctx, product, center);
 }
 
 export function drawPrice(

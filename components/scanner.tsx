@@ -7,6 +7,7 @@ import { notify, fail, usePOS } from "../lib/store";
 import { Button } from "./button";
 import { ScanTools, ScanSheet, toggleLight, fromPhoto } from "./scan-tools";
 import { useLiveQuery } from "dexie-react-hooks";
+import { insufficientStock } from "../lib/store";
 import { readSound, prepareAudio, playSound } from "../lib/scan-sound";
 export function Scanner({
   add,
@@ -57,7 +58,7 @@ export function Scanner({
             : "コードが1つだけ写った写真を選んでください",
         );
       display(p);
-      playSound(audio.current, latestSound.current);
+      playSound(audio.current, latestSound.current, insufficientStock(p));
     } catch {
       if (version.current === key) display("写真を読み取れませんでした");
     }
@@ -216,7 +217,7 @@ export function Scanner({
                   ),
                 ),
               );
-              playSound(audio.current, latestSound.current);
+              playSound(audio.current, latestSound.current, insufficientStock(p));
             }
           } catch (e) {
             fail(e);

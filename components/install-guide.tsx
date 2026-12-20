@@ -1,0 +1,142 @@
+import Image from "next/image";
+import { useRef, useState, useSyncExternalStore } from "react";
+import {
+  Share,
+  SquarePlus,
+  X,
+  Smartphone,
+  EllipsisVertical,
+  Check,
+} from "lucide-react";
+
+declare global {
+  interface Window {
+    posInstallPrompt?: Event & { prompt(): Promise<unknown> };
+    posInstalled?: boolean;
+  }
+}
+
+const change = "posinstallpromptchange";
+function subscribe(update: () => void) {
+  window.addEventListener(change, update);
+  return () => window.removeEventListener(change, update);
+}
+
+function platform() {
+  if (
+    window.posInstalled ||
+    matchMedia("(display-mode: standalone)").matches ||
+    document.documentElement.hasAttribute("data-ios-standalone")
+  )
+    return null;
+  if (/Android/i.test(navigator.userAgent)) return "Android";
+  if (
+    /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  )
+    return "iPhone";
+  return null;
+}
+
+export function InstallGuide() {
+  const device = useSyncExternalStore(subscribe, platform, () => null);
+  const prompt = useSyncExternalStore(
+    subscribe,
+    () => window.posInstallPrompt,
+    () => undefined,
+  );
+  const [hidden, hide] = useState(false);
+  const [selected, select] = useState<string>();
+  const dialog = useRef<HTMLDialogElement>(null);
+  if (!device || hidden) return null;
+  const android = (selected ?? device) === "Android";
+
+  async function install() {
+    if (!prompt) return;
+    delete window.posInstallPrompt;
+    window.dispatchEvent(new Event(change));
+    try {
+      await prompt.prompt();
+      dialog.current?.close();
+    } catch {
+      // Keep the manual instructions available when the browser declines.
+    }
+  }
+
+  return (
+    <aside className="install-guide">
+      <div className="install-banner">
+        <Smartphone size={21} />
+        <strong>アプリのように使えます</strong>
+        <button
+          className="install-action"
+          onClick={() => dialog.current?.showModal()}
+        >
+          追加方法を見る
+        </button>
+        <button aria-label="追加案内を閉じる" onClick={() => hide(true)}>
+          <X size={17} />
+        </button>
+      </div>
+      <dialog ref={dialog} aria-labelledby="install-title">
+        <button
+          className="install-close"
+          aria-label="閉じる"
+          onClick={() => dialog.current?.close()}
+        >
+          <X size={18} />
+        </button>
+        <div className="flex items-center gap-3">
+          <Image
+            src="/pos-logo.webp"
+            width={68}
+            height={46}
+            unoptimized
+            alt="ぽす"
+          />
+          <h2 id="install-title">
+            ホーム画面に追加して
+            <br />
+            アプリのように使いましょう
+          </h2>
+        </div>
+        <div className="install-platforms">
+          {["iPhone", "Android"].map((os) => (
+            <button
+              key={os}
+              aria-pressed={(selected ?? device) === os}
+              onClick={() => select(os)}
+            >
+              {os === "iPhone" ? "iPhone (Safari)" : "Android (Chrome)"}
+            </button>
+          ))}
+        </div>
+        <ol>
+          <li>
+            ① {android ? "メニューを開く" : "共有をタップ"}
+            {android ? <EllipsisVertical /> : <Share />}
+          </li>
+          <li>
+            ② ホーム画面に追加を選択
+            <SquarePlus />
+          </li>
+          <li>
+            ③ {android ? "インストールを選択" : "追加をタップ"}
+            <Check />
+          </li>
+        </ol>
+        {android && prompt && (
+          <button className="install-action" onClick={install}>
+            ホーム画面に追加する
+          </button>
+        )}
+        <button
+          className="install-later"
+          onClick={() => dialog.current?.close()}
+        >
+          あとで
+        </button>
+      </dialog>
+    </aside>
+  );
+}

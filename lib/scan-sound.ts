@@ -41,7 +41,7 @@ export function prepareAudio(current: AudioContext | null) {
   }
 }
 
-export function playSound(audio: AudioContext | null, sound?: ScanSound) {
+export function playSound(audio: AudioContext | null, sound?: ScanSound, insufficient = false) {
   if (!audio || audio.state === "closed" || !sound?.enabled || !sound.volume)
     return;
   const note = (frequency: number, delay: number, duration: number) => {
@@ -65,6 +65,11 @@ export function playSound(audio: AudioContext | null, sound?: ScanSound) {
     tone.start(start);
     tone.stop(start + duration);
   };
+  if (insufficient) {
+    note(330, 0, 0.15);
+    note(165, 0.16, 0.24);
+    return;
+  }
   switch (sound.tone) {
     case "ピッ":
       note(2800, 0, 0.1);

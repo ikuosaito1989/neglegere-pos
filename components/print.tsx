@@ -92,6 +92,16 @@ export function Print({ products }: { products: Product[] }) {
               </select>
             </label>
           </div>
+          {!catalog && o.kind !== "メニュー" && (
+            <label>
+              デザイン
+              <select value={o.design} onChange={(e) => set({ ...o, design: e.target.value })}>
+                {["シンプル", "スーパー風", "セレクトショップ風", "ナチュラル"].map((design) => (
+                  <option key={design}>{design}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <div className="row">
             {catalog ? (
               <small>A4縦・1ページ9商品</small>

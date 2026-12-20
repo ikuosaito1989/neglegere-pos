@@ -8,6 +8,6 @@ ${stores.join("、")}に招待されました。
 
 普段お使いのアプリ版またはWeb版の「ぽす」を開き、設定画面の「店舗に参加する」から招待コードを入力してください。
 
-参加方法はこちら
-https://pos.neglegere.com/invite`;
+Web版を開く
+https://pos.neglegere.com/`;
 }
