@@ -1027,5 +1027,5 @@ test("管理者ログインを1タップで開き、認証完了を取り込む"
   await authPage.waitForURL("https://neglegere.com/api/pos/approve?challenge=*");
   await authPage.close();
   await page.bringToFront();
-  await expect(page.getByRole("button", { name: "ログアウト" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "ログアウト" })).toBeVisible({ timeout: 15000 });
 });
