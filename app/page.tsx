@@ -1,5 +1,7 @@
 "use client";
 import { useSyncExternalStore } from "react";
+import { LoadingOverlay } from "../components/loading-overlay";
+import { useLoading } from "../lib/loading";
 import { useShared, remoteId, selectShared } from "../lib/shared";
 import { useSharing, ExternalInvite, Sharing } from "../components/sharing";
 import { ShopSwitcher } from "../components/shops";
@@ -50,6 +52,8 @@ export default function App() {
         .toArray(),
     ) ?? [];
   const message = usePOS((s) => s.message);
+  const operation = useLoading((s) => s.operations.at(-1)?.label);
+  const blocked = shopLoading || Boolean(operation);
   if (external)
     return (
       <main>
@@ -126,7 +130,7 @@ export default function App() {
   }
   return (
     <>
-      <header>
+      <header inert={blocked}>
         <div>
           <a
             className="brand"
@@ -149,13 +153,11 @@ export default function App() {
         {...gestures}
         key={tab}
         aria-label={tabs[tab]}
+        inert={Boolean(operation)}
         data-shop-initial={sharedId === undefined ? "" : undefined}
       >
-        {(sharedId === undefined || shopLoading) && (
-          <div aria-live="polite" className="shop-loading" data-loading={shopLoading ? "" : undefined}>
-            <LoaderCircle aria-hidden="true" className="size-8 motion-safe:animate-spin" />
-            <span className="sr-only">店舗を確認中…</span>
-          </div>
+        {!operation && (sharedId === undefined || shopLoading) && (
+          <LoadingOverlay label="店舗を確認中…" visible={shopLoading} />
         )}
         {canRefresh && (
           <div className="pull-refresh">
@@ -164,6 +166,7 @@ export default function App() {
         )}
         {screen(tab)}
       </main>
+      {operation && <LoadingOverlay label={operation} />}
       {preview !== null && (
         <div
           className="back-preview"
@@ -174,14 +177,14 @@ export default function App() {
           <main>{screen(preview.tab, true)}</main>
         </div>
       )}
-      <UpdateNotice settings={tab === 4} />
+      <UpdateNotice settings={tab === 4 || blocked} />
       {message && (
-        <div role="status">
+        <div role="status" className="notification-toast">
           {message.startsWith("会計完了") && <CircleCheck aria-hidden="true" />}
           {message}
         </div>
       )}
-      <nav aria-label="メインメニュー">
+      <nav aria-label="メインメニュー" inert={blocked}>
         <div {...menu}>
           <span
             aria-hidden="true"

@@ -6,7 +6,7 @@ export function BackHeading({
   onBack,
   disabled,
 }: {
-  title: string;
+  title?: string;
   onBack: () => void;
   disabled?: boolean;
 }) {
@@ -23,7 +23,7 @@ export function BackHeading({
       >
         <ChevronLeft />
       </Button>
-      <h2>{title}</h2>
+      {title && <h2>{title}</h2>}
     </div>
   );
 }

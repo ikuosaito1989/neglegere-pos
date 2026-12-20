@@ -1,3 +1,4 @@
+import { startLoading } from "../lib/loading";
 import { useEffect, useRef, useState } from "react";
 import { api, refresh, useShared, selectShared, labels, remoteId } from "../lib/shared";
 import { Store, ChevronDown, Plus } from "lucide-react";
@@ -53,6 +54,7 @@ export function ShopSwitcher() {
     if (!confirm(`「${active.name}」を削除しますか？\n\n${warning}\n削除は取り消せません。`))
       return;
     setBusy(true);
+    const stop = startLoading("店舗を削除中…");
     try {
       if (shared) {
         await api("deleteStore", { name: active.name, confirmed: true }, shared.id);
@@ -72,6 +74,8 @@ export function ShopSwitcher() {
     } catch (error) {
       fail(error);
       setBusy(false);
+    } finally {
+      stop();
     }
   }
 
@@ -164,6 +168,7 @@ export function ShopSwitcher() {
               if (mode === "add" && cart.length)
                 return notify("カートを空にしてください");
               setBusy(true);
+              const stop = startLoading("店舗を保存中…");
               try {
                 if (mode === "rename" && shared) {
                   await api("renameStore", { name }, shared.id);
@@ -181,6 +186,7 @@ export function ShopSwitcher() {
               } catch (error) {
                 fail(error);
               } finally {
+                stop();
                 setBusy(false);
               }
             }}

@@ -1,3 +1,4 @@
+import { withLoading } from "../lib/loading";
 import { invitationMessage } from "../lib/invite";
 import { useEffect, useState } from "react";
 import QR from "qrcode";
@@ -416,7 +417,7 @@ function Management({ account, store }: { account: Account; store: SharedShop })
         <>
           <strong>{members.find((m) => m.staff === person)?.name}</strong>
           <RolePicker roles={assign} set={change} stores={stores} />
-          <Button onClick={() => save().catch(fail)}>権限を保存</Button>
+          <Button onClick={() => withLoading("権限を保存中…", save).catch(fail)}>権限を保存</Button>
           <Button variant="ghost" onClick={() => edit("")}>
             戻る
           </Button>
@@ -440,7 +441,7 @@ function Management({ account, store }: { account: Account; store: SharedShop })
             <RolePicker stores={stores} roles={roles} set={set} />
             <Button
               disabled={!Object.keys(roles).length}
-              onClick={() => issue(roles).catch(fail)}
+              onClick={() => withLoading("招待を発行中…", () => issue(roles)).catch(fail)}
             >
               発行する（30分・1回限り）
             </Button>
@@ -470,7 +471,9 @@ function Management({ account, store }: { account: Account; store: SharedShop })
                       </Button>
                       <Button onClick={() => {
                         if (confirmLegacyInvite(r, true))
-                          void issue({ [store.id]: r[store.id] }, i.id).catch(fail);
+                          void withLoading("招待を発行中…", () =>
+                            issue({ [store.id]: r[store.id] }, i.id),
+                          ).catch(fail);
                       }}>
                         再発行
                       </Button>
@@ -577,7 +580,7 @@ export function Sharing() {
               <p>共有に切り替えた時点の店舗データを保存できます。</p>
               <Button
                 variant="outline"
-                onClick={() => void downloadArchive().catch(fail)}
+                onClick={() => void withLoading("バックアップを作成中…", downloadArchive).catch(fail)}
               >
                 共有前のバックアップを保存
               </Button>
@@ -594,7 +597,7 @@ export function Sharing() {
                 disabled={busy}
                 onClick={() => {
                   setBusy(true);
-                  void share()
+                  void withLoading("共有店舗に切り替え中…", share)
                     .catch(fail)
                     .finally(() => setBusy(false));
                 }}

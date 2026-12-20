@@ -1,3 +1,4 @@
+import { startLoading, withLoading } from "../lib/loading";
 import { UpdateSettings } from "./app-update";
 import { Sharing } from "./sharing";
 import { remoteId, useShared } from "../lib/shared";
@@ -140,7 +141,7 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
                     "会計を取り消し、在庫を戻しますか？ 削除済みの商品は、同名の商品がない場合に再登録されます。",
                   )
                 )
-                  cancel(s.id)
+                  withLoading("会計を取り消し中…", () => cancel(s.id))
                     .then(() => notify("取り消しました"))
                     .catch(fail);
               }}
@@ -169,7 +170,7 @@ export function Preferences() {
             disabled={backupBusy}
             onClick={() => {
               setBackupBusy(true);
-              void backupDevice()
+              void withLoading("バックアップを作成中…", backupDevice)
                 .then((data) =>
                   download(
                     new Blob([data], { type: "application/json" }),
@@ -193,6 +194,7 @@ export function Preferences() {
                 e.target.value = "";
                 if (!file) return;
                 setBackupBusy(true);
+                const stop = startLoading("バックアップを復元中…");
                 try {
                   const result = await restoreDevice(await file.text(), (all) =>
                     confirm(
@@ -211,6 +213,7 @@ export function Preferences() {
                     "復元できません。形式・バージョン・空き容量を確認してください",
                   );
                 } finally {
+                  stop();
                   setBackupBusy(false);
                 }
               }}

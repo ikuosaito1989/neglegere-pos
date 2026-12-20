@@ -1,3 +1,4 @@
+import { startLoading } from "../lib/loading";
 import { useProductFilter } from "./product-filter";
 import { BackHeading } from "./back-heading";
 import { useRegisterWakeLock } from "./use-register-wake-lock";
@@ -37,6 +38,7 @@ export function Register({
     [method, choose] = useState("現金"),
     [busy, lock] = useState(false),
     [manual, toggle] = useState(false);
+  const customerView = useRef<HTMLDialogElement>(null);
   const paymentQrs = useLiveQuery(() => db.paymentQrs.toArray()) ?? [];
   const sound = useLiveQuery(readSound);
   const audio = useRef<AudioContext | null>(null);
@@ -85,9 +87,10 @@ export function Register({
   async function finish() {
     if (busy) return;
     lock(true);
-    if (sound?.enabled && sound.volume)
-      audio.current = prepareAudio(audio.current);
+    const stop = startLoading("会計を確定中…");
     try {
+      if (sound?.enabled && sound.volume)
+        audio.current = prepareAudio(audio.current);
       const state = usePOS.getState();
       await checkout(
         state.id,
@@ -113,6 +116,7 @@ export function Register({
     } catch (e) {
       fail(e);
     } finally {
+      stop();
       lock(false);
     }
   }
@@ -129,6 +133,27 @@ export function Register({
             <p>お会計金額</p>
             <strong className="text-5xl">{yen(total)}</strong>
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => customerView.current?.showModal()}
+          >
+            お客さま向けに反転
+          </Button>
+          <dialog
+            ref={customerView}
+            className="customer-view"
+            aria-label="お客さま向け会計表示"
+          >
+            <BackHeading onBack={() => customerView.current?.close()} />
+            <div className="customer-view-content">
+              <div className="text-center">
+                <p>お会計金額</p>
+                <strong>{yen(total)}</strong>
+              </div>
+              {qrPayment && <PaymentQrCard payment={qrPayment} />}
+            </div>
+          </dialog>
           <label>
             支払い方法
             <select value={method} onChange={(e) => choose(e.target.value)}>
