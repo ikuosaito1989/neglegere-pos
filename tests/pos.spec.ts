@@ -1005,27 +1005,31 @@ test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照
   expect(errors).toEqual([]);
 });
 
-test("管理者ログインを1タップで開き、認証完了を取り込む", async ({ page, context }) => {
+test("管理者ログインは確認ページを挟まずぽすへ戻る", async ({page, context}) => {
   let approved = false;
+  let challenge = "";
   await context.route("https://neglegere.com/api/pos**", async (route) => {
     if (new URL(route.request().url()).pathname.endsWith("/approve")) {
+      expect(route.request().method()).toBe("POST");
+      expect(new URLSearchParams(route.request().postData()!).get("challenge")).toBe(challenge);
       approved = true;
-      return route.fulfill({ body: "承認済み" });
+      return route.fulfill({
+        status: 303,
+        headers: {location: new URL("/#login-complete", page.url()).href}
+      });
     }
-    const { action } = route.request().postDataJSON();
-    const json =
-      action === "exchange" ? approved ? { token: "a".repeat(64) } : { pending: true }
-      : action === "account" ? { owner: true, stores: [], members: [], invitations: [] }
-      : {};
-    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+    const {action, payload} = route.request().postDataJSON();
+    if(action === "begin") challenge = payload;
+    const json = action === "account" ? {owner:true, stores:[], members:[], invitations:[]} :
+      action === "exchange" ? approved ? {token: "a".repeat(64)} : {pending:true} : {};
+    await route.fulfill({json,headers:{"access-control-allow-origin":"*"}});
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "設定", exact: true }).click();
-  const popup = page.waitForEvent("popup");
-  await page.getByRole("button", { name: "Googleで管理者ログイン" }).click();
-  const authPage = await popup;
-  await authPage.waitForURL("https://neglegere.com/api/pos/approve?challenge=*");
-  await authPage.close();
-  await page.bringToFront();
-  await expect(page.getByRole("button", { name: "ログアウト" })).toBeVisible({ timeout: 15000 });
+  await page.getByRole("button",{name:"設定",exact:true}).click();
+  const returned = page.waitForURL(url=>url.hash==="#login-complete");
+  await page.getByRole("button",{name:"Googleで管理者ログイン"}).click();
+  await returned;
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem("pos.session"))).toBe("a".repeat(64));
+  await page.getByRole("button",{name:"設定",exact:true}).click();
+  await expect(page.getByRole("button",{name:"ログアウト"})).toBeVisible();
 });

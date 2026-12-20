@@ -41,6 +41,26 @@ export function useSharing(tab: number) {
       queueMicrotask(() => set(inviteCode(location.hash)));
       return;
     }
+    if (
+      location.hash === "#login-complete" ||
+      location.hash === "#login-expired"
+    ) {
+      const expired = location.hash === "#login-expired";
+      history.replaceState(
+        history.state,
+        "",
+        location.pathname + location.search,
+      );
+      if (expired) {
+        localStorage.removeItem(pending);
+        notify("ログインの有効期限が切れました。もう一度お試しください");
+      } else if (
+        !localStorage.getItem(pending) &&
+        !localStorage.getItem("pos.session")
+      ) {
+        notify("ホーム画面からぽすを開くとログインが完了します");
+      }
+    }
     let running = false;
     async function resume() {
       if (document.hidden || running) return;
@@ -466,12 +486,12 @@ function Management({ account: a }: { account: Account }) {
 export function Sharing() {
   const { account: a, archived } = useShared();
   const [busy, setBusy] = useState(false);
-  const [proof, setProof] = useState("");
   const [signingIn, setSigningIn] = useState(false);
-  const loginUrl = (value: string) =>
-    "https://neglegere.com/api/pos/approve?challenge=" + value;
   async function login() {
-    const authWindow = window.open("about:blank", "_blank");
+    const standalone =
+      matchMedia("(display-mode: standalone)").matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone;
+    const authWindow = standalone ? window.open("about:blank", "_blank") : null;
     if (authWindow) authWindow.opener = null;
     setSigningIn(true);
     try {
@@ -482,9 +502,18 @@ export function Sharing() {
       await api("begin", c);
       localStorage.setItem("pos.until", String(Date.now() + 300000));
       localStorage.setItem(pending, v);
-      setProof(c);
-      if (authWindow && !authWindow.closed)
-        authWindow.location.replace(loginUrl(c));
+      const authDocument =
+        authWindow && !authWindow.closed ? authWindow.document : document;
+      const form = authDocument.createElement("form");
+      form.method = "POST";
+      form.action = "https://neglegere.com/api/pos/approve";
+      const field = authDocument.createElement("input");
+      field.type = "hidden";
+      field.name = "challenge";
+      field.value = c;
+      form.append(field);
+      authDocument.body.append(form);
+      form.submit();
     } catch (error) {
       authWindow?.close();
       fail(error);
@@ -621,23 +650,6 @@ export function Sharing() {
             >
               {signingIn ? "認証画面を準備中…" : "Googleで管理者ログイン"}
             </Button>
-            {proof && (
-              <>
-                <p>
-                  確認番号 {proof.slice(0, 8)} ・
-                  5分以内に承認後、ぽすに戻ってください。
-                </p>
-                <Button asChild>
-                  <a
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    href={loginUrl(proof)}
-                  >
-                    認証画面を開き直す
-                  </a>
-                </Button>
-              </>
-            )}
           </>
         )}
       </section>
