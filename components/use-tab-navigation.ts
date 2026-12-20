@@ -1,6 +1,6 @@
 import { flushSync } from "react-dom";
 import { animate } from "motion/mini";
-import { useRef, useState, useLayoutEffect, type TouchEvent } from "react";
+import { useRef, useState, useLayoutEffect, useSyncExternalStore, type TouchEvent } from "react";
 import { scrollToPageTop } from "../lib/scroll";
 import { useMenuDrag } from "./use-menu-drag";
 
@@ -16,8 +16,32 @@ function reduced() {
   return matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function useTabNavigation(initial: number) {
-  const [tab, setTab] = useState(initial);
+const tabKey = "pos.tab";
+const subscribe = () => () => {};
+
+export function useTabNavigation(initial: number, count: number) {
+  const saved = useSyncExternalStore(
+    subscribe,
+    () => {
+      try {
+        const value = localStorage.getItem(tabKey);
+        const index = Number(value);
+        if (value !== null && Number.isInteger(index) && index >= 0 && index < count)
+          return index;
+      } catch {}
+      return initial;
+    },
+    () => initial,
+  );
+  const [visited, setVisited] = useState<number>();
+  const tab = visited ?? saved;
+
+  function setTab(next: number) {
+    setVisited(next);
+    try {
+      localStorage.setItem(tabKey, String(next));
+    } catch {}
+  }
   const [preview, showPreview] = useState<{ tab: number; top: number } | null>(
     null,
   );

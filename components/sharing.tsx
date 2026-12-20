@@ -20,6 +20,7 @@ import {
   sourceKey,
   archiveKey,
   sharedDestination,
+  clearSharedSelection,
 } from "../lib/shops";
 import { backup } from "../lib/backup";
 import { openShopDatabase } from "../lib/db";
@@ -74,7 +75,7 @@ export function useSharing(tab: number) {
             notify("承認期限が切れました");
           } else if ((await api<{ token?: string }>("exchange", v)).token) {
             localStorage.removeItem(pending);
-            sessionStorage.removeItem("pos.pick");
+            localStorage.removeItem("pos.pick");
             notify("ログインしました");
           }
         }
@@ -632,7 +633,7 @@ export function Sharing() {
                   api("logout")
                     .then(() => {
                       localStorage.removeItem("pos.session");
-                      sessionStorage.removeItem("pos.remote");
+                      clearSharedSelection();
                       location.reload();
                     })
                     .catch(fail);

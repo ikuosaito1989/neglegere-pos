@@ -89,10 +89,14 @@ export function saveShop(name: string, id: string = crypto.randomUUID()) {
   localStorage.setItem(prefix + id, JSON.stringify(item));
   return item;
 }
+export function clearSharedSelection() {
+  localStorage.setItem("pos.remote", "");
+  sessionStorage.removeItem("pos.remote");
+}
 export function switchShop(id: string) {
   if (!localShops().some((item) => item.id === id))
     throw Error("店舗が見つかりません");
-  sessionStorage.removeItem("pos.remote");
+  clearSharedSelection();
   localStorage.setItem(activeKey, id);
   window.location.reload();
 }

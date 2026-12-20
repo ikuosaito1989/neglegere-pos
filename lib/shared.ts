@@ -4,6 +4,7 @@ import {
   sourceKey,
   archiveKey,
   sharedDestination,
+  clearSharedSelection,
 } from "./shops";
 import { create } from "zustand";
 import { usePOS, notify } from "./store";
@@ -33,8 +34,15 @@ export type Account = {
     revoked: number;
   }[];
 };
-export const remoteId =
-  typeof window === "undefined" ? null : sessionStorage.getItem("pos.remote");
+function readSharedSelection() {
+  if (typeof window === "undefined") return null;
+  const saved = localStorage.getItem("pos.remote");
+  if (saved !== null) return saved || null;
+  const previous = sessionStorage.getItem("pos.remote");
+  if (previous) localStorage.setItem("pos.remote", previous);
+  return previous;
+}
+export const remoteId = readSharedSelection();
 export const useShared = create(() => ({
   account: null as Account | null,
   archived: null as string | null,
@@ -45,11 +53,11 @@ export function selectShared(id?: string) {
   if (usePOS.getState().cart.length)
     return notify("会計を完了するか、カートを空にしてください");
   if (id) {
-    sessionStorage.removeItem("pos.pick");
-    sessionStorage.setItem("pos.remote", id);
+    localStorage.removeItem("pos.pick");
+    localStorage.setItem("pos.remote", id);
   } else {
-    sessionStorage.setItem("pos.pick", "1");
-    sessionStorage.removeItem("pos.remote");
+    localStorage.setItem("pos.pick", "1");
+    clearSharedSelection();
   }
   location.reload();
 }
@@ -109,7 +117,7 @@ export function refresh() {
     useShared.setState({ account, archived });
     if (
       !remoteId &&
-      !sessionStorage.getItem("pos.pick") &&
+      !localStorage.getItem("pos.pick") &&
       archived &&
       account.stores.some((s) => s.id === archived)
     ) {

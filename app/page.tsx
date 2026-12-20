@@ -27,7 +27,7 @@ const tabs = ["商品", "バーコード", "レジ", "売上", "設定"];
 const icons = [Package, Barcode, ScanLine, ChartNoAxesColumn, Settings];
 const subscribeToShop = () => () => {};
 export default function App() {
-  const { tab, visit, gestures, preview, menu } = useTabNavigation(2);
+  const { tab, visit, gestures, preview, menu } = useTabNavigation(2, tabs.length);
   const external = useSharing(tab);
   const sharedId = useSyncExternalStore(
     subscribeToShop,

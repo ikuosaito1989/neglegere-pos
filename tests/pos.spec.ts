@@ -105,19 +105,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await expect(
     page.getByRole("img", { name: "PayPayの決済QRコード" }),
   ).toBeVisible();
-  await button("お客さま向けに反転").click();
-  const customerView = page.getByRole("dialog", {
-    name: "お客さま向け会計表示",
-  });
-  await expect(customerView).toBeVisible();
-  await expect(customerView.getByText("¥300")).toBeVisible();
-  await expect(customerView.getByAltText("PayPayの決済QRコード")).toBeVisible();
-  await expect(customerView.locator(".customer-view-content")).toHaveCSS(
-    "rotate",
-    "180deg",
-  );
-  await page.getByRole("dialog").getByRole("button", { name: "戻る" }).click();
-  await expect(customerView).toBeHidden();
+  await expect(button("お客さま向けに反転")).toHaveCount(0);
 
   await button("会計を完了").click();
   await expect(page.getByText(/会計完了/)).toBeVisible();
@@ -948,6 +936,10 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
     firstRead.resolve();
   }
   await expect(page.locator(".shop-select")).toContainText("共同販売");
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  await expect(page.locator(".shop-select")).toContainText("共同販売");
+  await expect(page.getByRole("button", { name: "設定", exact: true })).toHaveAttribute("aria-current", "true");
   holdRead = true;
   const beforePull = reads;
   const client = await page.context().newCDPSession(page);
@@ -982,6 +974,7 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
   await page.locator(".shop-select").click();
   await page.getByRole("button", { name: "店舗1", exact: true }).click();
   await expect(page.locator(".shop-select")).toContainText("店舗1");
+  await expect(page.getByRole("button", { name: "売上", exact: true })).toHaveAttribute("aria-current", "true");
   expect(pageErrors).toEqual([]);
 });
 
@@ -1040,6 +1033,7 @@ test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照
   await expect(page.getByText("お茶")).toBeVisible();
   await page.evaluate(() => {
     localStorage.removeItem("pos.archived.undefined.default");
+    localStorage.removeItem("pos.remote");
     sessionStorage.clear();
   });
   await page.reload();
@@ -1115,7 +1109,7 @@ test("共有店舗は初回描画からローディングを表示する", async
 test("共有店舗の管理者が名前変更と削除の確認を行える", async ({ page }) => {
   const id = crypto.randomUUID();
   await page.addInitScript((store) => {
-    if (!sessionStorage.getItem("pos.pick")) sessionStorage.setItem("pos.remote", store);
+    if (!localStorage.getItem("pos.pick")) localStorage.setItem("pos.remote", store);
     localStorage.setItem("pos.session", "a".repeat(64));
   }, id);
   const store = { id, name: "共有の本店", role: "owner" };
@@ -1218,4 +1212,29 @@ test("スタッフと招待を選択中の共有店舗だけに表示する", as
   await button("発行する（30分・1回限り）").click();
   await expect(management.getByAltText("招待QRコード")).toBeVisible();
   expect(issued).toEqual([{ store: second.id, payload: { targets: { [second.id]: "cashier" } } }]);
+});
+
+test("Androidの招待ページからインストールを開始できる", async ({ browser, baseURL }) => {
+  const page = await browser.newPage({
+    baseURL,
+    userAgent: "Mozilla/5.0 (Linux; Android 14) Chrome/131.0.0.0 Mobile Safari/537.36",
+  });
+  try {
+    await page.goto("/invite");
+    const install = page.getByRole("button", { name: "Androidにぽすをインストール" });
+    await expect(install).toHaveCount(0);
+    const intercepted = await page.evaluate(() => {
+      const event = new Event("beforeinstallprompt", { cancelable: true });
+      Object.assign(event, {
+        prompt: async () => document.documentElement.setAttribute("data-install-prompted", ""),
+      });
+      return !window.dispatchEvent(event);
+    });
+    expect(intercepted).toBe(true);
+    await install.click();
+    await expect(page.locator("html")).toHaveAttribute("data-install-prompted", "");
+    await expect(install).toHaveCount(0);
+  } finally {
+    await page.close();
+  }
 });
