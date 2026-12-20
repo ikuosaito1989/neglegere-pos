@@ -864,6 +864,7 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
   const store = { id: crypto.randomUUID(), name: "共同販売", role: "cashier" };
   let joined = false,
     reads = 0;
+  const firstRead = Promise.withResolvers<void>();
   await page.route("https://neglegere.com/api/pos", async (route) => {
     const { action, payload } = route.request().postDataJSON();
     let result: unknown;
@@ -889,6 +890,7 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
         break;
       case "read":
         reads++;
+        if (reads === 1) await firstRead.promise;
         result = {
           role: store.role,
           version: 1,
@@ -919,6 +921,12 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
   await page.getByText("招待を確認").click();
   await page.getByPlaceholder("表示名").fill("テスト店員");
   await page.getByRole("button", { name: "参加する", exact: true }).click();
+  try {
+    await expect(page.getByText("店舗を確認中…")).toBeAttached();
+    await expect(page.getByRole("button", { name: "店舗を選び直す" })).toHaveCount(0);
+  } finally {
+    firstRead.resolve();
+  }
   await expect(page.locator(".shop-select")).toContainText("共同販売");
   await page.getByRole("button", { name: "売上", exact: true }).click();
   await expect(page.getByText("レジのみの権限です")).toBeVisible();
