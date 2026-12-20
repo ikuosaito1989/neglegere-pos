@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { useShared, remoteId, selectShared } from "../lib/shared";
 import { useSharing, ExternalInvite, Sharing } from "../components/sharing";
 import { ShopSwitcher } from "../components/shops";
+import { usePullToRefresh } from "../components/use-pull-to-refresh";
 import { useTabNavigation } from "../components/use-tab-navigation";
 import Image from "next/image";
 import { UpdateNotice } from "../components/app-update";
@@ -35,6 +36,8 @@ export default function App() {
   );
   const { active, error, archived } = useShared();
   const shopLoading = Boolean(sharedId && !active && !error);
+  const canRefresh = Boolean(sharedId && !external && !shopLoading);
+  usePullToRefresh(gestures.ref, canRefresh, tab);
   const products =
     useLiveQuery(() =>
       db.products
@@ -149,6 +152,11 @@ export default function App() {
           <div aria-live="polite" className="shop-loading" data-loading={shopLoading ? "" : undefined}>
             <LoaderCircle aria-hidden="true" className="size-8 motion-safe:animate-spin" />
             <span className="sr-only">店舗を確認中…</span>
+          </div>
+        )}
+        {canRefresh && (
+          <div className="pull-refresh">
+            <LoaderCircle aria-hidden="true" className="size-6" />
           </div>
         )}
         {screen(tab)}

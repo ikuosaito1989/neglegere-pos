@@ -1108,3 +1108,16 @@ body[data-swiping="settle"] .back-preview {
   min-height: 50dvh;
   place-items: center;
 }
+
+.pull-refresh {
+  display: grid;
+  height: 0;
+  place-items: center;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pull-refresh[data-refreshing] svg {
+    animation: spin 0.8s linear infinite;
+  }
+}
