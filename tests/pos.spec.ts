@@ -867,7 +867,12 @@ test("小サイズの横長・縦長ラベルと商品一覧から商品コー�
     ["タグ", "シンプル"], ["商品一覧", ""],
   ]){
     await page.getByLabel("種類").selectOption(kind);
-    if (design) await page.getByLabel("デザイン").selectOption(design);
+    if (design) {
+      const options = page.getByRole("group", { name: "デザイン", exact: true });
+      await expect(options.getByRole("radio")).toHaveCount(4);
+      await options.locator("label").filter({ hasText: design }).locator("canvas").click();
+      await expect(options.getByRole("radio", { name: design })).toBeChecked();
+    }
     await page.getByText(/プレビューを作成/).click();
     const code=await page.getByAltText("プレビュー 1").evaluate(async (node,layout)=>{
       const image=node as HTMLImageElement;

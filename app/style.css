@@ -241,7 +241,7 @@ button:disabled {
 .danger {
   color: var(--red);
 }
-input:not([type="checkbox"]),
+input:not([type="checkbox"], [type="radio"]),
 select {
   background: var(--bg);
   color: var(--ink);
@@ -1207,3 +1207,46 @@ body[data-swiping="settle"] .back-preview {
 }
 .install-guide .install-later { border: 1px solid #ac928a; }
 @media print { .install-guide { display: none; } }
+
+.design-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.design-options label {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.design-options label:has(:checked) {
+  border-color: #0d9488;
+  box-shadow: inset 0 0 0 1px #0d9488;
+  background: color-mix(in srgb, #0d9488 9%, var(--paper));
+}
+.design-options span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: bold;
+  line-height: 1.3;
+}
+.design-options input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: #087660;
+}
+.design-options canvas {
+  margin: auto;
+  width: 100%;
+  height: auto;
+  max-width: 240px;
+}
+.design-options canvas[width="240"] {
+  max-width: 84px;
+}
