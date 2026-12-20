@@ -1092,3 +1092,19 @@ body[data-swiping="settle"] .back-preview {
   margin-top: 8px;
   justify-content: center;
 }
+
+/* The server cannot read the selected shared store from sessionStorage. */
+[data-pos-remote] main[data-shop-initial] > :not(.shop-loading) {
+  display: none;
+}
+
+.shop-loading {
+  display: none;
+}
+
+.shop-loading[data-loading],
+[data-pos-remote] main[data-shop-initial] > .shop-loading {
+  display: grid;
+  min-height: 50dvh;
+  place-items: center;
+}

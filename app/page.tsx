@@ -31,9 +31,10 @@ export default function App() {
   const sharedId = useSyncExternalStore(
     subscribeToShop,
     () => remoteId,
-    () => null,
+    () => undefined,
   );
   const { active, error, archived } = useShared();
+  const shopLoading = Boolean(sharedId && !active && !error);
   const products =
     useLiveQuery(() =>
       db.products
@@ -73,13 +74,7 @@ export default function App() {
           <Sharing />
         </>
       );
-    if (sharedId && !active && !error)
-      return (
-        <div aria-live="polite" className="grid min-h-[50dvh] place-items-center">
-          <LoaderCircle aria-hidden="true" className="size-8 motion-safe:animate-spin" />
-          <span className="sr-only">店舗を確認中…</span>
-        </div>
-      );
+    if (shopLoading) return null;
     if (sharedId && !active)
       return (
         <section>
@@ -144,7 +139,18 @@ export default function App() {
           </a>
         </div>
       </header>
-      <main {...gestures} key={tab} aria-label={tabs[tab]}>
+      <main
+        {...gestures}
+        key={tab}
+        aria-label={tabs[tab]}
+        data-shop-initial={sharedId === undefined ? "" : undefined}
+      >
+        {(sharedId === undefined || shopLoading) && (
+          <div aria-live="polite" className="shop-loading" data-loading={shopLoading ? "" : undefined}>
+            <LoaderCircle aria-hidden="true" className="size-8 motion-safe:animate-spin" />
+            <span className="sr-only">店舗を確認中…</span>
+          </div>
+        )}
         {screen(tab)}
       </main>
       {preview !== null && (
