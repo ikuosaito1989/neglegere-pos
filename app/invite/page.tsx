@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import { Smartphone, Globe, Sparkles } from "lucide-react";
 import { Button } from "../../components/button";
+import { InstallButton } from "./install-button";
 
 const title = "ぽす｜店舗への招待";
 const description = "アプリ版・Web版のぽすから招待コードを入力して店舗に参加できます。アカウント登録は不要です。";
@@ -39,6 +40,7 @@ export default function InviteGuide() {
         <p>「Web版を開く」からすぐに使えます。アプリ版で参加する場合は、コードを入力する前に、開いたWeb版をホーム画面に追加してください。</p>
         <p><b>iPhone</b>　Safariの共有メニューから「ホーム画面に追加」を選びます。</p>
         <p><b>Android</b>　Chromeのメニューから「ホーム画面に追加」を選び、インストールします。</p>
+        <InstallButton />
         <p>追加したぽすを起動し、設定から店舗に参加してください。</p>
       </section>
     </main>

@@ -746,46 +746,6 @@ main:has(.cart) .scanner.active[data-full="true"],
 .sales-export-dates input {
   width: 100%;
 }
-.customer-view {
-  position: fixed;
-  inset: 0;
-  width: min(100%, 640px);
-  max-width: none;
-  height: 100dvh;
-  max-height: none;
-  margin: auto;
-  padding: max(12px, env(safe-area-inset-top)) 16px
-    max(12px, env(safe-area-inset-bottom));
-  background: var(--paper);
-  color: var(--ink);
-}
-.customer-view[open] {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 12px;
-}
-.customer-view::backdrop {
-  background: #020617b3;
-}
-.customer-view-content {
-  display: grid;
-  align-content: safe center;
-  justify-items: center;
-  gap: 10px;
-  overflow: auto;
-  rotate: 180deg;
-}
-.customer-view-content > div:first-child strong {
-  font-size: clamp(3.5rem, 15vw, 6rem);
-  line-height: 1.05;
-}
-.customer-view-content .payment-qr {
-  width: min(100%, 480px);
-}
-.customer-view-content .payment-qr img {
-  width: min(100%, 380px);
-  max-height: min(52dvh, 380px);
-}
 html,
 body {
   overscroll-behavior-y: none;
@@ -1093,7 +1053,7 @@ body[data-swiping="settle"] .back-preview {
   justify-content: center;
 }
 
-/* The server cannot read the selected shared store from sessionStorage. */
+/* The server cannot read the selected shared store from browser storage. */
 [data-pos-remote] main[data-shop-initial] > :not(.shop-loading) {
   display: none;
 }
