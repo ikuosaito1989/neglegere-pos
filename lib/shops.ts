@@ -76,6 +76,7 @@ export function saveShop(name: string, id: string = crypto.randomUUID()) {
 export function switchShop(id: string) {
   if (!shops().some((item) => item.id === id))
     throw Error("店舗が見つかりません");
+  sessionStorage.removeItem("pos.remote");
   localStorage.setItem(activeKey, id);
   window.location.reload();
 }

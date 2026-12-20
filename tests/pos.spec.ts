@@ -641,6 +641,8 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
     "決済方法の設定",
     "スキャン音",
     "バックアップ",
+    "アカウント管理",
+    "店舗に参加する",
     "お問い合わせ・運営",
   ]);
   await expect(page.getByText("バックアップ", { exact: true })).toHaveCSS(
@@ -853,4 +855,77 @@ test("小サイズの横長・縦長ラベルと商品一覧から商品コー�
     },kind);
     expect(code).toBe(id);
   }
+});
+test("招待ページ、初回参加、レジ権限、共有店舗の再取得と端末内への復帰", async ({
+  page,
+}) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (e) => pageErrors.push(e.message));
+  const store = { id: crypto.randomUUID(), name: "共同販売", role: "cashier" };
+  let joined = false,
+    reads = 0;
+  await page.route("https://neglegere.com/api/pos", async (route) => {
+    const { action, payload } = route.request().postDataJSON();
+    let result: unknown;
+    switch (action) {
+      case "preview":
+        expect(payload.code).toBe("ABCDEF23");
+        result = { stores: [store], expires: Date.now() + 1800000 };
+        break;
+      case "join":
+        expect(payload.name).toBe("テスト店員");
+        joined = true;
+        result = { token: "a".repeat(64) };
+        break;
+      case "account":
+        expect(joined).toBeTruthy();
+        result = {
+          owner: false,
+          name: "テスト店員",
+          stores: [store],
+          members: [],
+          invitations: [],
+        };
+        break;
+      case "read":
+        reads++;
+        result = {
+          role: store.role,
+          version: 1,
+          data: {
+            products: [],
+            sales: [],
+            saleItems: [],
+            categories: [],
+            productImages: [],
+            paymentQrs: [],
+          },
+        };
+        break;
+      default:
+        throw Error(action);
+    }
+    await route.fulfill({
+      json: result,
+      headers: { "access-control-allow-origin": "*" },
+    });
+  });
+  await page.goto("/#invite=ABCDEF23");
+  await expect(page.getByText("共同販売 ・ レジのみ")).toBeVisible();
+  await page.getByText("ぽすを開く").click();
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await page.getByPlaceholder("招待コード（英数字8桁）").fill("abcdef23");
+  await page.getByText("招待を確認").click();
+  await page.getByPlaceholder("表示名").fill("テスト店員");
+  await page.getByRole("button", { name: "参加する", exact: true }).click();
+  await page.locator(".shop-select").click();
+  await page.getByRole("button", { name: "共同販売 ・ レジのみ" }).click();
+  await expect(page.locator(".shop-select")).toContainText("共同販売");
+  await page.getByRole("button", { name: "売上", exact: true }).click();
+  await expect(page.getByText("レジのみの権限です")).toBeVisible();
+  await expect.poll(() => reads).toBeGreaterThan(1);
+  await page.locator(".shop-select").click();
+  await page.getByRole("button", { name: "店舗1", exact: true }).click();
+  await expect(page.locator(".shop-select")).toContainText("店舗1");
+  expect(pageErrors).toEqual([]);
 });

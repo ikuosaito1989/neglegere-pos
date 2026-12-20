@@ -1,3 +1,4 @@
+import { useShared } from "./shared";
 import QR from "qrcode";
 import { db, type Product } from "./db";
 import { drawPrice } from "./label";
@@ -5,7 +6,8 @@ import { currentShopId, shops } from "./shops";
 
 export async function catalogPages(products: Product[], margin: number) {
   if (products.length > 180) throw Error("商品一覧は一度に180商品までです");
-  const shop = shops().find((s) => s.id === currentShopId);
+  const shop =
+    useShared.getState().active ?? shops().find((s) => s.id === currentShopId);
   const canvas = document.createElement("canvas");
   canvas.width = 210 * 12;
   canvas.height = 297 * 12;

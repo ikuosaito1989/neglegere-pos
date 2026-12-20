@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useShared, selectShared, labels, remoteId } from "../lib/shared";
 import { Store, ChevronDown, Plus } from "lucide-react";
 import {
   shops,
@@ -23,10 +24,11 @@ export function ShopSwitcher() {
     window.addEventListener("storage", refresh);
     return () => window.removeEventListener("storage", refresh);
   }, []);
-  const active = items.find((item) => item.id === currentShopId);
+  const { account, active: shared } = useShared();
+  const active = shared ?? items.find((item) => item.id === currentShopId);
   if (!active) return null;
   function select(id: string) {
-    if (id === currentShopId) return;
+    if (!remoteId && id === currentShopId) return;
     if (cart.length)
       return notify("会計を完了するか、カートを空にしてください");
     if (id === "add") return setMode("add");
@@ -49,10 +51,28 @@ export function ShopSwitcher() {
       >
         <summary className="shop-select">
           <Store size={18} aria-hidden="true" />
-          <span className="truncate">{active.name}</span>
+          <span className="truncate">
+            {active.name}
+            {shared && " ・ " + labels[shared.role]}
+          </span>
           <ChevronDown size={16} aria-hidden="true" />
         </summary>
         <section className="shop-menu-panel" aria-label="店舗一覧">
+          {account && (
+            <>
+              <small>共有店舗</small>
+              {account.stores.map((s) => (
+                <Button
+                  key={s.id}
+                  variant="ghost"
+                  onClick={() => selectShared(s.id)}
+                >
+                  {s.name} ・ {labels[s.role]}
+                </Button>
+              ))}
+              <small>端末内の店舗</small>
+            </>
+          )}
           {items.map((item) => (
             <Button
               key={item.id}
@@ -66,15 +86,17 @@ export function ShopSwitcher() {
               {item.name}
             </Button>
           ))}
-          <Button
-            variant="outline"
-            onClick={() => {
-              if (menu.current) menu.current.open = false;
-              setMode(mode ? undefined : "rename");
-            }}
-          >
-            店舗管理
-          </Button>
+          {!remoteId && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                if (menu.current) menu.current.open = false;
+                setMode(mode ? undefined : "rename");
+              }}
+            >
+              店舗管理
+            </Button>
+          )}
         </section>
       </details>
       {mode && (

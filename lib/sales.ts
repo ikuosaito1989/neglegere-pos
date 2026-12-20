@@ -1,3 +1,4 @@
+import { remoteId, mutate } from "../lib/shared";
 import {
   db,
   stamp,
@@ -31,6 +32,19 @@ export function checkout(
   paid: number,
   method: string,
 ) {
+  if (remoteId)
+    return mutate("checkout", {
+      id,
+      discount,
+      paid,
+      method,
+      lines: cart.map(({ p, q }) => ({
+        id: p.id,
+        price: p.price,
+        taxRate: p.taxRate,
+        quantity: q,
+      })),
+    });
   return atomic(async () => {
     const { total, gross } = amount(cart, discount, paid);
     await db.sales.add(
@@ -77,6 +91,7 @@ export function checkout(
   });
 }
 export function cancel(id: string) {
+  if (remoteId) return mutate("cancel", id);
   return atomic(async () => {
     const s = await db.sales.get(id);
     if (!s || s.void) throw Error("取消済みです");

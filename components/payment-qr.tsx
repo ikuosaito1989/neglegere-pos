@@ -1,3 +1,4 @@
+import { remoteId, mutate } from "../lib/shared";
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, paymentQr, stamp, type PaymentQr } from "../lib/db";
@@ -63,7 +64,9 @@ function PaymentQrForm({
         if (busy) return;
         wait(true);
         try {
-          if (preview) {
+          if (remoteId)
+            await mutate("payment", { id: method, value: preview ?? null });
+          else if (preview) {
             await db.paymentQrs.put(
               paymentQr.parse({
                 ...preview,

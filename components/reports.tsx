@@ -1,4 +1,6 @@
 import { UpdateSettings } from "./app-update";
+import { Sharing } from "./sharing";
+import { remoteId, useShared } from "../lib/shared";
 import release from "../version.json";
 import { BackHeading } from "./back-heading";
 import { SoundSettings } from "./sound-settings";
@@ -9,7 +11,14 @@ import { scrollToPageTop } from "../lib/scroll";
 import { db, type Sale, type Item } from "../lib/db";
 import { backupDevice, restoreDevice } from "../lib/backup";
 import { cancel, day, summarize, includedTax } from "../lib/sales";
-import { download, fail, notify, usePOS, productPrice, yen } from "../lib/store";
+import {
+  download,
+  fail,
+  notify,
+  usePOS,
+  productPrice,
+  yen,
+} from "../lib/store";
 import { SalesExport } from "./sales-export";
 import { Button } from "./button";
 export function Reports() {
@@ -95,6 +104,7 @@ export function Reports() {
   );
 }
 function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
+  const canCancel = useShared((s) => !remoteId || s.active?.role === "owner");
   const lines = new Map<string, Item[]>();
   for (const item of items) {
     const group = lines.get(item.saleId);
@@ -119,7 +129,8 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
           <p>
             {s.method} ・ 値引き {yen(s.discount)} ・ 預かり {yen(s.paid)}
           </p>
-          {!s.void && (
+          {s.cashier && <p>担当 {s.cashier}</p>}
+          {canCancel && !s.void && (
             <Button
               className="danger"
               variant="ghost"
@@ -144,66 +155,70 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
 }
 
 export function Preferences() {
+  const admin = useShared((s) => !remoteId || s.active?.role === "owner");
   const [backupBusy, setBackupBusy] = useState(false);
   return (
     <div className="split">
-      <PaymentQrSettings />
+      {admin && <PaymentQrSettings />}
       <SoundSettings />
-      <section>
-        <h2>バックアップ</h2>
-        <p>この端末のこのPOSに保存した全店舗の名前とデータが対象です。</p>
-        <Button
-          disabled={backupBusy}
-          onClick={() => {
-            setBackupBusy(true);
-            void backupDevice()
-              .then((data) =>
-                download(
-                  new Blob([data], { type: "application/json" }),
-                  "POS-全店舗-" + day(Date.now()) + ".json",
-                ),
-              )
-              .catch(fail)
-              .finally(() => setBackupBusy(false));
-          }}
-        >
-          全データを保存
-        </Button>
-        <label>
-          ファイルから復元
-          <input
-            type="file"
-            accept=".json"
+      {!remoteId && (
+        <section>
+          <h2>バックアップ</h2>
+          <p>端末内の全店舗が対象です。共有店舗は含みません。</p>
+          <Button
             disabled={backupBusy}
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (!file) return;
+            onClick={() => {
               setBackupBusy(true);
-              try {
-                const result = await restoreDevice(await file.text(), (all) =>
-                  confirm(
-                    all
-                      ? "このPOSの全店舗とカートを置き換えます。他のタブを閉じてから復元してください。"
-                      : "旧形式のバックアップです。選択中の店舗のデータとカートを置き換えますか？",
+              void backupDevice()
+                .then((data) =>
+                  download(
+                    new Blob([data], { type: "application/json" }),
+                    "POS-全店舗-" + day(Date.now()) + ".json",
                   ),
-                );
-                if (result === "device") window.location.reload();
-                else if (result) {
-                  usePOS.setState({ cart: [], id: "", discount: "" });
-                  notify("復元しました");
-                }
-              } catch {
-                notify(
-                  "復元できません。形式・バージョン・空き容量を確認してください",
-                );
-              } finally {
-                setBackupBusy(false);
-              }
+                )
+                .catch(fail)
+                .finally(() => setBackupBusy(false));
             }}
-          />
-        </label>
-      </section>
+          >
+            全データを保存
+          </Button>
+          <label>
+            ファイルから復元
+            <input
+              type="file"
+              accept=".json"
+              disabled={backupBusy}
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                setBackupBusy(true);
+                try {
+                  const result = await restoreDevice(await file.text(), (all) =>
+                    confirm(
+                      all
+                        ? "このPOSの全店舗とカートを置き換えます。他のタブを閉じてから復元してください。"
+                        : "旧形式のバックアップです。選択中の店舗のデータとカートを置き換えますか？",
+                    ),
+                  );
+                  if (result === "device") window.location.reload();
+                  else if (result) {
+                    usePOS.setState({ cart: [], id: "", discount: "" });
+                    notify("復元しました");
+                  }
+                } catch {
+                  notify(
+                    "復元できません。形式・バージョン・空き容量を確認してください",
+                  );
+                } finally {
+                  setBackupBusy(false);
+                }
+              }}
+            />
+          </label>
+        </section>
+      )}
+      <Sharing />
       <section>
         <h2>お問い合わせ・運営</h2>
         <div className="settings-links">
