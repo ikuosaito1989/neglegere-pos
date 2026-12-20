@@ -105,7 +105,20 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await expect(
     page.getByRole("img", { name: "PayPayの決済QRコード" }),
   ).toBeVisible();
-  await expect(button("お客さま向けに反転")).toHaveCount(0);
+  await button("お客さま向けに反転").click();
+  const customerView = page.getByRole("dialog", {
+    name: "お客さま向け会計表示",
+  });
+  await expect(customerView).toBeVisible();
+  await expect(customerView.getByRole("heading")).toHaveCount(0);
+  await expect(customerView.getByText("¥300")).toBeVisible();
+  await expect(customerView.getByAltText("PayPayの決済QRコード")).toBeVisible();
+  await expect(customerView.locator(".customer-view-content")).toHaveCSS(
+    "rotate",
+    "180deg",
+  );
+  await page.getByRole("dialog").getByRole("button", { name: "戻る" }).click();
+  await expect(customerView).toBeHidden();
 
   await button("会計を完了").click();
   await expect(page.getByText(/会計完了/)).toBeVisible();

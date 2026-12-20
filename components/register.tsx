@@ -37,6 +37,7 @@ export function Register({
     [method, choose] = useState("現金"),
     [busy, lock] = useState(false),
     [manual, toggle] = useState(false);
+  const customerView = useRef<HTMLDialogElement>(null);
   const paymentQrs = useLiveQuery(() => db.paymentQrs.toArray()) ?? [];
   const sound = useLiveQuery(readSound);
   const audio = useRef<AudioContext | null>(null);
@@ -129,6 +130,27 @@ export function Register({
             <p>お会計金額</p>
             <strong className="text-5xl">{yen(total)}</strong>
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => customerView.current?.showModal()}
+          >
+            お客さま向けに反転
+          </Button>
+          <dialog
+            ref={customerView}
+            className="customer-view"
+            aria-label="お客さま向け会計表示"
+          >
+            <BackHeading onBack={() => customerView.current?.close()} />
+            <div className="customer-view-content">
+              <div className="text-center">
+                <p>お会計金額</p>
+                <strong>{yen(total)}</strong>
+              </div>
+              {qrPayment && <PaymentQrCard payment={qrPayment} />}
+            </div>
+          </dialog>
           <label>
             支払い方法
             <select value={method} onChange={(e) => choose(e.target.value)}>
