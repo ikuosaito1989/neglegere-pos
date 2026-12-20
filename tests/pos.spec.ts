@@ -1158,3 +1158,64 @@ test("共有店舗の管理者が名前変更と削除の確認を行える", as
   await expect(page.locator(".shop-select")).toContainText("店舗1");
   expect(deleteCalls).toBe(1);
 });
+
+test("スタッフと招待を選択中の共有店舗だけに表示する", async ({ page }) => {
+  const stores = ["共有本店", "共有支店"].map((name) => ({
+    id: crypto.randomUUID(), name, role: "owner",
+  }));
+  const [first, second] = stores;
+  const members = stores.map((store, index) => ({
+    staff: crypto.randomUUID(), store: store.id, role: "staff",
+    name: index ? "支店スタッフ" : "本店スタッフ",
+  }));
+  const invitations = stores.map((store) => ({
+    id: crypto.randomUUID(), targets: JSON.stringify({ [store.id]: "staff" }),
+    expires: Date.now() + 1800000, consumed: 0, revoked: 0,
+  }));
+  const issued: unknown[] = [];
+  await page.addInitScript(() => localStorage.setItem("pos.session", "a".repeat(64)));
+  await page.route("https://neglegere.com/api/pos", async (route) => {
+    const { action, payload, store } = route.request().postDataJSON();
+    let json: unknown;
+    if (action === "account") {
+      json = { owner: true, stores, members, invitations };
+    } else if (action === "read") {
+      json = { role: "owner", version: 1, data: {
+        products: [], productImages: [], categories: [], sales: [], saleItems: [], paymentQrs: [],
+      } };
+    } else if (action === "invite") {
+      issued.push({ payload, store });
+      json = { code: "ABCD2345", expires: Date.now() + 1800000 };
+    } else {
+      throw Error(action);
+    }
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const management = page.locator("section").filter({
+    has: page.getByRole("heading", { name: "スタッフ・招待", exact: true }),
+  });
+  await page.goto("/");
+  await button("設定").click();
+  await expect(button("共有店舗に切り替える")).toBeVisible();
+  await expect(management).toHaveCount(0);
+
+  for (const store of [first, second]) {
+    await page.locator(".shop-select").click();
+    await button(`${store.name} ・ 管理者`).click();
+    await expect(page.locator(".shop-select")).toContainText(store.name);
+    await button("設定").click();
+    const own = members.find((member) => member.store === store.id)!;
+    const other = members.find((member) => member.store !== store.id)!;
+    await expect(management.getByRole("button", { name: new RegExp(own.name) })).toBeVisible();
+    await expect(management.getByRole("button", { name: new RegExp(other.name) })).toHaveCount(0);
+    await management.getByText("招待履歴", { exact: true }).click();
+    await expect(management.getByRole("button", { name: "再発行", exact: true })).toHaveCount(1);
+  }
+
+  await management.getByText("招待を発行", { exact: true }).click();
+  await management.getByLabel(second.name).selectOption("cashier");
+  await button("発行する（30分・1回限り）").click();
+  await expect(management.getByAltText("招待QRコード")).toBeVisible();
+  expect(issued).toEqual([{ store: second.id, payload: { targets: { [second.id]: "cashier" } } }]);
+});
