@@ -1169,7 +1169,7 @@ test("通信エラー後に同じ共有店舗を読み込み直せる", async ({
     });
   });
   await page.goto("/");
-  await expect(page.getByRole("alert")).toContainText("共有店舗に接続できませんでした");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("共有店舗に接続できませんでした");
   offline = false;
   await page.getByRole("button", { name: "もう一度読み込む" }).click();
   await expect(page.locator(".shop-select")).toContainText(store.name);
