@@ -105,7 +105,20 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await expect(
     page.getByRole("img", { name: "PayPayの決済QRコード" }),
   ).toBeVisible();
-  await expect(button("お客さま向けに反転")).toHaveCount(0);
+  await button("お客さま向けに反転").click();
+  const customerView = page.getByRole("dialog", {
+    name: "お客さま向け会計表示",
+  });
+  await expect(customerView).toBeVisible();
+  await expect(customerView.getByRole("heading")).toHaveCount(0);
+  await expect(customerView.getByText("¥300")).toBeVisible();
+  await expect(customerView.getByAltText("PayPayの決済QRコード")).toBeVisible();
+  await expect(customerView.locator(".customer-view-content")).toHaveCSS(
+    "rotate",
+    "180deg",
+  );
+  await page.getByRole("dialog").getByRole("button", { name: "戻る" }).click();
+  await expect(customerView).toBeHidden();
 
   await button("会計を完了").click();
   await expect(page.getByText(/会計完了/)).toBeVisible();
@@ -930,12 +943,14 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
   await page.getByPlaceholder("表示名").fill("テスト店員");
   await page.getByRole("button", { name: "参加する", exact: true }).click();
   try {
-    await expect(page.getByText("店舗を確認中…")).toBeAttached();
+    await expect(page.getByRole("status").filter({ hasText: "店舗を確認中…" })).toBeVisible();
+    await expect(page.locator('nav[aria-label="メインメニュー"]')).toHaveAttribute("inert", "");
     await expect(page.getByRole("button", { name: "店舗を選び直す" })).toHaveCount(0);
   } finally {
     firstRead.resolve();
   }
   await expect(page.locator(".shop-select")).toContainText("共同販売");
+  await expect(page.getByText("店舗を確認中…")).toHaveCount(0);
   holdRead = true;
   const beforePull = reads;
   const client = await page.context().newCDPSession(page);
@@ -1102,7 +1117,10 @@ test("共有店舗は初回描画からローディングを表示する", async
 
   await page.goto("/");
   const initial = page.locator("main[data-shop-initial]");
-  await expect(initial.locator(".shop-loading")).toBeVisible();
+  const overlay = initial.getByRole("status");
+  await expect(overlay).toBeVisible();
+  await expect(overlay).toHaveCSS("position", "fixed");
+  expect(await overlay.boundingBox()).toEqual({ x: 0, y: 0, ...page.viewportSize() });
   await expect(initial.getByText("QRコードをスキャン", { exact: true })).toBeHidden();
 });
 
@@ -1115,6 +1133,9 @@ test("共有店舗の管理者が名前変更と削除の確認を行える", as
   const store = { id, name: "共有の本店", role: "owner" };
   let deleted = false;
   let deleteCalls = 0;
+  let renameCalls = 0;
+  const releaseFirstRename = Promise.withResolvers<void>();
+  const releaseSecondRename = Promise.withResolvers<void>();
   await page.route("https://neglegere.com/api/pos", async (route) => {
     const { action, payload } = route.request().postDataJSON();
     let json: unknown = {};
@@ -1125,6 +1146,16 @@ test("共有店舗の管理者が名前変更と削除の確認を行える", as
         products: [], productImages: [], categories: [], sales: [], saleItems: [], paymentQrs: [],
       } };
     } else if (action === "renameStore") {
+      renameCalls++;
+      if (renameCalls === 1) {
+        await releaseFirstRename.promise;
+        return route.fulfill({
+          status: 400,
+          json: { error: "店舗名を保存できませんでした" },
+          headers: { "access-control-allow-origin": "*" },
+        });
+      }
+      await releaseSecondRename.promise;
       store.name = payload.name;
     } else if (action === "deleteStore") {
       expect(payload).toEqual({ name: "共有の新店舗", confirmed: true });
@@ -1140,7 +1171,23 @@ test("共有店舗の管理者が名前変更と削除の確認を行える", as
   await page.locator(".shop-select").click();
   await button("店舗管理").click();
   await page.getByLabel("店舗名", { exact: true }).fill("共有の新店舗");
+  const saving = page.getByRole("status").filter({ hasText: "店舗を保存中…" });
   await button("店舗名を保存").click();
+  try {
+    await expect(saving).toBeVisible();
+    await expect(page.locator("main")).toHaveAttribute("inert", "");
+  } finally {
+    releaseFirstRename.resolve();
+  }
+  await expect(saving).toHaveCount(0);
+  await expect(page.getByText("店舗名を保存できませんでした")).toBeVisible();
+  await button("店舗名を保存").click();
+  try {
+    await expect(saving).toBeVisible();
+  } finally {
+    releaseSecondRename.resolve();
+  }
+  await expect(saving).toHaveCount(0);
   await expect(page.locator(".shop-select")).toContainText("共有の新店舗");
   await page.locator(".shop-select").click();
   await button("店舗管理").click();

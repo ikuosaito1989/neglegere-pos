@@ -1,3 +1,4 @@
+import { startLoading } from "../lib/loading";
 import { remoteId } from "../lib/shared";
 import { BackHeading } from "./back-heading";
 import { ClearableInput } from "./clearable-input";
@@ -202,6 +203,7 @@ export function Products({ products }: { products: Product[] }) {
         e.preventDefault();
         if (busy) return;
         wait(true);
+        const stop = startLoading("商品を保存中…");
         try {
           const f = new FormData(e.currentTarget);
           if (addingCategory && !String(f.get("newCategory")).trim())
@@ -225,6 +227,7 @@ export function Products({ products }: { products: Product[] }) {
         } catch (e) {
           fail(e);
         } finally {
+          stop();
           wait(false);
         }
       }}
@@ -298,6 +301,7 @@ export function Products({ products }: { products: Product[] }) {
               if (!file) return;
               const request = ++photoRequest.current;
               wait(true);
+              const stop = startLoading("商品画像を読み込み中…");
               try {
                 const photo = await resizePhoto(file);
                 if (request === photoRequest.current) image(photo);
@@ -305,6 +309,7 @@ export function Products({ products }: { products: Product[] }) {
                 if (request === photoRequest.current)
                   notify("写真を読み込めません。JPEGまたはPNGを選んでください");
               } finally {
+                stop();
                 if (request === photoRequest.current) wait(false);
               }
             }}

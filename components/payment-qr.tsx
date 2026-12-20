@@ -1,3 +1,4 @@
+import { startLoading } from "../lib/loading";
 import { remoteId, mutate } from "../lib/shared";
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -63,6 +64,7 @@ function PaymentQrForm({
         event.preventDefault();
         if (busy) return;
         wait(true);
+        const stop = startLoading("決済方法を保存中…");
         try {
           if (remoteId)
             await mutate("payment", { id: method, value: preview ?? null });
@@ -80,6 +82,7 @@ function PaymentQrForm({
         } catch (error) {
           fail(error);
         } finally {
+          stop();
           wait(false);
         }
       }}
@@ -111,11 +114,13 @@ function PaymentQrForm({
               return;
             }
             wait(true);
+            const stop = startLoading("決済QR画像を読み込み中…");
             try {
               image(await resizePhoto(file, 1200, 0.98));
             } catch {
               notify("決済QR画像を読み込めませんでした");
             } finally {
+              stop();
               wait(false);
             }
           }}
