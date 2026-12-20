@@ -1165,7 +1165,7 @@ test("通信エラー後に同じ共有店舗を読み込み直せる", async ({
       headers: { "access-control-allow-origin": "*" },
       json: action === "account"
         ? { owner: false, stores: [store], members: [], invitations: [] }
-        : { role: store.role, version: 1, data: {} },
+        : { role: store.role, version: 1, data: { products: [], sales: [], saleItems: [], categories: [], productImages: [], paymentQrs: [] } },
     });
   });
   await page.goto("/");
