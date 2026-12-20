@@ -859,6 +859,8 @@ test("小サイズの横長・縦長ラベルと商品一覧から商品コー�
 test("招待ページ、初回参加、レジ権限、共有店舗の再取得と端末内への復帰", async ({
   page,
 }) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (e) => pageErrors.push(e.message));
   const store = { id: crypto.randomUUID(), name: "共同販売", role: "cashier" };
   let joined = false,
     reads = 0;
@@ -925,4 +927,5 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
   await page.locator(".shop-select").click();
   await page.getByRole("button", { name: "店舗1", exact: true }).click();
   await expect(page.locator(".shop-select")).toContainText("店舗1");
+  expect(pageErrors).toEqual([]);
 });

@@ -1,4 +1,5 @@
 "use client";
+import { useSyncExternalStore } from "react";
 import { useShared, remoteId, selectShared } from "../lib/shared";
 import { useSharing, ExternalInvite } from "../components/sharing";
 import { ShopSwitcher } from "../components/shops";
@@ -22,9 +23,15 @@ import { Reports, Preferences } from "../components/reports";
 import { usePOS } from "../lib/store";
 const tabs = ["商品", "バーコード", "レジ", "売上", "設定"];
 const icons = [Package, Barcode, ScanLine, ChartNoAxesColumn, Settings];
+const subscribeToShop = () => () => {};
 export default function App() {
   const { tab, visit, gestures, preview, menu } = useTabNavigation(2);
   const external = useSharing(tab);
+  const sharedId = useSyncExternalStore(
+    subscribeToShop,
+    () => remoteId,
+    () => null,
+  );
   const { active, error } = useShared();
   const products =
     useLiveQuery(() =>
@@ -42,7 +49,7 @@ export default function App() {
       </main>
     );
   function screen(index: number, isPreview = false) {
-    if (remoteId && !active)
+    if (sharedId && !active)
       return (
         <section>
           {error || "店舗を確認中…"}
