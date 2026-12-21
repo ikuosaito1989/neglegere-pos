@@ -842,7 +842,7 @@ label:has(input[type="checkbox"]),
     background-color 140ms,
     color 140ms;
 }
-:is(button, a, summary, input:is([type="button"], [type="submit"], [type="reset"]), [role="button"]):not(:disabled, [aria-disabled="true"]):active {
+:is(button, a, summary, input:is([type="button"], [type="submit"], [type="reset"]), [role="button"]):not(:disabled, [aria-disabled="true"]):is(:active, [data-pressed]) {
   scale: 0.95;
   filter: brightness(0.85);
 }
@@ -898,7 +898,7 @@ dialog[open]::backdrop,
     animation: none !important;
     transition: none !important;
   }
-  :is(button, a, summary, input:is([type="button"], [type="submit"], [type="reset"]), [role="button"]):not(:disabled, [aria-disabled="true"]):active {
+  :is(button, a, summary, input:is([type="button"], [type="submit"], [type="reset"]), [role="button"]):not(:disabled, [aria-disabled="true"]):is(:active, [data-pressed]) {
     scale: 1;
   }
 }
