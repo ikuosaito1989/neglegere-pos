@@ -1289,3 +1289,11 @@ body[data-swiping="settle"] .back-preview {
 .receipt-preview::backdrop {
   background: #15100e66;
 }
+.receipt-preview mark {
+  background: #fff0ad;
+  color: #422d0b;
+  border-radius: 4px;
+  padding: 2px 5px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
