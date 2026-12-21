@@ -85,6 +85,14 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await expect(page.getByLabel("お預かり")).not.toBeFocused();
   await page.getByLabel("お預かり").fill("500");
   await expect(page.getByText("¥200")).toBeVisible();
+  await button("領収書の見本を見る").click();
+  const receipt = page.getByRole("dialog", { name: "領収書の見本" });
+  await expect(receipt).toContainText("¥300－");
+  await expect(receipt).toContainText("10％対象（税込）");
+  await expect(receipt).toContainText("¥27");
+  await expect(receipt).toContainText("店舗1");
+  await button("閉じる").click();
+  await expect(page.getByLabel("お預かり")).toHaveValue("500");
   await button("設定").click();
   await expect(page.locator("main footer")).toContainText(
     `バージョン ${release.version}`,

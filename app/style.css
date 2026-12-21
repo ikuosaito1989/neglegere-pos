@@ -1275,3 +1275,17 @@ body[data-swiping="settle"] .back-preview {
   min-width: 2ch;
   text-align: center;
 }
+
+.receipt-preview {
+  width: min(440px, 92vw);
+  max-height: 90dvh;
+  margin: auto;
+  padding: 20px;
+  border-radius: 20px;
+  background: var(--paper);
+  color: var(--ink);
+  overscroll-behavior: contain;
+}
+.receipt-preview::backdrop {
+  background: #15100e66;
+}
