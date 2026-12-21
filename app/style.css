@@ -17,8 +17,7 @@
   --install-icon: #1364c1;
   --shadow: 0 3px 12px #02061708;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="dark"] {
     color-scheme: dark;
     --bg: #020617;
     --paper: #0f172a;
@@ -35,7 +34,6 @@
     --install-line: #a78a97;
     --install-accent: #a6294a;
     --install-icon: #93c5fd;
-  }
 }
 body {
   background: var(--bg);
@@ -85,10 +83,8 @@ header .brand {
   min-height: 44px;
   gap: 8px;
 }
-@media (prefers-color-scheme: dark) {
-  .pos-logo {
+:root[data-theme="dark"] .pos-logo {
     --logo-tone: brightness(0) invert(1) sepia(25%);
-  }
 }
 .pos-logo {
   object-fit: contain;
@@ -443,13 +439,11 @@ summary {
   object-fit: contain;
   background: white;
 }
-@media (prefers-color-scheme: dark) {
-  .scanner:not(.active) {
+:root[data-theme="dark"] .scanner:not(.active) {
     --scan-paper: #292620;
     --scan-ink: #f7f5ef;
     --scan-muted: #d5cabc;
     --scan-border: #514a40;
-  }
 }
 .scanner video {
   position: absolute;
@@ -823,8 +817,8 @@ header > div {
     padding-top: calc(env(safe-area-inset-top, 0px) + 16px);
   }
 }
-@media (prefers-color-scheme: light) and (display-mode: standalone) {
-  :root {
+@media (display-mode: standalone) {
+  :root:not([data-theme="dark"]) {
     --bg: #faf9f6;
   }
 }
@@ -1315,15 +1309,13 @@ body[data-swiping="settle"] .back-preview {
   -webkit-box-decoration-break: clone;
 }
 
-@media (prefers-color-scheme: dark) {
-  .scanCart, .scanSheet {
+:root[data-theme="dark"] .scanCart, :root[data-theme="dark"] .scanSheet {
     background: var(--paper);
     color: var(--ink);
-  }
-  .scanCart button:first-child { color: var(--ink); }
-  .scanSheet p { color: var(--sub); }
-  .scanner.active .scanSheet button + button {
+}
+:root[data-theme="dark"] .scanCart button:first-child { color: var(--ink); }
+:root[data-theme="dark"] .scanSheet p { color: var(--sub); }
+:root[data-theme="dark"] .scanner.active .scanSheet button + button {
     background: var(--brand-muted);
     color: var(--ink);
-  }
 }
