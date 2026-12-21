@@ -349,6 +349,19 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await expect(button("カートを見る")).toHaveCount(0);
   await button("戻る").click();
   await expect(button("QRコードをスキャン")).toBeVisible();
+  await page.evaluate(() => (document.body.dataset.blank = "yes"));
+  await button("QRコードをスキャン").click();
+  await panel.locator("input[type=file]").setInputFiles({
+    name: "out-of-stock.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(blackTeaPhoto!.split(",")[1], "base64"),
+  });
+  await expect(panel.getByText("在庫 0 点")).toBeVisible();
+  await expect(button("カートに入れる")).toHaveCount(0);
+  await button("商品を編集").click();
+  await expect(page.getByLabel("商品名")).toHaveValue("紅茶");
+  await expect(page.getByLabel("在庫数")).toHaveValue("0");
+  await expect(panel).toHaveCount(0);
 });
 
 test("Apple standalone layout keeps all tabs below the status area", async ({

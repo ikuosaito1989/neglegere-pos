@@ -87,7 +87,7 @@ export function Products({
 }: {
   products: Product[];
   initialEdit?: Product;
-  onEditOpened?: () => void;
+  onEditOpened?: (value: undefined) => void;
 }) {
   const [draft, set] = useState<Product>(),
     [edit, editing] = useState(false),
@@ -133,7 +133,7 @@ export function Products({
   }, []);
   useEffect(() => {
     if (initialEdit) {
-      onEditOpened?.();
+      onEditOpened?.(undefined);
       void open(initialEdit, true).catch(fail);
     }
   }, [initialEdit, onEditOpened, open]);
