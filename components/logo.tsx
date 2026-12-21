@@ -19,7 +19,7 @@ export function Logo(props: { width: number; height: number; alt: string }) {
               values="0 0 0 0 0.35
                       0 0 0 0 0.235
                       0 0 0 0 0.15
-                      0 0 -1.18 0 1.18"
+                      0 0 -1.18 1.18 0"
             />
           </filter>
         </defs>
