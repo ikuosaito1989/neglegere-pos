@@ -10,20 +10,24 @@ const tables = [
   "settings",
 ] as const;
 
+function readLocalCatalog() {
+  return db.transaction(
+    "r",
+    tables.map((name) => db.table(name)),
+    async () => ({
+      products: await db.products.toArray(),
+      categories: await db.categories.toArray(),
+      productImages: await db.productImages.toArray(),
+      paymentQrs: await db.paymentQrs.toArray(),
+      settings: await db.settings.toArray(),
+    }),
+  );
+}
+
 export async function duplicateShop(name: string) {
   const catalog = remoteId
     ? await readSharedCatalog()
-    : await db.transaction(
-        "r",
-        tables.map((name) => db.table(name)),
-        async () => ({
-          products: await db.products.toArray(),
-          categories: await db.categories.toArray(),
-          productImages: await db.productImages.toArray(),
-          paymentQrs: await db.paymentQrs.toArray(),
-          settings: await db.settings.toArray(),
-        }),
-      );
+    : await readLocalCatalog();
   const id = crypto.randomUUID();
   const target = openShopDatabase(id);
   try {
@@ -50,11 +54,7 @@ export async function duplicateShop(name: string) {
 async function readSharedCatalog() {
   const { role, data } = await api<{
     role: string;
-    data: {
-      [K in (typeof tables)[number]]: Awaited<
-        ReturnType<(typeof db)[K]["toArray"]>
-      >;
-    };
+    data: Awaited<ReturnType<typeof readLocalCatalog>>;
   }>("read");
   if (role !== "owner") throw Error("管理者のみ店舗を複製できます");
   return data;
