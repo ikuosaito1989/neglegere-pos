@@ -180,7 +180,7 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
                 {s.refunds?.map((refund) => (
                   <div
                     key={refund.id}
-                    className="border-b border-slate-200 py-3"
+                    className="border-b border-[var(--line)] py-3"
                   >
                     <div className="between">
                       <span>

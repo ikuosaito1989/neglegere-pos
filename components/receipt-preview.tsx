@@ -59,7 +59,7 @@ export function ReceiptPreview({
           <div className="stack">
             <div className="relative text-center">
               <h2 className="tracking-widest">領収書</h2>
-              <span className="absolute top-0 right-0 rounded border px-2 text-sm text-rose-700">
+              <span className="absolute top-0 right-0 rounded border px-2 text-sm text-[var(--red)]">
                 見本
               </span>
             </div>
@@ -83,19 +83,19 @@ export function ReceiptPreview({
               但し　<mark>商品代として</mark>
             </div>
             <div>上記正に領収いたしました。</div>
-            <div className="rounded-lg border border-slate-200 p-3 text-sm">
+            <div className="rounded-lg border border-[var(--line)] p-3 text-sm">
               <b>内訳</b>
               {receipt.breakdown.map(([rate, value]) => (
                 <div
                   key={rate}
-                  className="py-1.5 not-last:border-b border-slate-200"
+                  className="py-1.5 not-last:border-b border-[var(--line)]"
                 >
                   <div className="between">
                     <span>{rate ? rate + "％対象（税込）" : "税設定なし"}</span>
                     <mark>{yen(value)}</mark>
                   </div>
                   {rate > 0 && (
-                    <div className="between text-slate-600">
+                    <div className="between text-[var(--sub)]">
                       <span>内消費税額</span>
                       <mark>{yen(includedTax(value, rate))}</mark>
                     </div>

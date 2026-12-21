@@ -8,6 +8,13 @@
   --brand-ink: #0f172a;
   --brand-muted: #e2e8f0;
   --red: #b53737;
+  --install-bg: #ffebe9;
+  --install-paper: #fff5f4;
+  --install-ink: #492817;
+  --install-muted: #f7e6e4;
+  --install-line: #ac928a;
+  --install-accent: #c52e50;
+  --install-icon: #1364c1;
   --shadow: 0 3px 12px #02061708;
 }
 @media (prefers-color-scheme: dark) {
@@ -21,6 +28,13 @@
     --brand-ink: #f1f5f9;
     --brand-muted: #334155;
     --red: #ff9898;
+    --install-bg: #352027;
+    --install-paper: #291c23;
+    --install-ink: #ffe4de;
+    --install-muted: #44303b;
+    --install-line: #a78a97;
+    --install-accent: #a6294a;
+    --install-icon: #93c5fd;
   }
 }
 body {
@@ -1144,8 +1158,8 @@ body[data-swiping="settle"] .back-preview {
 }
 
 .install-guide {
-  color: #492817;
-  background: #ffebe9;
+  color: var(--install-ink);
+  background: var(--install-bg);
 }
 .install-banner {
   display: flex;
@@ -1164,7 +1178,7 @@ body[data-swiping="settle"] .back-preview {
 }
 .install-guide .install-action,
 .install-platforms button[aria-pressed="true"] {
-  background: #c52e50;
+  background: var(--install-accent);
   color: white;
   font-weight: bold;
 }
@@ -1175,8 +1189,8 @@ body[data-swiping="settle"] .back-preview {
   max-width: 100%;
   margin: 0 auto;
   padding: 40px 16px calc(18px + env(safe-area-inset-bottom));
-  background: #fff5f4;
-  color: #492817;
+  background: var(--install-paper);
+  color: var(--install-ink);
   border-radius: 24px 24px 0 0;
 }
 .install-guide dialog::backdrop { background: #15100e55; }
@@ -1189,7 +1203,7 @@ body[data-swiping="settle"] .back-preview {
   margin-top: 18px;
   font-size: 13px;
 }
-.install-platforms { background: #f7e6e4; border-radius: 22px; }
+.install-platforms { background: var(--install-muted); border-radius: 22px; }
 .install-guide ol { grid-template-columns: repeat(3, 1fr); margin: 12px 0; }
 .install-guide li {
   display: flex;
@@ -1198,18 +1212,18 @@ body[data-swiping="settle"] .back-preview {
   justify-content: space-between;
   text-align: center;
   gap: 14px;
-  background: white;
+  background: var(--paper);
   padding: 12px 6px;
   border-radius: 14px;
   font-weight: bold;
 }
-.install-guide li svg { color: #1364c1; }
+.install-guide li svg { color: var(--install-icon); }
 .install-guide dialog > .install-action, .install-guide .install-later {
   width: 100%;
   margin-top: 8px;
   min-height: 44px;
 }
-.install-guide .install-later { border: 1px solid #ac928a; }
+.install-guide .install-later { border: 1px solid var(--install-line); }
 @media print { .install-guide { display: none; } }
 
 .design-options {
@@ -1296,4 +1310,17 @@ body[data-swiping="settle"] .back-preview {
   padding: 2px 5px;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
+}
+
+@media (prefers-color-scheme: dark) {
+  .scanCart, .scanSheet {
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .scanCart button:first-child { color: var(--ink); }
+  .scanSheet p { color: var(--sub); }
+  .scanner.active .scanSheet button + button {
+    background: var(--brand-muted);
+    color: var(--ink);
+  }
 }
