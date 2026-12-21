@@ -120,8 +120,8 @@ export function Reports() {
 }
 function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
   const [returnId, setReturnId] = useState<string>();
-  const canReturn = !remoteId && !sharedDestination(currentShopId);
   const canCancel = useShared((s) => !remoteId || s.active?.role === "owner");
+  const canReturn = remoteId ? canCancel : !sharedDestination(currentShopId);
   const lines = new Map<string, Item[]>();
   for (const item of items) {
     const group = lines.get(item.saleId);

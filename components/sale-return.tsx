@@ -19,6 +19,7 @@ export function SaleReturn({
   const [request, setRequest] = useState<Refund>();
   const [restock, setRestock] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [submitted, setSubmitted] = useState<Refund>();
   const selected = items.flatMap((item) => {
     const returned = returnedQuantity(sale, item.id);
     const quantity = Math.min(
@@ -32,6 +33,7 @@ export function SaleReturn({
   );
 
   async function submit(refund: Refund) {
+    setSubmitted(refund);
     setBusy(true);
     try {
       await withLoading("返品を登録中…", () => returnProducts(sale.id, refund));
@@ -39,7 +41,6 @@ export function SaleReturn({
       close();
     } catch (error) {
       fail(error);
-      setRequest(undefined);
     } finally {
       setBusy(false);
     }
@@ -68,7 +69,7 @@ export function SaleReturn({
             <input
               type="checkbox"
               checked={restock}
-              disabled={busy}
+              disabled={busy || !!submitted}
               onChange={(e) => setRestock(e.target.checked)}
             />
           </label>
@@ -77,7 +78,9 @@ export function SaleReturn({
         <Button
           disabled={busy}
           onClick={() =>
-            void submit({ ...request, restock: canRestock && restock })
+            void submit(
+              submitted ?? { ...request, restock: canRestock && restock },
+            )
           }
         >
           {yen(refundTotal(request))}の返品を確定
@@ -85,7 +88,10 @@ export function SaleReturn({
         <Button
           variant="ghost"
           disabled={busy}
-          onClick={() => setRequest(undefined)}
+          onClick={() => {
+            setSubmitted(undefined);
+            setRequest(undefined);
+          }}
         >
           商品選択に戻る
         </Button>
