@@ -1,4 +1,4 @@
-import { ReceiptText } from "lucide-react";
+import { Pencil, ReceiptText } from "lucide-react";
 import { useRef, useState } from "react";
 import { includedTax, saleLines } from "../lib/sales";
 import { useShared } from "../lib/shared";
@@ -63,12 +63,26 @@ export function ReceiptPreview({
                 見本
               </span>
             </div>
-            <div className="text-right">{receipt.date}</div>
-            <div className="w-2/3 border-b text-right">様</div>
+            <div className="flex items-center gap-2 text-sm">
+              <mark className="inline-flex items-center gap-1">
+                <Pencil size={14} aria-hidden="true" />
+                記入箇所
+              </mark>
+              <span>紙の領収書に記入してください</span>
+            </div>
+            <div className="text-right">
+              <mark>{receipt.date}</mark>
+            </div>
+            <div className="flex items-center gap-2 border-b pb-1">
+              <mark className="flex-1 text-center">宛名（お客様のお名前）</mark>
+              様
+            </div>
             <strong className="border-b py-2 text-center text-3xl">
-              {yen(total)}－
+              <mark>{yen(total)}－</mark>
             </strong>
-            <div>但し　商品代として</div>
+            <div>
+              但し　<mark>商品代として</mark>
+            </div>
             <div>上記正に領収いたしました。</div>
             <div className="rounded-lg border border-slate-200 p-3 text-sm">
               <b>内訳</b>
@@ -79,18 +93,20 @@ export function ReceiptPreview({
                 >
                   <div className="between">
                     <span>{rate ? rate + "％対象（税込）" : "税設定なし"}</span>
-                    <span>{yen(value)}</span>
+                    <mark>{yen(value)}</mark>
                   </div>
                   {rate > 0 && (
                     <div className="between text-slate-600">
                       <span>内消費税額</span>
-                      <span>{yen(includedTax(value, rate))}</span>
+                      <mark>{yen(includedTax(value, rate))}</mark>
                     </div>
                   )}
                 </div>
               ))}
             </div>
-            <b className="text-right wrap-anywhere">{receipt.shop}</b>
+            <b className="text-right wrap-anywhere">
+              <mark>{receipt.shop}</mark>
+            </b>
           </div>
         )}
         <Button
