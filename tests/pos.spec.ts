@@ -686,6 +686,7 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
   await page.goto("/");
   await page.getByRole("button", { name: "設定", exact: true }).click();
   await expect(page.locator("main section h2")).toHaveText([
+    "表示",
     "決済方法の設定",
     "スキャン音",
     "バックアップ",

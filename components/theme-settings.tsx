@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useId, useSyncExternalStore } from "react";
 
 const event = "pos-theme-change";
 function subscribe(update: () => void) {
@@ -7,6 +7,7 @@ function subscribe(update: () => void) {
 }
 
 export function ThemeSettings() {
+  const id = useId();
   const mode = useSyncExternalStore(
     subscribe,
     () => document.documentElement.dataset.themePreference ?? "system",
@@ -15,9 +16,9 @@ export function ThemeSettings() {
   return (
     <section>
       <h2>表示</h2>
-      <label>
-        テーマ
-        <select
+      <label htmlFor={id}>テーマ</label>
+      <select
+          id={id}
           value={mode}
           onChange={({ target }) => {
             const value = target.value;
@@ -31,8 +32,7 @@ export function ThemeSettings() {
           <option value="system">端末に合わせる</option>
           <option value="light">ライト</option>
           <option value="dark">ダーク</option>
-        </select>
-      </label>
+      </select>
     </section>
   );
 }
