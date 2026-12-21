@@ -196,7 +196,6 @@ nav > div[data-dragging] .tab-marker {
 }
 nav button {
   position: relative;
-  transition: color 160ms;
 }
 section,
 .card {
@@ -835,20 +834,17 @@ label:has(input[type="checkbox"]),
   touch-action: manipulation;
   min-width: 44px;
 }
-button:not(:disabled),
-summary,
-a {
+/* Include links and disclosure controls with the same press feedback. */
+:is(button, a, summary, input:is([type="button"], [type="submit"], [type="reset"]), [role="button"]):not(:disabled, [aria-disabled="true"]) {
   transition:
-    opacity 120ms,
-    scale 120ms,
+    scale 90ms ease-out,
+    filter 90ms ease-out,
     background-color 140ms,
     color 140ms;
 }
-button:not(:disabled):active,
-summary:active,
-a:active {
-  opacity: 0.76;
-  scale: 0.97;
+:is(button, a, summary, input:is([type="button"], [type="submit"], [type="reset"]), [role="button"]):not(:disabled, [aria-disabled="true"]):active {
+  scale: 0.95;
+  filter: brightness(0.85);
 }
 .scanner.active button,
 .scanTools label {
@@ -902,9 +898,7 @@ dialog[open]::backdrop,
     animation: none !important;
     transition: none !important;
   }
-  button:not(:disabled):active,
-  summary:active,
-  a:active {
+  :is(button, a, summary, input:is([type="button"], [type="submit"], [type="reset"]), [role="button"]):not(:disabled, [aria-disabled="true"]):active {
     scale: 1;
   }
 }
