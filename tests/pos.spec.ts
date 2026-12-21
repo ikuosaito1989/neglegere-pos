@@ -686,7 +686,7 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
   await page.goto("/");
   await page.getByRole("button", { name: "設定", exact: true }).click();
   await expect(page.locator("main section h2")).toHaveText([
-    "表示",
+    "画面テーマ",
     "決済方法の設定",
     "スキャン音",
     "バックアップ",
@@ -1465,16 +1465,16 @@ test("設定でテーマを切り替え、再読み込み後も保持する", as
   const root = page.locator("html");
   await expect(root).toHaveCSS("color-scheme", "dark");
   await page.getByRole("button", { name: "設定", exact: true }).click();
-  const theme = page.getByLabel("テーマ", { exact: true });
-  await theme.selectOption("light");
+  const theme = (name: string) => page.getByRole("radio", { name, exact: true });
+  await page.getByRole("radiogroup", { name: "画面テーマ" }).getByText("ライト", { exact: true }).click();
   await expect(root).toHaveAttribute("data-theme", "light");
   await page.reload();
-  await expect(theme).toHaveValue("light");
+  await expect(theme("ライト")).toBeChecked();
   await expect(root).toHaveAttribute("data-theme", "light");
-  await theme.selectOption("dark");
+  await page.getByRole("radiogroup", { name: "画面テーマ" }).getByText("ダーク", { exact: true }).click();
   await page.emulateMedia({ colorScheme: "light" });
   await expect(root).toHaveCSS("color-scheme", "dark");
-  await theme.selectOption("system");
+  await page.getByRole("radiogroup", { name: "画面テーマ" }).getByText("自動", { exact: true }).click();
   await expect(root).toHaveAttribute("data-theme", "light");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(root).toHaveCSS("color-scheme", "dark");
