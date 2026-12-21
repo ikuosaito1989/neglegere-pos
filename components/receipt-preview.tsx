@@ -66,9 +66,8 @@ export function ReceiptPreview({
             <div className="flex items-center gap-2 text-sm">
               <mark className="inline-flex items-center gap-1">
                 <Pencil size={14} aria-hidden="true" />
-                記入箇所
+                黄色の部分を紙に記入
               </mark>
-              <span>紙の領収書に記入してください</span>
             </div>
             <div className="text-right">
               <mark>{receipt.date}</mark>
