@@ -1,3 +1,4 @@
+import { Paginated } from "./paginated";
 import { startLoading, withLoading } from "../lib/loading";
 import { UpdateSettings } from "./app-update";
 import { Sharing } from "./sharing";
@@ -57,7 +58,7 @@ export function Reports() {
     return (
       <section>
         <BackHeading title="売上履歴一覧" onBack={() => navigate(false)} />
-        <SaleRows sales={sales} items={items} />
+        <Paginated items={sales} label="売上履歴" render={(page) => <SaleRows sales={page} items={items} />} />
       </section>
     );
   const today = sales.filter(
@@ -92,13 +93,13 @@ export function Reports() {
             <option key={x}>{x}</option>
           ))}
         </select>
-        {summarize(sales, items, mode).map((r, i) => (
+        <Paginated key={mode} items={summarize(sales, items, mode)} label="売上集計" render={(page) => page.map((r, i) => (
           <div key={i} className="line">
             <b className="flex-1">{r.label}</b>
             <small>{r.count} 点</small>
             <b>{yen(r.value)}</b>
           </div>
-        ))}
+        ))} />
       </section>
       <section>
         <h2>税率別売上（取消を除く全期間）</h2>
@@ -165,12 +166,12 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
                     : "返品済み"
                   : ""}
             </summary>
-            {items.map((l) => (
+            <Paginated items={items} label="会計明細" render={(page) => page.map((l) => (
               <div key={l.id} className="line">
                 {l.name} × {l.quantity}
                 <b>{productPrice(l.price, l.taxRate)} / 点</b>
               </div>
-            ))}
+            ))} />
             <p>
               {s.method} ・ 値引き {yen(s.discount)} ・ 預かり {yen(s.paid)}
             </p>
@@ -178,7 +179,7 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
             {!!s.refunds?.length && (
               <div>
                 <h3>返品履歴</h3>
-                {s.refunds?.map((refund) => (
+                <Paginated items={s.refunds ?? []} label="返品履歴" render={(page) => page.map((refund) => (
                   <div
                     key={refund.id}
                     className="border-b border-[var(--line)] py-3"
@@ -201,12 +202,12 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
                     <small>
                       登録 {new Date(refund.createdAt).toLocaleString("ja-JP")}
                     </small>
-                    {refund.lines.map((line) => (
+                    <Paginated items={refund.lines} label="返品明細" render={(page) => page.map((line) => (
                       <div key={line.itemId}>
                         {items.find((item) => item.id === line.itemId)?.name} ×{" "}
                         {line.quantity}
                       </div>
-                    ))}
+                    ))} />
                     {refund.cancelledAt !== undefined ? (
                       <p>
                         返品取消済み　
@@ -250,7 +251,7 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
                       </>
                     )}
                   </div>
-                ))}
+                ))} />
               </div>
             )}
             {canReturn &&

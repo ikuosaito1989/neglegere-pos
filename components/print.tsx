@@ -1,3 +1,4 @@
+import { Paginated } from "./paginated";
 import QR from "qrcode";
 import { drawLabel, presets } from "../lib/label";
 import { useProductFilter } from "./product-filter";
@@ -36,7 +37,7 @@ export function Print({ products }: { products: Product[] }) {
       notify("保存したPDFを開き、共有メニューからプリントしてください");
     }
   }
-  const { filtered, controls } = useProductFilter(products);
+  const { filtered, controls, filterKey } = useProductFilter(products);
   const allSelected = filtered.every((product) => counts[product.id] > 0);
   const catalog = o.kind === "商品一覧";
   const selected = catalog
@@ -231,7 +232,7 @@ export function Print({ products }: { products: Product[] }) {
           {products.length > 0 && !filtered.length && (
             <p>該当する商品はありません。</p>
           )}
-          {filtered.map((p) => (
+          <Paginated key={filterKey} items={filtered} label="印刷する商品" render={(page) => page.map((p) => (
             <div className="between" key={p.id}>
               <label className="flex-1">
                 <input
@@ -268,7 +269,7 @@ export function Print({ products }: { products: Product[] }) {
                 </>
               )}
             </div>
-          ))}
+          ))} />
         </fieldset>
         <Button
           disabled={!selected.length || busy}

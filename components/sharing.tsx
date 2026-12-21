@@ -1,3 +1,4 @@
+import { Paginated } from "./paginated";
 import { withLoading } from "../lib/loading";
 import { invitationMessage } from "../lib/invite";
 import { useEffect, useState } from "react";
@@ -427,7 +428,7 @@ function Management({ account, store }: { account: Account; store: SharedShop })
         </>
       ) : (
         <>
-          {members.map((member) => (
+          <Paginated items={members} label="店舗メンバー" render={(page) => page.map((member) => (
             <Button
               key={member.staff}
               variant="outline"
@@ -438,7 +439,7 @@ function Management({ account, store }: { account: Account; store: SharedShop })
             >
               {member.name} ・ {labels[member.role]}　権限を編集
             </Button>
-          ))}
+          ))} />
           <details>
             <summary>招待を発行</summary>
             <RolePicker stores={stores} roles={roles} set={set} />
@@ -451,7 +452,7 @@ function Management({ account, store }: { account: Account; store: SharedShop })
           </details>
           <details>
             <summary>招待履歴</summary>
-            {invitations.map((i) => {
+            <Paginated items={invitations} label="招待履歴" render={(page) => page.map((i) => {
               const r = i.roles;
               return (
                 <div key={i.id} className="grid gap-2 py-2">
@@ -484,7 +485,7 @@ function Management({ account, store }: { account: Account; store: SharedShop })
                   )}
                 </div>
               );
-            })}
+            })} />
           </details>
         </>
       )}

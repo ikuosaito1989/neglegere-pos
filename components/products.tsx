@@ -1,3 +1,4 @@
+import { Paginated } from "./paginated";
 import { startLoading } from "../lib/loading";
 import { remoteId } from "../lib/shared";
 import { BackHeading } from "./back-heading";
@@ -57,7 +58,7 @@ export function List({
           onValueChange={set}
         />
       )}
-      {matches.map((p) => (
+      <Paginated key={JSON.stringify([category, query])} items={matches} label="商品一覧" render={(page) => page.map((p) => (
         <button className="line text-left" key={p.id} onClick={() => select(p)}>
           <Thumb id={p.id} />
           <div className="flex-1">
@@ -70,7 +71,7 @@ export function List({
           <b>{productPrice(p.price, p.taxRate)}</b>
           <ChevronRight size={16} />
         </button>
-      ))}
+      ))} />
       {products.length > 0 && matches.length === 0 && (
         <p>該当する商品はありません。</p>
       )}

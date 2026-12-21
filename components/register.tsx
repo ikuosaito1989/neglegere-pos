@@ -1,3 +1,4 @@
+import { Paginated } from "./paginated";
 import { ReceiptPreview } from "./receipt-preview";
 import { startLoading } from "../lib/loading";
 import { useProductFilter } from "./product-filter";
@@ -34,7 +35,7 @@ export function Register({
   editOutOfStock?: (p: Product) => void;
 }) {
   useRegisterWakeLock(!preview);
-  const { filtered, controls } = useProductFilter(products);
+  const { filtered, controls, filterKey } = useProductFilter(products);
   const { cart, discount } = usePOS();
   const [pay, set] = useState(false),
     [paid, cash] = useState(""),
@@ -235,6 +236,7 @@ export function Register({
               {products.length > 0 && controls}
               {filtered.length ? (
                 <List
+                  key={filterKey}
                   hideSearch
                   products={filtered}
                   select={(p) => {
@@ -283,7 +285,7 @@ export function Register({
           ) : (
             <>
               <div className="cart">
-                {cart.map((x) => (
+                <Paginated items={cart} label="カート" render={(page) => page.map((x) => (
                   <div className="line" key={x.p.id}>
                     <div className="flex-1">
                       <b>{x.p.name}</b>
@@ -322,7 +324,7 @@ export function Register({
                       <Trash2 size={18} />
                     </Button>
                   </div>
-                ))}
+                ))} />
               </div>
               <label className="between">
                 値引き（円）
