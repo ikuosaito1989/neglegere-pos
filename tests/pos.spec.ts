@@ -1413,3 +1413,25 @@ test("値引き済みの会計を部分返品し、残りの数量と在庫を�
   await button("商品").click();
   await expect(page.getByText("在庫 1")).toBeVisible();
 });
+
+test("選択中の店舗を複製して商品と在庫を引き継げる", async ({page}) => {
+  const button = (name: string) => page.getByRole("button", {name, exact: true});
+  await page.goto("/");
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名", {exact: true}).fill("りんご");
+  await page.getByLabel("価格（円）").fill("150");
+  await page.getByLabel("在庫数").fill("8");
+  await button("保存する").click();
+  await expect(page.getByText("在庫 8")).toBeVisible();
+  await page.locator(".shop-select").click();
+  await button("店舗管理").click();
+  await button("店舗を追加").click();
+  await page.getByLabel("店舗名", {exact: true}).fill("支店");
+  await page.getByLabel("「店舗1」を複製する").check();
+  await Promise.all([page.waitForNavigation(), button("追加して切り替え").click()]);
+  await expect(page.locator(".shop-select span")).toHaveText("支店");
+  await button("商品").click();
+  await expect(page.getByText("りんご", {exact: true})).toBeVisible();
+  await expect(page.getByText("在庫 8")).toBeVisible();
+});

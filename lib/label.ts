@@ -56,19 +56,6 @@ export function drawLabel(
   const left = portrait || framed ? 1.5 : 19;
   const available = portrait ? 17 : 19.5;
   ctx.textAlign = "left";
-  if (framed) {
-    ctx.font = natural ? "italic 1.65px serif" : "1.35px sans-serif";
-    ctx.fillText(
-      natural ? "Handmade" : "C O L L E C T I O N",
-      left,
-      2.75,
-      available,
-    );
-    ctx.beginPath();
-    ctx.moveTo(left, 4.2);
-    ctx.lineTo(left + available, 4.2);
-    ctx.stroke();
-  }
   if (name) {
     ctx.font = "2.3px sans-serif";
     if (market) {
@@ -90,7 +77,7 @@ export function drawLabel(
         ctx.measureText(first + chars[0]).width <= available
       )
         first += chars.shift();
-      const y = framed ? 6 : 3.5;
+      const y = framed && !price ? 8 : 3.5;
       ctx.fillText(first, left, y, available);
       if (chars.length) {
         const rest = chars.join("");
@@ -107,8 +94,14 @@ export function drawLabel(
     }
   }
   if (!price) return;
+  if (framed && name) {
+    ctx.beginPath();
+    ctx.moveTo(left, 8.5);
+    ctx.lineTo(left + available, 8.5);
+    ctx.stroke();
+  }
   const taxed = !!product.taxRate;
-  const y = framed ? 12.5 : market ? 12 : 11;
+  const y = framed ? (name ? 12.5 : 9) : market ? 12 : 11;
   const amount = yen(product.price);
   ctx.font = market
     ? "900 5.6px sans-serif"

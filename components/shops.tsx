@@ -1,3 +1,4 @@
+import { duplicateShop } from "../lib/duplicate-shop";
 import { startLoading } from "../lib/loading";
 import { useEffect, useRef, useState } from "react";
 import { api, refresh, useShared, selectShared, labels, remoteId } from "../lib/shared";
@@ -160,9 +161,8 @@ export function ShopSwitcher() {
             className="stack"
             onSubmit={async (event) => {
               event.preventDefault();
-              const name = String(
-                new FormData(event.currentTarget).get("shop"),
-              ).trim();
+              const form = new FormData(event.currentTarget);
+              const name = String(form.get("shop")).trim();
               if (busy) return;
               if (!name) return notify("店舗名を入力してください");
               if (mode === "add" && cart.length)
@@ -176,10 +176,9 @@ export function ShopSwitcher() {
                   setMode(undefined);
                   return;
                 }
-                const saved = saveShop(
-                  name,
-                  mode === "rename" ? active?.id : undefined,
-                );
+                const saved = mode === "add" && form.has("duplicate")
+                  ? await duplicateShop(name)
+                  : saveShop(name, mode === "rename" ? active?.id : undefined);
                 setItems(localShops());
                 setMode(undefined);
                 if (mode === "add") select(saved.id);
@@ -200,6 +199,15 @@ export function ShopSwitcher() {
                 defaultValue={mode === "rename" ? active?.name : ""}
               />
             </label>
+            {mode === "add" && active && (!remoteId || shared?.role === "owner") && (
+              <div className="stack">
+                <label>
+                  <input type="checkbox" name="duplicate" />
+                  「{active.name}」を複製する
+                </label>
+                <small>商品・在庫・画像・カテゴリー・決済QRを端末内の新しい店舗にコピーします。売上・返品履歴・スタッフは引き継ぎません。</small>
+              </div>
+            )}
             <div className="row">
               <Button
                 type="button"

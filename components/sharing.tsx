@@ -218,12 +218,15 @@ function Join() {
           {data.name ? (
             <p>{data.name} として参加</p>
           ) : (
-            <input
-              placeholder="表示名"
-              maxLength={40}
-              value={name}
-              onChange={(e) => rename(e.target.value)}
-            />
+            <label>
+              店舗内で他のスタッフと異なる表示名
+              <input
+                placeholder="表示名"
+                maxLength={40}
+                value={name}
+                onChange={(e) => rename(e.target.value)}
+              />
+            </label>
           )}
           <Button
             disabled={!data.name && !name.trim()}
