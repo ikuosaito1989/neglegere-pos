@@ -61,7 +61,11 @@ export function Reports() {
             {yen(
               today.reduce((a, b) => a + b.total, 0) -
                 returns
-                  .filter((entry) => day(entry.time) === result.currentDay)
+                  .filter(
+                    (entry) =>
+                      (entry.returnDate ?? day(entry.time)) ===
+                      result.currentDay,
+                  )
                   .reduce((sum, entry) => sum + entry.total, 0),
             )}
           </strong>
@@ -166,10 +170,16 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
                   <div key={refund.id}>
                     <div className="between">
                       <span>
-                        {new Date(refund.createdAt).toLocaleString("ja-JP")}
+                        返品日{" "}
+                        {(
+                          refund.returnDate ?? day(refund.createdAt)
+                        ).replaceAll("-", "/")}
                       </span>
                       <b>返金 {yen(refundTotal(refund))}</b>
                     </div>
+                    <small>
+                      登録 {new Date(refund.createdAt).toLocaleString("ja-JP")}
+                    </small>
                     {refund.lines.map((line) => (
                       <div key={line.itemId}>
                         {items.find((item) => item.id === line.itemId)?.name} ×{" "}

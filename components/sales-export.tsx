@@ -137,7 +137,7 @@ export function SalesExport({
       </div>
       {!valid && <p role="alert">集計期間を確認してください。</p>}
       <p>
-        返品・会計取消は処理日に記録します。売上・値引きは返品分を差し引いた金額です。
+        部分返品は返品日、会計取消は操作日に記録します。売上・値引きは返品分を差し引いた金額です。
       </p>
       <div className="sales-export-dates">
         <Button disabled={!valid || busy} onClick={() => void save("pdf")}>

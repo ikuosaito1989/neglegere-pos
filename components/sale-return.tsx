@@ -1,7 +1,12 @@
 import { useState } from "react";
 import type { Item, Refund, Sale } from "../lib/db";
 import { withLoading } from "../lib/loading";
-import { refundLine, refundTotal, returnedQuantity } from "../lib/refunds";
+import {
+  refundLine,
+  refundTotal,
+  returnDay,
+  returnedQuantity,
+} from "../lib/refunds";
 import { returnProducts } from "../lib/sales";
 import { fail, notify, yen } from "../lib/store";
 import { Button } from "./button";
@@ -20,6 +25,8 @@ export function SaleReturn({
   const [restock, setRestock] = useState(true);
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState<Refund>();
+  const earliest = returnDay(sale.createdAt);
+  const today = request ? returnDay(request.createdAt) : earliest;
   const selected = items.flatMap((item) => {
     const returned = returnedQuantity(sale, item.id);
     const quantity = Math.min(
@@ -63,6 +70,19 @@ export function SaleReturn({
           <b>返金額</b>
           <strong>{yen(refundTotal(request))}</strong>
         </div>
+        <label>
+          返品日
+          <input
+            type="date"
+            min={earliest}
+            max={today}
+            value={request.returnDate ?? ""}
+            disabled={busy || !!submitted}
+            onChange={(e) =>
+              setRequest({ ...request, returnDate: e.target.value })
+            }
+          />
+        </label>
         {canRestock && (
           <label className="between">
             在庫に戻す
@@ -76,7 +96,12 @@ export function SaleReturn({
         )}
         <p>返金は元のお支払い方法に応じて別途行ってください。</p>
         <Button
-          disabled={busy}
+          disabled={
+            busy ||
+            !request.returnDate ||
+            request.returnDate < earliest ||
+            request.returnDate > today
+          }
           onClick={() =>
             void submit(
               submitted ?? { ...request, restock: canRestock && restock },
@@ -154,6 +179,7 @@ export function SaleReturn({
           setRequest({
             id: crypto.randomUUID(),
             createdAt: Date.now(),
+            returnDate: returnDay(Date.now()),
             restock,
             lines: selected,
           })

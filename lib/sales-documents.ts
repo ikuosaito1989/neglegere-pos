@@ -14,15 +14,12 @@ export type ReportTable = { headings: string[]; rows: Cell[][] };
 export type Period = { start: string; end: string };
 
 export function salesDocuments(sales: Sale[], items: Item[], period: Period) {
-  const includes = (time: number) => {
-    const date = day(time);
-    return date >= period.start && date <= period.end;
-  };
+  const includes = (date: string) => date >= period.start && date <= period.end;
   const originalMovements = sales.flatMap((sale) => {
     const result = [];
-    if (includes(sale.createdAt))
+    if (includes(day(sale.createdAt)))
       result.push({ sale, time: sale.createdAt, sign: 1 });
-    if (sale.void && includes(sale.updatedAt))
+    if (sale.void && includes(day(sale.updatedAt)))
       result.push({ sale, time: sale.updatedAt, sign: -1 });
     return result;
   });
@@ -35,21 +32,27 @@ export function salesDocuments(sales: Sale[], items: Item[], period: Period) {
   const movements = [
     ...originalMovements.map((entry) => ({
       ...entry,
+      date: day(entry.time),
+      displayDate: new Date(entry.time).toLocaleString("ja-JP"),
       items: bySale.get(entry.sale.id) ?? [],
       total: entry.sale.total,
       discount: entry.sale.discount,
     })),
     ...refundMovements(sales, items)
-      .filter((entry) => includes(entry.time))
+      .filter((entry) => includes(entry.returnDate ?? day(entry.time)))
       .map((entry) => ({
         ...entry,
+        date: entry.returnDate ?? day(entry.time),
+        displayDate:
+          entry.returnDate?.replaceAll("-", "/") ??
+          new Date(entry.time).toLocaleString("ja-JP"),
         sign: -1,
         discount: entry.items.reduce(
           (sum, line) => sum + line.price * line.quantity - line.net,
           0,
         ),
       })),
-  ].sort((a, b) => a.time - b.time);
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.time - b.time);
   const methods = new Map<string, number>();
   const products = new Map<
     string,
@@ -63,7 +66,7 @@ export function salesDocuments(sales: Sale[], items: Item[], period: Period) {
     refunds = 0;
   for (const {
     sale,
-    time,
+    displayDate,
     sign,
     items: lines,
     total: amount,
@@ -95,7 +98,7 @@ export function salesDocuments(sales: Sale[], items: Item[], period: Period) {
       products.set(key, row);
       details.push([
         sale.id,
-        new Date(time).toLocaleString("ja-JP"),
+        displayDate,
         ...row.slice(0, 3),
         units,
         reduction,
@@ -133,7 +136,7 @@ export function salesDocuments(sales: Sale[], items: Item[], period: Period) {
     売上明細表: {
       headings: [
         "取引番号",
-        "会計日時",
+        "会計日時・返品日",
         ...productHeadings,
         "決済方法",
         "区分",

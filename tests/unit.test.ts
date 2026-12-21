@@ -1,6 +1,7 @@
 import { invitationMessage } from "../lib/invite";
 import { centered, ScanGate } from "../lib/scan";
 import "fake-indexeddb/auto";
+import { salesDocuments } from "../lib/sales-documents";
 import { it, expect, beforeEach } from "vitest";
 import { blank, db, lookup, save, remove } from "../lib/db";
 import { amount, cancel, checkout, returnProducts, summarize } from "../lib/sales";
@@ -289,4 +290,42 @@ it("partial returns preserve the sale and allocate rounding across repeated refu
   expect(summarize(data.sales, data.saleItems, "商品別")[0]).toMatchObject({ count: 0, value: 0 });
   await restore(JSON.stringify(data), () => true);
   expect((await db.sales.get("a"))?.refunds).toHaveLength(2);
+});
+
+it("counts a backdated refund on the selected return date and keeps its operation time", async () => {
+  await buy();
+  await db.sales.update("a", { createdAt: Date.UTC(2020, 0, 1) });
+  const [item] = await db.saleItems.toArray();
+  const refund = {
+    id: "backdated",
+    createdAt: 0,
+    returnDate: "2020-01-02",
+    restock: true,
+    lines: [refundLine(item, 0, 1)],
+  };
+  await expect(
+    returnProducts("a", { ...refund, returnDate: "2019-12-31" }),
+  ).rejects.toThrow();
+  await expect(
+    returnProducts("a", { ...refund, returnDate: "2999-01-01" }),
+  ).rejects.toThrow();
+  await returnProducts("a", refund);
+  const data = validate(await backup());
+  expect(data.sales[0].refunds?.[0]).toMatchObject({
+    returnDate: "2020-01-02",
+  });
+  expect(data.sales[0].refunds![0].createdAt).toBeGreaterThan(
+    Date.UTC(2020, 0, 2),
+  );
+  expect(summarize(data.sales, data.saleItems, "日別")).toContainEqual({
+    label: "2020-01-02",
+    count: -1,
+    value: -145,
+  });
+  const report = salesDocuments(data.sales, data.saleItems, {
+    start: "2020-01-02",
+    end: "2020-01-02",
+  });
+  expect(report.売上報告書.rows).toContainEqual(["返品金額", 145]);
+  expect(report.売上明細表.rows[0][1]).toBe("2020/01/02");
 });
