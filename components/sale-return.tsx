@@ -70,7 +70,7 @@ export function SaleReturn({
           <b>返金額</b>
           <strong>{yen(refundTotal(request))}</strong>
         </div>
-        <label>
+        <label className="date-field">
           返品日
           <input
             type="date"
