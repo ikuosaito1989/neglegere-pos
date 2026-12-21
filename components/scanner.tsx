@@ -12,9 +12,11 @@ export function Scanner({
   add,
   total,
   checkout,
+  editOutOfStock,
 }: {
   total: string;
   checkout?: () => void;
+  editOutOfStock?: (p: Product) => void;
   add: (p: Product) => boolean;
 }) {
   const [active, set] = useState(false),
@@ -43,13 +45,15 @@ export function Scanner({
     paused.current = !!detail;
     show(detail);
   }, []);
+  const canEditStock = Boolean(editOutOfStock);
   const showProduct = useCallback((product: Product) => {
     const unavailable = insufficientStock(product);
-    display(unavailable ? "" : product);
-    if (unavailable) notify("在庫が不足しています");
+    const canEdit = canEditStock && product.stock === 0;
+    display(unavailable && !canEdit ? "" : product);
+    if (unavailable && !canEdit) notify("在庫が不足しています");
     playSound(audio.current, latestSound.current, unavailable);
     return !unavailable;
-  }, [display]);
+  }, [display, canEditStock]);
   async function readPhoto(file: File) {
     display("busy");
     const key = version.current;
@@ -349,6 +353,7 @@ export function Scanner({
           {sheet && (
             <ScanSheet
               detail={sheet}
+              editOutOfStock={editOutOfStock}
               confirm={(p) => {
                 if (!paused.current) return;
                 display("");

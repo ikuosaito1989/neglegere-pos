@@ -27,9 +27,11 @@ const reset = { cart: [], discount: "", id: "" };
 export function Register({
   products,
   preview,
+  editOutOfStock,
 }: {
   products: Product[];
   preview: boolean;
+  editOutOfStock?: (p: Product) => void;
 }) {
   useRegisterWakeLock(!preview);
   const { filtered, controls } = useProductFilter(products);
@@ -219,6 +221,7 @@ export function Register({
           <Scanner
             total={valid ? yen(total) : "値引き超過"}
             add={add}
+            editOutOfStock={editOutOfStock}
             checkout={valid && cart.length ? beginPayment : undefined}
           />
           {!manual ? (

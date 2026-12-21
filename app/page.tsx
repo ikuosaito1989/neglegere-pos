@@ -1,5 +1,5 @@
 "use client";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { InstallGuide } from "../components/install-guide";
 import { LoadingOverlay } from "../components/loading-overlay";
 import { useLoading, withLoading } from "../lib/loading";
@@ -21,6 +21,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { db } from "../lib/db";
+import type { Product } from "../lib/db";
 import { Products } from "../components/products";
 import { Print } from "../components/print";
 import { Register } from "../components/register";
@@ -32,6 +33,7 @@ const cashierDisabledTabs = [0, 1, 3];
 const allTabsEnabled: number[] = [];
 const subscribeToShop = () => () => {};
 export default function App() {
+  const [scanEdit, setScanEdit] = useState<Product>();
   const { active, error, archived } = useShared();
   const disabledTabs =
     active?.role === "cashier" ? cashierDisabledTabs : allTabsEnabled;
@@ -124,11 +126,18 @@ export default function App() {
       <>
         <ShopSwitcher />
         {index === 0 ? (
-          <Products products={products} />
+          <Products products={products} initialEdit={isPreview ? undefined : scanEdit} onEditOpened={setScanEdit} />
         ) : index === 1 ? (
           <Print products={products} />
         ) : index === 2 ? (
-          <Register preview={isPreview} products={products} />
+          <Register
+            preview={isPreview}
+            products={products}
+            editOutOfStock={!isPreview && active?.role !== "cashier" ? (product) => {
+              setScanEdit(product);
+              visit(0);
+            } : undefined}
+          />
         ) : index === 3 ? (
           <Reports />
         ) : (
