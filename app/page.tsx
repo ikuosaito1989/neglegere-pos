@@ -8,7 +8,7 @@ import { useSharing, ExternalInvite, Sharing } from "../components/sharing";
 import { ShopSwitcher } from "../components/shops";
 import { usePullToRefresh } from "../components/use-pull-to-refresh";
 import { useTabNavigation } from "../components/use-tab-navigation";
-import Image from "next/image";
+import { Logo } from "../components/logo";
 import { UpdateNotice } from "../components/app-update";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
@@ -33,7 +33,8 @@ const allTabsEnabled: number[] = [];
 const subscribeToShop = () => () => {};
 export default function App() {
   const { active, error, archived } = useShared();
-  const disabledTabs = active?.role === "cashier" ? cashierDisabledTabs : allTabsEnabled;
+  const disabledTabs =
+    active?.role === "cashier" ? cashierDisabledTabs : allTabsEnabled;
   const { tab, restored, visit, gestures, preview, menu } = useTabNavigation(
     2,
     tabs.length,
@@ -96,9 +97,11 @@ export default function App() {
           <p role="alert">{error}</p>
           <button
             className="primary"
-            onClick={() => void withLoading("店舗を確認中…", refresh).catch(() => {
-              // refresh reports the failure on this screen.
-            })}
+            onClick={() =>
+              void withLoading("店舗を確認中…", refresh).catch(() => {
+                // refresh reports the failure on this screen.
+              })
+            }
           >
             もう一度読み込む
           </button>
@@ -145,13 +148,7 @@ export default function App() {
             target="_blank"
             rel="noopener noreferrer"
           >
-            <Image
-              src="/pos-logo.webp"
-              alt=""
-              width={84}
-              height={57}
-              unoptimized
-            />
+            <Logo alt="" width={84} height={57} />
           </a>
         </div>
       </header>

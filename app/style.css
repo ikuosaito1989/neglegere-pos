@@ -85,9 +85,12 @@ header .brand {
   min-height: 44px;
   gap: 8px;
 }
-header .brand img {
-  border-radius: 6px;
-  background: white;
+@media (prefers-color-scheme: dark) {
+  .pos-logo {
+    --logo-tone: brightness(0) invert(1) sepia(25%);
+  }
+}
+.pos-logo {
   object-fit: contain;
 }
 .settings-links {
