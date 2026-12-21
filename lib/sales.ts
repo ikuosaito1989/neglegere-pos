@@ -97,8 +97,17 @@ export function checkout(
   });
 }
 export function returnProducts(id: string, request: Refund) {
+  if (remoteId)
+    return mutate("returnProducts", {
+      saleId: id,
+      request: {
+        id: request.id,
+        restock: request.restock,
+        lines: request.lines,
+      },
+    });
   return atomic(async () => {
-    if (remoteId || sharedDestination(currentShopId))
+    if (sharedDestination(currentShopId))
       throw Error("部分返品は端末内の店舗で利用できます");
     const original = await db.sales.get(id);
     if (!original || original.void) throw Error("この取引は返品できません");
