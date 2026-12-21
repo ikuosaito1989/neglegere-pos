@@ -13,6 +13,7 @@ import { remoteId, useShared } from "../lib/shared";
 import release from "../version.json";
 import { BackHeading } from "./back-heading";
 import { SoundSettings } from "./sound-settings";
+import { ThemeSettings } from "./theme-settings";
 import { PaymentQrSettings } from "./payment-qr";
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -296,6 +297,7 @@ export function Preferences() {
   const [backupBusy, setBackupBusy] = useState(false);
   return (
     <div className="split">
+      <ThemeSettings />
       {admin && <PaymentQrSettings />}
       <SoundSettings />
       {!remoteId && (

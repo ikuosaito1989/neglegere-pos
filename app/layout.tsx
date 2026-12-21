@@ -1,5 +1,6 @@
 import "./style.css";
 import screens from "./startup.json";
+import { themeInitialization } from "../lib/theme";
 import type { Metadata } from "next";
 
 const title = "neglegere POS｜スマホレジ";
@@ -81,6 +82,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           dangerouslySetInnerHTML={{
             // WebKit can ignore viewport zoom limits. Leave single-touch events alone.
             __html: `
+              ${themeInitialization}
               if (navigator.standalone === true) document.documentElement.setAttribute("data-ios-standalone", "");
               try {
                 if (localStorage.getItem("pos.remote") ?? sessionStorage.getItem("pos.remote")) document.documentElement.setAttribute("data-pos-remote", "");
