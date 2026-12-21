@@ -132,10 +132,16 @@ export function Products({
     scrollToPageTop();
   }, []);
   useEffect(() => {
-    if (initialEdit) {
+    if (!initialEdit) return;
+    let cancelled = false;
+    void db.products.get(initialEdit.id).then(async (product) => {
+      if (cancelled) return;
       onEditOpened?.(undefined);
-      void open(initialEdit, true).catch(fail);
-    }
+      if (product && !product.deleted) await open(product, true);
+    }).catch(fail);
+    return () => {
+      cancelled = true;
+    };
   }, [initialEdit, onEditOpened, open]);
   if (!draft)
     return (
