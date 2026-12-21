@@ -1330,7 +1330,7 @@ body[data-swiping="settle"] .back-preview {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   padding: 4px;
   border-radius: 999px;
-  background: var(--brand-muted);
+  background: var(--bg);
 }
 .theme-options label {
   position: relative;
@@ -1349,8 +1349,8 @@ body[data-swiping="settle"] .back-preview {
   font-weight: 600;
 }
 .theme-options input:checked + span {
-  background: #a83050;
-  color: white;
+  background: var(--brand-muted);
+  color: var(--brand-ink);
 }
 .theme-options input:focus-visible + span {
   outline: 2px solid var(--ink);
