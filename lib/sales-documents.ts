@@ -1,3 +1,4 @@
+import { refundMovements } from "./refunds";
 import { day } from "./sales";
 import type { Item, Sale } from "./db";
 import Papa from "papaparse";
@@ -17,22 +18,38 @@ export function salesDocuments(sales: Sale[], items: Item[], period: Period) {
     const date = day(time);
     return date >= period.start && date <= period.end;
   };
-  const movements = sales
-    .flatMap((sale) => {
-      const result = [];
-      if (includes(sale.createdAt))
-        result.push({ sale, time: sale.createdAt, sign: 1 });
-      if (sale.void && includes(sale.updatedAt))
-        result.push({ sale, time: sale.updatedAt, sign: -1 });
-      return result;
-    })
-    .sort((a, b) => a.time - b.time);
+  const originalMovements = sales.flatMap((sale) => {
+    const result = [];
+    if (includes(sale.createdAt))
+      result.push({ sale, time: sale.createdAt, sign: 1 });
+    if (sale.void && includes(sale.updatedAt))
+      result.push({ sale, time: sale.updatedAt, sign: -1 });
+    return result;
+  });
   const bySale = new Map<string, Item[]>();
   for (const item of items) {
     const list = bySale.get(item.saleId) ?? [];
     list.push(item);
     bySale.set(item.saleId, list);
   }
+  const movements = [
+    ...originalMovements.map((entry) => ({
+      ...entry,
+      items: bySale.get(entry.sale.id) ?? [],
+      total: entry.sale.total,
+      discount: entry.sale.discount,
+    })),
+    ...refundMovements(sales, items)
+      .filter((entry) => includes(entry.time))
+      .map((entry) => ({
+        ...entry,
+        sign: -1,
+        discount: entry.items.reduce(
+          (sum, line) => sum + line.price * line.quantity - line.net,
+          0,
+        ),
+      })),
+  ].sort((a, b) => a.time - b.time);
   const methods = new Map<string, number>();
   const products = new Map<
     string,
@@ -44,14 +61,21 @@ export function salesDocuments(sales: Sale[], items: Item[], period: Period) {
     quantity = 0,
     discount = 0,
     refunds = 0;
-  for (const { sale, time, sign } of movements) {
-    const value = sign * sale.total;
+  for (const {
+    sale,
+    time,
+    sign,
+    items: lines,
+    total: amount,
+    discount: reduction,
+  } of movements) {
+    const value = sign * amount;
     total += value;
-    discount += sign * sale.discount;
+    discount += sign * reduction;
     if (sign > 0) count++;
-    else refunds += sale.total;
+    else refunds += amount;
     methods.set(sale.method, (methods.get(sale.method) ?? 0) + value);
-    for (const line of bySale.get(sale.id) ?? []) {
+    for (const line of lines) {
       const units = sign * line.quantity;
       if (sign > 0) quantity += units;
       const reduction = sign * (line.price * line.quantity - line.net);

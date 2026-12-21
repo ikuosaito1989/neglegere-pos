@@ -1,4 +1,5 @@
 import { shop, localShops, currentShopId, publishShops } from "./shops";
+import { refundLine } from "./refunds";
 import { z } from "zod";
 import {
   db,
@@ -55,6 +56,7 @@ function validateStore(data: z.infer<typeof schema>) {
     const [gross, net] = sums.get(l.saleId) ?? [0, 0];
     sums.set(l.saleId, [gross + l.price * l.quantity, net + l.net]);
   }
+  const itemsById = new Map(data.saleItems.map((line) => [line.id, line]));
   for (const s of data.sales) {
     const pair = sums.get(s.id);
     if (
@@ -64,6 +66,28 @@ function validateStore(data: z.infer<typeof schema>) {
       s.paid < s.total
     )
       invalid();
+    const refunded = new Map<string, number>();
+    const ids = new Set<string>();
+    for (const refund of s.refunds ?? []) {
+      if (s.void || ids.has(refund.id) || refund.createdAt < s.createdAt)
+        invalid();
+      ids.add(refund.id);
+      const seen = new Set<string>();
+      for (const entry of refund.lines) {
+        const line = itemsById.get(entry.itemId);
+        const previous = refunded.get(entry.itemId) ?? 0;
+        if (
+          !line ||
+          line.saleId !== s.id ||
+          seen.has(entry.itemId) ||
+          entry.quantity > line.quantity - previous ||
+          refundLine(line, previous, entry.quantity).net !== entry.net
+        )
+          invalid();
+        seen.add(entry.itemId);
+        refunded.set(entry.itemId, previous + entry.quantity);
+      }
+    }
   }
   return data;
 }

@@ -1351,3 +1351,43 @@ test("AndroidのWeb版からインストールを開始できる", async ({ brow
     await page.close();
   }
 });
+
+test("値引き済みの会計を部分返品し、残りの数量と在庫を確認できる", async ({ page }) => {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/");
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名").fill("ケーブル");
+  await page.getByLabel("価格（円）").fill("500");
+  await page.getByLabel("在庫数").fill("3");
+  await button("保存する").click();
+  await button("レジ").click();
+  await button("商品一覧から追加").click();
+  await page.getByRole("button", { name: /ケーブル/ }).click();
+  await button("増やす").click();
+  await page.getByLabel("値引き（円）").fill("1");
+  await button("会計へ進む").click();
+  await page.getByLabel("お預かり").fill("1000");
+  await button("会計を完了").click();
+  await button("売上").click();
+  await page.locator("summary").filter({ hasText: "¥999" }).click();
+  await button("商品を返品").click();
+  await expect(button("返品内容を確認")).toBeDisabled();
+  await button("ケーブルの返品数量を増やす").click();
+  await button("返品内容を確認").click();
+  await expect(page.getByRole("checkbox", { name: "在庫に戻す" })).toBeChecked();
+  await button("¥499の返品を確定").click();
+  await expect(page.getByText("一部返品済み")).toBeVisible();
+  await expect(page.getByText("返金 ¥499")).toBeVisible();
+  await button("商品を返品").click();
+  await expect(page.getByText("購入 2点 ・ 返品済み 1点")).toBeVisible();
+  await button("ケーブルの返品数量を増やす").click();
+  await expect(button("ケーブルの返品数量を増やす")).toBeDisabled();
+  await button("返品内容を確認").click();
+  await page.getByRole("checkbox", { name: "在庫に戻す" }).uncheck();
+  await button("¥500の返品を確定").click();
+  await expect(page.getByText("返金 ¥500")).toBeVisible();
+  await expect(button("商品を返品")).toHaveCount(0);
+  await button("商品").click();
+  await expect(page.getByText("在庫 2")).toBeVisible();
+});

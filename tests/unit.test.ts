@@ -3,8 +3,9 @@ import { centered, ScanGate } from "../lib/scan";
 import "fake-indexeddb/auto";
 import { it, expect, beforeEach } from "vitest";
 import { blank, db, lookup, save, remove } from "../lib/db";
-import { amount, cancel, checkout, summarize } from "../lib/sales";
-import { backup, restore } from "../lib/backup";
+import { amount, cancel, checkout, returnProducts, summarize } from "../lib/sales";
+import { refundLine } from "../lib/refunds";
+import { backup, restore, validate } from "../lib/backup";
 import { csv, importRows, productRows } from "../lib/csv";
 import QR from "qrcode";
 const p = {
@@ -258,4 +259,34 @@ it("招待文は複数店舗とコードを本文に載せ、URLは共通にす�
   expect(text).toContain("招待コード：ABCD1234");
   expect(text).toContain("30分（1回限り）");
   expect(text.match(/https?:\/\/\S+/g)).toEqual(["https://pos.neglegere.com/"]);
+});
+
+it("partial returns preserve the sale and allocate rounding across repeated refunds", async () => {
+  await checkout("a", lines, 11, 500, "現金");
+  const [item] = await db.saleItems.toArray();
+  const first = {
+    id: "first",
+    createdAt: Date.now(),
+    lines: [refundLine(item, 0, 1)],
+    restock: true,
+  };
+  expect(first.lines[0].net).toBe(144);
+  await Promise.all([returnProducts("a", first), returnProducts("a", first)]);
+  expect((await lookup(p.id))?.stock).toBe(2);
+  await expect(cancel("a")).rejects.toThrow();
+  await expect(returnProducts("a", { ...first, id: "stale" })).rejects.toThrow();
+  const second = { ...first, id: "second", lines: [refundLine(item, 1, 1)], restock: false };
+  await returnProducts("a", second);
+  await expect(returnProducts("a", { ...second, id: "extra" })).rejects.toThrow();
+  expect((await lookup(p.id))?.stock).toBe(2);
+  expect(await db.saleItems.toArray()).toEqual([item]);
+  const data = validate(await backup());
+  expect(data.sales[0]).toMatchObject({
+    total: 289,
+    void: false,
+    refunds: [expect.objectContaining({ lines: first.lines }), expect.objectContaining({ lines: second.lines })],
+  });
+  expect(summarize(data.sales, data.saleItems, "商品別")[0]).toMatchObject({ count: 0, value: 0 });
+  await restore(JSON.stringify(data), () => true);
+  expect((await db.sales.get("a"))?.refunds).toHaveLength(2);
 });

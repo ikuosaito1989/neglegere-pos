@@ -1,6 +1,9 @@
 import { startLoading, withLoading } from "../lib/loading";
 import { UpdateSettings } from "./app-update";
 import { Sharing } from "./sharing";
+import { SaleReturn } from "./sale-return";
+import { sharedDestination, currentShopId } from "../lib/shops";
+import { refundMovements, refundTotal, returnedQuantity } from "../lib/refunds";
 import { remoteId, useShared } from "../lib/shared";
 import release from "../version.json";
 import { BackHeading } from "./back-heading";
@@ -48,13 +51,19 @@ export function Reports() {
   const today = sales.filter(
     (s) => !s.void && day(s.createdAt) === result.currentDay,
   );
+  const returns = refundMovements(sales, items);
   return (
     <div className="split">
       <section>
         <h2>本日の売上</h2>
         <div className="between">
           <strong className="total">
-            {yen(today.reduce((a, b) => a + b.total, 0))}
+            {yen(
+              today.reduce((a, b) => a + b.total, 0) -
+                returns
+                  .filter((entry) => day(entry.time) === result.currentDay)
+                  .reduce((sum, entry) => sum + entry.total, 0),
+            )}
           </strong>
           {today.length} 件
         </div>
@@ -79,9 +88,14 @@ export function Reports() {
         <h2>税率別売上（取消を除く全期間）</h2>
         {[0, 8, 10].map((rate) => {
           const active = new Set(sales.filter((s) => !s.void).map((s) => s.id));
-          const total = items
-            .filter((i) => active.has(i.saleId) && (i.taxRate ?? 0) === rate)
-            .reduce((sum, i) => sum + i.net, 0);
+          const total =
+            items
+              .filter((i) => active.has(i.saleId) && (i.taxRate ?? 0) === rate)
+              .reduce((sum, i) => sum + i.net, 0) -
+            returns
+              .flatMap((entry) => entry.items)
+              .filter((item) => (item.taxRate ?? 0) === rate)
+              .reduce((sum, item) => sum + item.net, 0);
           return (
             <div className="line" key={rate}>
               <span>{rate ? rate + "％" : "税設定なし"}</span>
@@ -105,6 +119,8 @@ export function Reports() {
   );
 }
 function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
+  const [returnId, setReturnId] = useState<string>();
+  const canReturn = !remoteId && !sharedDestination(currentShopId);
   const canCancel = useShared((s) => !remoteId || s.active?.role === "owner");
   const lines = new Map<string, Item[]>();
   for (const item of items) {
@@ -115,42 +131,90 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
   return (
     <>
       {!sales.length && <p>会計を完了すると履歴が表示されます。</p>}
-      {sales.map((s) => (
-        <details key={s.id}>
-          <summary>
-            {new Date(s.createdAt).toLocaleString("ja-JP")}　{yen(s.total)}{" "}
-            {s.void ? "取消済み" : ""}
-          </summary>
-          {lines.get(s.id)?.map((l) => (
-            <div key={l.id} className="line">
-              {l.name} × {l.quantity}
-              <b>{productPrice(l.price, l.taxRate)} / 点</b>
-            </div>
-          ))}
-          <p>
-            {s.method} ・ 値引き {yen(s.discount)} ・ 預かり {yen(s.paid)}
-          </p>
-          {s.cashier && <p>担当 {s.cashier}</p>}
-          {canCancel && !s.void && (
-            <Button
-              className="danger"
-              variant="ghost"
-              onClick={() => {
-                if (
-                  confirm(
-                    "会計を取り消し、在庫を戻しますか？ 削除済みの商品は、同名の商品がない場合に再登録されます。",
+      {sales.map((s) => {
+        const items = lines.get(s.id) ?? [];
+        const hasRefunds = !!s.refunds?.length;
+        const hasRemaining = items.some(
+          (item) => returnedQuantity(s, item.id) < item.quantity,
+        );
+        return (
+          <details key={s.id}>
+            <summary>
+              {new Date(s.createdAt).toLocaleString("ja-JP")}　{yen(s.total)}{" "}
+              {s.void
+                ? "取消済み"
+                : hasRefunds
+                  ? hasRemaining
+                    ? "一部返品済み"
+                    : "返品済み"
+                  : ""}
+            </summary>
+            {items.map((l) => (
+              <div key={l.id} className="line">
+                {l.name} × {l.quantity}
+                <b>{productPrice(l.price, l.taxRate)} / 点</b>
+              </div>
+            ))}
+            <p>
+              {s.method} ・ 値引き {yen(s.discount)} ・ 預かり {yen(s.paid)}
+            </p>
+            {s.cashier && <p>担当 {s.cashier}</p>}
+            {hasRefunds && (
+              <div>
+                <h3>返品履歴</h3>
+                {s.refunds?.map((refund) => (
+                  <div key={refund.id}>
+                    <div className="between">
+                      <span>
+                        {new Date(refund.createdAt).toLocaleString("ja-JP")}
+                      </span>
+                      <b>返金 {yen(refundTotal(refund))}</b>
+                    </div>
+                    {refund.lines.map((line) => (
+                      <div key={line.itemId}>
+                        {items.find((item) => item.id === line.itemId)?.name} ×{" "}
+                        {line.quantity}
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
+            {canReturn &&
+              !s.void &&
+              hasRemaining &&
+              (returnId === s.id ? (
+                <SaleReturn
+                  sale={s}
+                  items={items}
+                  close={() => setReturnId(undefined)}
+                />
+              ) : (
+                <Button variant="outline" onClick={() => setReturnId(s.id)}>
+                  商品を返品
+                </Button>
+              ))}
+            {canCancel && !s.void && !hasRefunds && returnId !== s.id && (
+              <Button
+                className="danger"
+                variant="ghost"
+                onClick={() => {
+                  if (
+                    confirm(
+                      "会計を取り消し、在庫を戻しますか？ 削除済みの商品は、同名の商品がない場合に再登録されます。",
+                    )
                   )
-                )
-                  withLoading("会計を取り消し中…", () => cancel(s.id))
-                    .then(() => notify("取り消しました"))
-                    .catch(fail);
-              }}
-            >
-              会計取消
-            </Button>
-          )}
-        </details>
-      ))}
+                    withLoading("会計を取り消し中…", () => cancel(s.id))
+                      .then(() => notify("取り消しました"))
+                      .catch(fail);
+                }}
+              >
+                会計取消
+              </Button>
+            )}
+          </details>
+        );
+      })}
     </>
   );
 }

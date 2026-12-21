@@ -7,8 +7,11 @@ import {
   item,
   hasProductName,
   type Sale,
+  type Refund,
+  product,
   type Item,
 } from "./db";
+import { refundLine, refundMovements, returnedQuantity } from "./refunds";
 import type { Line } from "./store";
 export function amount(cart: Line[], discount: number, paid: number) {
   const gross = cart.reduce((s, x) => s + x.p.price * x.q, 0),
@@ -93,11 +96,67 @@ export function checkout(
     }
   });
 }
+export function returnProducts(id: string, request: Refund) {
+  return atomic(async () => {
+    if (remoteId || sharedDestination(currentShopId))
+      throw Error("部分返品は端末内の店舗で利用できます");
+    const original = await db.sales.get(id);
+    if (!original || original.void) throw Error("この取引は返品できません");
+    if (original.refunds?.some((entry) => entry.id === request.id)) return;
+    const lines = await db.saleItems.where("saleId").equals(id).toArray();
+    const itemById = new Map(lines.map((line) => [line.id, line]));
+    if (
+      !request.lines.length ||
+      new Set(request.lines.map((line) => line.itemId)).size !==
+        request.lines.length
+    )
+      throw Error("返品する商品を確認してください");
+    const entries = [];
+    const now = Math.max(original.createdAt, Date.now());
+    for (const requested of request.lines) {
+      const line = itemById.get(requested.itemId);
+      if (!line) throw Error("この取引の商品が見つかりません");
+      const returned = refundLine(
+        line,
+        returnedQuantity(original, line.id),
+        requested.quantity,
+      );
+      if (returned.net !== requested.net)
+        throw Error("返金額が変わりました。返品内容を確認し直してください");
+      entries.push(returned);
+      if (!request.restock || !line.tracked) continue;
+      const current = await db.products.get(line.productId);
+      if (!current || current.stock === null)
+        throw Error("在庫管理を再開するか、「在庫に戻す」をオフにしてください");
+      const updated = product.parse({
+        ...current,
+        stock: current.stock + returned.quantity,
+        deleted:
+          !!current.deleted &&
+          !!(await hasProductName(current.name, current.id)),
+        updatedAt: Math.max(current.updatedAt + 1, now),
+      });
+      await db.products.put(updated);
+    }
+    await db.sales.put(
+      sale.parse({
+        ...original,
+        updatedAt: Math.max(original.updatedAt + 1, now),
+        refunds: [
+          ...(original.refunds ?? []),
+          { ...request, createdAt: now, lines: entries },
+        ],
+      }),
+    );
+  });
+}
 export function cancel(id: string) {
   if (remoteId) return mutate("cancel", id);
   return atomic(async () => {
     const s = await db.sales.get(id);
     if (!s || s.void) throw Error("取消済みです");
+    if (s.refunds?.length)
+      throw Error("残りの商品は「商品を返品」から返品してください");
     for (const line of await db.saleItems
       .where("saleId")
       .equals(id)
@@ -122,9 +181,16 @@ export function summarize(sales: Sale[], items: Item[], mode: string) {
     { label: string; count: number; value: number }
   >();
   const active = new Map(sales.filter((s) => !s.void).map((s) => [s.id, s]));
-  for (const l of items) {
-    const s = active.get(l.saleId);
-    if (!s) continue;
+  const movements = [
+    ...items.flatMap((line) => {
+      const sale = active.get(line.saleId);
+      return sale ? [{ line, sale, time: sale.createdAt, sign: 1 }] : [];
+    }),
+    ...refundMovements(sales, items).flatMap(({ items, sale, time }) =>
+      items.map((line) => ({ line, sale, time, sign: -1 })),
+    ),
+  ];
+  for (const { line: l, sale: s, time, sign } of movements) {
     const key =
       mode === "税率別"
         ? String(l.taxRate ?? 0)
@@ -132,7 +198,7 @@ export function summarize(sales: Sale[], items: Item[], mode: string) {
           ? l.productId
           : mode === "支払い別"
             ? s.method
-            : day(s.createdAt).slice(0, mode === "月別" ? 7 : 10);
+            : day(time).slice(0, mode === "月別" ? 7 : 10);
     const row = map.get(key) ?? {
       label:
         mode === "税率別"
@@ -145,8 +211,8 @@ export function summarize(sales: Sale[], items: Item[], mode: string) {
       count: 0,
       value: 0,
     };
-    row.count += l.quantity;
-    row.value += l.net;
+    row.count += sign * l.quantity;
+    row.value += sign * l.net;
     map.set(key, row);
   }
   return [...map.values()];

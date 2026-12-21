@@ -20,6 +20,19 @@ export const product = meta.extend({
   stock: integer.max(99999999).nullable(),
   category: z.string(),
 });
+const refund = meta.pick({ id: true, createdAt: true }).extend({
+  restock: z.boolean(),
+  lines: z
+    .array(
+      z.object({
+        itemId: z.string().min(1),
+        quantity: integer.positive(),
+        net: integer,
+      }),
+    )
+    .min(1),
+});
+export type Refund = z.infer<typeof refund>;
 export const sale = meta.extend({
   cashier: z.string().optional(),
   total: integer,
@@ -27,6 +40,7 @@ export const sale = meta.extend({
   discount: integer,
   method: z.string().min(1),
   void: z.boolean(),
+  refunds: refund.array().optional(),
 });
 export const item = meta.extend({
   saleId: z.string(),

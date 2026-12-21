@@ -539,10 +539,15 @@ export function Sharing() {
     const key = sourceKey(currentShopId);
     const source = localStorage.getItem(key) || crypto.randomUUID();
     localStorage.setItem(key, source);
+    const data = JSON.parse(await backup()) as {
+      sales: { refunds?: unknown[] }[];
+    };
+    if (data.sales.some((sale) => sale.refunds?.length))
+      throw Error("返品履歴のある店舗は共有店舗へ切り替えられません");
     const { id } = await api<{ id: string }>("share", {
       source,
       name,
-      data: JSON.parse(await backup()),
+      data,
     });
     localStorage.setItem(archiveKey(currentShopId), id);
     useShared.setState({ archived: id });
