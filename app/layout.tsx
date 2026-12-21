@@ -99,6 +99,28 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   window.dispatchEvent(new Event("posinstallpromptchange"));
                 });
               }
+              let pressed;
+              let pressPointer;
+              const clearPress = () => {
+                pressed?.removeAttribute("data-pressed");
+                pressed = undefined;
+                pressPointer = undefined;
+              };
+              window.addEventListener("pointerdown", event => {
+                if (event.pointerType !== "touch" || !event.isPrimary) return;
+                clearPress();
+                const control = event.target.closest('button, a, summary, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]');
+                if (!control || control.matches(':disabled, [aria-disabled="true"]')) return;
+                pressed = control;
+                pressPointer = event.pointerId;
+                pressed.setAttribute("data-pressed", "");
+              }, { capture: true, passive: true });
+              for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+                window.addEventListener(type, event => {
+                  if (event.pointerId === pressPointer) clearPress();
+                }, true);
+              }
+              window.addEventListener("blur", clearPress);
               if ("ontouchstart" in window) {
                 for (const type of ["gesturestart", "gesturechange"]) {
                   document.addEventListener(type, event => event.preventDefault(), { passive: false });

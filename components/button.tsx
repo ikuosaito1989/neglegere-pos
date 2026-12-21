@@ -1,7 +1,7 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 rounded-2xl font-bold transition active:scale-95 disabled:opacity-45",
+  "inline-flex items-center justify-center gap-2 rounded-2xl font-bold disabled:opacity-45",
   {
     variants: {
       size: { default: "", icon: "size-11" },
