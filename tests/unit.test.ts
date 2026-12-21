@@ -4,7 +4,7 @@ import "fake-indexeddb/auto";
 import { salesDocuments } from "../lib/sales-documents";
 import { it, expect, beforeEach } from "vitest";
 import { blank, db, lookup, save, remove } from "../lib/db";
-import { amount, cancel, checkout, returnProducts, summarize } from "../lib/sales";
+import { amount, cancel, cancelRefund, checkout, returnProducts, summarize } from "../lib/sales";
 import { refundLine } from "../lib/refunds";
 import { backup, restore, validate } from "../lib/backup";
 import { csv, importRows, productRows } from "../lib/csv";
@@ -328,4 +328,25 @@ it("counts a backdated refund on the selected return date and keeps its operatio
   });
   expect(report.売上報告書.rows).toContainEqual(["返品金額", 145]);
   expect(report.売上明細表.rows[0][1]).toBe("2020/01/02");
+});
+
+it("reverses one refund once and keeps rounding correct on a new return", async () => {
+  await checkout("a", lines, 11, 500, "現金");
+  const [item] = await db.saleItems.toArray();
+  const first = { id: "first", createdAt: 0, restock: true, lines: [refundLine(item, 0, 1)] };
+  await returnProducts("a", first);
+  await returnProducts("a", { ...first, id: "second", restock: false, lines: [refundLine(item, 1, 1)] });
+  await cancelRefund("a", "first");
+  await cancelRefund("a", "first");
+  expect((await lookup(p.id))?.stock).toBe(1);
+  expect(summarize(await db.sales.toArray(), [item], "商品別")[0]).toMatchObject({ count: 1, value: 144 });
+  await returnProducts("a", { ...first, id: "third" });
+  const restored = validate(await backup());
+  expect(restored.sales[0].refunds?.[0].cancelledAt).toBeGreaterThan(0);
+  expect(summarize(restored.sales, [item], "商品別")[0].value).toBe(0);
+  await cancelRefund("a", "second");
+  await cancelRefund("a", "third");
+  expect((await lookup(p.id))?.stock).toBe(1);
+  await cancel("a");
+  expect(validate(await backup()).sales[0].void).toBe(true);
 });

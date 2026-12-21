@@ -3,7 +3,12 @@ import { UpdateSettings } from "./app-update";
 import { Sharing } from "./sharing";
 import { SaleReturn } from "./sale-return";
 import { sharedDestination, currentShopId } from "../lib/shops";
-import { refundMovements, refundTotal, returnedQuantity } from "../lib/refunds";
+import {
+  activeRefunds,
+  refundMovements,
+  refundTotal,
+  returnedQuantity,
+} from "../lib/refunds";
 import { remoteId, useShared } from "../lib/shared";
 import release from "../version.json";
 import { BackHeading } from "./back-heading";
@@ -14,7 +19,13 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { scrollToPageTop } from "../lib/scroll";
 import { db, type Sale, type Item } from "../lib/db";
 import { backupDevice, restoreDevice } from "../lib/backup";
-import { cancel, day, summarize, includedTax } from "../lib/sales";
+import {
+  cancelRefund,
+  cancel,
+  day,
+  summarize,
+  includedTax,
+} from "../lib/sales";
 import {
   download,
   fail,
@@ -137,7 +148,7 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
       {!sales.length && <p>会計を完了すると履歴が表示されます。</p>}
       {sales.map((s) => {
         const items = lines.get(s.id) ?? [];
-        const hasRefunds = !!s.refunds?.length;
+        const hasRefunds = activeRefunds(s).length > 0;
         const hasRemaining = items.some(
           (item) => returnedQuantity(s, item.id) < item.quantity,
         );
@@ -163,11 +174,14 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
               {s.method} ・ 値引き {yen(s.discount)} ・ 預かり {yen(s.paid)}
             </p>
             {s.cashier && <p>担当 {s.cashier}</p>}
-            {hasRefunds && (
+            {!!s.refunds?.length && (
               <div>
                 <h3>返品履歴</h3>
                 {s.refunds?.map((refund) => (
-                  <div key={refund.id}>
+                  <div
+                    key={refund.id}
+                    className="border-b border-slate-200 py-3"
+                  >
                     <div className="between">
                       <span>
                         返品日{" "}
@@ -175,7 +189,13 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
                           refund.returnDate ?? day(refund.createdAt)
                         ).replaceAll("-", "/")}
                       </span>
-                      <b>返金 {yen(refundTotal(refund))}</b>
+                      <b
+                        className={
+                          refund.cancelledAt !== undefined ? "line-through" : ""
+                        }
+                      >
+                        返金 {yen(refundTotal(refund))}
+                      </b>
                     </div>
                     <small>
                       登録 {new Date(refund.createdAt).toLocaleString("ja-JP")}
@@ -186,6 +206,48 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
                         {line.quantity}
                       </div>
                     ))}
+                    {refund.cancelledAt !== undefined ? (
+                      <p>
+                        返品取消済み　
+                        {new Date(refund.cancelledAt).toLocaleString("ja-JP")}
+                      </p>
+                    ) : (
+                      <>
+                        <small>
+                          {refund.restock &&
+                          refund.lines.some((line) =>
+                            items.some(
+                              (item) => item.id === line.itemId && item.tracked,
+                            ),
+                          )
+                            ? "在庫に戻しました"
+                            : "在庫の変更なし"}
+                        </small>
+                        {canReturn && !s.void && returnId !== s.id && (
+                          <Button
+                            variant="ghost"
+                            className="danger block"
+                            onClick={() => {
+                              const amount = yen(refundTotal(refund));
+                              if (
+                                !confirm(
+                                  amount +
+                                    "の返品を取り消しますか？\n売上と返品可能数を戻し、返品時に戻した在庫を減らします。\n返金済みの場合は、お客様から代金を受け取ってください。",
+                                )
+                              )
+                                return;
+                              void withLoading("返品を取り消し中…", () =>
+                                cancelRefund(s.id, refund.id),
+                              )
+                                .then(() => notify("返品を取り消しました"))
+                                .catch(fail);
+                            }}
+                          >
+                            返品を取り消す
+                          </Button>
+                        )}
+                      </>
+                    )}
                   </div>
                 ))}
               </div>

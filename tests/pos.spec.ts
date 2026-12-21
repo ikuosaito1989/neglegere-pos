@@ -1404,6 +1404,12 @@ test("値引き済みの会計を部分返品し、残りの数量と在庫を�
   await button("¥500の返品を確定").click();
   await expect(page.getByText("返金 ¥500")).toBeVisible();
   await expect(button("商品を返品")).toHaveCount(0);
+  page.once("dialog", (dialog) => dialog.accept());
+  await button("返品を取り消す").first().click();
+  await expect(page.getByText(/返品取消済み/)).toBeVisible();
+  await expect(button("返品を取り消す")).toHaveCount(1);
+  await button("商品を返品").click();
+  await expect(page.getByText("購入 2点 ・ 返品済み 1点")).toBeVisible();
   await button("商品").click();
-  await expect(page.getByText("在庫 2")).toBeVisible();
+  await expect(page.getByText("在庫 1")).toBeVisible();
 });

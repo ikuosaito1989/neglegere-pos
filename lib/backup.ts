@@ -66,10 +66,16 @@ function validateStore(data: z.infer<typeof schema>) {
       s.paid < s.total
     )
       invalid();
-    const refunded = new Map<string, number>();
+    const history: (typeof data.sales)[number]["refunds"] = [];
     const ids = new Set<string>();
     for (const refund of s.refunds ?? []) {
-      if (s.void || ids.has(refund.id) || refund.createdAt < s.createdAt)
+      if (
+        (s.void && refund.cancelledAt === undefined) ||
+        (refund.cancelledAt !== undefined &&
+          refund.cancelledAt < refund.createdAt) ||
+        ids.has(refund.id) ||
+        refund.createdAt < s.createdAt
+      )
         invalid();
       if (
         refund.returnDate &&
@@ -77,22 +83,34 @@ function validateStore(data: z.infer<typeof schema>) {
           refund.returnDate > returnDay(refund.createdAt))
       )
         invalid();
+      const previousEntries = history.filter(
+        (entry) =>
+          entry.cancelledAt === undefined ||
+          entry.cancelledAt > refund.createdAt,
+      );
       ids.add(refund.id);
       const seen = new Set<string>();
       for (const entry of refund.lines) {
         const line = itemsById.get(entry.itemId);
-        const previous = refunded.get(entry.itemId) ?? 0;
+        const previous = previousEntries.reduce(
+          (sum, prior) =>
+            sum +
+            (prior.lines.find((part) => part.itemId === entry.itemId)
+              ?.quantity ?? 0),
+          0,
+        );
         if (
           !line ||
           line.saleId !== s.id ||
           seen.has(entry.itemId) ||
           entry.quantity > line.quantity - previous ||
-          refundLine(line, previous, entry.quantity).net !== entry.net
+          refundLine(line, previous, entry.quantity, previousEntries).net !==
+            entry.net
         )
           invalid();
         seen.add(entry.itemId);
-        refunded.set(entry.itemId, previous + entry.quantity);
       }
+      history.push(refund);
     }
   }
   return data;

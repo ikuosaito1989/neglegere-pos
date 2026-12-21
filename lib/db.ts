@@ -21,6 +21,7 @@ export const product = meta.extend({
   category: z.string(),
 });
 const refund = meta.pick({ id: true, createdAt: true }).extend({
+  cancelledAt: integer.optional(),
   returnDate: z.iso.date().optional(),
   restock: z.boolean(),
   lines: z

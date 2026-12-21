@@ -3,8 +3,14 @@ import type { Item, Refund, Sale } from "./db";
 export const returnDay = (time: number) =>
   new Date(time).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
 
+export function activeRefunds(sale: Sale) {
+  return (sale.refunds ?? []).filter(
+    (refund) => refund.cancelledAt === undefined,
+  );
+}
+
 export function returnedQuantity(sale: Sale, itemId: string) {
-  return (sale.refunds ?? []).reduce(
+  return activeRefunds(sale).reduce(
     (total, refund) =>
       total +
       (refund.lines.find((line) => line.itemId === itemId)?.quantity ?? 0),
@@ -12,7 +18,12 @@ export function returnedQuantity(sale: Sale, itemId: string) {
   );
 }
 
-export function refundLine(item: Item, returned: number, quantity: number) {
+export function refundLine(
+  item: Item,
+  returned: number,
+  quantity: number,
+  previous?: Refund[],
+) {
   if (
     !Number.isSafeInteger(quantity) ||
     quantity < 1 ||
@@ -21,10 +32,23 @@ export function refundLine(item: Item, returned: number, quantity: number) {
     throw Error("返品できる残りの数量を確認してください");
   const cumulative = (count: number) =>
     (BigInt(item.net) * BigInt(count)) / BigInt(item.quantity);
+  // Earlier cancellations may leave a different rounding remainder.
+  const refunded = previous?.reduce(
+    (sum, entry) =>
+      sum + (entry.lines.find((line) => line.itemId === item.id)?.net ?? 0),
+    0,
+  );
+  const net =
+    refunded !== undefined && refunded !== Number(cumulative(returned))
+      ? Number(
+          (BigInt(item.net - refunded) * BigInt(quantity)) /
+            BigInt(item.quantity - returned),
+        )
+      : Number(cumulative(returned + quantity) - cumulative(returned));
   return {
     itemId: item.id,
     quantity,
-    net: Number(cumulative(returned + quantity) - cumulative(returned)),
+    net,
   };
 }
 
@@ -34,7 +58,7 @@ export const refundTotal = (refund: Pick<Refund, "lines">) =>
 export function refundMovements(sales: Sale[], items: Item[]) {
   const byId = new Map(items.map((item) => [item.id, item]));
   return sales.flatMap((sale) =>
-    (sale.refunds ?? []).map((refund) => ({
+    activeRefunds(sale).map((refund) => ({
       sale,
       time: refund.createdAt,
       returnDate: refund.returnDate,

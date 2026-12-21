@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Item, Refund, Sale } from "../lib/db";
 import { withLoading } from "../lib/loading";
 import {
+  activeRefunds,
   refundLine,
   refundTotal,
   returnDay,
@@ -33,7 +34,9 @@ export function SaleReturn({
       quantities[item.id] ?? 0,
       item.quantity - returned,
     );
-    return quantity > 0 ? [refundLine(item, returned, quantity)] : [];
+    return quantity > 0
+      ? [refundLine(item, returned, quantity, activeRefunds(sale))]
+      : [];
   });
   const canRestock = (request?.lines ?? selected).some((line) =>
     items.some((item) => item.id === line.itemId && item.tracked),

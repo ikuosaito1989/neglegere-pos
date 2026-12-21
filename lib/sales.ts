@@ -12,6 +12,7 @@ import {
   type Item,
 } from "./db";
 import {
+  activeRefunds,
   refundLine,
   refundMovements,
   returnDay,
@@ -123,7 +124,10 @@ export function returnProducts(id: string, request: Refund) {
       throw Error("部分返品は端末内の店舗で利用できます");
     const original = await db.sales.get(id);
     if (!original || original.void) throw Error("この取引は返品できません");
-    if (original.refunds?.some((entry) => entry.id === request.id)) return;
+    const prior = original.refunds?.find((entry) => entry.id === request.id);
+    if (prior?.cancelledAt !== undefined || request.cancelledAt !== undefined)
+      throw Error("取り消した返品は再登録してください");
+    if (prior) return;
     if (
       request.returnDate !== undefined &&
       (request.returnDate < returnDay(original.createdAt) ||
@@ -139,7 +143,11 @@ export function returnProducts(id: string, request: Refund) {
     )
       throw Error("返品する商品を確認してください");
     const entries = [];
-    const now = Math.max(original.createdAt, Date.now());
+    const now = Math.max(
+      original.updatedAt + 1,
+      original.createdAt,
+      Date.now(),
+    );
     for (const requested of request.lines) {
       const line = itemById.get(requested.itemId);
       if (!line) throw Error("この取引の商品が見つかりません");
@@ -147,6 +155,7 @@ export function returnProducts(id: string, request: Refund) {
         line,
         returnedQuantity(original, line.id),
         requested.quantity,
+        activeRefunds(original),
       );
       if (returned.net !== requested.net)
         throw Error("返金額が変わりました。返品内容を確認し直してください");
@@ -177,12 +186,52 @@ export function returnProducts(id: string, request: Refund) {
     );
   });
 }
+export function cancelRefund(saleId: string, refundId: string) {
+  if (remoteId) return mutate("cancelRefund", { saleId, refundId });
+  return atomic(async () => {
+    if (sharedDestination(currentShopId))
+      throw Error("共有店舗で操作してください");
+    const original = await db.sales.get(saleId);
+    const entry = original?.refunds?.find((refund) => refund.id === refundId);
+    if (!original || original.void || !entry)
+      throw Error("返品履歴が見つかりません");
+    if (entry.cancelledAt !== undefined) return;
+    const now = Math.max(
+      Date.now(),
+      original.updatedAt + 1,
+      entry.createdAt + 1,
+    );
+    if (entry.restock) {
+      for (const line of entry.lines) {
+        const item = await db.saleItems.get(line.itemId);
+        if (!item || item.saleId !== saleId)
+          throw Error("返品明細が見つかりません");
+        if (!item.tracked) continue;
+        const current = await db.products.get(item.productId);
+        if (!current || current.stock === null)
+          throw Error("在庫管理を再開してください");
+        if (current.stock < line.quantity)
+          throw Error(
+            item.name + " の在庫が不足しているため返品を取り消せません",
+          );
+        await db.products.update(current.id, {
+          stock: current.stock - line.quantity,
+          updatedAt: Math.max(current.updatedAt + 1, now),
+        });
+      }
+    }
+    entry.cancelledAt = now;
+    original.updatedAt = now;
+    await db.sales.put(original);
+  });
+}
+
 export function cancel(id: string) {
   if (remoteId) return mutate("cancel", id);
   return atomic(async () => {
     const s = await db.sales.get(id);
     if (!s || s.void) throw Error("取消済みです");
-    if (s.refunds?.length)
+    if (activeRefunds(s).length)
       throw Error("残りの商品は「商品を返品」から返品してください");
     for (const line of await db.saleItems
       .where("saleId")
