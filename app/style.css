@@ -956,13 +956,17 @@ dialog[open]::backdrop,
 .sales-export-period {
   min-width: 0;
 }
-.sales-export-period input {
+.sales-export-period input,
+.date-field input {
   display: block;
+  -webkit-appearance: none;
   appearance: none;
+  box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
 }
-.sales-export-period input::-webkit-date-and-time-value {
+.sales-export-period input::-webkit-date-and-time-value,
+.date-field input::-webkit-date-and-time-value {
   text-align: start;
 }
 .shop-select {
