@@ -1342,8 +1342,17 @@ test("AndroidのWeb版からインストールを開始できる", async ({ brow
   try {
     await page.goto("/");
     await page.getByText("追加方法を見る").click();
-    const install = page.getByRole("button", { name: "ホーム画面に追加する" });
+    const install = page.getByRole("button", { name: "アプリをインストール" });
+    await expect(install).toBeVisible();
+    await page.getByText("iPhone (Safari)").click();
     await expect(install).toHaveCount(0);
+    await page.getByText("Android (Chrome)").click();
+    await page.evaluate(() => {
+      delete window.posInstallPrompt;
+      window.dispatchEvent(new Event("posinstallpromptchange"));
+    });
+    await install.click();
+    await expect(page.getByText(/直接インストールできない場合/)).toBeVisible();
     const intercepted = await page.evaluate(() => {
       const event = new Event("beforeinstallprompt", { cancelable: true });
       Object.assign(event, {

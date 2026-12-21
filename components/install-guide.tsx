@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { useRef, useState, useSyncExternalStore } from "react";
 import {
+  Download,
   Share,
   SquarePlus,
   X,
@@ -45,6 +46,7 @@ export function InstallGuide() {
     () => window.posInstallPrompt,
     () => undefined,
   );
+  const [manual, showManual] = useState(false);
   const [hidden, hide] = useState(false);
   const [selected, select] = useState<string>();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -52,14 +54,18 @@ export function InstallGuide() {
   const android = (selected ?? device) === "Android";
 
   async function install() {
-    if (!prompt) return;
+    if (!prompt) {
+      showManual(true);
+      return;
+    }
+    showManual(false);
     delete window.posInstallPrompt;
     window.dispatchEvent(new Event(change));
     try {
       await prompt.prompt();
       dialog.current?.close();
     } catch {
-      // Keep the manual instructions available when the browser declines.
+      showManual(true);
     }
   }
 
@@ -78,7 +84,7 @@ export function InstallGuide() {
           <X size={17} />
         </button>
       </div>
-      <dialog ref={dialog} aria-labelledby="install-title">
+      <dialog ref={dialog} aria-labelledby="install-title" onClose={() => showManual(false)}>
         <button
           className="install-close"
           aria-label="閉じる"
@@ -129,10 +135,19 @@ export function InstallGuide() {
             <Check />
           </li>
         </ol>
-        {android && prompt && (
-          <button className="install-action" onClick={install}>
-            ホーム画面に追加する
+        {android && device === "Android" && (
+          <button
+            className="install-action flex items-center justify-center gap-2"
+            onClick={install}
+          >
+            <Download size={20} aria-hidden="true" />
+            アプリをインストール
           </button>
+        )}
+        {android && manual && !prompt && (
+          <p role="status" className="mt-3 text-sm">
+            直接インストールできない場合は、Chromeの右上の「︙」から「ホーム画面に追加」を選んでください。
+          </p>
         )}
         <button
           className="install-later"
