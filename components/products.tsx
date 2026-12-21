@@ -4,7 +4,7 @@ import { BackHeading } from "./back-heading";
 import { ClearableInput } from "./clearable-input";
 import { scrollToPageTop } from "../lib/scroll";
 import { emojiPhoto, resizePhoto } from "../lib/photo";
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Package, Plus, Copy, Trash2, ChevronRight } from "lucide-react";
 import QR from "qrcode";
@@ -80,7 +80,15 @@ export function List({
     </>
   );
 }
-export function Products({ products }: { products: Product[] }) {
+export function Products({
+  products,
+  initialEdit,
+  onEditOpened,
+}: {
+  products: Product[];
+  initialEdit?: Product;
+  onEditOpened?: () => void;
+}) {
   const [draft, set] = useState<Product>(),
     [edit, editing] = useState(false),
     [src, image] = useState(""),
@@ -112,7 +120,7 @@ export function Products({ products }: { products: Product[] }) {
   const photoInput = useRef<HTMLInputElement>(null);
   const photoRequest = useRef(0);
 
-  async function open(p: Product, existing = false, photo = "") {
+  const open = useCallback(async (p: Product, existing = false, photo = "") => {
     photoRequest.current++;
     image(existing ? ((await db.productImages.get(p.id))?.src ?? "") : photo);
     code(await QR.toDataURL(p.id, { margin: 4, scale: 6 }));
@@ -122,7 +130,13 @@ export function Products({ products }: { products: Product[] }) {
     setShowEmoji(false);
     setAddingCategory(false);
     scrollToPageTop();
-  }
+  }, []);
+  useEffect(() => {
+    if (initialEdit) {
+      onEditOpened?.();
+      void open(initialEdit, true).catch(fail);
+    }
+  }, [initialEdit, onEditOpened, open]);
   if (!draft)
     return (
       <section>

@@ -70,10 +70,12 @@ export function ScanTools({
 
 export function ScanSheet({
   detail,
+  editOutOfStock,
   confirm,
   close,
 }: {
   detail: string | Product;
+  editOutOfStock?: (p: Product) => void;
   confirm: (product: Product) => void;
   close: () => void;
 }) {
@@ -102,7 +104,11 @@ export function ScanSheet({
             <h2>{detail.name}</h2>
             <strong className="text-3xl">{productPrice(detail.price, detail.taxRate)}</strong>
             {detail.stock !== null && <p>在庫 {detail.stock} 点</p>}
-            <button onClick={() => confirm(detail)}>カートに入れる</button>
+            {detail.stock === 0 ? (
+              editOutOfStock && <button onClick={() => editOutOfStock(detail)}>商品を編集</button>
+            ) : (
+              <button onClick={() => confirm(detail)}>カートに入れる</button>
+            )}
           </>
         ) : detail === "busy" ? (
           <h2>写真を確認中…</h2>
