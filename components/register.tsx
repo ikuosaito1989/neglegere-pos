@@ -1,3 +1,4 @@
+import { ReceiptPreview } from "./receipt-preview";
 import { startLoading } from "../lib/loading";
 import { useProductFilter } from "./product-filter";
 import { BackHeading } from "./back-heading";
@@ -144,6 +145,7 @@ export function Register({
           >
             お客さま向けに反転
           </Button>
+          <ReceiptPreview cart={cart} subtotal={subtotal} total={total} />
           <dialog
             ref={customerView}
             className="customer-view"

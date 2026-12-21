@@ -32,6 +32,19 @@ export function amount(cart: Line[], discount: number, paid: number) {
     throw Error("数量・値引き・お預かりを確認してください");
   return { gross, total, change: paid - total };
 }
+export function saleLines(cart: Line[], gross: number, total: number) {
+  let remaining = total,
+    base = gross;
+  return cart.map(({ p, q }) => {
+    base -= p.price * q;
+    const net =
+      remaining -
+      (gross ? Number((BigInt(base) * BigInt(total)) / BigInt(gross)) : 0);
+    remaining -= net;
+    return { p, q, net };
+  });
+}
+
 const atomic = (run: () => Promise<void>) =>
   db.transaction("rw", db.products, db.sales, db.saleItems, run);
 export function checkout(
@@ -61,9 +74,7 @@ export function checkout(
     await db.sales.add(
       sale.parse({ ...stamp(id), total, discount, paid, method, void: false }),
     );
-    let remaining = total,
-      base = gross;
-    for (const { p, q } of cart) {
+    for (const { p, q, net } of saleLines(cart, gross, total)) {
       const current = await db.products.get(p.id);
       if (
         !current ||
@@ -80,11 +91,6 @@ export function checkout(
           updatedAt: Math.max(current.updatedAt + 1, Date.now()),
         });
       }
-      base -= p.price * q;
-      const net =
-        remaining -
-        (gross ? Number((BigInt(base) * BigInt(total)) / BigInt(gross)) : 0);
-      remaining -= net;
       await db.saleItems.add(
         item.parse({
           ...stamp(crypto.randomUUID()),
