@@ -1354,6 +1354,7 @@ test("AndroidのWeb版からインストールを開始できる", async ({ brow
 
 test("値引き済みの会計を部分返品し、残りの数量と在庫を確認できる", async ({ page }) => {
   const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.clock.setFixedTime(new Date("2026-12-19T03:00:00Z"));
   await page.goto("/");
   await button("商品").click();
   await button("商品を登録").click();
@@ -1369,16 +1370,23 @@ test("値引き済みの会計を部分返品し、残りの数量と在庫を�
   await button("会計へ進む").click();
   await page.getByLabel("お預かり").fill("1000");
   await button("会計を完了").click();
+  await page.clock.setFixedTime(new Date("2026-12-21T03:00:00Z"));
   await button("売上").click();
   await page.locator("summary").filter({ hasText: "¥999" }).click();
   await button("商品を返品").click();
   await expect(button("返品内容を確認")).toBeDisabled();
   await button("ケーブルの返品数量を増やす").click();
   await button("返品内容を確認").click();
+  const returnDate = page.getByLabel("返品日", { exact: true });
+  await expect(returnDate).toHaveValue("2026-12-21");
+  await expect(returnDate).toHaveAttribute("min", "2026-12-19");
+  await expect(returnDate).toHaveAttribute("max", "2026-12-21");
+  await returnDate.fill("2026-12-20");
   await expect(page.getByRole("checkbox", { name: "在庫に戻す" })).toBeChecked();
   await button("¥499の返品を確定").click();
   await expect(page.getByText("一部返品済み")).toBeVisible();
   await expect(page.getByText("返金 ¥499")).toBeVisible();
+  await expect(page.getByText("返品日 2026/12/20")).toBeVisible();
   await button("商品を返品").click();
   await expect(page.getByText("購入 2点 ・ 返品済み 1点")).toBeVisible();
   await button("ケーブルの返品数量を増やす").click();

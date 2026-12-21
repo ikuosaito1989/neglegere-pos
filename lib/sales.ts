@@ -11,7 +11,12 @@ import {
   product,
   type Item,
 } from "./db";
-import { refundLine, refundMovements, returnedQuantity } from "./refunds";
+import {
+  refundLine,
+  refundMovements,
+  returnDay,
+  returnedQuantity,
+} from "./refunds";
 import type { Line } from "./store";
 export function amount(cart: Line[], discount: number, paid: number) {
   const gross = cart.reduce((s, x) => s + x.p.price * x.q, 0),
@@ -102,6 +107,7 @@ export function returnProducts(id: string, request: Refund) {
       saleId: id,
       request: {
         id: request.id,
+        returnDate: request.returnDate,
         restock: request.restock,
         lines: request.lines,
       },
@@ -112,6 +118,12 @@ export function returnProducts(id: string, request: Refund) {
     const original = await db.sales.get(id);
     if (!original || original.void) throw Error("この取引は返品できません");
     if (original.refunds?.some((entry) => entry.id === request.id)) return;
+    if (
+      request.returnDate !== undefined &&
+      (request.returnDate < returnDay(original.createdAt) ||
+        request.returnDate > returnDay(Date.now()))
+    )
+      throw Error("返品日は会計日から今日までの範囲で指定してください");
     const lines = await db.saleItems.where("saleId").equals(id).toArray();
     const itemById = new Map(lines.map((line) => [line.id, line]));
     if (
@@ -193,13 +205,19 @@ export function summarize(sales: Sale[], items: Item[], mode: string) {
   const movements = [
     ...items.flatMap((line) => {
       const sale = active.get(line.saleId);
-      return sale ? [{ line, sale, time: sale.createdAt, sign: 1 }] : [];
+      return sale ? [{ line, sale, date: day(sale.createdAt), sign: 1 }] : [];
     }),
-    ...refundMovements(sales, items).flatMap(({ items, sale, time }) =>
-      items.map((line) => ({ line, sale, time, sign: -1 })),
+    ...refundMovements(sales, items).flatMap(
+      ({ items, sale, time, returnDate }) =>
+        items.map((line) => ({
+          line,
+          sale,
+          date: returnDate ?? day(time),
+          sign: -1,
+        })),
     ),
   ];
-  for (const { line: l, sale: s, time, sign } of movements) {
+  for (const { line: l, sale: s, date, sign } of movements) {
     const key =
       mode === "税率別"
         ? String(l.taxRate ?? 0)
@@ -207,7 +225,7 @@ export function summarize(sales: Sale[], items: Item[], mode: string) {
           ? l.productId
           : mode === "支払い別"
             ? s.method
-            : day(time).slice(0, mode === "月別" ? 7 : 10);
+            : date.slice(0, mode === "月別" ? 7 : 10);
     const row = map.get(key) ?? {
       label:
         mode === "税率別"

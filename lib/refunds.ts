@@ -1,5 +1,8 @@
 import type { Item, Refund, Sale } from "./db";
 
+export const returnDay = (time: number) =>
+  new Date(time).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+
 export function returnedQuantity(sale: Sale, itemId: string) {
   return (sale.refunds ?? []).reduce(
     (total, refund) =>
@@ -34,6 +37,7 @@ export function refundMovements(sales: Sale[], items: Item[]) {
     (sale.refunds ?? []).map((refund) => ({
       sale,
       time: refund.createdAt,
+      returnDate: refund.returnDate,
       items: refund.lines.flatMap((line) => {
         const item = byId.get(line.itemId);
         return item

@@ -1,5 +1,5 @@
 import { shop, localShops, currentShopId, publishShops } from "./shops";
-import { refundLine } from "./refunds";
+import { refundLine, returnDay } from "./refunds";
 import { z } from "zod";
 import {
   db,
@@ -70,6 +70,12 @@ function validateStore(data: z.infer<typeof schema>) {
     const ids = new Set<string>();
     for (const refund of s.refunds ?? []) {
       if (s.void || ids.has(refund.id) || refund.createdAt < s.createdAt)
+        invalid();
+      if (
+        refund.returnDate &&
+        (refund.returnDate < returnDay(s.createdAt) ||
+          refund.returnDate > returnDay(refund.createdAt))
+      )
         invalid();
       ids.add(refund.id);
       const seen = new Set<string>();
