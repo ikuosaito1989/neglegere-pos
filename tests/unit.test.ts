@@ -1,7 +1,7 @@
-import { salesDocuments } from "../lib/sales-documents";
 import { invitationMessage } from "../lib/invite";
 import { centered, ScanGate } from "../lib/scan";
 import "fake-indexeddb/auto";
+import { salesDocuments } from "../lib/sales-documents";
 import { it, expect, beforeEach } from "vitest";
 import { blank, db, lookup, save, remove } from "../lib/db";
 import { amount, cancel, checkout, returnProducts, summarize } from "../lib/sales";
