@@ -39,5 +39,5 @@ export function useProductFilter(products: Product[]) {
       />
     </>
   );
-  return { filtered, controls };
+  return { filtered, controls, filterKey: JSON.stringify([category, query]) };
 }

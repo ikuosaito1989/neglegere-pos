@@ -716,7 +716,7 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
             resolve();
           };
           tx.onabort = () => reject(tx.error);
-          for (let i = 1; i <= 6; i++) {
+          for (let i = 1; i <= 26; i++) {
             const createdAt = Date.now() - 6000 + i * 1000;
             tx.objectStore("sales").add({
               id: String(i),
@@ -735,10 +735,14 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
   await page.getByRole("button", { name: "売上", exact: true }).click();
   const rows = page.locator("main summary:not(.shop-select)");
   await expect(rows).toHaveCount(5);
-  await expect(rows.first()).toContainText("¥6");
-  await expect(rows.last()).toContainText("¥2");
+  await expect(rows.first()).toContainText("¥26");
+  await expect(rows.last()).toContainText("¥22");
   await page.getByRole("button", { name: /すべて見る/ }).click();
+  await expect(rows).toHaveCount(20);
+  const paging = page.getByRole("group", { name: "売上履歴のページ切り替え" });
+  await paging.getByRole("button", { name: "次へ" }).click();
   await expect(rows).toHaveCount(6);
+  await expect(rows.last()).toContainText("¥1");
   await rows.last().click();
   await expect(page.getByRole("button", { name: "会計取消" })).toBeVisible();
   await page.getByRole("button", { name: "戻る" }).click();

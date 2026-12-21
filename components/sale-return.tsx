@@ -1,3 +1,4 @@
+import { Paginated } from "./paginated";
 import { useState } from "react";
 import type { Item, Refund, Sale } from "../lib/db";
 import { withLoading } from "../lib/loading";
@@ -60,7 +61,7 @@ export function SaleReturn({
     return (
       <div className="sale-return" aria-label="返品の確認">
         <h3>返品の確認</h3>
-        {request.lines.map((line) => (
+        <Paginated items={request.lines} label="返品確認の明細" render={(page) => page.map((line) => (
           <div className="line" key={line.itemId}>
             <span>
               {items.find((item) => item.id === line.itemId)?.name} ×{" "}
@@ -68,7 +69,7 @@ export function SaleReturn({
             </span>
             <b>{yen(line.net)}</b>
           </div>
-        ))}
+        ))} />
         <div className="between">
           <b>返金額</b>
           <strong>{yen(refundTotal(request))}</strong>
@@ -129,7 +130,7 @@ export function SaleReturn({
   return (
     <div className="sale-return" aria-label="返品する商品">
       <h3>返品する商品を選ぶ</h3>
-      {items.map((item) => {
+      <Paginated items={items} label="返品する商品" render={(page) => page.map((item) => {
         const returned = returnedQuantity(sale, item.id);
         const available = item.quantity - returned;
         const quantity = Math.min(quantities[item.id] ?? 0, available);
@@ -171,7 +172,7 @@ export function SaleReturn({
             </div>
           </div>
         );
-      })}
+      })} />
       <div className="between">
         <b>返金額</b>
         <strong>{yen(refundTotal({ lines: selected }))}</strong>
