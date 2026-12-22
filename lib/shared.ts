@@ -8,6 +8,7 @@ import {
 } from "./shops";
 import { create } from "zustand";
 import { usePOS, notify } from "./store";
+import type { db as shopDatabase, Photo } from "./db";
 export type Role = "owner" | "staff" | "cashier";
 export const labels = {
   owner: "管理者",
@@ -96,6 +97,48 @@ export async function api<T = void>(
   if (result.token) localStorage.setItem("pos.session", result.token);
   return result;
 }
+type ProductImageRef = Omit<Photo, "src">;
+
+async function syncProductImages(
+  db: typeof shopDatabase,
+  references: ProductImageRef[],
+) {
+  const expected = new Map(
+    references.map((reference) => [reference.id, reference]),
+  );
+  const stale = (photo: Photo, reference = expected.get(photo.id)) =>
+    !reference ||
+    photo.updatedAt !== reference.updatedAt ||
+    photo.createdAt !== reference.createdAt;
+  const cached = await db.productImages.toArray();
+  const cachedById = new Map(cached.map((photo) => [photo.id, photo]));
+  const needsDownload = references.filter((reference) => {
+    const photo = cachedById.get(reference.id);
+    return !photo || stale(photo, reference);
+  });
+  await db.productImages.bulkDelete(
+    cached.filter((photo) => stale(photo)).map((photo) => photo.id),
+  );
+  // A photo fetch failure must not prevent use of the register. Retry on refresh.
+  for (let start = 0; start < needsDownload.length; start += 4) {
+    const downloads = await Promise.allSettled(
+      needsDownload
+        .slice(start, start + 4)
+        .map((reference) =>
+          api<Photo>("productImage", {
+            id: reference.id,
+            updatedAt: reference.updatedAt,
+          }),
+        ),
+    );
+    await db.productImages.bulkPut(
+      downloads.flatMap((result) =>
+        result.status === "fulfilled" ? [result.value] : [],
+      ),
+    );
+  }
+}
+
 let serial = Promise.resolve();
 let version = 0;
 export function refresh() {
@@ -136,14 +179,19 @@ export function refresh() {
       role: Role;
       version: number;
       data: Record<string, object[]>;
-    }>("read");
+      productImageRefs?: ProductImageRef[];
+    }>("read", { imageReferences: true });
     if (
       version !== result.version ||
       result.role !== useShared.getState().active?.role
     ) {
       await db.transaction("rw", db.tables, async () => {
         for (const table of db.tables) {
-          if (table.name === "settings") continue;
+          if (
+            table.name === "settings" ||
+            (table.name === "productImages" && result.productImageRefs)
+          )
+            continue;
           await table.clear();
           await table.bulkPut(result.data[table.name]);
         }
@@ -151,6 +199,8 @@ export function refresh() {
       version = result.version;
     }
     useShared.setState({ active: { ...active, role: result.role }, error: "" });
+    if (result.productImageRefs)
+      await syncProductImages(db, result.productImageRefs);
   });
   serial = task.catch((e) => {
     if (remoteId) useShared.setState({ active: null, error: e.message });
