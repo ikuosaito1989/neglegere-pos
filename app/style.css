@@ -1385,3 +1385,10 @@ body[data-swiping="settle"] .back-preview {
   max-width: 60%;
   text-align: right;
 }
+.confirmation-dialog h2 {
+  text-align: center;
+}
+.confirmation-dialog .primary {
+  background: var(--brand-ink);
+  color: var(--paper);
+}
