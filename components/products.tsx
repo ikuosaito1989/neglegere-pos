@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { startLoading } from "../lib/loading";
 import { remoteId } from "../lib/shared";
@@ -197,7 +198,7 @@ export function Products({
               onChange={async (e) => {
                 const f = e.target.files?.[0];
                 e.target.value = "";
-                if (f && confirm("同じIDの商品を上書きして取り込みますか？"))
+                if (f && await confirmAction("同じIDの商品を上書きして取り込みますか？"))
                   try {
                     await importRows(await f.text());
                     notify("取り込みました");
@@ -481,8 +482,8 @@ export function Products({
               variant="ghost"
               type="button"
               disabled={busy}
-              onClick={() => {
-                if (confirm("削除しますか？"))
+              onClick={async () => {
+                if (await confirmAction("削除しますか？"))
                   remove(p.id)
                     .then(() => set(undefined))
                     .catch(fail);

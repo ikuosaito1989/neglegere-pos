@@ -115,9 +115,9 @@ function validateStore(data: z.infer<typeof schema>) {
   }
   return data;
 }
-export async function restore(text: string, confirmRestore: () => boolean) {
+export async function restore(text: string, confirmRestore: () => boolean | Promise<boolean>) {
   const data = validate(text);
-  if (!confirmRestore()) return false;
+  if (!(await confirmRestore())) return false;
   await writeStore(db, data);
   return true;
 }
@@ -159,7 +159,7 @@ export async function backupDevice() {
 
 export async function restoreDevice(
   text: string,
-  confirmRestore: (all: boolean) => boolean,
+  confirmRestore: (all: boolean) => boolean | Promise<boolean>,
 ) {
   const input = JSON.parse(text);
   if (input?.version === 1)
@@ -169,7 +169,7 @@ export async function restoreDevice(
   if (ids.size !== stores.length || !ids.has(active))
     throw Error("店舗情報を確認できません");
   for (const store of stores) validateStore(store.data);
-  if (!confirmRestore(true)) return false;
+  if (!(await confirmRestore(true))) return false;
 
   // Stage every store before exposing the restored set. The original stays
   // available if a write or the final registry update fails.

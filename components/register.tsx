@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { ReceiptPreview } from "./receipt-preview";
 import { startLoading } from "../lib/loading";
@@ -269,8 +270,8 @@ export function Register({
               <Button
                 variant="ghost"
                 className="danger"
-                onClick={() => {
-                  if (confirm("カートを空にしますか？")) usePOS.setState(reset);
+                onClick={async () => {
+                  if (await confirmAction("カートを空にしますか？")) usePOS.setState(reset);
                 }}
               >
                 クリア
@@ -348,9 +349,23 @@ export function Register({
           <div className="paybar stack">
             <div className="between">
               <b>合計金額</b>
-              <strong className="total">
-                {valid ? yen(total) : "値引き超過"}
-              </strong>
+              {cart.length ? (
+                <input
+                  aria-label="合計金額（円）"
+                  className="total-input"
+                  inputMode="numeric"
+                  value={valid ? total : ""}
+                  placeholder={valid ? "0" : "値引き超過"}
+                  onChange={(event) => {
+                    const amount = Number(event.target.value.replace(/\D/g, "").slice(0, 12));
+                    usePOS.setState({
+                      discount: String(Math.max(0, subtotal - amount)),
+                    });
+                  }}
+                />
+              ) : (
+                <strong className="total">{yen(0)}</strong>
+              )}
             </div>
             <Button disabled={!cart.length || !valid} onClick={beginPayment}>
               会計へ進む

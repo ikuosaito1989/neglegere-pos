@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmation-dialog";
 import { duplicateShop } from "../lib/duplicate-shop";
 import { startLoading } from "../lib/loading";
 import { useEffect, useRef, useState } from "react";
@@ -32,6 +33,15 @@ export function ShopSwitcher() {
     window.addEventListener("storage", refresh);
     return () => window.removeEventListener("storage", refresh);
   }, [account, archived]);
+  useEffect(() => {
+    function dismiss(event: PointerEvent) {
+      const details = menu.current;
+      if (details?.open && event.target instanceof Node && !details.contains(event.target))
+        details.open = false;
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, []);
   const active = shared ?? items.find((item) => item.id === currentShopId);
   if (!active && !archived) return null;
   function select(id: string) {
@@ -52,7 +62,7 @@ export function ShopSwitcher() {
     const warning = shared
       ? "共有店舗の商品・在庫・売上・画像・決済QRがすべて削除され、スタッフはアクセスできなくなります。この店舗を含む未使用の招待も無効になります。この端末に共有前のデータがあれば削除します。"
       : "端末内のこの店舗の商品・在庫・売上・画像・設定・決済QRがすべて削除されます。";
-    if (!confirm(`「${active.name}」を削除しますか？\n\n${warning}\n削除は取り消せません。`))
+    if (!await confirmAction(`「${active.name}」を削除しますか？\n\n${warning}\n削除は取り消せません。`))
       return;
     setBusy(true);
     const stop = startLoading("店舗を削除中…");
