@@ -1506,3 +1506,18 @@ test("店舗メニューの外側を押すと閉じる", async ({ page }) => {
   await page.getByRole("heading", { name: "画面テーマ" }).click({ position: { x: 280, y: 10 } });
   await expect(settingsMenu).not.toHaveAttribute("open", "");
 });
+
+test("PC幅でもレジと下部メニューをモバイル幅の1カラムで表示する", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  const main = page.locator("main");
+  const layout = main.locator(".split");
+  await expect(layout).toBeVisible();
+  expect(await layout.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" "))).toHaveLength(1);
+  const mainRect = (await main.boundingBox())!;
+  const navRect = (await page.getByRole("navigation", { name: "メインメニュー" }).boundingBox())!;
+  expect(mainRect.width).toBe(510);
+  expect(mainRect.x).toBe(385);
+  expect(navRect.width).toBe(mainRect.width);
+  expect(navRect.x).toBe(mainRect.x);
+});

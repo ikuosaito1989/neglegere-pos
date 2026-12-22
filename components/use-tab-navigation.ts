@@ -88,14 +88,16 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     if (start.current) clear();
     const target = event.target as Element;
     const touch = event.touches[0];
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    const x = touch.clientX - left;
     // Safari reserves the edge for browser history outside Home Screen mode.
     const installedIOS = document.documentElement.hasAttribute(
       "data-ios-standalone",
     );
     if (
       event.touches.length !== 1 ||
-      (!installedIOS && touch.clientX < 32) ||
-      touch.clientX > innerWidth * 0.42 ||
+      (!installedIOS && x < 32) ||
+      x > width * 0.42 ||
       target.closest(
         "button,input,textarea,select,label,a,summary,dialog,[contenteditable]",
       ) ||
@@ -168,7 +170,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     }
     if (!g.moving) return done();
     document.body.dataset.swiping = "settle";
-    document.body.style.setProperty("--swipe-x", commit ? "100vw" : "0px");
+    document.body.style.setProperty("--swipe-x", commit ? document.body.clientWidth + "px" : "0px");
     // Commit the destination and remove the swipe layer before the next paint.
     timer.current = window.setTimeout(() => flushSync(done), 180);
   }
@@ -186,7 +188,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     const dx = end.clientX - g.touch.clientX;
     const fast = dx >= 48 && dx >= (event.timeStamp - g.time) * 0.45;
     finish(
-      (fast || dx >= Math.min(120, innerWidth * 0.3)) &&
+      (fast || dx >= Math.min(120, event.currentTarget.clientWidth * 0.3)) &&
         Math.abs(end.clientY - g.touch.clientY) <= dx * 0.45,
     );
   }
