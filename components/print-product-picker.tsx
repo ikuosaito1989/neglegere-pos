@@ -38,7 +38,16 @@ export function PrintProductPicker({
       aria-labelledby={title}
     >
       <div className="stack print-picker-controls">
-        <h2 id={title}>印刷する商品</h2>
+        <h2
+          id={title}
+          tabIndex={-1}
+          ref={(heading) => {
+            // Safari must see this before showModal chooses a focus target.
+            heading?.setAttribute("autofocus", "");
+          }}
+        >
+          印刷する商品
+        </h2>
         {controls}
         <label>
           <input

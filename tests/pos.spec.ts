@@ -1559,6 +1559,7 @@ test("印刷用の商品選択は全件検索でき、ページをまたいで�
   await page.getByRole("button", { name: "バーコード", exact: true }).click();
   await page.getByRole("button", { name: "変更", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "印刷する商品" });
+  await expect(dialog.getByRole("heading", { name: "印刷する商品" })).toBeFocused();
   await expect(dialog.getByRole("spinbutton")).toHaveCount(20);
   await dialog.getByLabel("試験商品25の枚数", { exact: true }).fill("3");
   await dialog.getByRole("button", { name: "次へ" }).click();
