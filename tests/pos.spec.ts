@@ -51,6 +51,8 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("表示対象をすべて選択（1件）").click();
   await button("完了").click();
   await page.getByText(/プレビューを作成/).click();
+  await expect(page.getByRole("heading", { name: "印刷プレビュー" })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "印刷設定" })).toHaveCount(0);
   const file = page.waitForEvent("download");
   await button("PDFを保存").click();
   const doc = await PDFDocument.load(await readFile(await (await file).path()));
@@ -925,6 +927,9 @@ test("小サイズの横長・縦長ラベルと商品一覧から商品コー�
       });
     },["セレクトショップ風", "ナチュラル"].includes(design) ? "右" : kind);
     expect(code).toBe(id);
+    await button("戻る").click();
+    await expect(page.getByLabel("種類")).toHaveValue(kind);
+    await expect(page.getByText(/^1商品を選択中/)).toBeVisible();
   }
 });
 test("招待ページ、初回参加、レジ権限、共有店舗の再取得と端末内への復帰", async ({
