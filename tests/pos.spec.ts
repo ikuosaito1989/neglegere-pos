@@ -929,7 +929,7 @@ test("小サイズの横長・縦長ラベルと商品一覧から商品コー�
     expect(code).toBe(id);
     await button("戻る").click();
     await expect(page.getByLabel("種類")).toHaveValue(kind);
-    await expect(page.getByText(/^1商品を選択中/)).toBeVisible();
+    await expect(page.getByText(/^1商品を選択中/).filter({ visible: true })).toBeVisible();
   }
 });
 test("招待ページ、初回参加、レジ権限、共有店舗の再取得と端末内への復帰", async ({
