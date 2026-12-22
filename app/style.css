@@ -1392,3 +1392,37 @@ body[data-swiping="settle"] .back-preview {
   background: var(--brand-ink);
   color: var(--paper);
 }
+
+.print-product-picker {
+  position: fixed;
+  inset: 0;
+  width: min(100%, var(--app-width));
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: auto;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+}
+.print-product-picker[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.print-product-picker::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+.print-picker-controls {
+  padding: max(12px, env(safe-area-inset-top)) 14px 10px;
+  max-height: 47dvh;
+  overflow: auto;
+}
+.print-picker-results {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 14px;
+}
+.print-product-picker footer {
+  border-top: 1px solid var(--line);
+  padding: 10px 14px max(10px, env(safe-area-inset-bottom));
+}
