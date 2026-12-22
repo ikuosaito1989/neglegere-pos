@@ -3,6 +3,8 @@ import QR from "qrcode";
 import { drawLabel, presets } from "../lib/label";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "./button";
+import { BackHeading } from "./back-heading";
+import { scrollToPageTop } from "../lib/scroll";
 import { defaults, pages, pdf, sizes, type Options } from "../lib/print";
 import { download, fail, notify } from "../lib/store";
 import type { Product } from "../lib/db";
@@ -47,6 +49,69 @@ export function Print({ products }: { products: Product[] }) {
         ),
       );
   const [w, h] = sizes[o.paper];
+  if (images.length) {
+    return (
+      <section id="preview">
+        <div className="print-preview-heading">
+          <BackHeading
+            title="印刷プレビュー"
+            onBack={() => {
+              show([]);
+              setPrintFile(undefined);
+              scrollToPageTop();
+            }}
+          />
+        </div>
+        <p>
+          {w} × {h} mm ・ 印刷倍率は100%に設定してください
+        </p>
+        <div className="row">
+          {o.paper.startsWith("A") && (
+            <Button
+              onClick={() =>
+                pdf(images, o.paper)
+                  .then((b) => download(b, "印刷.pdf"))
+                  .catch(fail)
+              }
+            >
+              PDFを保存
+            </Button>
+          )}
+          <Button variant="outline" onClick={print}>
+            {appleStandalone ? "共有から印刷" : "直接印刷"}
+          </Button>
+        </div>
+        {appleStandalone && (
+          <p>共有メニューで「プリント」を選んでください。</p>
+        )}
+        <style>
+          {"@media print{@page{size:" +
+            w +
+            "mm " +
+            h +
+            "mm;margin:0}body *{visibility:hidden}#sheets,#sheets img{visibility:visible}#sheets{position:absolute;inset:0;width:" +
+            w +
+            "mm}#sheets img{break-after:page;width:100%;height:" +
+            h +
+            "mm}#sheets a{display:none}nav,header{display:none}}"}
+        </style>
+        <div id="sheets">
+          {images.map((src, i) => (
+            <div key={i}>
+              <img src={src} alt={"プレビュー " + (i + 1)} />
+              {o.paper.includes("L") && (
+                <Button asChild>
+                  <a href={src} download={"印刷" + (i + 1) + ".jpg"}>
+                    JPEGを保存（{i + 1}）
+                  </a>
+                </Button>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+    );
+  }
   return (
     <div className="split">
       <section>
@@ -223,10 +288,7 @@ export function Print({ products }: { products: Product[] }) {
                   : undefined,
               );
               show(preview);
-              setTimeout(
-                () => document.querySelector("#preview")?.scrollIntoView(),
-                80,
-              );
+              scrollToPageTop();
             } catch (e) {
               fail(e);
             } finally {
@@ -247,60 +309,6 @@ export function Print({ products }: { products: Product[] }) {
           show([]);
         }}
       />
-      <section id="preview">
-        <h2>印刷プレビュー</h2>
-        <p>
-          {w} × {h} mm ・ 印刷倍率は100%に設定してください
-        </p>
-        {!!images.length && (
-          <>
-            <div className="row">
-              {o.paper.startsWith("A") && (
-                <Button
-                  onClick={() =>
-                    pdf(images, o.paper)
-                      .then((b) => download(b, "印刷.pdf"))
-                      .catch(fail)
-                  }
-                >
-                  PDFを保存
-                </Button>
-              )}
-              <Button variant="outline" onClick={print}>
-                {appleStandalone ? "共有から印刷" : "直接印刷"}
-              </Button>
-            </div>
-            {appleStandalone && (
-              <p>共有メニューで「プリント」を選んでください。</p>
-            )}
-            <style>
-              {"@media print{@page{size:" +
-                w +
-                "mm " +
-                h +
-                "mm;margin:0}body *{visibility:hidden}#sheets,#sheets img{visibility:visible}#sheets{position:absolute;inset:0;width:" +
-                w +
-                "mm}#sheets img{break-after:page;width:100%;height:" +
-                h +
-                "mm}#sheets a{display:none}nav,header,.split>section:first-child{display:none}}"}
-            </style>
-            <div id="sheets">
-              {images.map((src, i) => (
-                <div key={i}>
-                  <img src={src} alt={"プレビュー " + (i + 1)} />
-                  {o.paper.includes("L") && (
-                    <Button asChild>
-                      <a href={src} download={"印刷" + (i + 1) + ".jpg"}>
-                        JPEGを保存（{i + 1}）
-                      </a>
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-      </section>
     </div>
   );
 }

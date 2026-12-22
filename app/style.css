@@ -1426,3 +1426,16 @@ body[data-swiping="settle"] .back-preview {
   border-top: 1px solid var(--line);
   padding: 10px 14px max(10px, env(safe-area-inset-bottom));
 }
+
+.print-preview-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper);
+}
+
+@media print {
+  .print-preview-heading {
+    display: none;
+  }
+}
