@@ -55,6 +55,8 @@ export function InstallGuide() {
 
   async function install() {
     if (!prompt) {
+      select("Android");
+      if (!dialog.current?.open) dialog.current?.showModal();
       showManual(true);
       return;
     }
@@ -65,6 +67,8 @@ export function InstallGuide() {
       await prompt.prompt();
       dialog.current?.close();
     } catch {
+      select("Android");
+      if (!dialog.current?.open) dialog.current?.showModal();
       showManual(true);
     }
   }
@@ -76,9 +80,9 @@ export function InstallGuide() {
         <strong>アプリ版なら、もっと快適</strong>
         <button
           className="install-action"
-          onClick={() => dialog.current?.showModal()}
+          onClick={device === "Android" ? install : () => dialog.current?.showModal()}
         >
-          追加方法を見る
+          {device === "Android" ? "インストール" : "追加方法を見る"}
         </button>
         <button aria-label="追加案内を閉じる" onClick={() => hide(true)}>
           <X size={17} />

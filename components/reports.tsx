@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { startLoading, withLoading } from "../lib/loading";
 import { UpdateSettings } from "./app-update";
@@ -229,10 +230,10 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
                           <Button
                             variant="ghost"
                             className="danger block"
-                            onClick={() => {
+                            onClick={async () => {
                               const amount = yen(refundTotal(refund));
                               if (
-                                !confirm(
+                                !await confirmAction(
                                   amount +
                                     "の返品を取り消しますか？\n売上と返品可能数を戻し、返品時に戻した在庫を減らします。\n返金済みの場合は、お客様から代金を受け取ってください。",
                                 )
@@ -272,9 +273,9 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
               <Button
                 className="danger"
                 variant="ghost"
-                onClick={() => {
+                onClick={async () => {
                   if (
-                    confirm(
+                    await confirmAction(
                       "会計を取り消し、在庫を戻しますか？ 削除済みの商品は、同名の商品がない場合に再登録されます。",
                     )
                   )
@@ -336,7 +337,7 @@ export function Preferences() {
                 const stop = startLoading("バックアップを復元中…");
                 try {
                   const result = await restoreDevice(await file.text(), (all) =>
-                    confirm(
+                    confirmAction(
                       all
                         ? "このPOSの全店舗とカートを置き換えます。他のタブを閉じてから復元してください。"
                         : "旧形式のバックアップです。選択中の店舗のデータとカートを置き換えますか？",

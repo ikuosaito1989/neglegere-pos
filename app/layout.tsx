@@ -1,3 +1,4 @@
+import { ConfirmationDialog } from "../components/confirmation-dialog";
 import "./style.css";
 import screens from "./startup.json";
 import { themeInitialization } from "../lib/theme";
@@ -130,7 +131,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           }}
         />
       </head>
-      <body>{children}</body>
+      <body>{children}<ConfirmationDialog /></body>
     </html>
   );
 }

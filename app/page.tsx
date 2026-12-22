@@ -1,4 +1,5 @@
 "use client";
+import { confirmAction } from "../components/confirmation-dialog";
 import { useState, useSyncExternalStore } from "react";
 import { InstallGuide } from "../components/install-guide";
 import { LoadingOverlay } from "../components/loading-overlay";
@@ -78,8 +79,8 @@ export default function App() {
             <p>店舗を選ぶか、設定からログインしてください。</p>
             {usePOS.getState().cart.length > 0 && (
               <button
-                onClick={() => {
-                  if (confirm("カートを空にして共有店舗へ移動しますか？")) {
+                onClick={async () => {
+                  if (await confirmAction("カートを空にして共有店舗へ移動しますか？")) {
                     usePOS.setState({ cart: [] });
                     selectShared(archived);
                   }
@@ -108,10 +109,10 @@ export default function App() {
             もう一度読み込む
           </button>
           <button
-            onClick={() => {
+            onClick={async () => {
               if (
                 !usePOS.getState().cart.length ||
-                confirm("カートを破棄して戻りますか？")
+                await confirmAction("カートを破棄して戻りますか？")
               ) {
                 usePOS.setState({ cart: [] });
                 selectShared();

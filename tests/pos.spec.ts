@@ -75,8 +75,8 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   expect(sizeAfter?.width).toBe(sizeBefore?.width);
   expect(sizeAfter?.height).toBe(sizeBefore?.height);
   const discount = page.getByLabel("値引き（円）");
-  await discount.fill("50");
-  await expect(page.getByText("¥300", { exact: true })).toBeVisible();
+  await page.getByLabel("合計金額（円）").fill("300");
+  await expect(discount).toHaveValue("50");
   await page.setViewportSize({ width: 390, height: 844 });
   await button("会計へ進む").click();
   await button("戻る").click();
@@ -156,8 +156,8 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
     expect(longSide).toBeCloseTo(841.89);
   }
   await page.locator("summary").filter({ hasText: "¥300" }).click();
-  page.on("dialog", (d) => d.accept());
   await button("会計取消").click();
+  await page.getByRole("dialog", { name: "確認" }).getByRole("button", { name: "続ける" }).click();
   await button("商品").click();
   await expect(page.getByText("在庫 1")).toBeVisible();
   expect(await page.evaluate(() => document.body.scrollWidth)).toBe(390);
@@ -587,16 +587,15 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
     const clean = await cleanContext.newPage();
     await clean.goto(page.url());
     await clean.getByRole("button", { name: "設定", exact: true }).click();
-    clean.once("dialog", (dialog) => dialog.accept());
+    await clean.getByLabel("ファイルから復元").setInputFiles({
+      name: "all.json",
+      mimeType: "application/json",
+      buffer,
+    });
+    const confirmation = clean.getByRole("dialog", { name: "確認" });
     await Promise.all([
       clean.waitForNavigation(),
-      clean
-        .getByLabel("ファイルから復元")
-        .setInputFiles({
-          name: "all.json",
-          mimeType: "application/json",
-          buffer,
-        }),
+      confirmation.getByRole("button", { name: "続ける" }).click(),
     ]);
     await expect(clean.locator(".shop-select span")).toHaveText("本店");
     await clean.locator(".shop-select").click();
@@ -608,16 +607,16 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
     await clean.locator(".shop-select").click();
     await clean.getByRole("button", { name: "店舗管理", exact: true }).click();
     const remove = clean.getByRole("button", { name: "店舗を削除", exact: true });
-    const canceled = clean.waitForEvent("dialog");
-    const cancelOpen = remove.click();
-    const warning = await canceled;
-    expect(warning.message()).toContain("「本店」を削除しますか？");
-    expect(warning.message()).toContain("売上");
-    await warning.dismiss();
-    await cancelOpen;
+    await remove.click();
+    await expect(confirmation).toContainText("「本店」を削除しますか？");
+    await expect(confirmation).toContainText("売上");
+    await confirmation.getByRole("button", { name: "キャンセル" }).click();
     await expect(clean.getByText("本店限定", { exact: true })).toBeVisible();
-    clean.once("dialog", (dialog) => dialog.accept());
-    await Promise.all([clean.waitForNavigation(), remove.click()]);
+    await remove.click();
+    await Promise.all([
+      clean.waitForNavigation(),
+      confirmation.getByRole("button", { name: "続ける" }).click(),
+    ]);
     await expect(clean.locator(".shop-select span")).toHaveText("支店");
     await clean.locator(".shop-select").click();
     await expect(clean.getByRole("button", { name: "本店", exact: true })).toHaveCount(0);
@@ -1096,15 +1095,16 @@ test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照
   await expect(page.getByText("在庫 1")).toBeVisible();
   await button("設定").click();
   const share = button("共有店舗に切り替える");
-  page.once("dialog", (d) => d.dismiss());
+  const confirmation = page.getByRole("dialog", { name: "確認" });
   await share.click();
+  await confirmation.getByRole("button", { name: "キャンセル" }).click();
   expect(calls).toBe(0);
-  page.once("dialog", (d) => d.accept());
   await share.click();
+  await confirmation.getByRole("button", { name: "続ける" }).click();
   await expect(page.getByText("送信失敗")).toBeVisible();
   await expect(share).toBeEnabled();
-  page.once("dialog", (d) => d.accept());
   await share.click();
+  await confirmation.getByRole("button", { name: "続ける" }).click();
   const picker = page.locator(".shop-select");
   await expect(picker).toContainText("管理者");
   await picker.click();
@@ -1127,8 +1127,8 @@ test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照
   await button("共有前のバックアップを保存").click();
   const backup = JSON.parse(await readFile(await (await file).path(), "utf8"));
   expect(backup.products[0].name).toBe("お茶");
-  page.once("dialog", (d) => d.accept());
   await button("ログアウト").click();
+  await confirmation.getByRole("button", { name: "続ける" }).click();
   await expect(page.getByText("店舗を選択してください")).toBeVisible();
   await expect(page.getByText("共有前のデータ", { exact: true })).toHaveCount(0);
   await picker.click();
@@ -1282,11 +1282,12 @@ test("共有店舗の管理者が名前変更と削除の確認を行える", as
   await expect(page.locator(".shop-select")).toContainText("共有の新店舗");
   await page.locator(".shop-select").click();
   await button("店舗管理").click();
-  page.once("dialog", (dialog) => dialog.dismiss());
+  const confirmation = page.getByRole("dialog", { name: "確認" });
   await button("店舗を削除").click();
+  await confirmation.getByRole("button", { name: "キャンセル" }).click();
   expect(deleteCalls).toBe(0);
-  page.once("dialog", (dialog) => dialog.accept());
-  await Promise.all([page.waitForNavigation(), button("店舗を削除").click()]);
+  await button("店舗を削除").click();
+  await Promise.all([page.waitForNavigation(), confirmation.getByRole("button", { name: "続ける" }).click()]);
   await expect(page.locator(".shop-select")).toContainText("店舗1");
   expect(deleteCalls).toBe(1);
 });
@@ -1359,7 +1360,13 @@ test("AndroidのWeb版からインストールを開始できる", async ({ brow
   });
   try {
     await page.goto("/");
-    await page.getByText("追加方法を見る").click();
+    const banner = page.getByRole("button", { name: "インストール", exact: true });
+    await page.evaluate(() => {
+      delete window.posInstallPrompt;
+      window.dispatchEvent(new Event("posinstallpromptchange"));
+    });
+    await banner.click();
+    await expect(page.getByText(/直接インストールできない場合/)).toBeVisible();
     const install = page.getByRole("button", { name: "アプリをインストール" });
     await expect(install).toBeVisible();
     await page.getByText("iPhone (Safari)").click();
@@ -1379,7 +1386,8 @@ test("AndroidのWeb版からインストールを開始できる", async ({ brow
       return !window.dispatchEvent(event);
     });
     expect(intercepted).toBe(true);
-    await install.click();
+    await page.getByRole("button", { name: "あとで" }).click();
+    await banner.click();
     await expect(page.locator("html")).toHaveAttribute("data-install-prompted", "");
     await expect(install).toHaveCount(0);
   } finally {
@@ -1431,8 +1439,8 @@ test("値引き済みの会計を部分返品し、残りの数量と在庫を�
   await button("¥500の返品を確定").click();
   await expect(page.getByText("返金 ¥500")).toBeVisible();
   await expect(button("商品を返品")).toHaveCount(0);
-  page.once("dialog", (dialog) => dialog.accept());
   await button("返品を取り消す").first().click();
+  await page.getByRole("dialog", { name: "確認" }).getByRole("button", { name: "続ける" }).click();
   await expect(page.getByText(/返品取消済み/)).toBeVisible();
   await expect(button("返品を取り消す")).toHaveCount(1);
   await button("商品を返品").click();
@@ -1482,4 +1490,16 @@ test("設定でテーマを切り替え、再読み込み後も保持する", as
   await expect(root).toHaveAttribute("data-theme", "light");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(root).toHaveCSS("color-scheme", "dark");
+});
+
+test("店舗メニューの外側を押すと閉じる", async ({ page }) => {
+  await page.goto("/");
+  const menu = page.locator("details.shop-menu");
+  await menu.locator("summary").click();
+  await expect(menu).toHaveAttribute("open", "");
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  const settingsMenu = page.locator("details.shop-menu");
+  await settingsMenu.locator("summary").click();
+  await page.getByRole("heading", { name: "画面テーマ" }).click({ position: { x: 280, y: 10 } });
+  await expect(settingsMenu).not.toHaveAttribute("open", "");
 });

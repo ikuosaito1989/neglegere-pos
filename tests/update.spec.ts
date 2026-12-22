@@ -55,11 +55,13 @@ test("会計中の更新保留と手動更新後の商品保持", async ({
     });
     await expect(button("今すぐ更新")).toHaveCount(0);
     await button("レジ").click();
-    page.on("dialog", (d) => d.accept());
+    const confirmation = page.getByRole("dialog", { name: "確認" });
     await button("クリア").click();
+    await confirmation.getByRole("button", { name: "続ける" }).click();
     await button("あとで").click();
     await button("設定").click();
-    await Promise.all([page.waitForNavigation(), button("今すぐ更新").click()]);
+    await button("今すぐ更新").click();
+    await Promise.all([page.waitForNavigation(), confirmation.getByRole("button", { name: "続ける" }).click()]);
     await button("商品").click();
     await expect(page.getByText("りんご")).toBeVisible();
   } finally {

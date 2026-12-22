@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { withLoading } from "../lib/loading";
 import { invitationMessage } from "../lib/invite";
@@ -158,7 +159,7 @@ function Copy({ text }: { text: string }) {
       onClick={() =>
         navigator.clipboard.writeText(text).then(
           () => set(true),
-          () => alert("長押ししてコピーしてください"),
+          () => notify("長押ししてコピーしてください"),
         )
       }
     >
@@ -364,7 +365,7 @@ function Management({ account, store }: { account: Account; store: SharedShop })
   }
   async function save() {
     const role = assign[store.id] || null;
-    if (!role && !confirm(`このスタッフを「${store.name}」から退出させますか？`))
+    if (!role && !await confirmAction(`このスタッフを「${store.name}」から退出させますか？`))
       return;
     await api("access", { staff: person, role }, store.id);
     edit("");
@@ -373,7 +374,7 @@ function Management({ account, store }: { account: Account; store: SharedShop })
   }
   function confirmLegacyInvite(roles: Roles, reissue = false) {
     if (Object.keys(roles).length <= 1) return true;
-    return confirm(
+    return confirmAction(
       "この招待コードは複数の店舗を対象にしています。取り消すと、このコードはすべての対象店舗で使えなくなります。" +
         (reissue ? `新しいコードの対象は「${store.name}」のみです。` : "") +
         "続けますか？",
@@ -466,15 +467,15 @@ function Management({ account, store }: { account: Account; store: SharedShop })
                       <Countdown expires={i.expires} />
                       <Button
                         variant="outline"
-                        onClick={() => {
-                          if (confirmLegacyInvite(r))
+                        onClick={async () => {
+                          if (await confirmLegacyInvite(r))
                             void api("revoke", i.id).then(refresh).catch(fail);
                         }}
                       >
                         招待を取消
                       </Button>
-                      <Button onClick={() => {
-                        if (confirmLegacyInvite(r, true))
+                      <Button onClick={async () => {
+                        if (await confirmLegacyInvite(r, true))
                           void withLoading("招待を発行中…", () =>
                             issue({ [store.id]: r[store.id] }, i.id),
                           ).catch(fail);
@@ -535,7 +536,7 @@ export function Sharing() {
     if (sharedDestination(currentShopId)) throw Error("この店舗は共有済みです");
     const name = shops().find((s) => s.id === currentShopId)!.name;
     if (
-      !confirm(
+      !await confirmAction(
         `「${name}」を共有店舗に切り替えますか？\n\n商品・在庫・写真・売上・決済QRはそのまま引き継ぎます。データは消えません。\n\n今後の会計や編集にはインターネット接続が必要です。`,
       )
     )
@@ -614,10 +615,10 @@ export function Sharing() {
                 <Button
                   key={s.id}
                   variant="outline"
-                  onClick={() => {
+                  onClick={async () => {
                     if (remoteId === s.id && usePOS.getState().cart.length)
                       return notify("カートを空にしてください");
-                    if (confirm(s.name + " から退出しますか？"))
+                    if (await confirmAction(s.name + " から退出しますか？"))
                       api("leave", undefined, s.id)
                         .then(() =>
                           remoteId === s.id ? selectShared() : refresh(),
@@ -630,11 +631,11 @@ export function Sharing() {
               ))}
             <Button
               variant="ghost"
-              onClick={() => {
+              onClick={async () => {
                 if (usePOS.getState().cart.length)
                   return notify("カートを空にしてください");
                 if (
-                  confirm(
+                  await confirmAction(
                     "ログアウトしますか？スタッフの再参加には再招待が必要です。",
                   )
                 )

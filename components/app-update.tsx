@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmation-dialog";
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { usePOS } from "../lib/store";
@@ -60,12 +61,12 @@ async function check() {
   }
 }
 
-function apply() {
+async function apply() {
   if (usePOS.getState().cart.length || useUpdate.getState().applying) return;
   if (!navigator.onLine) return finish(offline, true);
   if (!registration?.waiting) return void check();
   if (
-    !confirm(
+    !await confirmAction(
       "更新して画面を再読み込みします。保存していない入力内容は失われます。",
     )
   )
