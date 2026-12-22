@@ -1,11 +1,10 @@
-import { Paginated } from "./paginated";
+import { PrintProductPicker } from "./print-product-picker";
 import QR from "qrcode";
 import { drawLabel, presets } from "../lib/label";
-import { useProductFilter } from "./product-filter";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "./button";
 import { defaults, pages, pdf, sizes, type Options } from "../lib/print";
-import { download, fail, notify, productPrice } from "../lib/store";
+import { download, fail, notify } from "../lib/store";
 import type { Product } from "../lib/db";
 export function Print({ products }: { products: Product[] }) {
   const [o, set] = useState(defaults),
@@ -37,8 +36,8 @@ export function Print({ products }: { products: Product[] }) {
       notify("保存したPDFを開き、共有メニューからプリントしてください");
     }
   }
-  const { filtered, controls, filterKey } = useProductFilter(products);
-  const allSelected = filtered.every((product) => counts[product.id] > 0);
+  const picker = useRef<HTMLDialogElement>(null);
+  const selectedCount = products.filter((p) => counts[p.id] > 0).length;
   const catalog = o.kind === "商品一覧";
   const selected = catalog
     ? products.filter((p) => counts[p.id] > 0)
@@ -198,78 +197,17 @@ export function Print({ products }: { products: Product[] }) {
               )}
             </div>
           )}
-          <h2>{catalog ? "掲載する商品" : "商品と枚数"}</h2>
-          {selected.length > 0 && (
-            <p>
-              印刷対象 {selected.length}
-              {catalog ? "商品" : "枚"}（絞り込みで非表示の商品を含む）
-            </p>
-          )}
-          {products.length > 0 && controls}
-          {filtered.length > 0 && (
-            <div className="row">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  count((previous) => ({
-                    ...previous,
-                    ...Object.fromEntries(
-                      filtered.map((p) => [
-                        p.id,
-                        allSelected ? 0 : previous[p.id] || 1,
-                      ]),
-                    ),
-                  }));
-                  show([]);
-                }}
-              >
-                {allSelected ? "すべて解除" : "全選択"}
-              </Button>
-            </div>
-          )}
-          {!products.length && <p>先に商品を登録してください。</p>}
-          {products.length > 0 && !filtered.length && (
-            <p>該当する商品はありません。</p>
-          )}
-          <Paginated key={filterKey} items={filtered} label="印刷する商品" render={(page) => page.map((p) => (
-            <div className="between" key={p.id}>
-              <label className="flex-1">
-                <input
-                  type="checkbox"
-                  checked={!!counts[p.id]}
-                  onChange={(e) =>
-                    count({ ...counts, [p.id]: +e.target.checked })
-                  }
-                />{" "}
-                {p.name} <small>{productPrice(p.price, p.taxRate)}</small>
-              </label>
-              {!catalog && (
-                <>
-                  <div className="w-20">
-                    <input
-                      aria-label={p.name + "の枚数"}
-                      type="number"
-                      min={0}
-                      max={500}
-                      value={counts[p.id] || ""}
-                      placeholder="0"
-                      onChange={(e) =>
-                        count({
-                          ...counts,
-                          [p.id]: Math.min(
-                            500,
-                            Math.max(0, Math.floor(+e.target.value)),
-                          ),
-                        })
-                      }
-                    />
-                  </div>
-                  枚
-                </>
-              )}
-            </div>
-          ))} />
+          <h2>印刷する商品</h2>
+          <div className="between">
+            <p>{products.length ? (
+              selectedCount + "商品を選択中" +
+              (!catalog && selected.length ? "・" + selected.length + "枚" : "")
+            ) : "先に商品を登録してください。"}</p>
+            <Button type="button" variant="outline" disabled={!products.length}
+              onClick={() => picker.current?.showModal()}>
+              変更
+            </Button>
+          </div>
         </fieldset>
         <Button
           disabled={!selected.length || busy}
@@ -299,6 +237,16 @@ export function Print({ products }: { products: Product[] }) {
           {busy ? "作成中…" : "プレビューを作成（" + selected.length + "点）"}
         </Button>
       </section>
+      <PrintProductPicker
+        dialog={picker}
+        products={products}
+        counts={counts}
+        catalog={catalog}
+        update={(change) => {
+          count(change);
+          show([]);
+        }}
+      />
       <section id="preview">
         <h2>印刷プレビュー</h2>
         <p>

@@ -38,16 +38,18 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("バーコード").click();
   await expect(page.getByLabel("ラベルサイズ")).toHaveValue("中");
   await expect(page.getByLabel("余白（mm）").locator("option")).toHaveCount(3);
+  await button("変更").click();
   await page.getByRole("searchbox", { name: "商品検索" }).fill("該当なし");
   await expect(page.getByLabel("いちごの枚数")).toHaveCount(0);
   await page.getByRole("searchbox", { name: "商品検索" }).fill("いちご");
   await page.getByLabel("カテゴリーで絞り込む").selectOption("category:");
   await expect(page.getByLabel("いちごの枚数")).toBeVisible();
-  await button("全選択").click();
+  await button("表示対象をすべて選択（1件）").click();
   await expect(page.getByLabel("いちごの枚数")).toHaveValue("1");
-  await button("すべて解除").click();
+  await button("表示対象をすべて解除（1件）").click();
   await expect(page.getByLabel("いちごの枚数")).toHaveValue("");
-  await button("全選択").click();
+  await button("表示対象をすべて選択（1件）").click();
+  await button("完了").click();
   await page.getByText(/プレビューを作成/).click();
   const file = page.waitForEvent("download");
   await button("PDFを保存").click();
@@ -412,7 +414,9 @@ test("Apple Home Screen printing shares a PDF", async ({ page }) => {
   await page.getByLabel("価格（円）").fill("100");
   await page.getByRole("button", { name: "保存する" }).click();
   await page.getByRole("button", { name: "バーコード", exact: true }).click();
-  await page.getByRole("button", { name: "全選択", exact: true }).click();
+  await page.getByRole("button", { name: "変更", exact: true }).click();
+  await page.getByRole("button", { name: "表示対象をすべて選択（1件）", exact: true }).click();
+  await page.getByRole("button", { name: "完了", exact: true }).click();
   await page.getByRole("button", { name: /プレビューを作成/ }).click();
   await page.getByRole("button", { name: "共有から印刷" }).click();
   await expect(page.locator("html")).toHaveAttribute(
@@ -887,7 +891,9 @@ test("小サイズの横長・縦長ラベルと商品一覧から商品コー�
   await page.getByLabel("価格（円）").fill("99999999");
   await button("保存する").click();
   await button("バーコード").click();
-  await button("全選択").click();
+  await button("変更").click();
+  await button("表示対象をすべて選択（1件）").click();
+  await button("完了").click();
   await page.getByLabel("ラベルサイズ").selectOption("小");
   for(const [kind, design] of [
     ["シール", "シンプル"], ["シール", "スーパー風"],
@@ -1520,4 +1526,54 @@ test("PC幅でもレジと下部メニューをモバイル幅の1カラムで�
   expect(mainRect.x).toBe(385);
   expect(navRect.width).toBe(mainRect.width);
   expect(navRect.x).toBe(mainRect.x);
+});
+
+test("印刷用の商品選択は全件検索でき、ページをまたいで枚数を保持する", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "商品", exact: true }).click();
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open("neglegere-pos");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const transaction = open.result.transaction("products", "readwrite");
+      transaction.oncomplete = () => {
+        open.result.close();
+        resolve();
+      };
+      transaction.onabort = () => reject(transaction.error);
+      for (let index = 1; index <= 25; index++) {
+        transaction.objectStore("products").add({
+          id: "P" + String(index).padStart(16, "0"),
+          name: "試験商品" + index,
+          stock: 1,
+          category: "",
+          price: 100,
+          taxRate: 10,
+          updatedAt: index,
+          createdAt: index,
+        });
+      }
+    };
+  }));
+  await page.reload();
+  await page.getByRole("button", { name: "バーコード", exact: true }).click();
+  await page.getByRole("button", { name: "変更", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "印刷する商品" });
+  await expect(dialog.getByRole("spinbutton")).toHaveCount(20);
+  await dialog.getByLabel("試験商品25の枚数", { exact: true }).fill("3");
+  await dialog.getByRole("button", { name: "次へ" }).click();
+  await expect(dialog.getByRole("spinbutton")).toHaveCount(5);
+  await dialog.getByLabel("試験商品1の枚数", { exact: true }).fill("2");
+  const search = dialog.getByRole("searchbox", { name: "商品検索" });
+  await search.fill("試験商品25");
+  await expect(dialog.getByRole("spinbutton")).toHaveCount(1);
+  await expect(dialog.getByLabel("試験商品25の枚数")).toHaveValue("3");
+  await search.fill("");
+  await expect(dialog.getByRole("spinbutton")).toHaveCount(20);
+  await dialog.getByRole("checkbox", { name: "選択済みのみ" }).check();
+  await expect(dialog.getByRole("spinbutton")).toHaveCount(2);
+  await expect(dialog.getByLabel("試験商品1の枚数", { exact: true })).toHaveValue("2");
+  await dialog.getByRole("button", { name: "完了" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("2商品を選択中・5枚")).toBeVisible();
 });
