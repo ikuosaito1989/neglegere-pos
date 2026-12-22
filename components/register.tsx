@@ -43,6 +43,7 @@ export function Register({
     [method, choose] = useState("現金"),
     [busy, lock] = useState(false),
     [manual, toggle] = useState(false);
+  const cartSection = useRef<HTMLElement>(null);
   const customerView = useRef<HTMLDialogElement>(null);
   const paymentQrs = useLiveQuery(() => db.paymentQrs.toArray()) ?? [];
   const sound = useLiveQuery(readSound);
@@ -223,6 +224,10 @@ export function Register({
           <Scanner
             total={valid ? yen(total) : "値引き超過"}
             add={add}
+            onViewCart={() => {
+              cartSection.current?.focus({ preventScroll: true });
+              cartSection.current?.scrollIntoView({ block: "start" });
+            }}
             editOutOfStock={editOutOfStock}
             checkout={valid && cart.length ? beginPayment : undefined}
           />
@@ -257,7 +262,7 @@ export function Register({
             </section>
           )}
         </div>
-        <section>
+        <section ref={cartSection} tabIndex={-1} aria-label="カート">
           <div className="between">
             <h2>
               <ShoppingCart />
