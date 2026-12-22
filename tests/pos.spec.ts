@@ -292,7 +292,10 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
     panel.getByRole("img", { name: "緑茶の商品画像" }),
   ).toBeVisible();
   await button("キャンセル").click();
+  await expect(button("カートを見る")).toContainText("カートを見る");
   await button("カートを見る").click();
+  await expect(page.getByRole("region", { name: "カート" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: /カート/ })).toBeInViewport();
   await expect(page.locator("video")).toHaveAttribute("data-timing", /解析/);
   await expect(panel).toHaveCount(0);
   await expect(page.locator("video")).toBeHidden();

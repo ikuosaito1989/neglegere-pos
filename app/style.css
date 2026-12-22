@@ -659,10 +659,29 @@ main:has(.cart) .scanner.active[data-full="true"],
   align-items: center;
   padding: 4px;
 }
-.scanCart button:first-child {
+.scanCart button.scanCart-view {
   color: #20242a;
   flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 4px;
+}
+.scanCart-summary,
+.scanCart-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.scanCart-summary {
   flex-wrap: wrap;
+}
+.scanCart-link {
+  color: #1e3a8a;
+  font-size: 0.8125rem;
+}
+:root[data-theme="dark"] .scanCart-link {
+  color: #bfdbfe;
 }
 .scanner.active .scanCart button:last-child,
 .scanner.active .scanSheet button {

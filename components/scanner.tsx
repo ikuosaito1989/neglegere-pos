@@ -1,7 +1,7 @@
 import { BackHeading } from "./back-heading";
 import { ScanGate, scanArea } from "../lib/scan";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { QrCode, ShoppingCart } from "lucide-react";
+import { ChevronRight, QrCode, ShoppingCart } from "lucide-react";
 import { lookup, type Product } from "../lib/db";
 import { notify, fail, insufficientStock, usePOS } from "../lib/store";
 import { Button } from "./button";
@@ -12,10 +12,12 @@ export function Scanner({
   add,
   total,
   checkout,
+  onViewCart,
   editOutOfStock,
 }: {
   total: string;
   checkout?: () => void;
+  onViewCart: () => void;
   editOutOfStock?: (p: Product) => void;
   add: (p: Product) => boolean;
 }) {
@@ -81,7 +83,7 @@ export function Scanner({
     set(false);
 
     if (document.fullscreenElement === panel.current && panel.current)
-      void document.exitFullscreen().catch(() => {});
+      return document.exitFullscreen().catch(() => {});
   }, [display]);
   async function startCamera() {
     usePOS.setState({ message: "" });
@@ -331,12 +333,22 @@ export function Scanner({
             )}
             {cart.length > 0 ? (
               <div className="scanCart">
-                <button aria-label="カートを見る" onClick={stopCamera}>
-                  <ShoppingCart size={18} />
-                  <span className="quantity" key={units}>
-                    {units} 点
+                <button
+                  className="scanCart-view"
+                  aria-label="カートを見る"
+                  onClick={async () => {
+                    await stopCamera();
+                    requestAnimationFrame(onViewCart);
+                  }}
+                >
+                  <span className="scanCart-summary">
+                    <ShoppingCart size={18} aria-hidden="true" />
+                    <span className="quantity" key={units}>{units} 点</span>
+                    <strong>{total}</strong>
                   </span>
-                  <strong>{total}</strong>
+                  <span className="scanCart-link">
+                    カートを見る <ChevronRight size={15} aria-hidden="true" />
+                  </span>
                 </button>
                 <button
                   disabled={!checkout}
