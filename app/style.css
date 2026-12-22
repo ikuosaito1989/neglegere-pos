@@ -1,5 +1,6 @@
 @import "tailwindcss";
 :root {
+  --app-width: 510px;
   --bg: #f7f5ef;
   --paper: white;
   --ink: #0f172a;
@@ -36,6 +37,8 @@
     --install-icon: #93c5fd;
 }
 body {
+  max-width: var(--app-width);
+  margin-inline: auto;
   background: var(--bg);
   color: var(--ink);
   font:
@@ -51,7 +54,7 @@ body {
 main,
 nav > div,
 header > div {
-  max-width: 1060px;
+  max-width: var(--app-width);
   margin: auto;
   padding: 0 18px;
 }
@@ -115,8 +118,8 @@ header b {
   border-radius: 6px;
 }
 main {
-  padding-inline: max(18px, env(safe-area-inset-left))
-    max(18px, env(safe-area-inset-right));
+  padding-inline: max(14px, env(safe-area-inset-left))
+    max(14px, env(safe-area-inset-right));
   padding-top: 16px;
   padding-bottom: calc(114px + env(safe-area-inset-bottom));
 }
@@ -143,7 +146,10 @@ small,
 nav {
   position: fixed;
   bottom: 0;
+  inset-inline: 0;
   width: 100%;
+  max-width: var(--app-width);
+  margin-inline: auto;
   padding-bottom: env(safe-area-inset-bottom);
   z-index: 5;
   pointer-events: none;
@@ -202,7 +208,7 @@ section,
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 21px;
-  padding: 20px;
+  padding: 16px;
   box-shadow: var(--shadow);
   min-width: 0;
 }
@@ -322,13 +328,13 @@ summary {
   padding: 14px 20px;
   z-index: 12;
   width: max-content;
-  max-width: 92vw;
+  max-width: min(calc(var(--app-width) - 24px), 92vw);
   box-shadow: 0 5px 22px #0002;
 }
 .split {
   display: grid;
-  gap: 20px;
-  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
 }
 .thumb {
@@ -345,23 +351,9 @@ summary {
   letter-spacing: -1px;
   font-weight: 800;
 }
-@media (max-width: 740px) {
-  .split {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-  }
-  section,
-  .card {
-    padding: 16px;
-  }
-  main {
-    padding-inline: max(14px, env(safe-area-inset-left))
-      max(14px, env(safe-area-inset-right));
-  }
-  header .brand img {
-    width: 72px;
-    height: auto;
-  }
+header .brand img {
+  width: 72px;
+  height: auto;
 }
 .scanner {
   border-radius: 21px;
@@ -459,52 +451,38 @@ summary {
   display: grid;
   place-items: center;
   gap: 12px;
-  padding: 32px 0;
+  padding: 8px 0;
 }
 .empty svg {
   color: var(--sub);
   opacity: 0.6;
 }
 .cart {
-  max-height: 40dvh;
+  max-height: 22dvh;
   overflow: auto;
 }
 .paybar {
   border-top: 1px solid var(--line);
   padding-top: 12px;
 }
-@media (max-width: 740px) {
-  .empty {
-    padding: 8px 0;
-  }
-  .cart {
-    max-height: 22dvh;
-  }
-}
 .notification-toast {
   pointer-events: none;
 }
-@media (max-width: 740px) {
-  main:has(.cart) section {
-    gap: 7px;
-  }
-  .cart .line {
-    padding: 2px 0;
-  }
-  .paybar {
-    gap: 6px;
-  }
+main:has(.cart) section {
+  gap: 7px;
 }
-@media (max-width: 740px) {
-  main:has(.cart) .split {
-    gap: 9px;
-  }
-  main:has(.cart) .stack {
-    gap: 9px;
-  }
-  main:has(.cart) .paybar {
-    padding-top: 4px;
-  }
+.cart .line {
+  padding: 2px 0;
+}
+.paybar {
+  gap: 6px;
+}
+main:has(.cart) .split,
+main:has(.cart) .stack {
+  gap: 9px;
+}
+main:has(.cart) .paybar {
+  padding-top: 4px;
 }
 html:has(.scanner[data-full="true"]) {
   overflow: hidden;
@@ -517,7 +495,8 @@ main:has(.cart) .scanner.active[data-full="true"],
   position: fixed;
   inset: 0;
   z-index: 30;
-  width: 100%;
+  width: min(100%, var(--app-width));
+  margin-inline: auto;
   height: 100dvh;
   border-radius: 0;
   background: #020617;
@@ -781,7 +760,7 @@ main:has(.cart) .scanner.active[data-full="true"],
 .customer-view {
   position: fixed;
   inset: 0;
-  width: min(100%, 640px);
+  width: min(100%, var(--app-width));
   max-width: none;
   height: 100dvh;
   max-height: none;
@@ -1074,12 +1053,14 @@ body:not([data-swiping]) > .back-preview {
   position: fixed;
   inset: 0;
   z-index: 4;
+  width: min(100%, var(--app-width));
+  margin-inline: auto;
   pointer-events: none;
   background: var(--bg);
   clip-path: inset(0 calc(100% - var(--swipe-x, 0px)) 0 0);
 }
 .back-preview main {
-  transform: translate3d(calc((var(--swipe-x, 0px) - 100vw) * 0.2), 0, 0);
+  transform: translate3d(calc((var(--swipe-x, 0px) - min(100vw, var(--app-width))) * 0.2), 0, 0);
   animation: none;
 }
 .back-preview * {
@@ -1093,7 +1074,7 @@ body:not([data-swiping]) > .back-preview {
     linear-gradient(to left, #02061735, transparent 16px) right / 100% 100%
       no-repeat,
     #02061712;
-  transform: translateX(calc(var(--swipe-x, 0px) - 100vw));
+  transform: translateX(calc(var(--swipe-x, 0px) - min(100vw, var(--app-width))));
 }
 body[data-swiping="settle"] > main,
 body[data-swiping="settle"] > main .scanner.active,
@@ -1195,7 +1176,7 @@ body[data-swiping="settle"] .back-preview {
 .install-guide dialog {
   position: fixed;
   inset: auto 0 0;
-  width: min(100%, 510px);
+  width: min(100%, var(--app-width));
   max-width: 100%;
   margin: 0 auto;
   padding: 40px 16px calc(18px + env(safe-area-inset-bottom));

@@ -88,6 +88,7 @@ export function Scanner({
   async function startCamera() {
     usePOS.setState({ message: "" });
     set(true);
+    if (document.body.clientWidth < document.documentElement.clientWidth) return;
     // Keep the viewport layout when embedded browsers or iPhones reject fullscreen.
     try {
       await panel.current?.requestFullscreen?.();
