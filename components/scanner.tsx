@@ -56,6 +56,10 @@ export function Scanner({
     playSound(audio.current, latestSound.current, unavailable);
     return !unavailable;
   }, [display, canEditStock]);
+  const showUnregistered = useCallback(() => {
+    display("未登録の商品コードです");
+    playSound(audio.current, latestSound.current, true);
+  }, [display]);
   async function readPhoto(file: File) {
     display("busy");
     const key = version.current;
@@ -64,11 +68,9 @@ export function Scanner({
       const p = code ? await lookup(code) : undefined;
       if (version.current !== key) return;
       if (!p)
-        return display(
-          code
-            ? "未登録の商品コードです"
-            : "コードが1つだけ写った写真を選んでください",
-        );
+        return code
+          ? showUnregistered()
+          : display("コードが1つだけ写った写真を選んでください");
       showProduct(p);
     } catch {
       if (version.current === key) display("写真を読み取れませんでした");
@@ -213,7 +215,7 @@ export function Scanner({
               timer = window.setTimeout(frame, 80);
               return;
             }
-            if (!p) display("未登録の商品コードです");
+            if (!p) showUnregistered();
             else if (showProduct(p)) {
               requestAnimationFrame(() =>
                 requestAnimationFrame(() =>
@@ -280,7 +282,7 @@ export function Scanner({
       audio.current?.close();
       audio.current = null;
     };
-  }, [active, stopCamera, display, showProduct]);
+  }, [active, stopCamera, showUnregistered, showProduct]);
   return (
     <div
       ref={panel}

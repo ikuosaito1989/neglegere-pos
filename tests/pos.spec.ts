@@ -197,6 +197,17 @@ test("offline WASM decodes QR on worker", async ({ page, context }) => {
 test("fullscreen only scanner releases camera on cart, checkout and exit", async ({
   page,
 }) => {
+  await page.addInitScript(() => {
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (this: OscillatorNode, when?: number) {
+      const notes = JSON.parse(document.body.dataset.scanNotes ?? "[]");
+      notes.push(this.frequency.value);
+      document.body.dataset.scanNotes = JSON.stringify(notes);
+      start.call(this, when);
+    };
+  });
+  const notes = () =>
+    page.evaluate(() => JSON.parse(document.body.dataset.scanNotes ?? "[]"));
   await page.goto("/");
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
@@ -217,9 +228,12 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await page.getByLabel("商品名").fill("紅茶");
   await page.getByLabel("価格（円）").fill("100");
   const blackTeaPhoto = await page.getByAltText("商品QR").getAttribute("src");
-  await page.getByAltText("商品QR").evaluate(async (el) => {
+  await page.getByAltText("商品QR").evaluate(async (el, unknownSrc) => {
     const img = el as HTMLImageElement;
     await img.decode();
+    const unknown = new Image();
+    unknown.src = unknownSrc;
+    await unknown.decode();
     const c = document.createElement("canvas");
     const second = new Image();
     second.src = document.body.dataset.second!;
@@ -239,12 +253,13 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
         ctx.drawImage(img, 200, 0, 80, 80);
         if (mode === "side") ctx.drawImage(img, 246, 125, 38, 38);
         if (mode === "second") ctx.drawImage(second, 197, 101, 86, 86);
+        if (mode === "unknown") ctx.drawImage(unknown, 197, 101, 86, 86);
         if (!mode) ctx.drawImage(img, 197, 101, 86, 86);
       }, 60);
       stream = c.captureStream(15);
       return stream;
     };
-  });
+  }, await QR.toDataURL("P0000000000000000"));
   await button("保存する").click();
   await expect(page.getByText("在庫 1")).toHaveCount(2);
   await button("レジ").click();
@@ -255,12 +270,22 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await expect(panel).toBeVisible();
   await page.waitForTimeout(1300);
   await expect(button("商品QRを表示する")).toHaveCount(0);
+  expect(await notes()).toEqual([]);
+  await page.evaluate(() => (document.body.dataset.blank = "unknown"));
+  await expect(page.getByText("未登録の商品コードです")).toBeVisible();
+  await expect.poll(notes).toEqual([330, 165]);
+  await button("閉じる").click();
+  await page.waitForTimeout(1100);
+  expect(await notes()).toEqual([330, 165]);
+  await expect(page.getByText("未登録の商品コードです")).toHaveCount(0);
+  await page.evaluate(() => (document.body.dataset.blank = "side"));
   await panel.locator("input[type=file]").setInputFiles({
     name: "unknown.png",
     mimeType: "image/png",
     buffer: await QR.toBuffer("P0000000000000000"),
   });
   await expect(page.getByText("未登録の商品コードです")).toBeVisible();
+  await expect.poll(notes).toEqual([330, 165, 330, 165]);
   await button("閉じる").click();
   await panel.locator("input[type=file]").setInputFiles({
     name: "registered.png",
@@ -268,6 +293,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
     buffer: Buffer.from(photo!.split(",")[1], "base64"),
   });
   await expect(button("カートに入れる")).toBeVisible();
+  await expect.poll(notes).toEqual([330, 165, 330, 165, 2800]);
   await button("キャンセル").click();
   await expect(button("カートを見る")).toHaveCount(0);
   await page.evaluate(() => delete document.body.dataset.blank);
