@@ -1,0 +1,310 @@
+import { useState, useRef } from "react";
+import { useLiveQuery } from "dexie-react-hooks";
+import { db } from "../lib/db";
+import {
+  reconcile,
+  type CashAction,
+  type CashSummary,
+} from "../lib/cash-model";
+import { changeCash } from "../lib/cash";
+import { remoteId, useShared } from "../lib/shared";
+import { fail, notify, yen } from "../lib/store";
+import { withLoading } from "../lib/loading";
+import { confirmAction } from "./confirmation-dialog";
+import { BackHeading } from "./back-heading";
+import { Button } from "./button";
+import { Paginated } from "./paginated";
+
+const date = (time: number) => new Date(time).toLocaleString("ja-JP");
+const money = (text: string) => (text.trim() === "" ? NaN : Number(text));
+function Balance({
+  opening,
+  summary,
+}: {
+  opening: number;
+  summary: CashSummary;
+}) {
+  return (
+    <>
+      {[
+        ["釣銭準備金", opening],
+        ["現金売上", summary.sales],
+        ["現金返品・会計取消", -summary.returns],
+        ["返品取消", summary.returnCancellations],
+        ["入金", summary.deposits],
+        ["出金", -summary.withdrawals],
+        ["理論残高", summary.expected],
+      ].map(([label, amount]) => (
+        <div className="line" key={label}>
+          <span>{label}</span>
+          <b>{yen(Number(amount))}</b>
+        </div>
+      ))}
+    </>
+  );
+}
+
+export function CashClosing({ onBack }: { onBack: () => void }) {
+  const { active: shop, account } = useShared();
+  const data = useLiveQuery(() =>
+    db.transaction(
+      "r",
+      db.sales,
+      db.cashSessions,
+      db.cashMovements,
+      async () => ({
+        sales: await db.sales.toArray(),
+        sessions: await db.cashSessions.orderBy("openedAt").reverse().toArray(),
+        movements: await db.cashMovements.toArray(),
+      }),
+    ),
+  );
+  const [opening, setOpening] = useState("");
+  const [actual, setActual] = useState("");
+  const [operator, setOperator] = useState("");
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+  const [direction, setDirection] = useState<"deposit" | "withdrawal">(
+    "deposit",
+  );
+  const [busy, setBusy] = useState(false);
+  const retry = useRef<{ key: string; id: string } | null>(null);
+  function operationId(key: string) {
+    if (retry.current?.key !== key)
+      retry.current = { key, id: crypto.randomUUID() };
+    return retry.current.id;
+  }
+  if (!data || (remoteId && (shop?.role !== "owner" || !account?.cashClosing)))
+    return null;
+  const session = data.sessions.find((entry) => !entry.close);
+  const summary = session && reconcile(session, data.movements, data.sales);
+  const name = remoteId ? "管理者" : operator.trim();
+  async function run(action: CashAction, message: string) {
+    if (busy || !name) return;
+    setBusy(true);
+    try {
+      await withLoading("レジ締めを保存中…", () => changeCash(action, name));
+      retry.current = null;
+      if (action.kind === "open") setOpening("");
+      if (action.kind === "movement") {
+        setAmount("");
+        setNote("");
+      }
+      if (action.kind === "close") setActual("");
+      notify(message);
+    } catch (error) {
+      fail(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section>
+      <BackHeading title="レジ締め" onBack={onBack} />
+      <p>
+        任意の機能です。営業開始から締めまでの現金を照合します。期間外の取引は集計されません。締め後の返品・取消は次の営業開始後に行ってください。
+      </p>
+      {!remoteId && (
+        <label>
+          担当者名
+          <input
+            required
+            maxLength={100}
+            value={operator}
+            onChange={(e) => setOperator(e.target.value)}
+          />
+        </label>
+      )}
+      {!session ? (
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const value = money(opening);
+            void run(
+              {
+                kind: "open",
+                id: operationId("open:" + value + ":" + name),
+                opening: value,
+              },
+              "営業を開始しました",
+            );
+          }}
+        >
+          <label>
+            釣銭準備金（円）
+            <input
+              required
+              type="number"
+              inputMode="numeric"
+              min="0"
+              step="1"
+              value={opening}
+              onChange={(e) => setOpening(e.target.value)}
+            />
+          </label>
+          <Button disabled={busy || !name}>営業開始</Button>
+        </form>
+      ) : (
+        <div className="stack">
+          <p>
+            営業開始 {date(session.openedAt)} ・ {session.openedBy}
+          </p>
+          <Balance opening={session.opening} summary={summary!} />
+          {data.movements
+            .filter((move) => move.sessionId === session.id)
+            .map((move) => (
+              <p key={move.id}>
+                {date(move.at)} {move.by}{" "}
+                {move.kind === "deposit" ? "入金" : "出金"} {yen(move.amount)}{" "}
+                {move.note}
+              </p>
+            ))}
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const value = money(amount);
+              void run(
+                {
+                  kind: "movement",
+                  sessionId: session.id,
+                  id: operationId(
+                    JSON.stringify([session.id, direction, value, note, name]),
+                  ),
+                  direction,
+                  amount: value,
+                  note,
+                },
+                "入出金を登録しました",
+              );
+            }}
+          >
+            <h3>入出金</h3>
+            <label>
+              区分
+              <select
+                value={direction}
+                onChange={(e) =>
+                  setDirection(
+                    e.target.value === "deposit" ? "deposit" : "withdrawal",
+                  )
+                }
+              >
+                <option value="deposit">入金</option>
+                <option value="withdrawal">出金</option>
+              </select>
+            </label>
+            <label>
+              金額（円）
+              <input
+                required
+                type="number"
+                inputMode="numeric"
+                min="1"
+                step="1"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+              />
+            </label>
+            <label>
+              メモ
+              <input
+                maxLength={100}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </label>
+            <Button variant="outline" disabled={busy || !name}>
+              入出金を登録
+            </Button>
+          </form>
+          <form
+            className="stack"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (
+                !summary ||
+                !(await confirmAction(
+                  "実残高と理論残高を確認しましたか？\n締めた履歴は後から変更できません。",
+                ))
+              )
+                return;
+              void run(
+                {
+                  kind: "close",
+                  sessionId: session.id,
+                  actual: money(actual),
+                  expected: summary,
+                },
+                "レジ締めが完了しました",
+              );
+            }}
+          >
+            <label>
+              実際の現金残高（円）
+              <input
+                required
+                type="number"
+                inputMode="numeric"
+                min="0"
+                step="1"
+                value={actual}
+                onChange={(e) => setActual(e.target.value)}
+              />
+            </label>
+            {actual !== "" && (
+              <div className="line">
+                <b>現金過不足</b>
+                <b>{yen(money(actual) - summary!.expected)}</b>
+              </div>
+            )}
+            <Button disabled={busy || !name}>レジ締めを確定する</Button>
+          </form>
+        </div>
+      )}
+      <h3>レジ締め履歴</h3>
+      <Paginated
+        items={data.sessions.filter((session) => session.close)}
+        label="締め履歴"
+        render={(page) =>
+          page.map((session) => (
+            <details key={session.id}>
+              <summary>
+                {date(session.close!.at)}　過不足{" "}
+                {yen(session.close!.difference)}
+              </summary>
+              <p>
+                集計期間 {date(session.openedAt)} ～ {date(session.close!.at)}
+              </p>
+              <p>
+                開始担当 {session.openedBy} ・ 締め担当 {session.close!.by}
+              </p>
+              <Balance
+                opening={session.opening}
+                summary={session.close!.summary}
+              />
+              <div className="line">
+                <span>実残高</span>
+                <b>{yen(session.close!.actual)}</b>
+              </div>
+              <div className="line">
+                <span>過不足</span>
+                <b>{yen(session.close!.difference)}</b>
+              </div>
+              {data.movements
+                .filter((move) => move.sessionId === session.id)
+                .map((move) => (
+                  <p key={move.id}>
+                    {date(move.at)} {move.by}{" "}
+                    {move.kind === "deposit" ? "入金" : "出金"}{" "}
+                    {yen(move.amount)} {move.note}
+                  </p>
+                ))}
+            </details>
+          ))
+        }
+      />
+    </section>
+  );
+}

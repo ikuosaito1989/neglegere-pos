@@ -612,7 +612,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   await button("全データを保存").click();
   const buffer = await readFile(await (await download).path());
   const data = JSON.parse(buffer.toString());
-  expect(data.version).toBe(2);
+  expect(data.version).toBe(4);
   expect(data.stores.map((store: { name: string }) => store.name)).toEqual([
     "本店",
     "支店",
@@ -1608,4 +1608,53 @@ test("印刷用の商品選択は全件検索でき、ページをまたいで�
   await dialog.getByRole("button", { name: "完了" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("2商品を選択中・5枚")).toBeVisible();
+});
+
+test("レジ締めの営業開始・現金照合・再起動・店舗切替", async ({ page, context }) => {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await context.setOffline(true);
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名").fill("締めテスト");
+  await page.getByLabel("価格（円）").fill("150");
+  await page.getByLabel("在庫数", { exact: true }).fill("5");
+  await button("保存する").click();
+  await button("売上").click();
+  await page.getByRole("button", { name: /レジ締め.*未実施/ }).click();
+  await page.getByLabel("担当者名").fill("店長");
+  await page.getByLabel("釣銭準備金（円）").fill("5000");
+  await button("営業開始").click();
+  await expect(page.getByText("営業を開始しました")).toBeVisible();
+  await button("レジ").click();
+  await button("商品一覧から追加").click();
+  await page.getByText("締めテスト", { exact: true }).click();
+  await button("会計へ進む").click();
+  await page.getByLabel("お預かり").fill("200");
+  await button("会計を完了").click();
+  await expect(page.getByText(/会計完了/)).toBeVisible();
+  await button("売上").click();
+  await page.getByRole("button", { name: /レジ締め.*営業中/ }).click();
+  await page.getByLabel("担当者名").fill("店長");
+  await page.getByLabel("金額（円）", { exact: true }).fill("100");
+  await button("入出金を登録").click();
+  await expect(page.getByText("入出金を登録しました")).toBeVisible();
+  await page.getByLabel("実際の現金残高（円）").fill("5240");
+  await expect(page.getByText("¥-10", { exact: true })).toBeVisible();
+  await button("レジ締めを確定する").click();
+  await page.getByRole("dialog", { name: "確認" }).getByRole("button", { name: "続ける" }).click();
+  await expect(page.getByText("レジ締めが完了しました")).toBeVisible();
+  await page.reload();
+  await button("売上").click();
+  await page.getByRole("button", { name: /レジ締め.*締め済み/ }).click();
+  await expect(page.getByText(/過不足 ¥-10/)).toBeVisible();
+  await page.locator(".shop-select").click();
+  await button("店舗管理").click();
+  await button("店舗を追加").click();
+  await page.getByLabel("店舗名", { exact: true }).fill("別店舗");
+  await Promise.all([page.waitForNavigation(), button("追加して切り替え").click()]);
+  await button("売上").click();
+  await page.getByRole("button", { name: /レジ締め.*未実施/ }).click();
+  await expect(page.getByText(/過不足 ¥-10/)).toHaveCount(0);
 });

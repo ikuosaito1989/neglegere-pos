@@ -54,6 +54,7 @@ export function checkout(
   discount: number,
   paid: number,
   method: string,
+  cashPayment = method === "現金",
 ) {
   if (remoteId)
     return mutate("checkout", {
@@ -61,6 +62,7 @@ export function checkout(
       discount,
       paid,
       method,
+      cashPayment,
       lines: cart.map(({ p, q }) => ({
         id: p.id,
         price: p.price,
@@ -73,7 +75,7 @@ export function checkout(
       throw Error("共有店舗で会計してください");
     const { total, gross } = amount(cart, discount, paid);
     await db.sales.add(
-      sale.parse({ ...stamp(id), total, discount, paid, method, void: false }),
+      sale.parse({ ...stamp(id), total, discount, paid, method, cashPayment, void: false }),
     );
     for (const { p, q, net } of saleLines(cart, gross, total)) {
       const current = await db.products.get(p.id);

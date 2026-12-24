@@ -534,6 +534,9 @@ export function Sharing() {
   async function share() {
     if (usePOS.getState().cart.length) throw Error("カートを空にしてください");
     if (sharedDestination(currentShopId)) throw Error("この店舗は共有済みです");
+    const { db } = await import("../lib/db");
+    if (await db.cashSessions.count() && !(await api<Account>("account")).cashClosing)
+      throw Error("共有店舗のレジ締め機能を更新してから共有してください");
     const name = shops().find((s) => s.id === currentShopId)!.name;
     if (
       !await confirmAction(

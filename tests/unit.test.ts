@@ -98,7 +98,7 @@ it("backup validation, consent, photos and atomic restore", async () => {
   const text = await backup();
   await remove(p.id);
   await expect(
-    restore(text.replace('"version":1', '"version":2'), () => true),
+    restore(text.replace('"version":3', '"version":999'), () => true),
   ).rejects.toThrow();
   expect(await restore(text, () => false)).toBe(false);
   expect(await lookup(p.id)).toBeUndefined();
@@ -349,4 +349,55 @@ it("reverses one refund once and keeps rounding correct on a new return", async 
   expect((await lookup(p.id))?.stock).toBe(1);
   await cancel("a");
   expect(validate(await backup()).sales[0].void).toBe(true);
+});
+
+it("cash closing reconciles cash only, rejects stale close and preserves signed history through restart", async () => {
+  const { changeCash } = await import("../lib/cash");
+  const { reconcile } = await import("../lib/cash-model");
+  const { openShopDatabase } = await import("../lib/db");
+  const open = { kind: "open" as const, id: "shift1", opening: 5000 };
+  await changeCash(open, "担当者");
+  await expect(changeCash({ ...open, id: "duplicate" }, "別担当")).rejects.toThrow();
+  await buy();
+  await checkout("qr", [{ p: (await lookup(p.id))!, q: 1 }], 0, 150, "現金", false);
+  const movement = { kind: "movement" as const, id: "in", sessionId: "shift1", direction: "deposit" as const, amount: 1000, note: "補充" };
+  await changeCash(movement, "担当者");
+  await changeCash(movement, "担当者");
+  await changeCash({ ...movement, id: "out", direction: "withdrawal", amount: 200 }, "担当者");
+  const read = async () => reconcile((await db.cashSessions.get("shift1"))!, await db.cashMovements.toArray(), await db.sales.toArray());
+  const expected = await read();
+  expect(expected).toEqual({ sales: 290, returns: 0, returnCancellations: 0, deposits: 1000, withdrawals: 200, expected: 6090 });
+  const line = (await db.saleItems.where("saleId").equals("a").toArray())[0];
+  await returnProducts("a", { id: "r", createdAt: Date.now(), restock: true, lines: [refundLine(line, 0, 1)] });
+  await expect(changeCash({ kind: "close", sessionId: "shift1", actual: 5940, expected }, "担当者")).rejects.toThrow();
+  const final = await read();
+  expect(final.expected).toBe(5945);
+  const close = { kind: "close" as const, sessionId: "shift1", actual: 5940, expected: final };
+  await changeCash(close, "担当者");
+  await changeCash(close, "担当者"); // retry, not a duplicate
+  await expect(changeCash({ ...close, actual: 6000 }, "担当者")).rejects.toThrow();
+  expect((await db.cashSessions.get("shift1"))?.close?.difference).toBe(-5);
+  db.close();
+  await db.open();
+  expect(await read()).toEqual(final);
+  await changeCash({ kind: "open", id: "shift2", opening: 5940 }, "担当者");
+  await cancelRefund("a", "r");
+  expect(reconcile((await db.cashSessions.get("shift2"))!, await db.cashMovements.toArray(), await db.sales.toArray()).expected).toBe(6085);
+  expect(await read()).toEqual(final);
+  const other = openShopDatabase("test-cash-other");
+  expect(await other.cashSessions.count()).toBe(0);
+  await other.delete();
+  const saved = await backup();
+  await restore(saved, () => true);
+  expect(JSON.parse(await backup())).toEqual(JSON.parse(saved));
+});
+
+it("restores legacy cash-less backup and opens the new Dexie stores", async () => {
+  const saved = JSON.parse(await backup());
+  saved.version = 1;
+  delete saved.cashSessions;
+  delete saved.cashMovements;
+  expect(await restore(JSON.stringify(saved), () => true)).toBe(true);
+  expect(await db.cashSessions.count()).toBe(0);
+  expect(await db.cashMovements.count()).toBe(0);
 });

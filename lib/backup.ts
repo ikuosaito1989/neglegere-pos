@@ -1,6 +1,7 @@
 import { shop, localShops, currentShopId, publishShops } from "./shops";
 import { refundLine, returnDay } from "./refunds";
 import { z } from "zod";
+import { cashSession, cashMovement, validateCashRecords } from "./cash-model";
 import {
   db,
   openShopDatabase,
@@ -13,7 +14,7 @@ import {
 } from "./db";
 const schema = z.object({
   format: z.literal("neglegere-pos"),
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(3)]),
   products: product.array(),
   sales: sale.array(),
   saleItems: item.array(),
@@ -21,12 +22,14 @@ const schema = z.object({
   productImages: photo.array(),
   settings: named.array(),
   paymentQrs: paymentQr.array().default([]),
+  cashSessions: cashSession.array().default([]),
+  cashMovements: cashMovement.array().default([]),
 });
 export function backup(database = db) {
   return database.transaction("r", database.tables, async () =>
     JSON.stringify({
       format: "neglegere-pos",
-      version: 1,
+      version: 3,
       ...Object.fromEntries(
         await Promise.all(
           database.tables.map(async (t) => [t.name, await t.toArray()]),
@@ -113,6 +116,7 @@ function validateStore(data: z.infer<typeof schema>) {
       history.push(refund);
     }
   }
+  validateCashRecords(data.cashSessions, data.cashMovements, data.sales);
   return data;
 }
 export async function restore(text: string, confirmRestore: () => boolean | Promise<boolean>) {
@@ -135,7 +139,7 @@ async function writeStore(database: typeof db, data: z.infer<typeof schema>) {
 
 const archive = z.object({
   format: z.literal("neglegere-pos"),
-  version: z.literal(2),
+  version: z.union([z.literal(2), z.literal(4)]),
   active: z.string(),
   stores: z.array(shop.extend({ data: schema })).min(1),
 });
@@ -151,7 +155,7 @@ export async function backupDevice() {
   }
   return JSON.stringify({
     format: "neglegere-pos",
-    version: 2,
+    version: 4,
     active: currentShopId,
     stores,
   });
@@ -162,7 +166,7 @@ export async function restoreDevice(
   confirmRestore: (all: boolean) => boolean | Promise<boolean>,
 ) {
   const input = JSON.parse(text);
-  if (input?.version === 1)
+  if (input?.version === 1 || input?.version === 3)
     return (await restore(text, () => confirmRestore(false))) ? "shop" : false;
   const { stores, active } = archive.parse(input);
   const ids = new Set(stores.map((store) => store.id));

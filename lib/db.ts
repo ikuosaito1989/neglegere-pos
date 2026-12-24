@@ -1,5 +1,6 @@
 import { remoteId, mutate } from "../lib/shared";
 import { currentShopId, shopGeneration } from "./shops";
+import { type CashSession, type CashMovement } from "./cash-model";
 import Dexie, { type Table } from "dexie";
 import { z } from "zod";
 export const taxRate = z
@@ -37,6 +38,7 @@ const refund = meta.pick({ id: true, createdAt: true }).extend({
 export type Refund = z.infer<typeof refund>;
 export const sale = meta.extend({
   cashier: z.string().optional(),
+  cashPayment: z.boolean().optional(),
   total: integer,
   paid: integer,
   discount: integer,
@@ -82,6 +84,8 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
     productImages: Table<Photo, string>;
     settings: Table<Named, string>;
     paymentQrs: Table<PaymentQr, string>;
+    cashSessions: Table<CashSession, string>;
+    cashMovements: Table<CashMovement, string>;
   };
   database.version(1).stores({
     products: "id,jan,updatedAt",
@@ -114,6 +118,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
             row.taxRate ??= 0;
           });
     });
+  database.version(4).stores({ cashSessions: "id,openedAt", cashMovements: "id,sessionId" });
   return database;
 }
 export const db = remoteId
