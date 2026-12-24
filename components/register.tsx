@@ -108,6 +108,7 @@ export function Register({
         Number(state.discount),
         received,
         qrPayment?.name ?? method,
+        method === "現金" && !qrPayment,
       );
       if (sound) {
         try {

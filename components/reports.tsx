@@ -37,10 +37,15 @@ import {
   productPrice,
   yen,
 } from "../lib/store";
+import { ChevronRight, Wallet } from "lucide-react";
+import { CashClosing } from "./cash-closing";
 import { SalesExport } from "./sales-export";
 import { Button } from "./button";
 export function Reports() {
   const [showAll, setShowAll] = useState(false);
+  const [cashScreen, setCashScreen] = useState(false);
+  const canCloseCash = useShared((s) => !remoteId || (s.active?.role === "owner" && s.account?.cashClosing));
+  const cashSessions = useLiveQuery(() => db.cashSessions.orderBy("openedAt").reverse().toArray());
   const [mode, set] = useState("日別");
   const result = useLiveQuery(() =>
     db.transaction("r", db.sales, db.saleItems, async () => ({
@@ -55,6 +60,8 @@ export function Reports() {
     setShowAll(all);
     scrollToPageTop();
   }
+  if (cashScreen && canCloseCash)
+    return <CashClosing onBack={() => { setCashScreen(false); scrollToPageTop(); }} />;
   if (showAll)
     return (
       <section>
@@ -85,6 +92,10 @@ export function Reports() {
           </strong>
           {today.length} 件
         </div>
+        {canCloseCash && <Button variant="outline" className="w-full justify-between" onClick={() => { setCashScreen(true); scrollToPageTop(); }}>
+          <span className="flex items-center gap-2"><Wallet aria-hidden="true" />レジ締め</span>
+          <span className="flex items-center gap-2 text-sm font-normal">{cashSessions?.some((entry) => !entry.close) ? "営業中" : cashSessions?.[0]?.close && day(cashSessions[0].close.at) === result.currentDay ? "締め済み" : "未実施"}<ChevronRight aria-hidden="true" /></span>
+        </Button>}
         <select
           aria-label="集計方法"
           value={mode}
@@ -340,7 +351,7 @@ export function Preferences() {
                     confirmAction(
                       all
                         ? "このPOSの全店舗とカートを置き換えます。他のタブを閉じてから復元してください。"
-                        : "旧形式のバックアップです。選択中の店舗のデータとカートを置き換えますか？",
+                        : "単一店舗のバックアップです。選択中の店舗のデータとカートを置き換えますか？",
                     ),
                   );
                   if (result === "device") window.location.reload();

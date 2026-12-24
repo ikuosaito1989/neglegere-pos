@@ -23,6 +23,7 @@ export type SharedShop = {
 };
 export type Account = {
   canManageStores?: boolean;
+  cashClosing?: boolean;
   owner: boolean;
   name: string;
   stores: SharedShop[];
@@ -193,7 +194,7 @@ export function refresh() {
           )
             continue;
           await table.clear();
-          await table.bulkPut(result.data[table.name]);
+          await table.bulkPut(result.data[table.name] ?? []);
         }
       });
       version = result.version;
