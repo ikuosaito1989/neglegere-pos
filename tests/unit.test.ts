@@ -3,7 +3,7 @@ import { centered, ScanGate } from "../lib/scan";
 import "fake-indexeddb/auto";
 import { salesDocuments } from "../lib/sales-documents";
 import { it, expect, beforeEach, vi } from "vitest";
-import { findProductName, isJapanJan, isJanBarcode, isJapanJanBarcode } from "../lib/product-code";
+import { findProductName, isJapanJan, isJanBarcode, isRegistrationBarcode, registrationMasterKey, expandUpce } from "../lib/product-code";
 import { lookupProductMaster, lookupMasterSource, productMasterSources } from "../lib/jan-product-master";
 import { blank, db, lookup, save, remove } from "../lib/db";
 import { amount, cancel, cancelRefund, checkout, returnProducts, summarize } from "../lib/sales";
@@ -445,14 +445,33 @@ it("uses the external master only for valid JAN barcode formats, not QR and ISBN
   expect(isJanBarcode({ code: "4902102072618", format: "EAN13" })).toBe(true);
 });
 
-it("registration accepts only Japanese JAN with the correct length, format and checksum", () => {
-  expect(isJapanJanBarcode({ code: "4902102072618", format: "EAN13" })).toBe(true);
-  expect(isJapanJanBarcode({ code: "45123450", format: "EAN8" })).toBe(true);
-  expect(isJapanJanBarcode({ code: "4902102072619", format: "EAN13" })).toBe(false);
-  expect(isJapanJanBarcode({ code: "0011152174754", format: "EAN13" })).toBe(false);
-  expect(isJapanJanBarcode({ code: "4902102072618", format: "QRCode" })).toBe(false);
-  expect(isJapanJanBarcode({ code: "4902102072618", format: "EAN8" })).toBe(false);
-  expect(isJapanJanBarcode({ code: "https://www.elleair.jp/", format: "QRCode" })).toBe(false);
+it("registration accepts validated EAN/UPC and protects restricted codes", () => {
+  expect(isRegistrationBarcode({ code: "4902102072618", format: "EAN13" })).toBe(true);
+  expect(isRegistrationBarcode({ code: "45123450", format: "EAN8" })).toBe(true);
+  expect(isRegistrationBarcode({ code: "4902102072619", format: "EAN13" })).toBe(false);
+  expect(isRegistrationBarcode({ code: "0011152174754", format: "EAN13" })).toBe(true);
+  expect(isRegistrationBarcode({ code: "4902102072618", format: "QRCode" })).toBe(false);
+  expect(isRegistrationBarcode({ code: "4902102072618", format: "EAN8" })).toBe(false);
+  expect(isRegistrationBarcode({ code: "https://www.elleair.jp/", format: "QRCode" })).toBe(false);
+  expect(isRegistrationBarcode({ code: "2910082603601", format: "EAN13" })).toBe(true);
+  expect(registrationMasterKey({ code: "2910082603601", format: "EAN13" })).toBeNull();
+  expect(registrationMasterKey({ code: "21123450", format: "EAN8" })).toBeNull();
+  expect(registrationMasterKey({ code: "4006381333931", format: "EAN13" })).toBe("4006381333931");
+  expect(registrationMasterKey({ code: "0011152174754", format: "EAN13" })).toBe("0011152174754");
+  expect(isRegistrationBarcode({ code: "036000291452", format: "UPCA" })).toBe(true);
+  expect(registrationMasterKey({ code: "036000291452", format: "UPCA" })).toBe("036000291452");
+  expect(expandUpce("01234558")).toBe("012345000058");
+  expect(isRegistrationBarcode({ code: "01234559", format: "UPCE" })).toBe(false);
+  expect(isRegistrationBarcode({ code: "01234558", format: "UPCE" })).toBe(true);
+  expect(registrationMasterKey({ code: "01234558", format: "UPCE" })).toBe("012345000058");
+  expect(isRegistrationBarcode({ code: "0012345000058", format: "UPCE" })).toBe(true);
+  expect(registrationMasterKey({ code: "0012345000058", format: "UPCE" })).toBe("0012345000058");
+  expect(isRegistrationBarcode({ code: "4902102072618", format: "UPCE" })).toBe(false);
+  expect(registrationMasterKey({ code: "0201234567899", format: "EAN13" })).toBeNull();
+  expect(registrationMasterKey({ code: "0401234567893", format: "EAN13" })).toBeNull();
+  expect(registrationMasterKey({ code: "0001234567895", format: "EAN13" })).toBeNull();
+  expect(isRegistrationBarcode({ code: "9784761274207", format: "EAN13" })).toBe(true);
+  expect(registrationMasterKey({ code: "9784761274207", format: "EAN13" })).toBeNull();
 });
 
 it("stages share checkout and local stock together, persists after reopen, deduplicates and rolls back only strict rejection", async () => {

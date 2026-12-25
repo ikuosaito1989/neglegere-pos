@@ -227,6 +227,54 @@ test("offline WASM decodes QR on worker", async ({ page, context }) => {
   expect(code).toMatch(/^P[A-F0-9]{16}$/);
   await expect(page.getByText(code)).toBeVisible();
 });
+test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る", async ({ page }) => {
+  const { image } = await writeBarcode("4902102072618", { format: "EAN13", scale: 5, addQuietZones: true });
+  if (!image) throw Error("missing barcode fixture");
+  const bar = "data:image/png;base64," + Buffer.from(await image.arrayBuffer()).toString("base64");
+  await page.addInitScript(({ qr, bar }) => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const images = await Promise.all([qr, bar].map(async src => {
+        const img = new Image(); img.src = src; await img.decode(); return img;
+      }));
+      const canvas = document.createElement("canvas"); canvas.width = 960; canvas.height = 720;
+      const ctx = canvas.getContext("2d")!;
+      const draw = () => {
+        ctx.fillStyle = "white"; ctx.fillRect(0, 0, 960, 720);
+        if (document.body.dataset.frameCode === "qr") ctx.drawImage(images[0], 420, 228, 120, 120);
+        if (document.body.dataset.frameCode === "bar") ctx.drawImage(images[1], 360, 246, 240, 84);
+      };
+      draw(); setInterval(draw, 60);
+      return canvas.captureStream(15);
+    };
+  }, { qr: await QR.toDataURL("P0000000000000000"), bar });
+  await page.goto("/");
+  await page.getByRole("button", { name: "レジ", exact: true }).click();
+  await page.getByRole("button", { name: "QR・バーコードをスキャン", exact: true }).click();
+  const panel = page.locator(".scanner[data-full=true]");
+  const guide = panel.locator(".target");
+  const frame = guide.locator(".checkoutAim");
+  await expect(frame).toBeVisible();
+  await expect(guide.locator(".searchFrame")).toHaveCount(0);
+  const fixed = await guide.boundingBox();
+  if (!fixed) throw Error("missing guide bounds");
+  expect(fixed.width / fixed.height).toBeCloseTo(4 / 3, 2);
+  await expect(frame).toHaveCSS("transition-property", /width/);
+  for (const kind of ["qr", "bar"]) {
+    await page.evaluate(kind => { document.body.dataset.frameCode = kind; }, kind);
+    await expect(panel.getByText("未登録の商品コードです")).toBeVisible();
+    await expect(frame).toHaveClass(/found/);
+    await expect.poll(async () => (await frame.boundingBox())!.width).toBeLessThan(fixed.width - 5);
+    expect(await guide.boundingBox()).toEqual(fixed);
+    await page.evaluate(() => { delete document.body.dataset.frameCode; });
+    await panel.getByRole("button", { name: "閉じる", exact: true }).click();
+    await expect(frame).not.toHaveClass(/found/);
+    await expect.poll(async () => Math.abs((await frame.boundingBox())!.width - fixed.width)).toBeLessThan(0.5);
+    expect(await guide.boundingBox()).toEqual(fixed);
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(frame).toHaveCSS("transition-property", "none");
+});
+
 test("fullscreen only scanner releases camera on cart, checkout and exit", async ({
   page,
 }) => {
@@ -1828,7 +1876,25 @@ test("商品登録のJANスキャンで候補を入力し、同じコードを�
   await expect(button("カートを見る")).toBeVisible();
 });
 
-test("商品登録はJAN写真のみ受理し、QRや海外EANで商品名・既存JANを変更しない", async ({ page, context }) => {
+function instrumentScanAudio() {
+  const events: { frequency?: number; at: number; closed?: boolean }[] = [];
+  Object.assign(window, { scanAudioEvents: events });
+  const start = OscillatorNode.prototype.start;
+  OscillatorNode.prototype.start = function (when) {
+    events.push({ frequency: this.frequency.value, at: performance.now() });
+    return start.call(this, when);
+  };
+  const close = AudioContext.prototype.close;
+  AudioContext.prototype.close = function () {
+    events.push({ closed: true, at: performance.now() });
+    return close.call(this);
+  };
+}
+type ScanAudioEvents = { scanAudioEvents: { frequency?: number; at: number; closed?: boolean }[] };
+
+test("登録バーコード・Google検索・店舗独自コード・成功音", async ({ page, context }) => {
+  await page.addInitScript(instrumentScanAudio);
+  const audioEvents = () => page.evaluate(() => (window as unknown as ScanAudioEvents).scanAudioEvents);
   let requests = 0;
   const releaseMaster = Promise.withResolvers<void>();
   const googleRequests: string[] = [];
@@ -1852,7 +1918,7 @@ test("商品登録はJAN写真のみ受理し、QRや海外EANで商品名・既
       return canvas.captureStream(15);
     };
   });
-  const barcode = async (code: string, format: "EAN8" | "EAN13") => {
+  const barcode = async (code: string, format: "EAN8" | "EAN13" | "UPCA" | "UPCE") => {
     const { image } = await writeBarcode(code, { format, scale: 5, addQuietZones: true });
     if (!image) throw new Error("barcode fixture was not generated");
     return Buffer.from(await image.arrayBuffer());
@@ -1861,19 +1927,23 @@ test("商品登録はJAN写真のみ受理し、QRや海外EANで商品名・既
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button("商品").click();
   await button("商品を登録").click();
-  const google = page.getByRole("link", { name: "GoogleでJAN検索", exact: true });
+  const google = page.getByRole("link", { name: "Googleでバーコード検索", exact: true });
   await expect(google).toHaveCount(0);
   await page.getByLabel("商品名", { exact: true }).fill("手入力の商品");
-  await page.getByRole("button", { name: /JANコードをスキャン/ }).click();
+  await page.getByRole("button", { name: /商品バーコードをスキャン/ }).click();
   const camera = page.locator(".scanner[data-full=true]");
   const photo = camera.locator("input[type=file]");
   const notice = camera.locator(".scanNotice");
-  const invalid = "日本のJANコード（8桁・13桁）のみ登録できます";
+  await expect(camera.locator(".searchFrame")).toHaveCount(1);
+  await expect(camera.locator(".checkoutAim")).toHaveCount(0);
+  await expect(camera.locator(".target")).toHaveCSS("aspect-ratio", "1.55 / 1");
+  const invalid = "有効な商品バーコード（JAN・EAN・UPC）のみ登録できます";
   await photo.setInputFiles({ name: "url.png", mimeType: "image/png", buffer: await QR.toBuffer("https://www.elleair.jp/") });
   await expect(notice).toHaveText(invalid);
   await expect(camera).toBeVisible();
   expect(requests).toBe(0);
   expect(googleRequests).toHaveLength(0);
+  expect((await audioEvents()).filter(event => event.frequency)).toHaveLength(0);
   await expect(google).toHaveCount(0);
   await photo.setInputFiles({ name: "jan8.png", mimeType: "image/png", buffer: await barcode("45123450", "EAN8") });
   await expect(camera).toHaveCount(0);
@@ -1888,6 +1958,11 @@ test("商品登録はJAN写真のみ受理し、QRや海外EANで商品名・既
   }
   await expect(page.getByText("商品名を取得できませんでした。手入力してください。")).toBeVisible();
   await expect(google).toHaveAttribute("href", "https://www.google.com/search?q=45123450");
+  const tone = (await audioEvents()).find(event => event.frequency === 2800);
+  if (!tone) throw Error("missing success tone");
+  await expect.poll(async () => (await audioEvents()).find(event => event.closed && event.at >= tone.at)?.at).toBeDefined();
+  const close = (await audioEvents()).find(event => event.closed && event.at >= tone.at)!;
+  expect(close.at - tone.at).toBeGreaterThanOrEqual(400);
   await expect(google).toHaveAttribute("target", "_blank");
   await expect(google).toHaveAttribute("rel", "noopener noreferrer");
   expect(googleRequests).toHaveLength(0);
@@ -1903,20 +1978,45 @@ test("商品登録はJAN写真のみ受理し、QRや海外EANで商品名・既
   await expect(page.locator(".registrationScanner")).toContainText("45123450");
   const baseline = requests;
   await page.getByRole("button", { name: /再スキャン/ }).click();
-  await photo.setInputFiles({ name: "foreign.png", mimeType: "image/png", buffer: await barcode("4006381333931", "EAN13") });
+  await photo.setInputFiles({ name: "url2.png", mimeType: "image/png", buffer: await QR.toBuffer("https://example.com/") });
   await expect(notice).toHaveText(invalid);
   await expect(camera).toBeVisible();
   await button("キャンセル").click();
   await expect(page.locator(".registrationScanner")).toContainText("45123450");
-  await expect(page.getByLabel("商品名", { exact: true })).toHaveValue("手入力の商品");
   expect(requests).toBe(baseline);
-  await expect(google).toHaveAttribute("href", "https://www.google.com/search?q=45123450");
+  expect((await audioEvents()).filter(event => event.frequency)).toHaveLength(1);
+  await page.getByRole("button", { name: /再スキャン/ }).click();
+  await photo.setInputFiles({ name: "rcn.png", mimeType: "image/png", buffer: await barcode("2910082603601", "EAN13") });
+  await expect(camera).toHaveCount(0);
+  await expect(page.locator(".registrationScanner")).toContainText("2910082603601");
+  await expect(page.getByText("店舗独自のバーコード等は商品名を手入力してください。")).toBeVisible();
+  expect(requests).toBe(baseline);
+  await expect(google).toHaveCount(0);
+  expect((await audioEvents()).filter(event => event.frequency)).toHaveLength(2);
+  await page.getByRole("button", { name: /再スキャン/ }).click();
+  await photo.setInputFiles({ name: "foreign.png", mimeType: "image/png", buffer: await barcode("4006381333931", "EAN13") });
+  await expect(camera).toHaveCount(0);
+  await expect(page.locator(".registrationScanner")).toContainText("4006381333931");
+  await expect(google).toHaveAttribute("href", "https://www.google.com/search?q=4006381333931");
+  await expect(page.getByLabel("商品名", { exact: true })).toHaveValue("手入力の商品");
+  expect(requests).toBe(baseline + 1);
   expect(googleSearchRequests()).toHaveLength(1);
+  expect((await audioEvents()).filter(event => event.frequency)).toHaveLength(3);
+  for (const [format, printed, decoded] of [["UPCA", "036000291452", "0036000291452"], ["UPCE", "01234558", "0012345000058"]] as const) {
+    await page.getByRole("button", { name: /再スキャン/ }).click();
+    await photo.setInputFiles({ name: format + ".png", mimeType: "image/png", buffer: await barcode(printed, format) });
+    await expect(camera).toHaveCount(0);
+    await expect(page.locator(".registrationScanner")).toContainText(decoded);
+    await expect(google).toHaveAttribute("href", "https://www.google.com/search?q=" + decoded);
+  }
+  expect((await audioEvents()).filter(event => event.frequency)).toHaveLength(5);
   await page.getByRole("button", { name: "商品コードを外す", exact: true }).click();
   await expect(google).toHaveCount(0);
 });
 
-test("カメラの不正チェック桁を拒否し、登録スキャンを継続する", async ({ page }) => {
+test("不正チェック桁を拒否し、重複応答でも成功音を一度だけ鳴らす", async ({ page }) => {
+  await page.addInitScript(instrumentScanAudio);
+  const tones = () => page.evaluate(() => (window as unknown as ScanAudioEvents).scanAudioEvents.filter(event => event.frequency).map(event => event.frequency));
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => {
       const canvas = document.createElement("canvas");
@@ -1925,6 +2025,7 @@ test("カメラの不正チェック桁を拒否し、登録スキャンを継�
       canvas.getContext("2d")!.fillRect(0, 0, 480, 360);
       return canvas.captureStream(15);
     };
+    const scan = { code: "4902102072619" }; Object.assign(window, { scanMock: scan });
     const NativeWorker = window.Worker;
     window.Worker = new Proxy(NativeWorker, {
       construct(target, args) {
@@ -1932,7 +2033,7 @@ test("カメラの不正チェック桁を拒否し、登録スキャンを継�
         return new class {
           onmessage?: (event: { data: { code: string; format: string; ms: number } }) => void;
           postMessage() {
-            queueMicrotask(() => this.onmessage?.({ data: { code: "4902102072619", format: "EAN13", ms: 0 } }));
+            queueMicrotask(() => { const result = { data: { code: scan.code, format: "EAN13", ms: 0 } }; this.onmessage?.(result); this.onmessage?.(result); });
           }
           terminate() {}
         }();
@@ -1947,15 +2048,43 @@ test("カメラの不正チェック桁を拒否し、登録スキャンを継�
   await page.goto("/");
   await page.getByRole("button", { name: "商品", exact: true }).click();
   await page.getByRole("button", { name: "商品を登録", exact: true }).click();
-  await page.getByRole("button", { name: /JANコードをスキャン/ }).click();
+  await page.getByRole("button", { name: /商品バーコードをスキャン/ }).click();
   const camera = page.locator(".scanner[data-full=true]");
-  await expect(camera.locator(".scanNotice")).toHaveText("日本のJANコード（8桁・13桁）のみ登録できます");
+  await expect(camera.locator(".scanNotice")).toHaveText("有効な商品バーコード（JAN・EAN・UPC）のみ登録できます");
   await expect(camera).toBeVisible();
   expect(requests).toBe(0);
-  await page.getByRole("button", { name: "キャンセル", exact: true }).click();
-  await expect(page.locator(".registrationScanner")).not.toContainText("4902102072619");
-  await expect(page.getByLabel("商品名", { exact: true })).toHaveValue("");
-  await expect(page.getByRole("link", { name: "GoogleでJAN検索", exact: true })).toHaveCount(0);
+  expect(await tones()).toHaveLength(0);
+  await page.evaluate(() => { (window as unknown as { scanMock: { code: string } }).scanMock.code = "2910082603601"; });
+  await expect(camera).toHaveCount(0);
+  await expect(page.locator(".registrationScanner")).toContainText("2910082603601");
+  expect(await tones()).toEqual([2800]);
+  expect(requests).toBe(0);
+});
+
+test("商品登録のスキャン音は設定OFFで鳴らない", async ({ page }) => {
+  await page.addInitScript(instrumentScanAudio);
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement("canvas"); canvas.width = 480; canvas.height = 360;
+      canvas.getContext("2d")!.fillRect(0, 0, 480, 360);
+      return canvas.captureStream(15);
+    };
+  });
+  await page.route("https://opendata.neglegere.com/v1/**", route => route.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await page.getByLabel("読み取り時に音を鳴らす").uncheck();
+  await expect(page.getByRole("region", { name: "スキャン音" })).toHaveAttribute("aria-busy", "false");
+  await page.getByRole("button", { name: "商品", exact: true }).click();
+  await page.getByRole("button", { name: "商品を登録", exact: true }).click();
+  await page.getByRole("button", { name: /商品バーコードをスキャン/ }).click();
+  const camera = page.locator(".scanner[data-full=true]");
+  const { image } = await writeBarcode("4902102072618", { format: "EAN13", scale: 5, addQuietZones: true });
+  if (!image) throw Error("missing fixture");
+  await camera.locator("input[type=file]").setInputFiles({ name: "jan.png", mimeType: "image/png", buffer: Buffer.from(await image.arrayBuffer()) });
+  await expect(camera).toHaveCount(0);
+  await expect(page.locator(".registrationScanner")).toContainText("4902102072618");
+  expect(await page.evaluate(() => (window as unknown as ScanAudioEvents).scanAudioEvents.filter(event => event.frequency))).toHaveLength(0);
 });
 
 test("補完データのJAN候補を原本の出典で表示しユーザーが編集できる", async ({ page }) => {
@@ -1984,7 +2113,7 @@ test("補完データのJAN候補を原本の出典で表示しユーザーが�
   await page.locator(".scanner[data-full=true] input[type=file]").setInputFiles({ name: "jan.png", mimeType: "image/png", buffer });
   const name = page.getByLabel("商品名", { exact: true });
   await expect(name).toHaveValue("Mini/Pocket Mechanical Pencil, TS-3");
-  await expect(page.getByRole("link", { name: "GoogleでJAN検索", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Googleでバーコード検索", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /Datakick 日本JAN/ })).toHaveAttribute("href", "https://opendata.neglegere.com/apis/datakick-jan/");
   await name.fill("手入力した名前");
   await expect(name).toHaveValue("手入力した名前");
