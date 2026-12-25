@@ -1828,6 +1828,97 @@ test("商品登録のJANスキャンで候補を入力し、同じコードを�
   await expect(button("カートを見る")).toBeVisible();
 });
 
+test("商品登録はJAN写真のみ受理し、QRや海外EANで商品名・既存JANを変更しない", async ({ page }) => {
+  let requests = 0;
+  await page.route("https://opendata.neglegere.com/v1/**", route => {
+    requests++;
+    return route.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" } });
+  });
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 480;
+      canvas.height = 360;
+      canvas.getContext("2d")!.fillRect(0, 0, 480, 360);
+      return canvas.captureStream(15);
+    };
+  });
+  const barcode = async (code: string, format: "EAN8" | "EAN13") => {
+    const { image } = await writeBarcode(code, { format, scale: 5, addQuietZones: true });
+    if (!image) throw new Error("barcode fixture was not generated");
+    return Buffer.from(await image.arrayBuffer());
+  };
+  await page.goto("/");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名", { exact: true }).fill("手入力の商品");
+  await page.getByRole("button", { name: /JANコードをスキャン/ }).click();
+  const camera = page.locator(".scanner[data-full=true]");
+  const photo = camera.locator("input[type=file]");
+  const notice = camera.locator(".scanNotice");
+  const invalid = "日本のJANコード（8桁・13桁）のみ登録できます";
+  await photo.setInputFiles({ name: "url.png", mimeType: "image/png", buffer: await QR.toBuffer("https://www.elleair.jp/") });
+  await expect(notice).toHaveText(invalid);
+  await expect(camera).toBeVisible();
+  expect(requests).toBe(0);
+  await photo.setInputFiles({ name: "jan8.png", mimeType: "image/png", buffer: await barcode("45123450", "EAN8") });
+  await expect(camera).toHaveCount(0);
+  await expect(page.locator(".registrationScanner")).toContainText("45123450");
+  await expect(page.getByLabel("商品名", { exact: true })).toHaveValue("手入力の商品");
+  await expect(page.getByText("商品名を取得できませんでした。手入力してください。")).toBeVisible();
+  const baseline = requests;
+  await page.getByRole("button", { name: /再スキャン/ }).click();
+  await photo.setInputFiles({ name: "foreign.png", mimeType: "image/png", buffer: await barcode("4006381333931", "EAN13") });
+  await expect(notice).toHaveText(invalid);
+  await expect(camera).toBeVisible();
+  await button("キャンセル").click();
+  await expect(page.locator(".registrationScanner")).toContainText("45123450");
+  await expect(page.getByLabel("商品名", { exact: true })).toHaveValue("手入力の商品");
+  expect(requests).toBe(baseline);
+});
+
+test("カメラの不正チェック桁を拒否し、登録スキャンを継続する", async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 480;
+      canvas.height = 360;
+      canvas.getContext("2d")!.fillRect(0, 0, 480, 360);
+      return canvas.captureStream(15);
+    };
+    const NativeWorker = window.Worker;
+    window.Worker = new Proxy(NativeWorker, {
+      construct(target, args) {
+        if (String(args[0]) !== "/reader.js") return Reflect.construct(target, args);
+        return new class {
+          onmessage?: (event: { data: { code: string; format: string; ms: number } }) => void;
+          postMessage() {
+            queueMicrotask(() => this.onmessage?.({ data: { code: "4902102072619", format: "EAN13", ms: 0 } }));
+          }
+          terminate() {}
+        }();
+      },
+    });
+  });
+  let requests = 0;
+  await page.route("https://opendata.neglegere.com/v1/**", route => {
+    requests++;
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "商品", exact: true }).click();
+  await page.getByRole("button", { name: "商品を登録", exact: true }).click();
+  await page.getByRole("button", { name: /JANコードをスキャン/ }).click();
+  const camera = page.locator(".scanner[data-full=true]");
+  await expect(camera.locator(".scanNotice")).toHaveText("日本のJANコード（8桁・13桁）のみ登録できます");
+  await expect(camera).toBeVisible();
+  expect(requests).toBe(0);
+  await page.getByRole("button", { name: "キャンセル", exact: true }).click();
+  await expect(page.locator(".registrationScanner")).not.toContainText("4902102072619");
+  await expect(page.getByLabel("商品名", { exact: true })).toHaveValue("");
+});
+
 test("補完データのJAN候補を原本の出典で表示しユーザーが編集できる", async ({ page }) => {
   const code = "4901681661107";
   const { image } = await writeBarcode(code, { format: "EAN13", scale: 5, addQuietZones: true });

@@ -24,6 +24,14 @@ export function isJanBarcode({ code, format }: ScannedCode) {
     (format === "UPCA" && code.length === 12)) && isProductGtin(code);
 }
 
+// Product registration is restricted to Japanese JAN. Preserve the broader
+// GTIN helper for existing product master consumers and stored checkout codes.
+export const japanJanNotice = "日本のJANコード（8桁・13桁）のみ登録できます";
+export function isJapanJanBarcode({ code, format }: ScannedCode) {
+  return ((format === "EAN13" && code.length === 13) ||
+    (format === "EAN8" && code.length === 8)) && isJapanJan(code);
+}
+
 // Public masters are read concurrently at product registration, never at
 // checkout. Only the selected candidate may trigger one authenticated, no-web
 // translation request. The original is usable if that request fails.
