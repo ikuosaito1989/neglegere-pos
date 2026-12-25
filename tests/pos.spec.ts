@@ -2458,6 +2458,13 @@ test("商品一覧の実タッチ横スワイプは削除ボタンだけを表�
   await expect(page.getByText("25件の商品", { exact: true })).toBeVisible();
   await swipe(page.locator(".product-swipe-row").first(), -90);
   await page.getByRole("button", { name: "スワイプ商品1を削除" }).click();
+  await page.evaluate(() => localStorage.setItem("neglegere-pos:active", crypto.randomUUID()));
+  await confirm.getByRole("button", { name: "続ける" }).click();
+  await expect(page.getByText("店舗が変更されました。開き直してください", { exact: true })).toBeVisible();
+  await expect(page.getByText("25件の商品", { exact: true })).toBeVisible();
+  await page.evaluate(() => localStorage.removeItem("neglegere-pos:active"));
+  await swipe(page.locator(".product-swipe-row").first(), -90);
+  await page.getByRole("button", { name: "スワイプ商品1を削除" }).click();
   await confirm.getByRole("button", { name: "続ける" }).click();
   await expect(page.getByText("24件の商品", { exact: true })).toBeVisible();
   const saved = await page.evaluate(() => new Promise<{deleted?: boolean} | undefined>((resolve, reject) => {

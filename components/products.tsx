@@ -19,6 +19,7 @@ import {
   save,
   type Product,
 } from "../lib/db";
+import { localShopSelectionStamp } from "../lib/shops";
 import { notify, fail, productPrice } from "../lib/store";
 import { importRows, productRows, exportRows, previewImport, maxSharedCsvBytes } from "../lib/csv";
 import { Button } from "./button";
@@ -221,12 +222,21 @@ export function Products({
   }, [draft, products]);
   async function deleteProduct(product: Product) {
     if (busy || !canDelete) return;
-    const session = remoteId ? localStorage.getItem("pos.session") : null;
+    const selectedDb = db;
+    const selectedRemote = remoteId;
+    const persistedRemote = () => localStorage.getItem("pos.remote") ?? sessionStorage.getItem("pos.remote");
+    const selectedRemoteKey = persistedRemote();
+    const selection = localShopSelectionStamp();
+    const session = selectedRemote ? localStorage.getItem("pos.session") : null;
     wait(true);
     try {
       if (!await confirmAction(`「${product.name}」を削除しますか？`)) return;
+      if (db !== selectedDb || remoteId !== selectedRemote ||
+        persistedRemote() !== selectedRemoteKey ||
+        (!selectedRemote && localShopSelectionStamp() !== selection))
+        throw Error("店舗が変更されました。開き直してください");
       const state = useShared.getState();
-      if (remoteId && (localStorage.getItem("pos.session") !== session || localStorage.getItem("pos.remote") !== remoteId || !navigator.onLine ||
+      if (selectedRemote && (localStorage.getItem("pos.session") !== session || !navigator.onLine ||
         state.active?.id !== remoteId || state.active.role === "cashier" || state.offline || state.pendingCount))
         throw Error("店舗または権限を確認し、開き直してください");
       await remove(product.id, product.updatedAt);

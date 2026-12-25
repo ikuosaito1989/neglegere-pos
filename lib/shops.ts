@@ -63,6 +63,16 @@ function selectedShopId() {
   return items.find((item) => item.id === selected)?.id ?? items[0]?.id ?? initial.id;
 }
 
+// A destructive confirmation must not survive a store switch or restore in another tab.
+export function localShopSelectionStamp() {
+  return JSON.stringify([
+    localStorage.getItem(registryKey),
+    localStorage.getItem(activeKey),
+    localStorage.getItem(deletedKey(currentShopId)),
+    localStorage.getItem(archiveKey(currentShopId)),
+  ]);
+}
+
 // Preserve v1.5.0 source keys. A restore creates a new generation.
 export const sourceKey = (id: string) =>
   "pos.source." + shopGeneration + "." + id;
