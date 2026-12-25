@@ -63,8 +63,10 @@ function SwipeRow({ product, open, onOpen, onSelect, onDelete, children }: {
       if (Math.max(Math.abs(dx), dy) < 8) return;
       suppressClick.current = true;
       if (dy > Math.abs(dx) * .65 || (!open && dx > 0)) return reset();
+      // Touch already captures to the original target. Transferring capture to
+      // the wrapper would fire a bubbling lostpointercapture on that child,
+      // prematurely cancelling this gesture on mobile Chromium.
       g.horizontal = true;
-      event.currentTarget.setPointerCapture(event.pointerId);
     }
     setDrag(Math.max(-revealWidth, Math.min(0, (open ? -revealWidth : 0) + dx)));
   }

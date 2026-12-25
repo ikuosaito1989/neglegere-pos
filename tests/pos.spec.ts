@@ -2412,6 +2412,14 @@ test("商品一覧の実タッチ横スワイプは削除ボタンだけを表�
     await row.scrollIntoViewIfNeeded();
     const box = (await row.boundingBox())!;
     const x = box.x + box.width * .55, y = box.y + box.height / 2;
+    const trace = await row.evaluate((node, point) => {
+      const events: string[] = [];
+      for (const name of ["pointerdown", "pointermove", "pointerup", "pointercancel", "gotpointercapture", "lostpointercapture", "click"])
+        node.addEventListener(name, (event) => events.push(name + ":" + (event.target as Element).tagName), { capture: true });
+      (window as unknown as { __swipeTrace: string[] }).__swipeTrace = events;
+      return { x: point.x, y: point.y, target: document.elementFromPoint(point.x, point.y)?.closest(".product-swipe-row") === node };
+    }, { x, y });
+    expect(trace.target, JSON.stringify(trace)).toBeTruthy();
     await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
     for (const fraction of [.25, .5, 1])
       await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx * fraction, y: y + dy * fraction }] });
@@ -2422,7 +2430,7 @@ test("商品一覧の実タッチ横スワイプは削除ボタンだけを表�
   await swipe(first, -6, -100);
   await expect(page.locator(".product-swipe-row[data-open]")).toHaveCount(0);
   await swipe(first, -90);
-  await expect(first).toHaveAttribute("data-open", "");
+  await expect(first, JSON.stringify(await page.evaluate(() => (window as unknown as { __swipeTrace: string[] }).__swipeTrace))).toHaveAttribute("data-open", "");
   const deletion = page.getByRole("button", { name: "スワイプ商品1を削除", exact: true });
   await expect(deletion).toBeVisible();
   await expect(page.getByText("商品を編集", { exact: true })).toHaveCount(0);
