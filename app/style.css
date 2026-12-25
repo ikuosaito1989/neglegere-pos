@@ -1408,6 +1408,8 @@ body[data-swiping="settle"] .back-preview {
   overflow: hidden;
   background: var(--paper);
   color: var(--ink);
+  touch-action: pan-y;
+  overscroll-behavior-x: contain;
 }
 .print-product-picker[open] {
   display: grid;
@@ -1420,9 +1422,16 @@ body[data-swiping="settle"] .back-preview {
   padding: max(12px, env(safe-area-inset-top)) 14px 10px;
   max-height: 47dvh;
   overflow: auto;
+  touch-action: pan-y;
+}
+/* The static non-input autofocus anchor is programmatic, never a Tab stop.
+   Visible keyboard focus on the actual controls remains unchanged. */
+.print-picker-controls:focus {
+  outline: none;
 }
 .print-picker-results {
   overflow: auto;
+  touch-action: pan-y;
   overscroll-behavior: contain;
   padding: 0 14px;
 }
