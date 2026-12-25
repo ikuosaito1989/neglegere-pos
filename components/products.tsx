@@ -9,7 +9,7 @@ import { getPageScrollPosition, scrollToPagePosition, scrollToPageTop } from "..
 import { emojiPhoto, resizePhoto } from "../lib/photo";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Package, Plus, Copy, Trash2, ChevronRight, ArrowDownUp, ExternalLink } from "lucide-react";
+import { Package, Plus, Copy, Trash2, ChevronRight, ArrowDownUp, ExternalLink, Search } from "lucide-react";
 import QR from "qrcode";
 import {
   blank,
@@ -523,13 +523,12 @@ export function Products({
               masterStatus === "missing" ? <>
                 商品名を取得できませんでした。手入力してください。
                 {p.scanCode && (
-                  <div className="mt-2">
-                    <Button asChild variant="outline">
-                      <a href={`https://www.google.com/search?q=${encodeURIComponent(p.scanCode)}`}
-                        target="_blank" rel="noopener noreferrer">
-                        Googleでバーコード検索 <ExternalLink size={16} aria-hidden="true" />
-                      </a>
-                    </Button>
+                  <div>
+                    <a className="productMasterSearch" href={`https://www.google.com/search?q=${encodeURIComponent(p.scanCode)}`}
+                      target="_blank" rel="noopener noreferrer">
+                      <Search size={17} aria-hidden="true" /> <span>{p.scanCode} で検索</span>
+                      <ExternalLink size={14} aria-hidden="true" />
+                    </a>
                   </div>
                 )}
               </> :

@@ -1997,7 +1997,7 @@ test("登録バーコード・Google検索・店舗独自コード・成功音",
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button("商品").click();
   await button("商品を登録").click();
-  const google = page.getByRole("link", { name: "Googleでバーコード検索", exact: true });
+  const google = page.getByRole("link", { name: /^\d+ で検索$/ });
   await expect(google).toHaveCount(0);
   await page.getByLabel("商品名", { exact: true }).fill("手入力の商品");
   await page.getByRole("button", { name: /商品バーコードをスキャン/ }).click();
@@ -2033,6 +2033,11 @@ test("登録バーコード・Google検索・店舗独自コード・成功音",
   await expect.poll(async () => (await audioEvents()).find(event => event.closed && event.at >= tone.at)?.at).toBeDefined();
   const close = (await audioEvents()).find(event => event.closed && event.at >= tone.at)!;
   expect(close.at - tone.at).toBeGreaterThanOrEqual(400);
+  await expect(google).toHaveText("45123450 で検索");
+  await expect(google).toHaveCSS("text-decoration-line", "none");
+  await expect(google.locator(".lucide-search")).toBeVisible();
+  await expect(google.locator(".lucide-external-link")).toBeVisible();
+  expect((await google.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expect(google).toHaveAttribute("target", "_blank");
   await expect(google).toHaveAttribute("rel", "noopener noreferrer");
   expect(googleRequests).toHaveLength(0);
@@ -2183,7 +2188,7 @@ test("補完データのJAN候補を原本の出典で表示しユーザーが�
   await page.locator(".scanner[data-full=true] input[type=file]").setInputFiles({ name: "jan.png", mimeType: "image/png", buffer });
   const name = page.getByLabel("商品名", { exact: true });
   await expect(name).toHaveValue("Mini/Pocket Mechanical Pencil, TS-3");
-  await expect(page.getByRole("link", { name: "Googleでバーコード検索", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^\d+ で検索$/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /Datakick 日本JAN/ })).toHaveAttribute("href", "https://opendata.neglegere.com/apis/datakick-jan/");
   await name.fill("手入力した名前");
   await expect(name).toHaveValue("手入力した名前");

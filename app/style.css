@@ -1490,6 +1490,24 @@ body[data-swiping="settle"] .back-preview {
 }
 .productMasterStatus small { display: block; font-size: 11px; }
 .productMasterStatus a { text-decoration: underline; }
+.productMasterStatus .productMasterSearch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  max-width: 100%;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.productMasterSearch svg { flex-shrink: 0; }
+.productMasterSearch:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
 .scanner.active .target {
   width: min(84vw, 52dvh, 460px);
   aspect-ratio: 1.55;
