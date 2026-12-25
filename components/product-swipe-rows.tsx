@@ -12,20 +12,39 @@ export function ProductSwipeRows({ products, select, remove, renderContent }: {
 }) {
   const [openId, setOpenId] = useState<string>();
   const list = useRef<HTMLDivElement>(null);
+  const dismissedRow = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!openId) return;
-    function dismiss(event: MouseEvent) {
-      const row = (event.target as Element).closest<HTMLElement>(".product-swipe-row");
-      if (row?.dataset.productId === openId && list.current?.contains(row)) return;
+    function rowFor(event: Event) {
+      const row = event.target instanceof Element ? event.target.closest<HTMLElement>(".product-swipe-row") : null;
+      return row && list.current?.contains(row) ? row.dataset.productId : undefined;
+    }
+    function dismissPointer(event: globalThis.PointerEvent) {
+      dismissedRow.current = undefined;
+      if (!openId) return;
+      const targetId = rowFor(event);
+      if (targetId === openId) return;
+      dismissedRow.current = targetId;
       setOpenId(undefined);
-      // The first tap on a different row only dismisses the exposed action.
-      if (row && list.current?.contains(row)) {
+    }
+    function dismissClick(event: MouseEvent) {
+      const targetId = rowFor(event);
+      const dismissOnly = targetId && targetId === dismissedRow.current;
+      dismissedRow.current = undefined;
+      if (openId && targetId !== openId) setOpenId(undefined);
+      // A tap outside must close even when Chromium suppresses a synthetic
+      // click after horizontal touch movement. An actual click on another
+      // row must not navigate as part of dismissing the action.
+      if (dismissOnly || (openId && targetId && targetId !== openId)) {
         event.preventDefault();
         event.stopPropagation();
       }
     }
-    document.addEventListener("click", dismiss, true);
-    return () => document.removeEventListener("click", dismiss, true);
+    document.addEventListener("pointerdown", dismissPointer, true);
+    document.addEventListener("click", dismissClick, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismissPointer, true);
+      document.removeEventListener("click", dismissClick, true);
+    };
   }, [openId]);
   return (
     <div className="product-swipe-list" ref={list}>
