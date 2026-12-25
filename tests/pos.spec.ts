@@ -1828,10 +1828,17 @@ test("商品登録のJANスキャンで候補を入力し、同じコードを�
   await expect(button("カートを見る")).toBeVisible();
 });
 
-test("商品登録はJAN写真のみ受理し、QRや海外EANで商品名・既存JANを変更しない", async ({ page }) => {
+test("商品登録はJAN写真のみ受理し、QRや海外EANで商品名・既存JANを変更しない", async ({ page, context }) => {
   let requests = 0;
-  await page.route("https://opendata.neglegere.com/v1/**", route => {
+  const releaseMaster = Promise.withResolvers<void>();
+  const googleRequests: string[] = [];
+  await context.route("https://www.google.com/**", route => {
+    googleRequests.push(route.request().url());
+    return route.fulfill({ contentType: "text/html", body: "<h1>JAN検索テスト</h1>" });
+  });
+  await page.route("https://opendata.neglegere.com/v1/**", async route => {
     requests++;
+    await releaseMaster.promise;
     return route.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" } });
   });
   await page.addInitScript(() => {
@@ -1852,6 +1859,8 @@ test("商品登録はJAN写真のみ受理し、QRや海外EANで商品名・既
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button("商品").click();
   await button("商品を登録").click();
+  const google = page.getByRole("link", { name: "GoogleでJAN検索", exact: true });
+  await expect(google).toHaveCount(0);
   await page.getByLabel("商品名", { exact: true }).fill("手入力の商品");
   await page.getByRole("button", { name: /JANコードをスキャン/ }).click();
   const camera = page.locator(".scanner[data-full=true]");
@@ -1862,11 +1871,32 @@ test("商品登録はJAN写真のみ受理し、QRや海外EANで商品名・既
   await expect(notice).toHaveText(invalid);
   await expect(camera).toBeVisible();
   expect(requests).toBe(0);
+  expect(googleRequests).toHaveLength(0);
+  await expect(google).toHaveCount(0);
   await photo.setInputFiles({ name: "jan8.png", mimeType: "image/png", buffer: await barcode("45123450", "EAN8") });
   await expect(camera).toHaveCount(0);
   await expect(page.locator(".registrationScanner")).toContainText("45123450");
   await expect(page.getByLabel("商品名", { exact: true })).toHaveValue("手入力の商品");
+  try {
+    await expect(page.getByText("商品マスターを検索中…", { exact: true })).toBeVisible();
+    await expect(google).toHaveCount(0);
+    expect(googleRequests).toHaveLength(0);
+  } finally {
+    releaseMaster.resolve();
+  }
   await expect(page.getByText("商品名を取得できませんでした。手入力してください。")).toBeVisible();
+  await expect(google).toHaveAttribute("href", "https://www.google.com/search?q=45123450");
+  await expect(google).toHaveAttribute("target", "_blank");
+  await expect(google).toHaveAttribute("rel", "noopener noreferrer");
+  expect(googleRequests).toHaveLength(0);
+  const popupEvent = page.waitForEvent("popup");
+  await google.click();
+  const popup = await popupEvent;
+  await expect(popup.getByRole("heading", { name: "JAN検索テスト" })).toBeVisible();
+  expect(googleRequests).toEqual(["https://www.google.com/search?q=45123450"]);
+  await popup.close();
+  await expect(page.getByLabel("商品名", { exact: true })).toHaveValue("手入力の商品");
+  await expect(page.locator(".registrationScanner")).toContainText("45123450");
   const baseline = requests;
   await page.getByRole("button", { name: /再スキャン/ }).click();
   await photo.setInputFiles({ name: "foreign.png", mimeType: "image/png", buffer: await barcode("4006381333931", "EAN13") });
@@ -1876,6 +1906,10 @@ test("商品登録はJAN写真のみ受理し、QRや海外EANで商品名・既
   await expect(page.locator(".registrationScanner")).toContainText("45123450");
   await expect(page.getByLabel("商品名", { exact: true })).toHaveValue("手入力の商品");
   expect(requests).toBe(baseline);
+  await expect(google).toHaveAttribute("href", "https://www.google.com/search?q=45123450");
+  expect(googleRequests).toHaveLength(1);
+  await page.getByRole("button", { name: "商品コードを外す", exact: true }).click();
+  await expect(google).toHaveCount(0);
 });
 
 test("カメラの不正チェック桁を拒否し、登録スキャンを継続する", async ({ page }) => {
@@ -1917,6 +1951,7 @@ test("カメラの不正チェック桁を拒否し、登録スキャンを継�
   await page.getByRole("button", { name: "キャンセル", exact: true }).click();
   await expect(page.locator(".registrationScanner")).not.toContainText("4902102072619");
   await expect(page.getByLabel("商品名", { exact: true })).toHaveValue("");
+  await expect(page.getByRole("link", { name: "GoogleでJAN検索", exact: true })).toHaveCount(0);
 });
 
 test("補完データのJAN候補を原本の出典で表示しユーザーが編集できる", async ({ page }) => {
@@ -1945,6 +1980,7 @@ test("補完データのJAN候補を原本の出典で表示しユーザーが�
   await page.locator(".scanner[data-full=true] input[type=file]").setInputFiles({ name: "jan.png", mimeType: "image/png", buffer });
   const name = page.getByLabel("商品名", { exact: true });
   await expect(name).toHaveValue("Mini/Pocket Mechanical Pencil, TS-3");
+  await expect(page.getByRole("link", { name: "GoogleでJAN検索", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /Datakick 日本JAN/ })).toHaveAttribute("href", "https://opendata.neglegere.com/apis/datakick-jan/");
   await name.fill("手入力した名前");
   await expect(name).toHaveValue("手入力した名前");

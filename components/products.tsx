@@ -9,7 +9,7 @@ import { getPageScrollPosition, scrollToPagePosition, scrollToPageTop } from "..
 import { emojiPhoto, resizePhoto } from "../lib/photo";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Package, Plus, Copy, Trash2, ChevronRight, ArrowDownUp } from "lucide-react";
+import { Package, Plus, Copy, Trash2, ChevronRight, ArrowDownUp, ExternalLink } from "lucide-react";
 import QR from "qrcode";
 import {
   blank,
@@ -25,7 +25,7 @@ import { importRows, productRows, exportRows, exportSharedProductCsv, previewImp
 import { Button } from "./button";
 import { Scanner } from "./scanner";
 import { productSortOptions, sortProducts, type ProductSort } from "../lib/product-sort";
-import { findProductName, isJapanJanBarcode, japanJanNotice, type ScannedCode } from "../lib/product-code";
+import { findProductName, isJapanJan, isJapanJanBarcode, japanJanNotice, type ScannedCode } from "../lib/product-code";
 import { productMasterLabels, productMasterLink, productMasterOriginalLinks, type ProductMasterSource } from "../lib/jan-product-master";
 export function Thumb({ id }: { id: string }) {
   const img = useLiveQuery(() => db.productImages.get(id), [id]);
@@ -511,7 +511,19 @@ export function Products({
         {masterStatus && (
           <div className="productMasterStatus" aria-live="polite">
             {masterStatus === "loading" ? "商品マスターを検索中…" :
-              masterStatus === "missing" ? "商品名を取得できませんでした。手入力してください。" :
+              masterStatus === "missing" ? <>
+                商品名を取得できませんでした。手入力してください。
+                {p.scanCode && isJapanJan(p.scanCode) && (
+                  <div className="mt-2">
+                    <Button asChild variant="outline">
+                      <a href={`https://www.google.com/search?q=${encodeURIComponent(p.scanCode)}`}
+                        target="_blank" rel="noopener noreferrer">
+                        GoogleでJAN検索 <ExternalLink size={16} aria-hidden="true" />
+                      </a>
+                    </Button>
+                  </div>
+                )}
+              </> :
               <>商品マスターから取得{p.name === masterName ? "・編集できます" : (
                 <Button type="button" variant="outline" disabled={busy} onClick={() => set({ ...p, name: masterName })}>「{masterName}」を反映</Button>
               )}{masterSource && <small>出典：<a href={productMasterLink(masterSource)} target="_blank" rel="noreferrer">{productMasterLabels[masterSource]}</a>（<a href={productMasterOriginalLinks[masterSource]} target="_blank" rel="noreferrer">原本</a>）</small>}</>}
