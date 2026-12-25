@@ -1,0 +1,42 @@
+name: Deploy POS 1.13.0 once
+on:
+  push:
+    branches: ['deploy/pos-1-13-0-a514f96']
+permissions:
+  contents: read
+concurrency:
+  group: deploy-neglegere-pos-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check deployment authorization
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if ! test -n "$CLOUDFLARE_API_TOKEN"; then
+            echo "::error::Cloudflare deployment credential is not configured. No deployment attempted."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: a514f9605bd24314594a6337a2942d32645fac99
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Verify exact merged revision and Worker
+        run: |
+          test "$(git rev-parse HEAD)" = "a514f9605bd24314594a6337a2942d32645fac99"
+          node -e 'const fs = require("fs"); if (JSON.parse(fs.readFileSync("wrangler.jsonc", "utf8")).name !== "neglegere-pos") process.exit(1)'
+      - run: npm ci
+      - run: npm run build
+      - run: npm run worker
+      - name: Deploy only the existing POS Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy
