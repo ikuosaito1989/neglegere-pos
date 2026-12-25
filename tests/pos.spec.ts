@@ -1675,15 +1675,40 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
   await expect(dialog).toBeVisible(); // vertical scrolling
   await swipe(box.x + 105, startY, box.x + 250, startY);
   await expect(dialog).toBeVisible(); // non-edge gesture
-  await search.evaluate((input) => {
-    const touch = (clientX: number) => new Touch({ identifier: 9, target: input, clientX, clientY: 160 });
-    input.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [touch(20)] }));
-    input.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, touches: [touch(160)] }));
-    input.dispatchEvent(new TouchEvent("touchend", { bubbles: true, changedTouches: [touch(160)] }));
-  });
+  const searchBox = (await search.boundingBox())!;
+  await swipe(searchBox.x + 4, searchBox.y + searchBox.height / 2, searchBox.x + 145, searchBox.y + searchBox.height / 2);
   await expect(dialog).toBeVisible(); // input gestures stay inside the input
-  await swipe(edgeX, startY, edgeX + 145, startY + 3);
-  await expect(dialog).toBeHidden();
+  await search.blur();
+  const results = (await dialog.locator(".print-picker-results").boundingBox())!;
+  const x = results.x + 6;
+  const y = results.y + Math.min(20, results.height / 2);
+  const telemetry = await dialog.evaluate((node, point) => {
+    const events: string[] = [];
+    for (const name of ["pointerdown", "pointermove", "pointerup", "pointercancel", "gotpointercapture", "lostpointercapture"])
+      node.addEventListener(name, (e) => {
+        const event = e as PointerEvent;
+        events.push([name, (event.target as HTMLElement).className, event.pointerType, event.isPrimary, event.clientX, event.clientY].join(" "));
+      }, { capture: true });
+    (node as HTMLDialogElement & { swipeTestEvents?: string[] }).swipeTestEvents = events;
+    const hit = document.elementFromPoint(point.x, point.y);
+    return {
+      standalone: document.documentElement.hasAttribute("data-ios-standalone"),
+      hit: hit?.className,
+      touchAction: hit ? getComputedStyle(hit).touchAction : "",
+      selected: window.getSelection()?.toString(),
+    };
+  }, { x, y });
+  expect(telemetry.standalone).toBe(true);
+  expect(telemetry.hit).toBe("print-picker-results");
+  expect(telemetry.touchAction).toBe("pan-y");
+  await swipe(x, y, x + 145, y + 3);
+  try {
+    await expect(dialog).toBeHidden();
+  } catch (error) {
+    console.log("print swipe diagnostic", telemetry, await dialog.evaluate((node) =>
+      (node as HTMLDialogElement & { swipeTestEvents?: string[] }).swipeTestEvents));
+    throw error;
+  }
   await expect(page.getByText("2商品を選択中・5枚")).toBeVisible();
   await opener.click();
   await expect(anchor).toBeFocused();

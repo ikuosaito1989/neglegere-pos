@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type RefObject, type TouchEvent } from "react";
+import { useId, useRef, useState, type RefObject, type PointerEvent } from "react";
 import { ChevronLeft } from "lucide-react";
 import type { Product } from "../lib/db";
 import { productPrice } from "../lib/store";
@@ -22,47 +22,46 @@ export function PrintProductPicker({
   catalog: boolean;
 }) {
   const title = useId();
-  const gesture = useRef<{ id: number; x: number; y: number; time: number } | null>(null);
+  const gesture = useRef<{ id: number; x: number; y: number; time: number; target: Element } | null>(null);
   function close() {
     gesture.current = null;
     dialog.current?.close();
   }
-  function onTouchStart(event: TouchEvent<HTMLDialogElement>) {
+  function onPointerDown(event: PointerEvent<HTMLDialogElement>) {
+    if (event.pointerType !== "touch") return;
     gesture.current = null;
-    const target = event.target as Element;
-    const touch = event.touches[0];
-    if (event.touches.length !== 1 || !touch ||
+    const target = event.target;
+    if (!event.isPrimary || !(target instanceof Element) ||
         target.closest("button,input,textarea,select,label,a,summary,[contenteditable]") ||
         window.getSelection()?.toString()) return;
     const rect = event.currentTarget.getBoundingClientRect();
-    const x = touch.clientX - rect.left;
+    const x = event.clientX - rect.left;
     const standalone = document.documentElement.hasAttribute("data-ios-standalone");
     // Safari's browser history reserves its very edge outside standalone mode.
-    // The narrow in-app edge and the explicit back button remain available.
     if (x < (standalone ? 0 : 32) || x > Math.min(52, rect.width * 0.15)) return;
-    gesture.current = { id: touch.identifier, x: touch.clientX, y: touch.clientY, time: event.timeStamp };
+    gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp, target };
+    // Capture only an accepted touch, not controls or vertical scrolling. The
+    // pan-y touch action still allows the browser to cancel for vertical scroll.
+    try { target.setPointerCapture(event.pointerId); } catch { /* native bubbling remains usable */ }
   }
-  function onTouchMove(event: TouchEvent<HTMLDialogElement>) {
+  function onPointerMove(event: PointerEvent<HTMLDialogElement>) {
     const start = gesture.current;
-    if (!start) return;
-    const touch = event.touches[0];
-    if (event.touches.length !== 1 || !touch || touch.identifier !== start.id) {
-      gesture.current = null;
-      return;
-    }
-    const dx = touch.clientX - start.x;
-    const dy = Math.abs(touch.clientY - start.y);
+    if (!start || event.pointerId !== start.id) return;
+    const dx = event.clientX - start.x;
+    const dy = Math.abs(event.clientY - start.y);
     if (Math.max(Math.abs(dx), dy) < 8) return;
-    if (dx <= 0 || dy > dx * 0.55) gesture.current = null;
+    if (dx <= 0 || dy > dx * 0.55) {
+      gesture.current = null;
+      if (start.target.hasPointerCapture(event.pointerId))
+        start.target.releasePointerCapture(event.pointerId);
+    }
   }
-  function onTouchEnd(event: TouchEvent<HTMLDialogElement>) {
+  function onPointerUp(event: PointerEvent<HTMLDialogElement>) {
     const start = gesture.current;
     gesture.current = null;
-    if (!start || event.touches.length || window.getSelection()?.toString()) return;
-    const end = Array.from(event.changedTouches).find((touch) => touch.identifier === start.id);
-    if (!end) return;
-    const dx = end.clientX - start.x;
-    const dy = Math.abs(end.clientY - start.y);
+    if (!start || event.pointerId !== start.id || window.getSelection()?.toString()) return;
+    const dx = event.clientX - start.x;
+    const dy = Math.abs(event.clientY - start.y);
     const fast = dx >= 48 && dx >= (event.timeStamp - start.time) * 0.45;
     if ((fast || dx >= Math.min(120, event.currentTarget.clientWidth * 0.3)) && dy <= dx * 0.45)
       close();
@@ -82,10 +81,13 @@ export function PrintProductPicker({
       ref={dialog}
       className="print-product-picker"
       aria-labelledby={title}
-      onTouchStart={onTouchStart}
-      onTouchMove={onTouchMove}
-      onTouchEnd={onTouchEnd}
-      onTouchCancel={() => { gesture.current = null; }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={() => { gesture.current = null; }}
+      onLostPointerCapture={(event) => {
+        if (event.target === gesture.current?.target && event.pointerId === gesture.current.id) gesture.current = null;
+      }}
       onClose={() => { gesture.current = null; }}
     >
       <div
