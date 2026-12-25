@@ -2,7 +2,7 @@ import { confirmAction } from "./confirmation-dialog";
 import { duplicateShop } from "../lib/duplicate-shop";
 import { startLoading } from "../lib/loading";
 import { useEffect, useRef, useState } from "react";
-import { api, refresh, useShared, selectShared, canSwitchShared, labels, remoteId } from "../lib/shared";
+import { api, refresh, useShared, selectShared, canSwitchShared, withSharedOperation, labels, remoteId } from "../lib/shared";
 import { Store, ChevronDown, Plus } from "lucide-react";
 import {
   localShops,
@@ -12,6 +12,7 @@ import {
   removeShop,
   currentShopId,
   switchShop,
+  clearSharedSelection,
   type Shop,
 } from "../lib/shops";
 import { fail, notify, usePOS } from "../lib/store";
@@ -69,16 +70,26 @@ export function ShopSwitcher() {
     const stop = startLoading("店舗を削除中…");
     try {
       if (shared) {
-        await api("deleteStore", { name: active.name, confirmed: true }, shared.id);
-        try {
-          await db.delete();
-          for (const item of shops().filter((item) => sharedDestination(item.id) === shared.id)) {
-            await openShopDatabase(item.id).delete();
-            removeShop(item.id);
+        await withSharedOperation(async () => {
+          await api("deleteStore", { name: active.name, confirmed: true }, shared.id);
+          // If a different tab staged a sale on a browser without Web Locks,
+          // retain its outbox even though the remote store was deleted.
+          if (await db.pendingSales.count())
+            throw Error("店舗は削除済みですが未同期の会計は端末に保存されています");
+          try {
+            await db.delete();
+            for (const item of shops().filter((item) => sharedDestination(item.id) === shared.id)) {
+              await openShopDatabase(item.id).delete();
+              removeShop(item.id);
+            }
+          } finally {
+            // The server confirmed deletion; the database may already be
+            // closed/deleted and must not be re-opened by the switch guard.
+            localStorage.setItem("pos.pick", "1");
+            clearSharedSelection();
+            location.reload();
           }
-        } finally {
-          selectShared();
-        }
+        });
       } else {
         await db.delete();
         switchShop(removeShop(active.id));

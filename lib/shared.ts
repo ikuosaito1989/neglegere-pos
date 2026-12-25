@@ -187,7 +187,7 @@ async function syncProductImages(
 let serial: Promise<unknown> = Promise.resolve();
 let version = 0;
 
-function serialized<T>(operation: () => Promise<T>) {
+export function withSharedOperation<T>(operation: () => Promise<T>) {
   const task = serial.then(async () => {
     if (remoteId && typeof navigator !== "undefined" && navigator.locks)
       return await navigator.locks.request("pos-shared-" + remoteId, operation);
@@ -238,7 +238,7 @@ type SharedRead = {
 };
 
 export function refresh() {
-  return serialized(async () => {
+  return withSharedOperation(async () => {
     try {
       useShared.setState({ archived: sharedDestination(currentShopId) });
       const token = localStorage.getItem("pos.session");
@@ -386,7 +386,7 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
       await refresh();
     }
   }
-  await serialized(async () => {
+  await withSharedOperation(async () => {
     const token = localStorage.getItem("pos.session");
     const cache = await db.sharedCache.get("catalog");
     const active = useShared.getState().active;
@@ -420,7 +420,7 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
 
 export async function mutate(action: string, payload: unknown) {
   try {
-    await serialized(async () => {
+    await withSharedOperation(async () => {
       if (action !== "checkout") await assertOnlineMutation();
       await api(action, payload);
     });

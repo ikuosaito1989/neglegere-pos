@@ -1777,3 +1777,39 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
   await button("売上").click();
   await expect(page.getByText("¥200", { exact: true }).first()).toBeVisible();
 });
+
+test("オフライン非対応の旧APIではオンライン会計のみ使える", async ({ page, context }) => {
+  const store = { id: crypto.randomUUID(), name: "旧API店舗", role: "cashier" };
+  const product = { id: "PABCDEF1234567890", name: "旧API商品", price: 100, taxRate: 10, stock: 1, category: "", createdAt: 1, updatedAt: 1 };
+  let count = 0;
+  await page.addInitScript((id) => {
+    localStorage.setItem("pos.remote", id);
+    localStorage.setItem("pos.session", "a".repeat(64));
+  }, store.id);
+  await page.route("https://neglegere.com/api/pos", async (route) => {
+    const { action, payload } = route.request().postDataJSON();
+    let json: unknown = {};
+    if (action === "account") json = { owner: false, stores: [store], members: [], invitations: [] };
+    if (action === "read") json = {
+      role: store.role, version: 1 + count,
+      data: { products: [{ ...product, stock: 1 - count }], sales: [], saleItems: [], categories: [], productImages: [], paymentQrs: [] },
+    };
+    if (action === "checkout") {
+      expect(payload).not.toHaveProperty("offline");
+      count++;
+    }
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+  });
+  await page.goto("/");
+  await expect(page.locator(".shop-select")).toContainText(store.name);
+  await page.getByRole("button", { name: "商品一覧から追加", exact: true }).click();
+  await page.getByText(product.name, { exact: true }).click();
+  await page.getByRole("button", { name: "会計へ進む", exact: true }).click();
+  await page.getByLabel("お預かり（円）").fill("100");
+  await page.getByRole("button", { name: "会計を完了", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "会計完了" })).toBeVisible();
+  expect(count).toBe(1);
+  await context.setOffline(true);
+  await expect(page.getByRole("button", { name: "もう一度読み込む" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "商品一覧から追加" })).toHaveCount(0);
+});
