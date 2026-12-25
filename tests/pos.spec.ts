@@ -1832,10 +1832,12 @@ test("商品登録はJAN写真のみ受理し、QRや海外EANで商品名・既
   let requests = 0;
   const releaseMaster = Promise.withResolvers<void>();
   const googleRequests: string[] = [];
-  await context.route("https://www.google.com/**", route => {
+  await context.route(/^https:\/\/www\.google\.com\//, route => {
     googleRequests.push(route.request().url());
-    return route.fulfill({ contentType: "text/html", body: "<h1>JAN検索テスト</h1>" });
+    return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8",
+      body: '<!doctype html><meta charset="utf-8"><title>JAN search test</title><h1>JAN search test</h1>' });
   });
+  const googleSearchRequests = () => googleRequests.filter(url => new URL(url).pathname === "/search");
   await page.route("https://opendata.neglegere.com/v1/**", async route => {
     requests++;
     await releaseMaster.promise;
@@ -1892,8 +1894,10 @@ test("商品登録はJAN写真のみ受理し、QRや海外EANで商品名・既
   const popupEvent = page.waitForEvent("popup");
   await google.click();
   const popup = await popupEvent;
-  await expect(popup.getByRole("heading", { name: "JAN検索テスト" })).toBeVisible();
-  expect(googleRequests).toEqual(["https://www.google.com/search?q=45123450"]);
+  await expect.poll(googleSearchRequests).toEqual(["https://www.google.com/search?q=45123450"]);
+  await expect(popup).toHaveURL("https://www.google.com/search?q=45123450");
+  await expect(popup).toHaveTitle("JAN search test");
+  await expect(popup.getByRole("heading", { name: "JAN search test" })).toBeVisible();
   await popup.close();
   await expect(page.getByLabel("商品名", { exact: true })).toHaveValue("手入力の商品");
   await expect(page.locator(".registrationScanner")).toContainText("45123450");
@@ -1907,7 +1911,7 @@ test("商品登録はJAN写真のみ受理し、QRや海外EANで商品名・既
   await expect(page.getByLabel("商品名", { exact: true })).toHaveValue("手入力の商品");
   expect(requests).toBe(baseline);
   await expect(google).toHaveAttribute("href", "https://www.google.com/search?q=45123450");
-  expect(googleRequests).toHaveLength(1);
+  expect(googleSearchRequests()).toHaveLength(1);
   await page.getByRole("button", { name: "商品コードを外す", exact: true }).click();
   await expect(google).toHaveCount(0);
 });
