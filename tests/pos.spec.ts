@@ -2381,3 +2381,95 @@ test("商品メイン一覧を絞込後に全件並べ替え、ページを先�
   await page.getByRole("button", { name: "商品一覧から追加", exact: true }).click();
   await expect(sort).toHaveCount(0); // register product picker is unchanged
 });
+
+test("商品一覧の実タッチ横スワイプは削除ボタンだけを表示し、確認後に論理削除する", async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.getByRole("button", { name: "商品", exact: true }).click();
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const req = indexedDB.open("neglegere-pos");
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const tx = req.result.transaction("products", "readwrite");
+      tx.oncomplete = () => { req.result.close(); resolve(); };
+      tx.onabort = () => reject(tx.error);
+      for (let i = 1; i <= 25; i++) tx.objectStore("products").add({
+        id: "P" + String(i).padStart(16, "0"), name: "スワイプ商品" + i,
+        price: 100, stock: 4, category: "", taxRate: 0, createdAt: i, updatedAt: 26 - i,
+      });
+    };
+  }));
+  await context.setOffline(true);
+  await page.reload();
+  const rows = page.locator(".product-swipe-row");
+  const first = rows.first();
+  const second = rows.nth(1);
+  await expect(rows).toHaveCount(20);
+  const client = await context.newCDPSession(page);
+  async function swipe(row: typeof first, dx: number, dy = 0) {
+    await row.scrollIntoViewIfNeeded();
+    const box = (await row.boundingBox())!;
+    const x = box.x + box.width * .55, y = box.y + box.height / 2;
+    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (const fraction of [.25, .5, 1])
+      await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx * fraction, y: y + dy * fraction }] });
+    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  await swipe(first, -12, 0);
+  await expect(page.locator(".product-swipe-row[data-open]")).toHaveCount(0);
+  await swipe(first, -6, -100);
+  await expect(page.locator(".product-swipe-row[data-open]")).toHaveCount(0);
+  await swipe(first, -90);
+  await expect(first).toHaveAttribute("data-open", "");
+  const deletion = page.getByRole("button", { name: "スワイプ商品1を削除", exact: true });
+  await expect(deletion).toBeVisible();
+  await expect(page.getByText("商品を編集", { exact: true })).toHaveCount(0);
+  const buttonBox = (await deletion.boundingBox())!;
+  expect(buttonBox.width).toBe(66);
+  expect(buttonBox.height).toBe(54);
+  await expect(deletion).toHaveCSS("background-color", "rgb(216, 58, 67)");
+  await swipe(second, -90);
+  await expect(page.locator(".product-swipe-row[data-open]")).toHaveCount(1);
+  await expect(second).toHaveAttribute("data-open", "");
+  await swipe(second, 85);
+  await expect(page.locator(".product-swipe-row[data-open]")).toHaveCount(0);
+  await swipe(first, -90);
+  await second.locator(".product-swipe-content").tap();
+  await expect(page.locator(".product-swipe-row[data-open]")).toHaveCount(0);
+  await expect(page.getByText("商品を編集", { exact: true })).toHaveCount(0);
+  await swipe(first, -90);
+  await page.getByRole("button", { name: "次へ", exact: true }).click();
+  await expect(rows).toHaveCount(5);
+  await page.getByRole("button", { name: "前へ", exact: true }).click();
+  await expect(page.locator(".product-swipe-row[data-open]")).toHaveCount(0);
+  await swipe(first, -90);
+  await page.getByRole("combobox", { name: "並べ替え" }).selectOption("updated-old");
+  await expect(page.locator(".product-swipe-row[data-open]")).toHaveCount(0);
+  await page.getByRole("combobox", { name: "並べ替え" }).selectOption("updated-new");
+  await first.locator(".product-swipe-content").focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(first).toHaveAttribute("data-open", "");
+  await deletion.click();
+  const confirm = page.getByRole("dialog", { name: "確認" });
+  await expect(confirm).toContainText("「スワイプ商品1」を削除しますか？");
+  await confirm.getByRole("button", { name: "キャンセル" }).click();
+  await expect(page.getByText("25件の商品", { exact: true })).toBeVisible();
+  await swipe(page.locator(".product-swipe-row").first(), -90);
+  await page.getByRole("button", { name: "スワイプ商品1を削除" }).click();
+  await confirm.getByRole("button", { name: "続ける" }).click();
+  await expect(page.getByText("24件の商品", { exact: true })).toBeVisible();
+  const saved = await page.evaluate(() => new Promise<{deleted?: boolean} | undefined>((resolve, reject) => {
+    const req = indexedDB.open("neglegere-pos");
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const get = req.result.transaction("products").objectStore("products").get("P0000000000000001");
+      get.onsuccess = () => { req.result.close(); resolve(get.result); };
+      get.onerror = () => reject(get.error);
+    };
+  }));
+  expect(saved?.deleted).toBe(true);
+  await page.getByRole("button", { name: "レジ", exact: true }).click();
+  await expect(page.locator(".product-swipe-row")).toHaveCount(0);
+});

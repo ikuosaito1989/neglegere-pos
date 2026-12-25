@@ -1581,3 +1581,45 @@ body[data-swiping="settle"] .back-preview {
   .product-list-sort svg { display: none; }
   .product-list-sort select { padding-left: 8px; }
 }
+
+/* 商品メイン一覧のみ。レジの一覧・印刷・スクロールには影響させない。 */
+.product-swipe-list { display: flex; flex-direction: column; gap: 15px; min-width: 0; }
+.product-swipe-row {
+  position: relative;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+.product-swipe-content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-width: 0;
+  background: var(--paper);
+  touch-action: pan-y;
+  transition: transform .18s ease;
+}
+.product-swipe-content[data-dragging] { transition: none; }
+.product-swipe-content:focus-visible { outline-offset: -3px; }
+.product-swipe-delete {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 66px;
+  height: 54px;
+  min-height: 44px;
+  border-radius: 11px;
+  background: #d83a43;
+  color: white;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.product-swipe-delete:focus-visible { outline-offset: -3px; }
+@media (prefers-reduced-motion: reduce) {
+  .product-swipe-content { transition: none; }
+}

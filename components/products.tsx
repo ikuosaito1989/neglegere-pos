@@ -1,3 +1,4 @@
+import { ProductSwipeRows } from "./product-swipe-rows";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { startLoading } from "../lib/loading";
@@ -39,6 +40,7 @@ export function List({
   hideSearch = false,
   sort,
   onSortChange,
+  onDelete,
 }: {
   products: Product[];
   select: (p: Product) => void;
@@ -46,6 +48,7 @@ export function List({
   hideSearch?: boolean;
   sort?: ProductSort;
   onSortChange?: (order: ProductSort) => void;
+  onDelete?: (product: Product) => void;
 }) {
   const [query, set] = useState("");
   const matches = useMemo(() => {
@@ -86,8 +89,8 @@ export function List({
           </div>
         </div>
       )}
-      <Paginated key={JSON.stringify([category, query, sort])} items={matches} label="商品一覧" render={(page) => page.map((p) => (
-        <button className="line text-left" key={p.id} onClick={() => select(p)}>
+      <Paginated key={JSON.stringify([category, query, sort])} items={matches} label="商品一覧" render={(page) => {
+        const renderContent = (p: Product) => <>
           <Thumb id={p.id} />
           <div className="flex-1">
             <b>{p.name}</b>
@@ -98,8 +101,16 @@ export function List({
           </div>
           <b>{productPrice(p.price, p.taxRate)}</b>
           <ChevronRight size={16} />
-        </button>
-      ))} />
+        </>;
+        return onDelete ? (
+          <ProductSwipeRows key={JSON.stringify(page.map(p => p.id))} products={page}
+            select={select} remove={onDelete} renderContent={renderContent} />
+        ) : page.map((p) => (
+          <button className="line text-left" key={p.id} onClick={() => select(p)}>
+            {renderContent(p)}
+          </button>
+        ));
+      }} />
       {products.length > 0 && matches.length === 0 && (
         <p>該当する商品はありません。</p>
       )}
@@ -118,6 +129,7 @@ export function Products({
   initialEdit?: Product;
   onEditOpened?: (value: undefined) => void;
 }) {
+  const canDelete = useShared((state) => !remoteId || (state.active?.id === remoteId && state.active.role !== "cashier" && !state.offline && !state.pendingCount));
   const canBulkImport = useShared((state) => !remoteId || (state.account?.productBulkImport === true && state.active?.role !== "cashier" && !state.offline));
   const canScanProducts = useShared((state) => !remoteId || state.account?.productScanCodes === true);
   const [draft, set] = useState<Product>(),
@@ -182,7 +194,7 @@ export function Products({
     };
   }, [initialEdit, onEditOpened, open]);
   const capture = useCallback((value: ScannedCode) => {
-    if (!draft) return;
+      if (!draft) return;
     if (isInternalCode(value.code)) {
       notify(products.some((p) => p.id === value.code && !p.deleted)
         ? "このQRコードの商品は登録済みです"
@@ -207,6 +219,25 @@ export function Products({
       if (name) set((p) => p?.id === draftId && p.scanCode === value.code && !p.name.trim() ? { ...p, name } : p);
     });
   }, [draft, products]);
+  async function deleteProduct(product: Product) {
+    if (busy || !canDelete) return;
+    const session = remoteId ? localStorage.getItem("pos.session") : null;
+    wait(true);
+    try {
+      if (!await confirmAction(`「${product.name}」を削除しますか？`)) return;
+      const state = useShared.getState();
+      if (remoteId && (localStorage.getItem("pos.session") !== session || localStorage.getItem("pos.remote") !== remoteId || !navigator.onLine ||
+        state.active?.id !== remoteId || state.active.role === "cashier" || state.offline || state.pendingCount))
+        throw Error("店舗または権限を確認し、開き直してください");
+      await remove(product.id, product.updatedAt);
+      set(current => current?.id === product.id ? undefined : current);
+      notify("商品を削除しました");
+    } catch (error) {
+      fail(error);
+    } finally {
+      wait(false);
+    }
+  }
   if (!draft)
     return (
       <section>
@@ -245,6 +276,7 @@ export function Products({
           category={categoryFilter}
           sort={sort}
           onSortChange={setSort}
+          onDelete={canDelete && !busy ? deleteProduct : undefined}
           select={(p) => open(p, true)}
         />
         {canBulkImport && (
@@ -588,13 +620,8 @@ export function Products({
               className="danger"
               variant="ghost"
               type="button"
-              disabled={busy}
-              onClick={async () => {
-                if (await confirmAction("削除しますか？"))
-                  remove(p.id)
-                    .then(() => set(undefined))
-                    .catch(fail);
-              }}
+              disabled={busy || !canDelete}
+              onClick={() => void deleteProduct(p)}
             >
               <Trash2 />
               削除
