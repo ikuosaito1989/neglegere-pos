@@ -1,6 +1,8 @@
 import { ProductSwipeRows } from "./product-swipe-rows";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
+import { rateOnePeriod } from "../lib/tax-rate";
+import { useRateOneActive } from "./use-rate-one-active";
 import { startLoading } from "../lib/loading";
 import { remoteId, useShared, canExportSharedProducts } from "../lib/shared";
 import { BackHeading } from "./back-heading";
@@ -162,6 +164,8 @@ export function Products({
   onReturnView?: (view?: ProductListView) => void;
 }) {
   const canDelete = useShared((state) => !remoteId || (state.active?.id === remoteId && state.active.role !== "cashier" && !state.offline && !state.pendingCount));
+  const rateOneActive = useRateOneActive();
+  const canRateOne = useShared((state) => !remoteId || state.account?.taxRateOne === true);
   const canBulkImport = useShared((state) => !remoteId || (state.account?.productBulkImport === true && state.active?.role !== "cashier" && !state.offline));
   const canSharedExport = useShared(canExportSharedProducts);
   const sharedExportReady = useShared(state => !state.pendingCount && !state.syncError);
@@ -465,7 +469,7 @@ export function Products({
                 ? String(f.get("newCategory")).trim()
                 : p.category,
               price: Number(f.get("price")),
-              taxRate: Number(f.get("taxRate")) as 0 | 8 | 10,
+              taxRate: p.taxRate,
               stock: p.stock === null ? null : Number(f.get("stock")),
             },
             edit,
@@ -675,11 +679,14 @@ export function Products({
         </div>
         <label>
           税率（内税）
-          <select name="taxRate" defaultValue={p.taxRate ?? 0}>
+          <select name="taxRate" value={p.taxRate ?? 0} onChange={(e) => set({ ...p, taxRate: Number(e.target.value) as Product["taxRate"] })}>
             <option value="0">税設定なし</option>
             <option value="10">10％（標準税率）</option>
             <option value="8">8％（軽減税率）</option>
+            <option value="1" disabled={!rateOneActive || !canRateOne}>1％（軽減税率・飲食料品）</option>
           </select>
+          {(!rateOneActive || !canRateOne) && <small>{rateOneActive ? "共有店舗での1％税率対応を確認してください" : `${rateOnePeriod}のみ1％を選択できます。`}</small>}
+          {p.taxRate === 1 && (!rateOneActive || !canRateOne) && <small>保存するには利用可能な税率へ変更してください。</small>}
         </label>
         <label>
           カテゴリー

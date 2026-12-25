@@ -56,7 +56,7 @@ export function salesDocuments(sales: Sale[], items: Item[], period: Period) {
   const methods = new Map<string, number>();
   const products = new Map<
     string,
-    [string, string, number, number, number, number]
+    [string, string, number, number, number, number, number]
   >();
   const details: Cell[][] = [];
   let total = 0,
@@ -83,7 +83,8 @@ export function salesDocuments(sales: Sale[], items: Item[], period: Period) {
       if (sign > 0) quantity += units;
       const reduction = sign * (line.price * line.quantity - line.net);
       const net = sign * line.net;
-      const key = JSON.stringify([line.productId, line.name, line.price]);
+      const rate = line.taxRate ?? 0;
+      const key = JSON.stringify([line.productId, line.name, line.price, rate]);
       const row = products.get(key) ?? [
         line.productId,
         line.name,
@@ -91,6 +92,7 @@ export function salesDocuments(sales: Sale[], items: Item[], period: Period) {
         0,
         0,
         0,
+        rate,
       ];
       row[3] += units;
       row[4] += reduction;
@@ -103,6 +105,7 @@ export function salesDocuments(sales: Sale[], items: Item[], period: Period) {
         units,
         reduction,
         net,
+        rate,
         sale.method,
         sign > 0 ? "販売" : "返品",
       ]);
@@ -115,6 +118,7 @@ export function salesDocuments(sales: Sale[], items: Item[], period: Period) {
     "販売数量",
     "値引き金額",
     "売上金額",
+    "税率（％）",
   ];
   return {
     売上報告書: {

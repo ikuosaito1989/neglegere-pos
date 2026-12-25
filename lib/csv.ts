@@ -1,6 +1,7 @@
 import Papa from "papaparse";
 import { db, blank, stamp, product, productNameKey, type Product } from "./db";
 import { download } from "./store";
+import { assertTaxRateAvailable } from "./tax-rate";
 import { remoteId, useShared, canExportSharedProducts, withSharedOperation, previewSharedCsv, importSharedCsv, type CsvImportCounts, type SharedCsvPreview } from "./shared";
 import { sessionHash } from "./shared-offline";
 export const csv = (rows: object[]) =>
@@ -121,11 +122,14 @@ function planImport(rows: CsvRow[], products: Product[], limited = Boolean(remot
   const seen = new Set<string>();
   const categories = new Set<string>();
   const counts: CsvImportCounts = { rows: rows.length, inserted: 0, updated: 0 };
+  const now = Date.now();
+  const supported = !limited || useShared.getState().account?.taxRateOne === true;
   // Preserve the existing sequential CSV semantics without one lookup and
   // one write per row. Validate every row before the bulk writes begin.
   for (const row of rows) {
     const old = row.ID ? byId.get(row.ID) : undefined;
     const p = makeProduct(row, old);
+    assertTaxRateAvailable(p.taxRate, now, supported);
     if (limited && seen.has(p.id)) throw Error("同じIDがCSV内で重複しています");
     seen.add(p.id);
     if (limited && p.category.length > 100) throw Error("カテゴリーは100文字以下にしてください");
