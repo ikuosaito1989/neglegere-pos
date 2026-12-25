@@ -1687,7 +1687,7 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
     for (const name of ["pointerdown", "pointermove", "pointerup", "pointercancel", "gotpointercapture", "lostpointercapture"])
       node.addEventListener(name, (e) => {
         const event = e as PointerEvent;
-        events.push([name, (event.target as HTMLElement).className, event.pointerType, event.isPrimary, event.clientX, event.clientY].join(" "));
+        events.push([name, (event.target as HTMLElement).tagName, (event.target as HTMLElement).className, event.pointerType, event.isPrimary, event.clientX, event.clientY].join(" "));
       }, { capture: true });
     (node as HTMLDialogElement & { swipeTestEvents?: string[] }).swipeTestEvents = events;
     const hit = document.elementFromPoint(point.x, point.y);
@@ -1696,6 +1696,7 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
       hit: hit?.className,
       touchAction: hit ? getComputedStyle(hit).touchAction : "",
       selected: window.getSelection()?.toString(),
+      dialogRect: node.getBoundingClientRect().toJSON(),
     };
   }, { x, y });
   expect(telemetry.standalone).toBe(true);

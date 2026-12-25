@@ -30,9 +30,14 @@ export function PrintProductPicker({
   function onPointerDown(event: PointerEvent<HTMLDialogElement>) {
     if (event.pointerType !== "touch") return;
     gesture.current = null;
-    const target = event.target;
-    if (!event.isPrimary || !(target instanceof Element) ||
-        target.closest("button,input,textarea,select,label,a,summary,[contenteditable]") ||
+    // Touch browsers can retarget a nearby label/checkbox via fat-finger
+    // adjustment even when the actual finger started in the empty padding.
+    // The physical start location, not that adjusted activation target, must
+    // distinguish the edge from an actual input or control.
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
+    const target = event.currentTarget;
+    if (!event.isPrimary || !hit || !target.contains(hit) ||
+        hit.closest("button,input,textarea,select,label,a,summary,[contenteditable]") ||
         window.getSelection()?.toString()) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - rect.left;
@@ -81,9 +86,9 @@ export function PrintProductPicker({
       ref={dialog}
       className="print-product-picker"
       aria-labelledby={title}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
+      onPointerDownCapture={onPointerDown}
+      onPointerMoveCapture={onPointerMove}
+      onPointerUpCapture={onPointerUp}
       onPointerCancel={() => { gesture.current = null; }}
       onLostPointerCapture={(event) => {
         if (event.target === gesture.current?.target && event.pointerId === gesture.current.id) gesture.current = null;
