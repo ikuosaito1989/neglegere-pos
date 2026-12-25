@@ -1,6 +1,8 @@
 import Papa from "papaparse";
-import { db, blank, save, type Product } from "./db";
+import { db, blank, stamp, product, productNameKey, type Product } from "./db";
 import { download } from "./store";
+import { remoteId, previewSharedCsv, importSharedCsv, type CsvImportCounts, type SharedCsvPreview } from "./shared";
+import { sessionHash } from "./shared-offline";
 export const csv = (rows: object[]) =>
   Papa.unparse(rows, { escapeFormulae: true });
 export function exportRows(rows: object[], name: string) {
@@ -19,43 +21,126 @@ export const productRows = (products: Product[]) =>
     読取コード: p.scanCode ?? "",
     税率: p.taxRate ?? 0,
   }));
-export async function importRows(data: string) {
-  const {
-    data: rows,
-    errors,
-    meta,
-  } = Papa.parse<Record<string, string>>(data, {
+
+export const maxSharedCsvBytes = 4 * 1024 * 1024;
+const maxSharedCsvRows = 10000;
+const sharedHeaders = new Set(["商品名", "価格", "在庫", "カテゴリー", "ID", "読取コード", "税率"]);
+
+type CsvRow = Record<string, string>;
+function parseRows(data: string, limited = Boolean(remoteId)) {
+  if (limited && new TextEncoder().encode(data).length > maxSharedCsvBytes)
+    throw Error("CSVは4MB以内にしてください");
+  const { data: rows, errors, meta } = Papa.parse<CsvRow>(data, {
     header: true,
     skipEmptyLines: "greedy",
+    ...(limited ? { delimiter: "," } : {}),
   });
   if (errors.length || !rows.length || !meta.fields?.includes("商品名"))
     throw Error("CSVの見出しと列数を確認してください");
-  await db.transaction(
-    "rw",
-    db.products,
-    db.productImages,
-    db.categories,
-    async () => {
-      for (const r of rows) {
-        if (!/^\d+$/.test(r.価格) || !/^\d*$/.test(r.在庫 ?? ""))
-          throw Error("価格・在庫は半角整数を指定してください");
-        const old = r.ID ? await db.products.get(r.ID) : undefined;
-        const base = old ?? blank();
-        await save(
-          {
-            ...base,
-            ...(r.ID ? { id: r.ID } : {}),
-            deleted: false,
-            ...(r.読取コード !== undefined ? { scanCode: r.読取コード || null } : {}),
-            name: r.商品名,
-            price: Number(r.価格),
-            taxRate: (r.税率 === undefined ? base.taxRate ?? 0 : Number(r.税率)) as 0 | 8 | 10,
-            stock: r.在庫 === "" ? null : Number(r.在庫 ?? 1),
-            category: r.カテゴリー ?? "",
-          },
-          !!old,
-        );
-      }
-    },
-  );
+  if (limited) {
+    if (!meta.fields?.includes("価格") || meta.fields.some((header) => !sharedHeaders.has(header)) ||
+        (meta.renamedHeaders && Object.keys(meta.renamedHeaders).length))
+      throw Error("CSVの見出しを確認してください（商品名と価格は必須）");
+    if (rows.length > maxSharedCsvRows) throw Error("CSVは10,000件以内にしてください");
+  }
+  return rows;
+}
+
+function makeProduct(row: CsvRow, old?: Product) {
+  if (!/^\d+$/.test(row.価格) || !/^\d*$/.test(row.在庫 ?? ""))
+    throw Error("価格・在庫は半角整数を指定してください");
+  const base = old ?? blank();
+  return product.parse({
+    ...base,
+    ...(row.ID ? { id: row.ID } : {}),
+    deleted: false,
+    ...(row.読取コード !== undefined ? { scanCode: row.読取コード || null } : {}),
+    name: row.商品名,
+    price: Number(row.価格),
+    taxRate: row.税率 === undefined ? base.taxRate ?? 0 : Number(row.税率),
+    stock: row.在庫 === "" ? null : Number(row.在庫 ?? 1),
+    category: row.カテゴリー ?? "",
+  });
+}
+
+function planImport(rows: CsvRow[], products: Product[], limited = Boolean(remoteId)) {
+  const byId = new Map(products.map((p) => [p.id, p]));
+  const names = new Map<string, Set<string>>();
+  const codes = new Map<string, Set<string>>();
+  function addIndex(index: Map<string, Set<string>>, key: string, id: string) {
+    const ids = index.get(key) ?? new Set<string>();
+    ids.add(id);
+    index.set(key, ids);
+  }
+  function removeIndex(index: Map<string, Set<string>>, key: string, id: string) {
+    const ids = index.get(key);
+    ids?.delete(id);
+    if (ids?.size === 0) index.delete(key);
+  }
+  for (const p of products) {
+    if (p.deleted) continue;
+    addIndex(names, productNameKey(p.name), p.id);
+    if (p.scanCode) addIndex(codes, p.scanCode, p.id);
+  }
+  const changed = new Map<string, Product>();
+  const seen = new Set<string>();
+  const categories = new Set<string>();
+  const counts: CsvImportCounts = { rows: rows.length, inserted: 0, updated: 0 };
+  // Preserve the existing sequential CSV semantics without one lookup and
+  // one write per row. Validate every row before the bulk writes begin.
+  for (const row of rows) {
+    const old = row.ID ? byId.get(row.ID) : undefined;
+    const p = makeProduct(row, old);
+    if (limited && seen.has(p.id)) throw Error("同じIDがCSV内で重複しています");
+    seen.add(p.id);
+    if (limited && p.category.length > 100) throw Error("カテゴリーは100文字以下にしてください");
+    if (!old && byId.has(p.id)) throw Error("同じIDの商品が登録済みです");
+    if (old && !old.deleted) {
+      removeIndex(names, productNameKey(old.name), old.id);
+      if (old.scanCode) removeIndex(codes, old.scanCode, old.id);
+    }
+    if (p.scanCode && codes.has(p.scanCode)) throw Error("同じ商品コードが登録済みです");
+    const key = productNameKey(p.name);
+    if (names.has(key)) throw Error("同じ名前の商品が登録済みです");
+    addIndex(names, key, p.id);
+    if (p.scanCode) addIndex(codes, p.scanCode, p.id);
+    if (p.category) categories.add(p.category);
+    counts[old ? "updated" : "inserted"]++;
+    p.updatedAt = Math.max(Date.now(), p.updatedAt + 1);
+    byId.set(p.id, p);
+    changed.set(p.id, p);
+  }
+  return { products: [...changed.values()], categories, counts };
+}
+
+export type CsvImportPreview = CsvImportCounts & { shared?: SharedCsvPreview; retry?: boolean };
+export async function previewImport(data: string): Promise<CsvImportPreview> {
+  const rows = parseRows(data);
+  const shared = remoteId ? await previewSharedCsv(await sessionHash(data)) : undefined;
+  // When a response was lost, the server may have created all the products.
+  // Do not reject their names as duplicates before the server checks receipt.
+  if (shared?.pending) return {
+    rows: shared.pending.rows, inserted: shared.pending.inserted, updated: shared.pending.updated,
+    shared, retry: true,
+  };
+  return { ...planImport(rows, await db.products.toArray()).counts, shared };
+}
+
+export async function importRows(data: string, preview?: CsvImportPreview) {
+  if (remoteId) {
+    if (!preview?.shared) throw Error("CSVを選び直して取込内容を確認してください");
+    return importSharedCsv(data, preview.shared, {
+      rows: preview.rows, inserted: preview.inserted, updated: preview.updated,
+    });
+  }
+  const rows = parseRows(data, false);
+  return db.transaction("rw", db.products, db.categories, async () => {
+    const previous = await db.products.toArray();
+    const plan = planImport(rows, previous);
+    const existingCategories = new Set((await db.categories.toArray()).map((c) => c.name));
+    await db.categories.bulkAdd([...plan.categories].filter((name) => !existingCategories.has(name))
+      .map((name) => ({ ...stamp(crypto.randomUUID()), name })));
+    await db.products.bulkPut(plan.products);
+    return { ...plan.counts, synced: true };
+  });
 }

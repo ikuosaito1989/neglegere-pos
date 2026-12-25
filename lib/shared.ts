@@ -18,6 +18,7 @@ import {
   type OfflineGrant,
   type SharedCache,
   type SharedSync,
+  type PendingProductImport,
 } from "./shared-offline";
 export type Role = "owner" | "staff" | "cashier";
 export const labels = {
@@ -37,6 +38,7 @@ export type Account = {
   productScanCodes?: boolean;
   offlineCheckout?: boolean;
   deltaSync?: boolean;
+  productBulkImport?: boolean;
   owner: boolean;
   name: string;
   stores: SharedShop[];
@@ -110,7 +112,7 @@ export async function api<T = void>(
   store = remoteId,
   timeout = 20000,
 ): Promise<T> {
-  if (["logout", "leave", "deleteStore", "renameStore", "access", "invite", "revoke", "share", "product", "payment", "cashClosing", "cancel", "returnProducts", "cancelRefund"].includes(action))
+  if (["logout", "leave", "deleteStore", "renameStore", "access", "invite", "revoke", "share", "product", "importProductsCsv", "payment", "cashClosing", "cancel", "returnProducts", "cancelRefund"].includes(action))
     await assertOnlineMutation();
   if (!navigator.onLine) throw new SharedNetworkError("共有店舗に接続できませんでした");
   const token = localStorage.getItem("pos.session");
@@ -157,7 +159,7 @@ function sameImage(photo: ProductImageRef | undefined, reference: ProductImageRe
 }
 
 const dataTables = (db: typeof shopDatabase) => db.tables.filter((table) =>
-  !["settings", "sharedCache", "sharedSync", "pendingSales"].includes(table.name),
+  !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports"].includes(table.name),
 );
 
 async function forgetSnapshot(db: typeof shopDatabase) {
@@ -712,4 +714,119 @@ export async function mutate(action: string, payload: unknown) {
   } finally {
     await refresh().catch(() => notify("再接続してください"));
   }
+}
+
+
+export type CsvImportCounts = { rows: number; inserted: number; updated: number };
+export type SharedCsvPreview = {
+  csvHash: string;
+  expectedVersion: number;
+  store: string;
+  tokenHash: string;
+  actor?: string;
+  pending?: PendingProductImport;
+};
+
+function authorizedCsvImport() {
+  const { account, active } = useShared.getState();
+  if (!remoteId || !active || active.role === "cashier" || !account?.productBulkImport)
+    throw Error("共有店舗のCSV取込権限がありません");
+  return active;
+}
+
+function sameImportActor(pending: PendingProductImport, shop: SharedShop, hash: string, actor?: string) {
+  return pending.store === shop.id &&
+    (pending.actor && actor ? pending.actor === actor : pending.tokenHash === hash);
+}
+
+// No server request is required for preview. The exact locally confirmed store
+// version travels with the CSV; if another terminal changes it before commit,
+// the server rejects the whole import instead of overwriting concurrent edits.
+export async function previewSharedCsv(csvHash: string): Promise<SharedCsvPreview> {
+  return withSharedOperation(async () => {
+    await assertOnlineMutation();
+    const shop = authorizedCsvImport();
+    const token = localStorage.getItem("pos.session");
+    if (!token) throw Error("再ログインしてください");
+    const tokenHash = await sessionHash(token);
+    const { db } = await import("./db");
+    return db.transaction("r", db.sharedSync, db.sharedCache, db.sharedImports, async () => {
+      const snapshot = await db.sharedSync.get("snapshot");
+      const cache = await db.sharedCache.get("catalog");
+      if (!snapshot || !sameScope(snapshot, shop, tokenHash) || snapshot.dirtyProductIds?.length)
+        throw Error("共有店舗を同期してからCSVを選び直してください");
+      const actor = sameScope(cache, shop, tokenHash) ? cache?.grant.actor : undefined;
+      const pending = await db.sharedImports.where("csvHash").equals(csvHash)
+        .filter((entry) => sameImportActor(entry, shop, tokenHash, actor)).first();
+      return {
+        csvHash, expectedVersion: pending?.expectedVersion ?? snapshot.version, store: shop.id,
+        tokenHash, actor, pending,
+      };
+    });
+  });
+}
+
+export async function importSharedCsv(csv: string, preview: SharedCsvPreview, counts: CsvImportCounts) {
+  const { db } = await import("./db");
+  if (await sessionHash(csv) !== preview.csvHash) throw Error("選択したCSVが変更されました");
+  let sent = false;
+  let result: (CsvImportCounts & { importId: string; version: number }) | undefined;
+  let synced = true;
+  try {
+    result = await withSharedOperation(async () => {
+      await assertOnlineMutation();
+      const shop = authorizedCsvImport();
+      const token = localStorage.getItem("pos.session");
+      if (!token || shop.id !== preview.store || await sessionHash(token) !== preview.tokenHash)
+        throw Error("店舗またはログイン状態が変わりました。CSVを選び直してください");
+      const pending = await db.transaction("rw", db.sharedSync, db.sharedCache, db.sharedImports, async () => {
+        const snapshot = await db.sharedSync.get("snapshot");
+        if (!snapshot || !sameScope(snapshot, shop, preview.tokenHash) || snapshot.dirtyProductIds?.length)
+          throw Error("共有店舗を同期してからCSVを選び直してください");
+        // A previous POST may have succeeded even if its response was lost.
+        // Reuse the exact receipt ID/body/version instead of creating new IDs.
+        const previous = await db.sharedImports.where("csvHash").equals(preview.csvHash)
+          .filter((entry) => sameImportActor(entry, shop, preview.tokenHash, preview.actor)).first();
+        if (previous) {
+          if (previous.importId !== preview.pending?.importId)
+            throw Error("未確定の取込があります。同じCSVを選び直してください");
+          return previous;
+        }
+        if (preview.pending || snapshot.version !== preview.expectedVersion)
+          throw Error("商品データが更新されました。CSVを選び直してください");
+        const entry: PendingProductImport = {
+          importId: crypto.randomUUID(), csvHash: preview.csvHash,
+          store: shop.id, tokenHash: preview.tokenHash, actor: preview.actor,
+          expectedVersion: preview.expectedVersion, ...counts,
+        };
+        await db.sharedImports.add(entry);
+        return entry;
+      });
+      sent = true;
+      try {
+        const response = await api<CsvImportCounts & { importId: string; version: number }>(
+          "importProductsCsv",
+          { importId: pending.importId, expectedVersion: pending.expectedVersion, csv },
+          shop.id, 120000,
+        );
+        if (response.importId !== pending.importId || response.rows !== pending.rows ||
+            !Number.isSafeInteger(response.inserted) || response.inserted < 0 ||
+            !Number.isSafeInteger(response.updated) || response.updated < 0 ||
+            response.inserted + response.updated !== response.rows || !Number.isSafeInteger(response.version))
+          throw new SharedNetworkError("CSV取込の確定結果を確認できませんでした");
+        await db.sharedImports.delete(pending.importId);
+        return response;
+      } catch (error) {
+        if (error instanceof SharedNetworkError)
+          throw Error("CSV取込の結果が未確定です。同じCSVを選び直すと安全に確定結果を確認できます");
+        // A definitive API rejection is atomic: nothing was imported. A new
+        // attempt must be previewed against the latest synchronized version.
+        await db.sharedImports.delete(pending.importId);
+        throw error;
+      }
+    });
+  } finally {
+    if (sent) await refresh().catch(() => { synced = false; });
+  }
+  return { ...result!, synced };
 }

@@ -37,6 +37,17 @@ export type SharedSync = {
   // optimistically touched product authoritatively even at an unchanged version.
   dirtyProductIds?: string[];
 };
+export type PendingProductImport = {
+  importId: string;
+  store: string;
+  tokenHash: string;
+  actor?: string;
+  csvHash: string;
+  expectedVersion: number;
+  rows: number;
+  inserted: number;
+  updated: number;
+};
 export type PendingCheckout = {
   id: string;
   actor: string;

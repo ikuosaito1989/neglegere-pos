@@ -19,7 +19,7 @@ import {
   type Product,
 } from "../lib/db";
 import { notify, fail, productPrice } from "../lib/store";
-import { importRows, productRows, exportRows } from "../lib/csv";
+import { importRows, productRows, exportRows, previewImport, maxSharedCsvBytes } from "../lib/csv";
 import { Button } from "./button";
 import { Scanner } from "./scanner";
 import { findProductName, isInternalCode, isJanBarcode, scanCodeSchema, type ScannedCode } from "../lib/product-code";
@@ -93,6 +93,7 @@ export function Products({
   initialEdit?: Product;
   onEditOpened?: (value: undefined) => void;
 }) {
+  const canBulkImport = useShared((state) => !remoteId || (state.account?.productBulkImport === true && state.active?.role !== "cashier" && !state.offline));
   const canScanProducts = useShared((state) => !remoteId || state.account?.productScanCodes === true);
   const [draft, set] = useState<Product>(),
     [edit, editing] = useState(false),
@@ -218,28 +219,47 @@ export function Products({
           category={categoryFilter}
           select={(p) => open(p, true)}
         />
-        {!remoteId && (
+        {canBulkImport && (
           <details>
             <summary>CSV 入出力</summary>
             <p>
-              商品名,価格,在庫,カテゴリー,ID,読取コード（UTF-8）
+              商品名,価格,在庫,カテゴリー,ID,読取コード,税率（UTF-8）
               <br />
               在庫の空欄は管理なし。同じIDは上書きします。
+              {remoteId && <>
+                <br />最大10,000件・4MB。全件を確認して一括取り込みします。
+              </>}
             </p>
             <input
               aria-label="CSV取込"
+              disabled={busy}
               type="file"
               accept=".csv"
               onChange={async (e) => {
                 const f = e.target.files?.[0];
                 e.target.value = "";
-                if (f && await confirmAction("同じIDの商品を上書きして取り込みますか？"))
+                if (!f || busy) return;
+                wait(true);
+                try {
+                  if (remoteId && f.size > maxSharedCsvBytes) throw Error("CSVは4MB以内にしてください");
+                  const data = await f.text();
+                  const preview = await previewImport(data);
+                  const message = preview.retry
+                    ? `前回のCSV取込結果が未確定です。同じ${preview.rows}件の結果を確認しますか？`
+                    : `${preview.rows}件（新規${preview.inserted}件・更新${preview.updated}件）を取り込みますか？ 同じIDの商品は上書きします。`;
+                  if (!await confirmAction(message)) return;
+                  const stop = startLoading("商品CSVを取り込み中…");
                   try {
-                    await importRows(await f.text());
-                    notify("取り込みました");
-                  } catch (e) {
-                    fail(e);
+                    const result = await importRows(data, preview);
+                    notify(`${result.rows}件を取り込みました（新規${result.inserted}件・更新${result.updated}件）${result.synced ? "" : "。再接続して同期してください"}`);
+                  } finally {
+                    stop();
                   }
+                } catch (error) {
+                  fail(error);
+                } finally {
+                  wait(false);
+                }
               }}
             />
             <Button

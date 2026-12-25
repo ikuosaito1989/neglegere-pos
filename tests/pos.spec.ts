@@ -2092,3 +2092,77 @@ test("500件超の差分をページ分割して取得し、変更と削除を�
   expect(local.some((row) => row.id === first.id)).toBe(false);
   expect(local.map((row) => row.id).sort()).toEqual(products.map((row) => row.id).sort());
 });
+
+test("共有店舗の10,000件CSVは確認後1リクエスト、応答欠落後も同じ受領IDで二重登録しない", async ({ page }) => {
+  const store = { id: crypto.randomUUID(), name: "CSV一括共有店舗", role: "owner" };
+  const rows = Array.from({ length: 10000 }, (_, index) => ({
+    id: "P" + index.toString(16).toUpperCase().padStart(16, "0"),
+    name: "一括商品" + index, price: 100, stock: 1, taxRate: 10, category: "", createdAt: 1, updatedAt: 1,
+  }));
+  const data = "商品名,価格,在庫\n" + rows.map((row) => row.name + ",100,1").join("\n");
+  let version = 1, capability = false, commits = 0;
+  const submissions: { importId: string; expectedVersion: number; csv: string }[] = [];
+  await page.addInitScript((id) => {
+    localStorage.setItem("pos.remote", id);
+    localStorage.setItem("pos.session", "e".repeat(64));
+  }, store.id);
+  await page.route("https://neglegere.com/api/pos", async (route) => {
+    const { action, payload } = route.request().postDataJSON();
+    let json: unknown = {};
+    if (action === "account") json = { owner: true, deltaSync: true, productBulkImport: capability, stores: [store], members: [], invitations: [] };
+    if (action === "read") json = {
+      role: store.role, version, cursor: "import-v" + version, serverTime: Date.now(),
+      data: { products: version === 1 ? [] : rows },
+    };
+    if (action === "importProductsCsv") {
+      submissions.push(payload);
+      expect(payload.csv).toBe(data);
+      expect(payload.expectedVersion).toBe(1);
+      if (submissions.length === 1) {
+        expect(payload.importId).toMatch(/^[0-9a-f-]{36}$/);
+        commits++;
+        version = 2;
+        return route.abort("failed");
+      }
+      expect(payload).toEqual(submissions[0]);
+      json = { importId: payload.importId, rows: 10000, inserted: 10000, updated: 0, version: 2 };
+    }
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/");
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled();
+  await button("商品").click();
+  await expect(page.getByText("CSV 入出力", { exact: true })).toHaveCount(0);
+  capability = true;
+  await page.reload();
+  await button("商品").click();
+  await page.getByText("CSV 入出力", { exact: true }).click();
+  const file = { name: "bulk.csv", mimeType: "text/csv", buffer: Buffer.from(data) };
+  // A malformed file fails locally and cannot submit any data.
+  await page.getByLabel("CSV取込").setInputFiles({ name: "invalid.csv", mimeType: "text/csv", buffer: Buffer.from("商品名,価格\n不正,-1") });
+  await expect(page.getByText("価格・在庫は半角整数を指定してください", { exact: true })).toBeVisible();
+  expect(submissions).toHaveLength(0);
+  await page.getByLabel("CSV取込").setInputFiles(file);
+  const dialog = page.getByRole("dialog", { name: "確認" });
+  await expect(dialog).toContainText("10000件（新規10000件・更新0件）");
+  expect(submissions).toHaveLength(0);
+  await dialog.getByRole("button", { name: "続ける" }).click();
+  await expect(page.getByText(/CSV取込の結果が未確定です/)).toBeVisible({ timeout: 30000 });
+  expect(submissions).toHaveLength(1);
+  expect(commits).toBe(1);
+  expect(await sharedRows(page, store.id, "sharedImports")).toHaveLength(1);
+  await expect.poll(async () => (await sharedRows(page, store.id, "products")).length).toBe(10000);
+  await page.reload();
+  await button("商品").click();
+  const disclosure = page.getByText("CSV 入出力", { exact: true });
+  await disclosure.click();
+  await page.getByLabel("CSV取込").setInputFiles(file);
+  await expect(dialog).toContainText("前回のCSV取込結果が未確定です");
+  await dialog.getByRole("button", { name: "続ける" }).click();
+  await expect(page.getByText(/10000件を取り込みました/)).toBeVisible({ timeout: 30000 });
+  expect(submissions).toHaveLength(2); // one POST per explicitly confirmed attempt
+  expect(commits).toBe(1);
+  expect(await sharedRows(page, store.id, "sharedImports")).toHaveLength(0);
+  expect(await sharedRows(page, store.id, "products")).toHaveLength(10000);
+});
