@@ -15,14 +15,14 @@ type Hit = {
     { x: number; y: number }
   >;
 };
-export function centerHit(hits: Hit[], width: number, height: number) {
+export function centerHit<T extends Hit>(hits: T[], width: number, height: number) {
   const targets = hits.filter((hit) => {
     const corners = Object.values(hit.position);
     const x = corners.reduce((sum, p) => sum + p.x, 0) / 4;
     const y = corners.reduce((sum, p) => sum + p.y, 0) / 4;
     return (
-      Math.abs(x - width / 2) <= width * 0.22 &&
-      Math.abs(y - height / 2) <= height * 0.22
+      Math.abs(x - width / 2) <= Math.min(width, height) * 0.22 &&
+      Math.abs(y - height / 2) <= Math.min(width, height) * 0.22
     );
   });
   return targets.length > 1 ? null : targets[0];

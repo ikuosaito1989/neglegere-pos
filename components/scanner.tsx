@@ -1,26 +1,34 @@
 import { BackHeading } from "./back-heading";
 import { ScanGate, scanArea } from "../lib/scan";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRight, QrCode, ShoppingCart } from "lucide-react";
+import { ChevronRight, QrCode, Barcode, ScanLine, ShoppingCart } from "lucide-react";
 import { lookup, type Product } from "../lib/db";
 import { notify, fail, insufficientStock, usePOS } from "../lib/store";
 import { Button } from "./button";
-import { ScanTools, ScanSheet, toggleLight, fromPhoto } from "./scan-tools";
+import { ScanTools, ScanSheet, toggleLight, readCodePhoto } from "./scan-tools";
 import { useLiveQuery } from "dexie-react-hooks";
 import { readSound, prepareAudio, playSound } from "../lib/scan-sound";
+import type { ScannedCode } from "../lib/product-code";
 export function Scanner({
   add,
   total,
   checkout,
   onViewCart,
   editOutOfStock,
+  onCapture,
+  scanCode,
+  disabled,
 }: {
-  total: string;
+  total?: string;
   checkout?: () => void;
-  onViewCart: () => void;
+  onViewCart?: () => void;
   editOutOfStock?: (p: Product) => void;
-  add: (p: Product) => boolean;
+  add?: (p: Product) => boolean;
+  onCapture?: (value: ScannedCode) => void;
+  scanCode?: string | null;
+  disabled?: boolean;
 }) {
+  const registration = !!onCapture;
   const [active, set] = useState(false),
     [box, mark] = useState<React.CSSProperties>(),
     [lit, light] = useState(false),
@@ -64,16 +72,31 @@ export function Scanner({
     display("busy");
     const key = version.current;
     try {
-      const code = await fromPhoto(file);
+      const result = await readCodePhoto(file);
+      if (version.current !== key) return;
+      if (result && onCapture) {
+        await stopCamera();
+        onCapture(result);
+        return;
+      }
+      const code = result?.code;
       const p = code ? await lookup(code) : undefined;
       if (version.current !== key) return;
+      if (registration) {
+        display("");
+        notify("コードが1つだけ写った写真を選んでください");
+        return;
+      }
       if (!p)
         return code
           ? showUnregistered()
           : display("コードが1つだけ写った写真を選んでください");
       showProduct(p);
     } catch {
-      if (version.current === key) display("写真を読み取れませんでした");
+      if (version.current === key) {
+        if (registration) { display(""); notify("写真を読み取れませんでした"); }
+        else display("写真を読み取れませんでした");
+      }
     }
   }
   const stopCamera = useCallback(() => {
@@ -208,6 +231,12 @@ export function Scanner({
         const code = gate.sample(data.code, captured);
         if (wasLocked !== gate.locked) lock(gate.locked);
         if (code) {
+          if (onCapture) {
+            playSound(audio.current, latestSound.current);
+            void stopCamera();
+            onCapture({ code, format: data.format ?? "QRCode" });
+            return;
+          }
           try {
             const p = await lookup(code);
             if (closed) return;
@@ -282,12 +311,12 @@ export function Scanner({
       audio.current?.close();
       audio.current = null;
     };
-  }, [active, stopCamera, showUnregistered, showProduct]);
+  }, [active, stopCamera, showUnregistered, showProduct, onCapture]);
   return (
     <div
       ref={panel}
       data-full={active}
-      className={"scanner " + (active ? "active " : "")}
+      className={"scanner " + (registration ? "registrationScanner " : "") + (active ? "active " : "")}
     >
       <video
         key={active ? "live" : "idle"}
@@ -319,13 +348,16 @@ export function Scanner({
             }}
           />
           <div className="scanFoot">
-            {(message || locked) && (
+            {registration && <div className="scanNotice" aria-live="polite">{sheet && typeof sheet === "string" ? sheet === "busy" ? "写真を確認中…" : sheet : message || "バーコード・QRコードを枠内に合わせてください"}</div>}
+            {registration && <button type="button" className="retryScan" onClick={stopCamera}>キャンセル</button>}
+            {!registration && (message || locked) && (
               <div className="scanNotice" aria-live="polite">
                 {message || "次の商品を枠に合わせてください"}
               </div>
             )}
-            {locked && !sheet && (
+            {!registration && locked && !sheet && (
               <button
+                type="button"
                 className="retryScan"
                 onClick={() => {
                   retry.current = true;
@@ -334,14 +366,15 @@ export function Scanner({
                 同じ商品を再スキャン
               </button>
             )}
-            {cart.length > 0 ? (
+            {!registration && cart.length > 0 ? (
               <div className="scanCart">
                 <button
+                  type="button"
                   className="scanCart-view"
                   aria-label="カートを見る"
                   onClick={async () => {
                     await stopCamera();
-                    requestAnimationFrame(onViewCart);
+                    if (onViewCart) requestAnimationFrame(onViewCart);
                   }}
                 >
                   <span className="scanCart-summary">
@@ -354,6 +387,7 @@ export function Scanner({
                   </span>
                 </button>
                 <button
+                  type="button"
                   disabled={!checkout}
                   onClick={() => {
                     stopCamera();
@@ -365,14 +399,14 @@ export function Scanner({
               </div>
             ) : null}
           </div>
-          {sheet && (
+          {!registration && sheet && (
             <ScanSheet
               detail={sheet}
               editOutOfStock={editOutOfStock}
               confirm={(p) => {
                 if (!paused.current) return;
                 display("");
-                add(p);
+                add?.(p);
               }}
               close={() => display("")}
             />
@@ -381,16 +415,31 @@ export function Scanner({
       ) : (
         <>
           <Button
-            className="startScan"
+            type="button"
+            disabled={disabled}
+            variant={registration ? "outline" : "default"}
+            className={registration ? "productScanButton" : "startScan"}
             onClick={() => {
               audio.current = prepareAudio(audio.current);
               void startCamera();
             }}
           >
-            <span className="scanIllustration" aria-hidden="true">
-              <QrCode strokeWidth={1.45} />
-            </span>
-            <span>QRコードをスキャン</span>
+            {registration ? (
+              <>
+                {scanCode ? <Barcode size={28} /> : <ScanLine size={28} />}
+                <span className="productScanText">
+                  {scanCode ? <><small>読み取った商品コード</small><b>{scanCode}</b></> : <><b>コードをスキャン</b><small>バーコード・QRコード対応</small></>}
+                </span>
+                {scanCode && <span className="productRescan">再スキャン</span>}
+              </>
+            ) : (
+              <>
+                <span className="scanIllustration" aria-hidden="true">
+                  <QrCode strokeWidth={1.45} />
+                </span>
+                <span>QR・バーコードをスキャン</span>
+              </>
+            )}
           </Button>
         </>
       )}

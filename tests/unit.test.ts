@@ -3,6 +3,7 @@ import { centered, ScanGate } from "../lib/scan";
 import "fake-indexeddb/auto";
 import { salesDocuments } from "../lib/sales-documents";
 import { it, expect, beforeEach } from "vitest";
+import { isJapanJan, isJanBarcode } from "../lib/product-code";
 import { blank, db, lookup, save, remove } from "../lib/db";
 import { amount, cancel, cancelRefund, checkout, returnProducts, summarize } from "../lib/sales";
 import { refundLine } from "../lib/refunds";
@@ -98,7 +99,7 @@ it("backup validation, consent, photos and atomic restore", async () => {
   const text = await backup();
   await remove(p.id);
   await expect(
-    restore(text.replace('"version":3', '"version":999'), () => true),
+    restore(text.replace('"version":5', '"version":999'), () => true),
   ).rejects.toThrow();
   expect(await restore(text, () => false)).toBe(false);
   expect(await lookup(p.id)).toBeUndefined();
@@ -400,4 +401,31 @@ it("restores legacy cash-less backup and opens the new Dexie stores", async () =
   expect(await restore(JSON.stringify(saved), () => true)).toBe(true);
   expect(await db.cashSessions.count()).toBe(0);
   expect(await db.cashMovements.count()).toBe(0);
+});
+
+it("keeps internal QR identity and offline external barcode lookup, with unique active codes", async () => {
+  const code = "4902102072618";
+  const current = (await lookup(p.id))!;
+  await save({ ...current, scanCode: code }, true);
+  expect((await lookup(code))?.id).toBe(p.id);
+  expect((await lookup(p.id))?.scanCode).toBe(code);
+  await expect(save({ ...blank(), name: "別の商品", scanCode: code })).rejects.toThrow("同じ商品コード");
+  const saved = await backup();
+  expect(validate(saved).products[0].scanCode).toBe(code);
+  await importRows(csv(productRows([await lookup(p.id) as typeof current])));
+  expect((await lookup(code))?.id).toBe(p.id);
+  await remove(p.id);
+  expect(await lookup(code)).toBeUndefined();
+  const next = { ...blank(), name: "再登録", scanCode: code };
+  await save(next);
+  expect((await lookup(code))?.id).toBe(next.id);
+  await restore(saved, () => true);
+  expect((await lookup(code))?.id).toBe(p.id);
+});
+it("uses the external master only for valid JAN barcode formats, not QR and ISBN", () => {
+  expect(isJapanJan("4902102072618")).toBe(true);
+  expect(isJapanJan("4902102072619")).toBe(false);
+  expect(isJapanJan("9784761274207")).toBe(false);
+  expect(isJanBarcode({ code: "4902102072618", format: "QRCode" })).toBe(false);
+  expect(isJanBarcode({ code: "4902102072618", format: "EAN13" })).toBe(true);
 });

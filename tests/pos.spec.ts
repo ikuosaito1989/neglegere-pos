@@ -1,5 +1,6 @@
 import release from "../version.json";
 import QR from "qrcode";
+import { writeBarcode } from "zxing-wasm/writer";
 import { test, expect } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import { readFile } from "node:fs/promises";
@@ -59,7 +60,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   expect(doc.getPageCount()).toBe(1);
   await button("レジ").click();
   await page.setViewportSize({ width: 360, height: 740 });
-  const scanCard = button("QRコードをスキャン");
+  const scanCard = button("QR・バーコードをスキャン");
   const scanIllustration = scanCard.locator(".scanIllustration");
   await expect(scanIllustration).toBeVisible();
   await page.locator("main").evaluate(async (main) => {
@@ -264,7 +265,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await expect(page.getByText("在庫 1")).toHaveCount(2);
   await button("レジ").click();
   await page.evaluate(() => (document.body.dataset.blank = "side"));
-  await button("QRコードをスキャン").click();
+  await button("QR・バーコードをスキャン").click();
 
   const panel = page.locator(".scanner[data-full=true]");
   await expect(panel).toBeVisible();
@@ -336,7 +337,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
       value: undefined,
     }),
   );
-  await button("QRコードをスキャン").click();
+  await button("QR・バーコードをスキャン").click();
   async function expectCameraCover() {
     await expect
       .poll(() =>
@@ -364,7 +365,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await page.setViewportSize({ width: 360, height: 475 });
   await expectCameraCover();
   await button("戻る").click();
-  await button("QRコードをスキャン").click();
+  await button("QR・バーコードをスキャン").click();
   await expectCameraCover();
   await page.setViewportSize({ width: 390, height: 844 });
   await expectCameraCover();
@@ -375,15 +376,15 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await button("丁度").click();
   await button("会計を完了").click();
   await expect(page.getByText("カートは空です")).toBeVisible();
-  await expect(button("QRコードをスキャン")).toBeVisible();
+  await expect(button("QR・バーコードをスキャン")).toBeVisible();
   await page.evaluate(() => (document.body.dataset.blank = "second"));
-  await button("QRコードをスキャン").click();
+  await button("QR・バーコードをスキャン").click();
   await button("キャンセル").click();
   await expect(button("カートを見る")).toHaveCount(0);
   await button("戻る").click();
-  await expect(button("QRコードをスキャン")).toBeVisible();
+  await expect(button("QR・バーコードをスキャン")).toBeVisible();
   await page.evaluate(() => (document.body.dataset.blank = "yes"));
-  await button("QRコードをスキャン").click();
+  await button("QR・バーコードをスキャン").click();
   await panel.locator("input[type=file]").setInputFiles({
     name: "out-of-stock.png",
     mimeType: "image/png",
@@ -612,7 +613,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   await button("全データを保存").click();
   const buffer = await readFile(await (await download).path());
   const data = JSON.parse(buffer.toString());
-  expect(data.version).toBe(4);
+  expect(data.version).toBe(6);
   expect(data.stores.map((store: { name: string }) => store.name)).toEqual([
     "本店",
     "支店",
@@ -1252,7 +1253,7 @@ test("共有店舗は初回描画からローディングを表示する", async
   await expect(overlay).toBeVisible();
   await expect(overlay).toHaveCSS("position", "fixed");
   expect(await overlay.boundingBox()).toEqual({ x: 0, y: 0, ...page.viewportSize() });
-  await expect(initial.getByText("QRコードをスキャン", { exact: true })).toBeHidden();
+  await expect(initial.getByText("QR・バーコードをスキャン", { exact: true })).toBeHidden();
 });
 
 test("共有店舗の管理者が名前変更と削除の確認を行える", async ({ page }) => {
@@ -1657,4 +1658,43 @@ test("レジ締めの営業開始・現金照合・再起動・店舗切替", as
   await button("売上").click();
   await page.getByRole("button", { name: /レジ締め.*未実施/ }).click();
   await expect(page.getByText(/過不足 ¥-10/)).toHaveCount(0);
+});
+
+test("商品登録のJANスキャンで候補を入力し、同じコードをレジで照合", async ({ page }) => {
+  const code = "4902102072618";
+  const { image } = await writeBarcode(code, { format: "EAN13", scale: 5, addQuietZones: true });
+  if (!image) throw new Error("barcode fixture was not generated");
+  const buffer = Buffer.from(await image.arrayBuffer());
+  await page.route("https://opendata.neglegere.com/v1/open-facts-jan/by-key/" + code, (route) =>
+    route.fulfill({ json: [{ code, product_name: "コカ・コーラ" }], headers: { "Access-Control-Allow-Origin": "*" } }),
+  );
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const c = document.createElement("canvas");
+      c.width = 480;
+      c.height = 360;
+      const ctx = c.getContext("2d")!;
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, 480, 360);
+      return c.captureStream(15);
+    };
+  });
+  await page.goto("/");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByRole("button", { name: /コードをスキャン/ }).click();
+  const camera = page.locator(".scanner[data-full=true]");
+  await expect(camera).toBeVisible();
+  await camera.locator("input[type=file]").setInputFiles({ name: "jan.png", mimeType: "image/png", buffer });
+  await expect(page.getByLabel("商品名", { exact: true })).toHaveValue("コカ・コーラ");
+  await expect(page.getByLabel("価格（円）")).toHaveValue("");
+  await page.getByLabel("価格（円）").fill("150");
+  await button("保存する").click();
+  await button("レジ").click();
+  await button("QR・バーコードをスキャン").click();
+  await page.locator(".scanner[data-full=true] input[type=file]").setInputFiles({ name: "jan.png", mimeType: "image/png", buffer });
+  await expect(page.getByRole("dialog", { name: "スキャン結果" })).toContainText("コカ・コーラ");
+  await button("カートに入れる").click();
+  await expect(button("カートを見る")).toBeVisible();
 });

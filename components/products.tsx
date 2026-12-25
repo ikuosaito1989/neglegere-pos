@@ -1,7 +1,7 @@
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { startLoading } from "../lib/loading";
-import { remoteId } from "../lib/shared";
+import { remoteId, useShared } from "../lib/shared";
 import { BackHeading } from "./back-heading";
 import { ClearableInput } from "./clearable-input";
 import { scrollToPageTop } from "../lib/scroll";
@@ -21,6 +21,8 @@ import {
 import { notify, fail, productPrice } from "../lib/store";
 import { importRows, productRows, exportRows } from "../lib/csv";
 import { Button } from "./button";
+import { Scanner } from "./scanner";
+import { findProductName, isInternalCode, isJanBarcode, scanCodeSchema, type ScannedCode } from "../lib/product-code";
 export function Thumb({ id }: { id: string }) {
   const img = useLiveQuery(() => db.productImages.get(id), [id]);
   return img ? (
@@ -44,7 +46,7 @@ export function List({
   const matches = products.filter(
     (p) =>
       (category === undefined || p.category === category) &&
-      [p.name, p.category, p.id]
+      [p.name, p.category, p.id, p.scanCode]
         .join(" ")
         .toLowerCase()
         .includes(query.toLowerCase()),
@@ -91,6 +93,7 @@ export function Products({
   initialEdit?: Product;
   onEditOpened?: (value: undefined) => void;
 }) {
+  const canScanProducts = useShared((state) => !remoteId || state.account?.productScanCodes === true);
   const [draft, set] = useState<Product>(),
     [edit, editing] = useState(false),
     [src, image] = useState(""),
@@ -98,6 +101,9 @@ export function Products({
     [qr, code] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>();
   const [addingCategory, setAddingCategory] = useState(false);
+  const [masterStatus, setMasterStatus] = useState<"" | "loading" | "found" | "missing">("");
+  const [masterName, setMasterName] = useState("");
+  const masterRequest = useRef(0);
   const savedCategories = useLiveQuery(() => db.categories.toArray()) ?? [];
   const categories = Array.from(
     new Set(
@@ -124,6 +130,9 @@ export function Products({
 
   const open = useCallback(async (p: Product, existing = false, photo = "") => {
     photoRequest.current++;
+    masterRequest.current++;
+    setMasterStatus("");
+    setMasterName("");
     image(existing ? ((await db.productImages.get(p.id))?.src ?? "") : photo);
     code(await QR.toDataURL(p.id, { margin: 4, scale: 6 }));
     set(p);
@@ -145,6 +154,32 @@ export function Products({
       cancelled = true;
     };
   }, [initialEdit, onEditOpened, open]);
+  const capture = useCallback((value: ScannedCode) => {
+    if (!draft) return;
+    if (isInternalCode(value.code)) {
+      notify(products.some((p) => p.id === value.code && !p.deleted)
+        ? "このQRコードの商品は登録済みです"
+        : "店舗の商品QRは保存後に発行されます");
+      return;
+    }
+    const parsed = scanCodeSchema.safeParse(value.code);
+    if (!parsed.success) return notify("この商品コードは登録できません");
+    if (products.some((p) => p.id !== draft.id && !p.deleted && p.scanCode === value.code))
+      return notify("この商品コードは登録済みです");
+    const request = ++masterRequest.current;
+    const draftId = draft.id;
+    set((p) => p?.id === draftId ? { ...p, scanCode: value.code } : p);
+    setMasterStatus("");
+    setMasterName("");
+    if (!isJanBarcode(value)) return;
+    setMasterStatus("loading");
+    void findProductName(value.code).catch(() => "").then((name) => {
+      if (request !== masterRequest.current) return;
+      setMasterStatus(name ? "found" : "missing");
+      setMasterName(name);
+      if (name) set((p) => p?.id === draftId && p.scanCode === value.code && !p.name.trim() ? { ...p, name } : p);
+    });
+  }, [draft, products]);
   if (!draft)
     return (
       <section>
@@ -187,7 +222,7 @@ export function Products({
           <details>
             <summary>CSV 入出力</summary>
             <p>
-              商品名,価格,在庫,カテゴリー,ID（UTF-8）
+              商品名,価格,在庫,カテゴリー,ID,読取コード（UTF-8）
               <br />
               在庫の空欄は管理なし。同じIDは上書きします。
             </p>
@@ -244,6 +279,7 @@ export function Products({
             edit,
             src,
           );
+          masterRequest.current++;
           set(undefined);
           notify("商品を保存しました");
         } catch (e) {
@@ -261,20 +297,41 @@ export function Products({
           disabled={busy}
           onBack={() => {
             photoRequest.current++;
+            masterRequest.current++;
             wait(false);
             set(undefined);
           }}
         />
+        <Scanner onCapture={capture} scanCode={p.scanCode} disabled={busy || !canScanProducts} />
+        {!canScanProducts && <p>共有店舗の商品コード登録機能を更新しています。</p>}
+        {p.scanCode && (
+          <button type="button" className="scanCodeRemove" disabled={busy || !canScanProducts} onClick={() => {
+            masterRequest.current++;
+            setMasterName("");
+            setMasterStatus("");
+            set({ ...p, scanCode: null });
+          }}>商品コードを外す</button>
+        )}
         <label>
           商品名
           <ClearableInput
             name="name"
             required
             maxLength={100}
-            defaultValue={p.name}
+            value={p.name}
+            onValueChange={(name) => set((current) => current ? { ...current, name } : current)}
             placeholder="例：手作りクッキー"
           />
         </label>
+        {masterStatus && (
+          <div className="productMasterStatus" aria-live="polite">
+            {masterStatus === "loading" ? "商品マスターを検索中…" :
+              masterStatus === "missing" ? "商品名を取得できませんでした。手入力してください。" :
+              <>商品マスターから取得{p.name === masterName ? "・編集できます" : (
+                <Button type="button" variant="outline" disabled={busy} onClick={() => set({ ...p, name: masterName })}>「{masterName}」を反映</Button>
+              )}<small>出典：<a href="https://opendata.neglegere.com/apis/open-facts-jan/" target="_blank" rel="noreferrer">Open Facts 日本JAN商品情報 API</a></small></>}
+          </div>
+        )}
         <div className="row">
           <label>
             価格（円）
@@ -471,7 +528,7 @@ export function Products({
                   name = p.name.slice(0, 100 - suffix.length) + suffix;
                   index++;
                 } while (names.has(productNameKey(name)));
-                void open({ ...p, ...stampCopy(), name }, false, src);
+                void open({ ...p, ...stampCopy(), name, scanCode: null }, false, src);
               }}
             >
               <Copy />

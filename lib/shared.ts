@@ -24,6 +24,7 @@ export type SharedShop = {
 export type Account = {
   canManageStores?: boolean;
   cashClosing?: boolean;
+  productScanCodes?: boolean;
   owner: boolean;
   name: string;
   stores: SharedShop[];
