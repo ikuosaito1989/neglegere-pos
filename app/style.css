@@ -376,8 +376,10 @@ header .brand img {
 }
 .scanIllustration {
   position: relative;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(10px, 4vw, 18px);
   width: min(82%, 330px);
   margin: 0;
   min-height: 155px;
@@ -401,9 +403,11 @@ header .brand img {
   height: 2px;
   background: #a48772;
 }
-.scanIllustration svg {
-  width: 78px;
-  height: 78px;
+.scanIllustration > svg {
+  width: min(78px, 42%);
+  height: auto;
+  aspect-ratio: 1;
+  flex: none;
 }
 .scanner .startScan {
   width: 100%;

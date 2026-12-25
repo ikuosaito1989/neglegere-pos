@@ -4,6 +4,37 @@ import { writeBarcode } from "zxing-wasm/writer";
 import { test, expect } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import { readFile } from "node:fs/promises";
+test("レジのスキャン枠にQRとバーコードを横並びに表示する", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "レジ", exact: true }).click();
+  await page.locator("main").evaluate(async (main) => {
+    await Promise.all(main.getAnimations().map((animation) => animation.finished));
+  });
+  const scan = page.getByRole("button", { name: "QR・バーコードをスキャン", exact: true });
+  const illustration = scan.locator(".scanIllustration");
+  const qr = illustration.locator(".lucide-qr-code");
+  const barcode = illustration.locator(".lucide-barcode");
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(qr).toBeVisible();
+    await expect(barcode).toBeVisible();
+    const [frame, left, right] = await Promise.all([illustration.boundingBox(), qr.boundingBox(), barcode.boundingBox()]);
+    expect(frame).not.toBeNull();
+    expect(left).not.toBeNull();
+    expect(right).not.toBeNull();
+    if (!frame || !left || !right) throw new Error("scan illustration bounds missing");
+    expect(left.x + left.width).toBeLessThan(right.x);
+    expect(Math.abs(left.y - right.y)).toBeLessThan(1);
+    expect(Math.abs(left.width - right.width)).toBeLessThan(1);
+    expect(left.x).toBeGreaterThan(frame.x);
+    expect(right.x + right.width).toBeLessThan(frame.x + frame.width);
+    expect(Math.abs((left.x + right.x + right.width) / 2 - (frame.x + frame.width / 2))).toBeLessThan(1);
+  }
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator(".scanner:not(.active)")).toHaveCSS("background-color", "rgb(41, 38, 32)");
+  await expect(qr).toBeVisible();
+  await expect(barcode).toBeVisible();
+});
 test("モバイルで登録、印刷、オフライン会計、取消", async ({
   page,
   context,
