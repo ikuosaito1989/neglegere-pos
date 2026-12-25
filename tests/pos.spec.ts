@@ -1801,6 +1801,7 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
   await expect(button("売上")).toBeDisabled();
   reachable = true;
   await context.setOffline(false);
+  await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
   await expect(page.getByText("未同期 2 件", { exact: true })).toHaveCount(0);
   await expect(button("売上")).toBeEnabled();
   expect(saved.size).toBe(2);

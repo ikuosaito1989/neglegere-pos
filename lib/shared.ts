@@ -527,8 +527,24 @@ export function refresh() {
       }
       // Account permission is confirmed. A completed same-scope snapshot
       // can remain usable while an incremental or full refresh is in flight.
-      if (expected && sameScope(expected, active, tokenHash) && !queued.length) {
-        useShared.setState({ active, account, offline: false, error: "", syncingInitial: false, syncProgress: null });
+      // A recovered checkout invalidates the cursor but not the complete
+      // signed catalog. Likewise the pre-cursor app had complete signed
+      // snapshots. When the account scope is confirmed and that grant is
+      // still valid, keep scanning available while recovery replays the queue.
+      let validCachedCatalog = false;
+      if (cache && sameScope(cache, active, tokenHash)) {
+        try {
+          capturedTime(cache);
+          validCachedCatalog = true;
+        } catch {
+          // Expired grants cannot make a missing snapshot usable.
+        }
+      }
+      if ((expected && sameScope(expected, active, tokenHash)) || validCachedCatalog) {
+        useShared.setState({
+          active, account, offline: false, error: "", syncingInitial: false, syncProgress: null,
+          pendingCount: queued.length,
+        });
       } else if (!useShared.getState().active) {
         useShared.setState({ syncingInitial: true, syncProgress: null, error: "" });
       }
