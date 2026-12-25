@@ -9,7 +9,7 @@ import { getPageScrollPosition, scrollToPagePosition, scrollToPageTop } from "..
 import { emojiPhoto, resizePhoto } from "../lib/photo";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Package, Plus, Copy, Trash2, ChevronRight, ArrowDownUp, ExternalLink } from "lucide-react";
+import { Package, Plus, Copy, Trash2, ChevronRight, ArrowDownUp, ExternalLink, Search } from "lucide-react";
 import QR from "qrcode";
 import {
   blank,
@@ -25,7 +25,7 @@ import { importRows, productRows, exportRows, exportSharedProductCsv, previewImp
 import { Button } from "./button";
 import { Scanner } from "./scanner";
 import { productSortOptions, sortProducts, type ProductSort } from "../lib/product-sort";
-import { findProductName, isJapanJan, isJapanJanBarcode, japanJanNotice, type ScannedCode } from "../lib/product-code";
+import { findProductName, isRegistrationBarcode, registrationBarcodeNotice, registrationMasterKey, type ScannedCode } from "../lib/product-code";
 import { productMasterLabels, productMasterLink, productMasterOriginalLinks, type ProductMasterSource } from "../lib/jan-product-master";
 export function Thumb({ id }: { id: string }) {
   const img = useLiveQuery(() => db.productImages.get(id), [id]);
@@ -200,7 +200,7 @@ export function Products({
 
   useEffect(() => () => { onReturnView?.(undefined); }, [onReturnView]);
   const [addingCategory, setAddingCategory] = useState(false);
-  const [masterStatus, setMasterStatus] = useState<"" | "loading" | "found" | "missing">("");
+  const [masterStatus, setMasterStatus] = useState<"" | "loading" | "found" | "missing" | "manual">("");
   const [masterName, setMasterName] = useState("");
   const [masterSource, setMasterSource] = useState<ProductMasterSource>();
   const masterRequest = useRef(0);
@@ -269,18 +269,25 @@ export function Products({
     };
   }, [initialEdit, onEditOpened, open]);
   const capture = useCallback((value: ScannedCode) => {
-      if (!draft) return;
-    if (!isJapanJanBarcode(value)) return notify(japanJanNotice);
-    if (products.some((p) => p.id !== draft.id && !p.deleted && p.scanCode === value.code))
-      return notify("この商品コードは登録済みです");
+    if (!draft) return false;
+    if (!isRegistrationBarcode(value)) { notify(registrationBarcodeNotice); return false; }
+    if (products.some((p) => p.id !== draft.id && !p.deleted && p.scanCode === value.code)) {
+      notify("この商品コードは登録済みです");
+      return false;
+    }
     const request = ++masterRequest.current;
     const draftId = draft.id;
     set((p) => p?.id === draftId ? { ...p, scanCode: value.code } : p);
     setMasterStatus("");
     setMasterName("");
     setMasterSource(undefined);
+    const masterKey = registrationMasterKey(value);
+    if (!masterKey) {
+      setMasterStatus("manual");
+      return true;
+    }
     setMasterStatus("loading");
-    void findProductName(value.code).catch(() => null).then((candidate) => {
+    void findProductName(masterKey).catch(() => null).then((candidate) => {
       if (request !== masterRequest.current) return;
       const name = candidate?.name ?? "";
       setMasterStatus(name ? "found" : "missing");
@@ -288,6 +295,7 @@ export function Products({
       setMasterSource(candidate?.source);
       if (name) set((p) => p?.id === draftId && p.scanCode === value.code && !p.name.trim() ? { ...p, name } : p);
     });
+    return true;
   }, [draft, products]);
   async function deleteProduct(product: Product) {
     if (busy || !canDelete) return;
@@ -511,16 +519,16 @@ export function Products({
         {masterStatus && (
           <div className="productMasterStatus" aria-live="polite">
             {masterStatus === "loading" ? "商品マスターを検索中…" :
+              masterStatus === "manual" ? "店舗独自のバーコード等は商品名を手入力してください。" :
               masterStatus === "missing" ? <>
                 商品名を取得できませんでした。手入力してください。
-                {p.scanCode && isJapanJan(p.scanCode) && (
-                  <div className="mt-2">
-                    <Button asChild variant="outline">
-                      <a href={`https://www.google.com/search?q=${encodeURIComponent(p.scanCode)}`}
-                        target="_blank" rel="noopener noreferrer">
-                        GoogleでJAN検索 <ExternalLink size={16} aria-hidden="true" />
-                      </a>
-                    </Button>
+                {p.scanCode && (
+                  <div>
+                    <a className="productMasterSearch" href={`https://www.google.com/search?q=${encodeURIComponent(p.scanCode)}`}
+                      target="_blank" rel="noopener noreferrer">
+                      <Search size={17} aria-hidden="true" /> <span>{p.scanCode} で検索</span>
+                      <ExternalLink size={14} aria-hidden="true" />
+                    </a>
                   </div>
                 )}
               </> :

@@ -442,14 +442,16 @@ header .brand img {
 }
 .scanner video {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
+  inset: 0;
   max-width: none;
   max-height: none;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center;
+}
+.scanner.active video:not([data-camera-ready]) {
+  visibility: hidden;
 }
 .empty {
   display: grid;
@@ -1488,11 +1490,50 @@ body[data-swiping="settle"] .back-preview {
 }
 .productMasterStatus small { display: block; font-size: 11px; }
 .productMasterStatus a { text-decoration: underline; }
+.productMasterStatus .productMasterSearch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  max-width: 100%;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.productMasterSearch svg { flex-shrink: 0; }
+.productMasterSearch:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
 .scanner.active .target {
   width: min(84vw, 52dvh, 460px);
   aspect-ratio: 1.55;
 }
-
+/* Keep the camera crop stationary; animate only the single visible register frame. */
+.scanner.active:not(.registrationScanner) .target {
+  aspect-ratio: 4 / 3;
+}
+.checkoutAim {
+  opacity: 1;
+  inset: 0 auto auto 0;
+  width: 100%;
+  height: 100%;
+  min-width: 6px;
+  min-height: 6px;
+  box-sizing: border-box;
+  border-width: 3px;
+  background: transparent;
+  transition: left 0.14s ease-out, top 0.14s ease-out,
+    width 0.14s ease-out, height 0.14s ease-out,
+    transform 0.14s ease-out, background-color 0.14s ease;
+}
+.checkoutAim.found { background: #308bff33; }
+@media (prefers-reduced-motion: reduce) {
+  .checkoutAim { transition: none; }
+}
 
 /* The blocking overlay is shared by first sync and other operations. */
 .loading-content {
