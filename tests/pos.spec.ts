@@ -1591,7 +1591,9 @@ test("PC幅でもレジと下部メニューをモバイル幅の1カラムで�
   expect(navRect.x).toBe(mainRect.x);
 });
 
-test("印刷用の商品選択は全件検索でき、ページをまたいで枚数を保持する", async ({ page }) => {
+test("印刷用の商品選択は初期フォーカスを目立たせず、横スワイプで戻っても検索・枚数を保持する", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }));
   await page.goto("/");
   await page.getByRole("button", { name: "商品", exact: true }).click();
   await page.evaluate(() => new Promise<void>((resolve, reject) => {
@@ -1622,7 +1624,28 @@ test("印刷用の商品選択は全件検索でき、ページをまたいで�
   await page.getByRole("button", { name: "バーコード", exact: true }).click();
   await page.getByRole("button", { name: "変更", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "印刷する商品" });
-  await expect(dialog.getByRole("heading", { name: "印刷する商品" })).toBeFocused();
+  const anchor = dialog.locator(".print-picker-controls");
+  const heading = dialog.getByRole("heading", { name: "印刷する商品" });
+  const opener = page.getByRole("button", { name: "変更", exact: true });
+  const back = dialog.getByRole("button", { name: "戻る", exact: true });
+  await expect(anchor).toBeFocused();
+  await expect(anchor).toHaveCSS("outline-style", "none");
+  await expect(heading).not.toBeFocused();
+  await expect(heading).not.toHaveAttribute("tabindex", /.+/);
+  await expect(dialog.getByRole("searchbox")).not.toBeFocused();
+  await expect(dialog.getByText("0商品を選択中", { exact: true })).toBeVisible();
+  // The static autofocus target is not a Tab stop. Keyboard users still
+  // receive focus on the actual controls and Escape closes the native modal.
+  await page.keyboard.press("Tab");
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await opener.click();
+  await expect(anchor).toBeFocused();
+  await back.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("0商品を選択中", { exact: true })).toBeVisible();
+  await opener.click();
   await expect(dialog.getByRole("spinbutton")).toHaveCount(20);
   await dialog.getByLabel("試験商品25の枚数", { exact: true }).fill("3");
   await dialog.getByRole("button", { name: "次へ" }).click();
@@ -1637,6 +1660,38 @@ test("印刷用の商品選択は全件検索でき、ページをまたいで�
   await dialog.getByRole("checkbox", { name: "選択済みのみ" }).check();
   await expect(dialog.getByRole("spinbutton")).toHaveCount(2);
   await expect(dialog.getByLabel("試験商品1の枚数", { exact: true })).toHaveValue("2");
+  const client = await page.context().newCDPSession(page);
+  async function swipe(x: number, y: number, endX: number, endY: number) {
+    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: endX, y: endY }] });
+    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  const box = (await dialog.boundingBox())!;
+  const edgeX = box.x + 6;
+  const startY = box.y + 180;
+  await swipe(edgeX, startY, edgeX + 18, startY);
+  await expect(dialog).toBeVisible(); // short gesture
+  await swipe(edgeX, startY, edgeX + 5, startY + 140);
+  await expect(dialog).toBeVisible(); // vertical scrolling
+  await swipe(box.x + 105, startY, box.x + 250, startY);
+  await expect(dialog).toBeVisible(); // non-edge gesture
+  await search.evaluate((input) => {
+    const touch = (clientX: number) => new Touch({ identifier: 9, target: input, clientX, clientY: 160 });
+    input.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [touch(20)] }));
+    input.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, touches: [touch(160)] }));
+    input.dispatchEvent(new TouchEvent("touchend", { bubbles: true, changedTouches: [touch(160)] }));
+  });
+  await expect(dialog).toBeVisible(); // input gestures stay inside the input
+  await swipe(edgeX, startY, edgeX + 145, startY + 3);
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("2商品を選択中・5枚")).toBeVisible();
+  await opener.click();
+  await expect(anchor).toBeFocused();
+  await expect(dialog.getByText("2商品を選択中", { exact: true })).toBeVisible();
+  await back.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("2商品を選択中・5枚")).toBeVisible();
+  await opener.click();
   await dialog.getByRole("button", { name: "完了" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("2商品を選択中・5枚")).toBeVisible();

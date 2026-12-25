@@ -269,7 +269,14 @@ export function Print({ products }: { products: Product[] }) {
               (!catalog && selected.length ? "・" + selected.length + "枚" : "")
             ) : "先に商品を登録してください。"}</p>
             <Button type="button" variant="outline" disabled={!products.length}
-              onClick={() => picker.current?.showModal()}>
+              onClick={() => {
+                const dialog = picker.current;
+                if (!dialog || dialog.open) return;
+                dialog.showModal();
+                // Safari may choose a different autofocus target. Reinforce
+                // the static anchor without focusing a form control.
+                dialog.querySelector<HTMLElement>(".print-picker-controls")?.focus({ preventScroll: true });
+              }}>
               変更
             </Button>
           </div>
