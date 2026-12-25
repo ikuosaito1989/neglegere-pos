@@ -1869,8 +1869,12 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   const issuedAt = Date.now();
   const grant = { actor: "test-actor", issuedAt, expiresAt: issuedAt + 600000 };
   let activePages = 0, maxPages = 0, pageCalls = 0, completed = 0, interrupt = true;
+  let releasePlan!: () => void;
+  const planGate = new Promise<void>((resolve) => { releasePlan = resolve; });
   let releasePages!: () => void;
   const gate = new Promise<void>((resolve) => { releasePages = resolve; });
+  let releaseLast!: () => void;
+  const last = new Promise<void>((resolve) => { releaseLast = resolve; });
   const summary = { role: store.role, version: 1, serverTime: Date.now(), offlineGrant: { ...grant, proofs: {} } };
   await page.addInitScript((id) => {
     localStorage.setItem("pos.remote", id);
@@ -1891,7 +1895,7 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
       pageCalls++;
       try {
         await gate;
-        if (interrupt && offset === 2000) return await route.abort("failed");
+        if (interrupt && offset === 2000) { await last; return await route.abort("failed"); }
         const rows = products.slice(offset, offset + 500);
         expect(rows.length).toBeLessThanOrEqual(500);
         json = { ...summary, data: { products: rows },
@@ -1902,6 +1906,7 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
     } else {
       expect(payload).toMatchObject({ deltaSync: true, paged: true });
       expect(payload.cursor).toBeUndefined();
+      await planGate;
       json = { ...summary, data: {}, snapshotPlan: { token: "snapshot-v1", collections: { products: products.length }, pageSize: 500 } };
     }
     await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
@@ -1909,12 +1914,26 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-  await expect(page.getByText("商品データを同期中", { exact: true })).toBeVisible();
+  await expect(page.getByText("店舗データを同期中", { exact: true })).toBeVisible();
+  await expect(page.getByText("完了するまでお待ちください")).toBeVisible();
+  await expect(page.locator(".initial-sync-overlay .pos-logo")).toBeVisible();
+  const progress = page.getByRole("progressbar", { name: "店舗データの取得進捗" });
+  await expect(progress).not.toHaveAttribute("aria-valuenow", /.+/);
+  await expect(page.getByText("件数を確認中…", { exact: true })).toBeVisible();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator(".initial-sync-overlay")).toHaveCSS("background-color", "rgba(2, 6, 23, 0.89)");
+  releasePlan();
+  await expect(progress).toHaveAttribute("aria-valuemax", "2001");
+  await expect(progress).toHaveAttribute("aria-valuenow", "0");
   await expect(button("QR・バーコードをスキャン")).toBeDisabled();
   await expect.poll(() => activePages).toBe(4);
   expect(await sharedRows(page, store.id, "products")).toHaveLength(0);
   releasePages();
+  await expect(progress).toHaveAttribute("aria-valuenow", "2000");
+  await expect(page.getByText("2,000 / 2,001 件", { exact: true })).toBeVisible();
+  releaseLast();
   await expect(button("もう一度読み込む")).toBeVisible();
+  await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
   expect(pageCalls).toBe(5);
   expect(completed).toBe(0);
   expect(maxPages).toBe(4);
@@ -1929,7 +1948,7 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   await expect(button("QR・バーコードをスキャン")).toBeEnabled();
   expect(completed).toBe(1);
   expect(await sharedRows(page, store.id, "products")).toHaveLength(products.length);
-  await expect(page.getByText("商品データを同期中")).toHaveCount(0);
+  await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
 });
 
 test("共有差分は変更・削除のみ反映、再起動・通信断・決済・権限縮小で整合性を維持", async ({ page, context }) => {
@@ -2083,6 +2102,7 @@ test("500件超の差分をページ分割して取得し、変更と削除を�
   await page.reload();
   await expect.poll(() => offsets.length).toBe(2);
   await expect(button).toBeEnabled(); // old completed snapshot remains usable
+  await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
   expect((await sharedRows<typeof first>(page, store.id, "products")).map((row) => row.id)).toEqual([first.id]);
   finish();
   await expect.poll(async () => (await sharedRows(page, store.id, "products")).length).toBe(500);

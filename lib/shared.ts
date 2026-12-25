@@ -69,6 +69,7 @@ export const useShared = create(() => ({
   pendingCount: 0,
   syncError: "",
   syncingInitial: false,
+  syncProgress: null as { loaded: number; total: number } | null,
 }));
 export async function canSwitchShared(recovery = false) {
   if (!remoteId) return true;
@@ -401,6 +402,13 @@ async function collectSnapshot(
     for (let offset = 0; offset < count; offset += size)
       tasks.push({ collection, offset, count: Math.min(size, count - offset) });
   }
+  const total = tasks.reduce((sum, task) => sum + task.count, 0);
+  let loaded = 0;
+  function reportProgress() {
+    if (useShared.getState().syncingInitial)
+      useShared.setState({ syncProgress: { loaded, total } });
+  }
+  reportProgress();
   const data: Record<string, object[]> = {};
   const refs: ProductImageRef[] = [];
   const deleted: Record<string, string[]> = {};
@@ -446,6 +454,8 @@ async function collectSnapshot(
       if (task.collection === "productImages") refs.push(...rows as ProductImageRef[]);
       else (data[task.collection] ??= []).push(...rows);
       Object.assign(proofs, result.offlineGrant?.proofs);
+      loaded += task.count;
+      reportProgress();
     }
   }
   const completed = await read({ token: plan.token, complete: true });
@@ -518,9 +528,9 @@ export function refresh() {
       // Account permission is confirmed. A completed same-scope snapshot
       // can remain usable while an incremental or full refresh is in flight.
       if (expected && sameScope(expected, active, tokenHash) && !queued.length) {
-        useShared.setState({ active, account, offline: false, error: "", syncingInitial: false });
+        useShared.setState({ active, account, offline: false, error: "", syncingInitial: false, syncProgress: null });
       } else if (!useShared.getState().active) {
-        useShared.setState({ syncingInitial: true, error: "" });
+        useShared.setState({ syncingInitial: true, syncProgress: null, error: "" });
       }
       const fetchRead = async (base?: SharedSync, snapshot?: { token: string; collection?: string; offset?: number; complete?: true }, pageForced?: string[]): Promise<ReadRequest> => {
         const startedAt = Date.now();
@@ -550,7 +560,7 @@ export function refresh() {
           expected = undefined;
           cache = undefined;
           active = shop;
-          useShared.setState({ account: latest, syncingInitial: true, error: "" });
+          useShared.setState({ account: latest, syncingInitial: true, syncProgress: null, error: "" });
         }
       }
       const read = async (base?: SharedSync): Promise<ReadRequest> => {
@@ -626,10 +636,11 @@ export function refresh() {
         syncError,
         error: "",
         syncingInitial: false,
+        syncProgress: null,
       });
       if (snapshot) await syncProductImages(db, snapshot, token);
     } catch (error) {
-      useShared.setState({ syncingInitial: false });
+      useShared.setState({ syncingInitial: false, syncProgress: null });
       if (remoteId) {
         if (error instanceof SharedNetworkError) {
           await offlineCache(error);
