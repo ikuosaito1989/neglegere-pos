@@ -8,7 +8,7 @@ import { Button } from "./button";
 import { ScanTools, ScanSheet, toggleLight, readCodePhoto } from "./scan-tools";
 import { useLiveQuery } from "dexie-react-hooks";
 import { readSound, prepareAudio, playSound } from "../lib/scan-sound";
-import type { ScannedCode } from "../lib/product-code";
+import { isJapanJan, isJapanJanBarcode, japanJanNotice, type ScannedCode } from "../lib/product-code";
 export function Scanner({
   add,
   total,
@@ -74,7 +74,12 @@ export function Scanner({
     try {
       const result = await readCodePhoto(file);
       if (version.current !== key) return;
-      if (result && onCapture) {
+      if (onCapture) {
+        if (!result || !isJapanJanBarcode(result)) {
+          display("");
+          notify(result ? japanJanNotice : "日本のJANコードが1つだけ写った写真を選んでください");
+          return;
+        }
         await stopCamera();
         onCapture(result);
         return;
@@ -82,11 +87,6 @@ export function Scanner({
       const code = result?.code;
       const p = code ? await lookup(code) : undefined;
       if (version.current !== key) return;
-      if (registration) {
-        display("");
-        notify("コードが1つだけ写った写真を選んでください");
-        return;
-      }
       if (!p)
         return code
           ? showUnregistered()
@@ -232,9 +232,18 @@ export function Scanner({
         if (wasLocked !== gate.locked) lock(gate.locked);
         if (code) {
           if (onCapture) {
-            playSound(audio.current, latestSound.current);
-            void stopCamera();
-            onCapture({ code, format: data.format ?? "QRCode" });
+            const result = { code, format: data.format ?? "" };
+            if (isJapanJanBarcode(result)) {
+              playSound(audio.current, latestSound.current);
+              void stopCamera();
+              onCapture(result);
+              return;
+            }
+            // The existing gate suppresses repeated notices for the same code
+            // while the camera remains open for the next JAN.
+            notify(japanJanNotice);
+            playSound(audio.current, latestSound.current, true);
+            timer = window.setTimeout(frame, Math.max(0, 33 - (performance.now() - captured)));
             return;
           }
           try {
@@ -333,7 +342,7 @@ export function Scanner({
             <span className={box ? "aim found" : "aim"} style={box} />
           </div>
           <div className="scanTop">
-            <BackHeading title="スキャン" onBack={stopCamera} />
+            <BackHeading title={registration ? "JANコードをスキャン" : "スキャン"} onBack={stopCamera} />
           </div>
           <ScanTools
             lit={lit}
@@ -348,7 +357,7 @@ export function Scanner({
             }}
           />
           <div className="scanFoot">
-            {registration && <div className="scanNotice" aria-live="polite">{sheet && typeof sheet === "string" ? sheet === "busy" ? "写真を確認中…" : sheet : message || "バーコード・QRコードを枠内に合わせてください"}</div>}
+            {registration && <div className="scanNotice" aria-live="polite">{sheet && typeof sheet === "string" ? sheet === "busy" ? "写真を確認中…" : sheet : message || "JANコードを枠内に合わせてください"}</div>}
             {registration && <button type="button" className="retryScan" onClick={stopCamera}>キャンセル</button>}
             {!registration && (message || locked) && (
               <div className="scanNotice" aria-live="polite">
@@ -428,7 +437,7 @@ export function Scanner({
               <>
                 {scanCode ? <Barcode size={28} /> : <ScanLine size={28} />}
                 <span className="productScanText">
-                  {scanCode ? <><small>読み取った商品コード</small><b>{scanCode}</b></> : <><b>コードをスキャン</b><small>バーコード・QRコード対応</small></>}
+                  {scanCode ? <><small>{isJapanJan(scanCode) ? "読み取ったJANコード" : "登録済みの商品コード"}</small><b>{scanCode}</b></> : <><b>JANコードをスキャン</b><small>日本のJANコード（8桁・13桁）対応</small></>}
                 </span>
                 {scanCode && <span className="productRescan">再スキャン</span>}
               </>

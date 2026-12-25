@@ -3,7 +3,7 @@ import { centered, ScanGate } from "../lib/scan";
 import "fake-indexeddb/auto";
 import { salesDocuments } from "../lib/sales-documents";
 import { it, expect, beforeEach, vi } from "vitest";
-import { findProductName, isJapanJan, isJanBarcode } from "../lib/product-code";
+import { findProductName, isJapanJan, isJanBarcode, isJapanJanBarcode } from "../lib/product-code";
 import { lookupProductMaster, lookupMasterSource, productMasterSources } from "../lib/jan-product-master";
 import { blank, db, lookup, save, remove } from "../lib/db";
 import { amount, cancel, cancelRefund, checkout, returnProducts, summarize } from "../lib/sales";
@@ -443,6 +443,16 @@ it("uses the external master only for valid JAN barcode formats, not QR and ISBN
   expect(isJapanJan("9784761274207")).toBe(false);
   expect(isJanBarcode({ code: "4902102072618", format: "QRCode" })).toBe(false);
   expect(isJanBarcode({ code: "4902102072618", format: "EAN13" })).toBe(true);
+});
+
+it("registration accepts only Japanese JAN with the correct length, format and checksum", () => {
+  expect(isJapanJanBarcode({ code: "4902102072618", format: "EAN13" })).toBe(true);
+  expect(isJapanJanBarcode({ code: "45123450", format: "EAN8" })).toBe(true);
+  expect(isJapanJanBarcode({ code: "4902102072619", format: "EAN13" })).toBe(false);
+  expect(isJapanJanBarcode({ code: "0011152174754", format: "EAN13" })).toBe(false);
+  expect(isJapanJanBarcode({ code: "4902102072618", format: "QRCode" })).toBe(false);
+  expect(isJapanJanBarcode({ code: "4902102072618", format: "EAN8" })).toBe(false);
+  expect(isJapanJanBarcode({ code: "https://www.elleair.jp/", format: "QRCode" })).toBe(false);
 });
 
 it("stages share checkout and local stock together, persists after reopen, deduplicates and rolls back only strict rejection", async () => {

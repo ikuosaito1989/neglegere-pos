@@ -25,7 +25,7 @@ import { importRows, productRows, exportRows, exportSharedProductCsv, previewImp
 import { Button } from "./button";
 import { Scanner } from "./scanner";
 import { productSortOptions, sortProducts, type ProductSort } from "../lib/product-sort";
-import { findProductName, isInternalCode, isJanBarcode, scanCodeSchema, type ScannedCode } from "../lib/product-code";
+import { findProductName, isJapanJanBarcode, japanJanNotice, type ScannedCode } from "../lib/product-code";
 import { productMasterLabels, productMasterLink, productMasterOriginalLinks, type ProductMasterSource } from "../lib/jan-product-master";
 export function Thumb({ id }: { id: string }) {
   const img = useLiveQuery(() => db.productImages.get(id), [id]);
@@ -270,14 +270,7 @@ export function Products({
   }, [initialEdit, onEditOpened, open]);
   const capture = useCallback((value: ScannedCode) => {
       if (!draft) return;
-    if (isInternalCode(value.code)) {
-      notify(products.some((p) => p.id === value.code && !p.deleted)
-        ? "このQRコードの商品は登録済みです"
-        : "店舗の商品QRは保存後に発行されます");
-      return;
-    }
-    const parsed = scanCodeSchema.safeParse(value.code);
-    if (!parsed.success) return notify("この商品コードは登録できません");
+    if (!isJapanJanBarcode(value)) return notify(japanJanNotice);
     if (products.some((p) => p.id !== draft.id && !p.deleted && p.scanCode === value.code))
       return notify("この商品コードは登録済みです");
     const request = ++masterRequest.current;
@@ -286,7 +279,6 @@ export function Products({
     setMasterStatus("");
     setMasterName("");
     setMasterSource(undefined);
-    if (!isJanBarcode(value)) return;
     setMasterStatus("loading");
     void findProductName(value.code).catch(() => null).then((candidate) => {
       if (request !== masterRequest.current) return;
