@@ -4,6 +4,7 @@ import { writeBarcode } from "zxing-wasm/writer";
 import { test, expect } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import { readFile } from "node:fs/promises";
+import Papa from "papaparse";
 test("レジのスキャン枠にQRとバーコードを横並びに表示する", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "レジ", exact: true }).click();
@@ -2296,11 +2297,13 @@ test("共有店舗の10,000件CSVは確認後1リクエスト、応答欠落後�
   await page.goto("/");
   await expect(button("QR・バーコードをスキャン")).toBeEnabled();
   await button("商品").click();
-  await expect(page.getByText("CSV 一括取込", { exact: true })).toHaveCount(0);
+  await page.getByText("CSV 入出力", { exact: true }).click();
+  await expect(page.getByLabel("CSV取込")).toHaveCount(0);
+  await expect(button("商品CSVを保存")).toBeDisabled();
   capability = true;
   await page.reload();
   await button("商品").click();
-  await page.getByText("CSV 一括取込", { exact: true }).click();
+  await page.getByText("CSV 入出力", { exact: true }).click();
   const file = { name: "bulk.csv", mimeType: "text/csv", buffer: Buffer.from(data) };
   // A malformed file fails locally and cannot submit any data.
   await page.getByLabel("CSV取込").setInputFiles({ name: "invalid.csv", mimeType: "text/csv", buffer: Buffer.from("商品名,価格\n不正,-1") });
@@ -2328,7 +2331,7 @@ test("共有店舗の10,000件CSVは確認後1リクエスト、応答欠落後�
   await expect.poll(async () => (await sharedRows(page, store.id, "products")).length).toBe(10000);
   await page.reload();
   await button("商品").click();
-  const disclosure = page.getByText("CSV 一括取込", { exact: true });
+  const disclosure = page.getByText("CSV 入出力", { exact: true });
   await disclosure.click();
   await page.getByLabel("CSV取込").setInputFiles(file);
   await expect(dialog).toContainText("前回のCSV取込結果が未確定です");
@@ -2636,3 +2639,137 @@ for (const standalone of [false, true]) {
     await expect(sort).toHaveValue("price-desc");
   });
 }
+
+test("共有店舗の商品CSVは最後の完全同期の全件を出力し、未同期・別セッション・権限不足を拒否する", async ({ page, context }) => {
+  let role: "owner" | "staff" | "cashier" = "owner";
+  const store = { id: crypto.randomUUID(), name: "CSV出力テスト店舗" };
+  const products = Array.from({ length: 31 }, (_, index) => ({
+    id: "P" + index.toString(16).toUpperCase().padStart(16, "0"),
+    name: index === 0 ? "=SUM(1,2)" : "共通商品" + index,
+    price: 10 + index, stock: index === 0 ? null : index + 1,
+    taxRate: index % 2 ? 8 : 10, category: index % 2 ? "食品" : "文具",
+    scanCode: index === 0 ? "0123456789012" : null,
+    createdAt: 1, updatedAt: index + 1,
+    deleted: index === 30,
+  }));
+  let requests = 0;
+  const session = "f".repeat(64);
+  await page.addInitScript(({ store, session }) => {
+    localStorage.setItem("pos.remote", store);
+    localStorage.setItem("pos.session", session);
+  }, { store: store.id, session });
+  await page.route("https://neglegere.com/api/pos", async route => {
+    const { action } = route.request().postDataJSON();
+    requests++;
+    let json: unknown;
+    if (action === "account") json = {
+      owner: role === "owner", name: "テスト", stores: [{ ...store, role }],
+      members: [], invitations: [], productBulkImport: false, deltaSync: true,
+    };
+    else if (action === "read") json = { role, version: 1, cursor: "export-v1", serverTime: Date.now(), data: { products } };
+    else throw Error("Unexpected API action " + action);
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/");
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled();
+  await button("商品").click();
+  await expect(page.getByText("30件の商品", { exact: true })).toBeVisible();
+  await page.getByPlaceholder("商品名・カテゴリー・商品コードで検索").fill("共通");
+  await page.getByRole("combobox", { name: "カテゴリーで絞り込む" }).selectOption("category:食品");
+  await page.getByRole("combobox", { name: "並べ替え" }).selectOption("price-desc");
+  await expect(page.getByText("15件の商品", { exact: true })).toBeVisible();
+  await page.getByText("CSV 入出力", { exact: true }).click();
+  await expect(page.getByLabel("CSV取込")).toHaveCount(0); // no import capability
+  const save = button("商品CSVを保存");
+  await expect(save).toBeEnabled();
+  const requestCount = requests;
+  const downloading = page.waitForEvent("download");
+  await save.click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe("商品.csv");
+  const file = await readFile(await download.path());
+  expect([...file.subarray(0, 3)]).toEqual([239, 187, 191]); // UTF-8 BOM
+  const parsed = Papa.parse<Record<string, string>>(file.toString("utf8"), { header: true, skipEmptyLines: true });
+  expect(parsed.errors).toEqual([]);
+  expect(parsed.meta.fields).toEqual(["商品名", "価格", "在庫", "カテゴリー", "ID", "読取コード", "税率"]);
+  expect(parsed.data).toHaveLength(30);
+  expect(new Set(parsed.data.map(row => row.ID))).toEqual(new Set(products.filter(p => !p.deleted).map(p => p.id)));
+  expect(parsed.data.find(row => row.ID === products[0].id)).toEqual({
+    商品名: "'=SUM(1,2)", 価格: "10", 在庫: "", カテゴリー: "文具", ID: products[0].id, 読取コード: "0123456789012", 税率: "10",
+  });
+  expect(parsed.data.find(row => row.ID === products[1].id)).toEqual({
+    商品名: "共通商品1", 価格: "11", 在庫: "2", カテゴリー: "食品", ID: products[1].id, 読取コード: "", 税率: "8",
+  });
+  expect(requests).toBe(requestCount); // all rows came from completed local snapshot
+
+  // A concurrent session change cannot export a prior actor's cached products.
+  let unexpectedDownloads = 0;
+  page.on("download", () => unexpectedDownloads++);
+  await page.evaluate(() => localStorage.setItem("pos.session", "other-user"));
+  await save.click();
+  await expect(page.getByText("共有店舗を同期してからCSVを保存してください", { exact: true })).toBeVisible();
+  expect(unexpectedDownloads).toBe(0);
+  await page.evaluate(value => localStorage.setItem("pos.session", value), session);
+
+  await page.evaluate(() => localStorage.setItem("pos.remote", crypto.randomUUID()));
+  await save.click();
+  await expect(page.getByText("店舗または権限を確認し、開き直してください", { exact: true })).toBeVisible();
+  expect(unexpectedDownloads).toBe(0);
+  await page.evaluate(id => localStorage.setItem("pos.remote", id), store.id);
+
+  // Simulate a checkout acknowledgement before authoritative stock refresh.
+  await page.evaluate(id => new Promise<void>((resolve, reject) => {
+    const req = indexedDB.open("neglegere-pos-remote-" + id);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const tx = req.result.transaction("sharedSync", "readwrite");
+      tx.oncomplete = () => { req.result.close(); resolve(); };
+      tx.onabort = () => reject(tx.error);
+      const table = tx.objectStore("sharedSync"), get = table.get("snapshot");
+      get.onsuccess = () => table.put({ ...get.result, dirtyProductIds: ["P0000000000000001"] });
+    };
+  }), store.id);
+  if (await save.isEnabled()) {
+    await save.click();
+    await expect(page.getByText("共有店舗を同期してからCSVを保存してください", { exact: true })).toBeVisible();
+  } else await expect(save).toBeDisabled();
+  expect(unexpectedDownloads).toBe(0);
+
+  // A staff member can export as before with product-write access; cashier
+  // and offline users cannot reach the action.
+  role = "staff";
+  await page.reload();
+  await expect(page.getByText("30件の商品", { exact: true })).toBeVisible();
+  await page.getByText("CSV 入出力", { exact: true }).click();
+  await expect(save).toBeEnabled();
+  await context.setOffline(true);
+  await expect(save).toHaveCount(0);
+  await context.setOffline(false);
+  role = "cashier";
+  await page.reload();
+  await expect(button("商品")).toBeDisabled();
+  await expect(save).toHaveCount(0);
+});
+
+test("端末内商品のCSV入出力は従来どおりオフラインで全商品を保存できる", async ({ page, context }) => {
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名", { exact: true }).fill("端末内CSV商品");
+  await page.getByLabel("価格（円）").fill("100");
+  await button("保存する").click();
+  await expect(page.getByText("1件の商品", { exact: true })).toBeVisible();
+  await context.setOffline(true);
+  await page.getByText("CSV 入出力", { exact: true }).click();
+  await expect(page.getByLabel("CSV取込")).toBeVisible();
+  const downloading = page.waitForEvent("download");
+  await button("商品CSVを保存").click();
+  const parsed = Papa.parse<Record<string, string>>((await readFile(await (await downloading).path())).toString("utf8"), { header: true, skipEmptyLines: true });
+  expect(parsed.errors).toEqual([]);
+  expect(parsed.data).toHaveLength(1);
+  expect(parsed.data[0]["商品名"]).toBe("端末内CSV商品");
+  expect(parsed.data[0]["価格"]).toBe("100");
+});

@@ -754,6 +754,15 @@ export type SharedCsvPreview = {
   pending?: PendingProductImport;
 };
 
+// Product export is available to the same shared-store roles that can edit
+// products, independently of the server's bulk-import capability.
+export function canExportSharedProducts(state: ReturnType<typeof useShared.getState>) {
+  const shop = state.active;
+  return Boolean(remoteId && shop?.id === remoteId &&
+    (shop.role === "owner" || shop.role === "staff") && !state.offline && !state.error &&
+    state.account?.stores.some(item => item.id === shop.id && item.role === shop.role));
+}
+
 function authorizedCsvImport() {
   const { account, active } = useShared.getState();
   if (!remoteId || !active || active.role === "cashier" || !account?.productBulkImport)

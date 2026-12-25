@@ -1,7 +1,7 @@
 import Papa from "papaparse";
 import { db, blank, stamp, product, productNameKey, type Product } from "./db";
 import { download } from "./store";
-import { remoteId, previewSharedCsv, importSharedCsv, type CsvImportCounts, type SharedCsvPreview } from "./shared";
+import { remoteId, useShared, canExportSharedProducts, withSharedOperation, previewSharedCsv, importSharedCsv, type CsvImportCounts, type SharedCsvPreview } from "./shared";
 import { sessionHash } from "./shared-offline";
 export const csv = (rows: object[]) =>
   Papa.unparse(rows, { escapeFormulae: true });
@@ -21,6 +21,41 @@ export const productRows = (products: Product[]) =>
     読取コード: p.scanCode ?? "",
     税率: p.taxRate ?? 0,
   }));
+
+// Export a single completed local snapshot, never the filtered/paginated UI
+// rows or provisional stock after a checkout. No extra API call is needed.
+export async function exportSharedProductCsv() {
+  const selectedDb = db;
+  const store = remoteId;
+  const token = localStorage.getItem("pos.session");
+  const role = useShared.getState().active?.role;
+  const selectedStore = () => localStorage.getItem("pos.remote") ?? sessionStorage.getItem("pos.remote");
+  function assertCurrent() {
+    const state = useShared.getState();
+    if (!store || !token || db !== selectedDb || remoteId !== store ||
+        selectedStore() !== store || localStorage.getItem("pos.session") !== token ||
+        state.active?.role !== role || !canExportSharedProducts(state))
+      throw Error("店舗または権限を確認し、開き直してください");
+    if (!navigator.onLine || state.pendingCount || state.syncError)
+      throw Error("共有店舗を同期してからCSVを保存してください");
+  }
+  assertCurrent();
+  const tokenHash = await sessionHash(token!);
+  await withSharedOperation(async () => {
+    assertCurrent();
+    const products = await selectedDb.transaction("r", selectedDb.sharedSync, selectedDb.products, selectedDb.pendingSales, async () => {
+      const snapshot = await selectedDb.sharedSync.get("snapshot");
+      if (!snapshot || snapshot.shop.id !== store || snapshot.shop.role !== role ||
+          snapshot.tokenHash !== tokenHash || snapshot.dirtyProductIds?.length ||
+          await selectedDb.pendingSales.count())
+        throw Error("共有店舗を同期してからCSVを保存してください");
+      return selectedDb.products.orderBy("updatedAt").reverse().filter(item => !item.deleted).toArray();
+    });
+    assertCurrent();
+    if (!products.length) throw Error("保存する商品がありません");
+    exportRows(productRows(products), "商品");
+  });
+}
 
 export const maxSharedCsvBytes = 4 * 1024 * 1024;
 const maxSharedCsvRows = 10000;
