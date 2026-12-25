@@ -43,6 +43,7 @@ export function List({
   sort,
   onSortChange,
   onDelete,
+  scrollToTop = false,
 }: {
   products: Product[];
   select: (p: Product) => void;
@@ -51,6 +52,7 @@ export function List({
   sort?: ProductSort;
   onSortChange?: (order: ProductSort) => void;
   onDelete?: (product: Product) => void;
+  scrollToTop?: boolean;
 }) {
   const [query, set] = useState("");
   const matches = useMemo(() => {
@@ -91,7 +93,7 @@ export function List({
           </div>
         </div>
       )}
-      <Paginated key={JSON.stringify([category, query, sort])} items={matches} label="商品一覧" render={(page) => {
+      <Paginated key={JSON.stringify([category, query, sort])} items={matches} label="商品一覧" scrollToTop={scrollToTop} render={(page) => {
         const renderContent = (p: Product) => <>
           <Thumb id={p.id} />
           <div className="flex-1">
@@ -292,6 +294,7 @@ export function Products({
           category={categoryFilter}
           sort={sort}
           onSortChange={setSort}
+          scrollToTop
           onDelete={canDelete && !busy ? deleteProduct : undefined}
           select={(p) => open(p, true)}
         />

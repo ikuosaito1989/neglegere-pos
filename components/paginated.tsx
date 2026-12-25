@@ -1,5 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Button } from "./button";
+import { flushSync } from "react-dom";
+import { scrollToPageTop } from "../lib/scroll";
 
 const pageSize = 20;
 
@@ -7,10 +9,12 @@ export function Paginated<T>({
   items,
   label,
   render,
+  scrollToTop = false,
 }: {
   items: T[];
   label: string;
   render: (items: T[]) => ReactNode;
+  scrollToTop?: boolean;
 }) {
   const [page, setPage] = useState(0);
   const start = useRef<HTMLDivElement>(null);
@@ -18,8 +22,15 @@ export function Paginated<T>({
   const current = Math.min(page, Math.max(0, pages - 1));
   const offset = current * pageSize;
   function go(next: number) {
-    setPage(next);
-    start.current?.scrollIntoView({ block: "start" });
+    if (scrollToTop) {
+      // Commit the new rows before scrolling; scroll anchoring must not restore
+      // the old list position when the page becomes shorter.
+      flushSync(() => setPage(next));
+      scrollToPageTop();
+    } else {
+      setPage(next);
+      start.current?.scrollIntoView({ block: "start" });
+    }
   }
   return (
     <>
