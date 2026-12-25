@@ -2,7 +2,7 @@ import { ProductSwipeRows } from "./product-swipe-rows";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { startLoading } from "../lib/loading";
-import { remoteId, useShared } from "../lib/shared";
+import { remoteId, useShared, canExportSharedProducts } from "../lib/shared";
 import { BackHeading } from "./back-heading";
 import { ClearableInput } from "./clearable-input";
 import { getPageScrollPosition, scrollToPagePosition, scrollToPageTop } from "../lib/scroll";
@@ -21,7 +21,7 @@ import {
 } from "../lib/db";
 import { localShopSelectionStamp } from "../lib/shops";
 import { notify, fail, productPrice } from "../lib/store";
-import { importRows, productRows, exportRows, previewImport, maxSharedCsvBytes } from "../lib/csv";
+import { importRows, productRows, exportRows, exportSharedProductCsv, previewImport, maxSharedCsvBytes } from "../lib/csv";
 import { Button } from "./button";
 import { Scanner } from "./scanner";
 import { productSortOptions, sortProducts, type ProductSort } from "../lib/product-sort";
@@ -163,6 +163,9 @@ export function Products({
 }) {
   const canDelete = useShared((state) => !remoteId || (state.active?.id === remoteId && state.active.role !== "cashier" && !state.offline && !state.pendingCount));
   const canBulkImport = useShared((state) => !remoteId || (state.account?.productBulkImport === true && state.active?.role !== "cashier" && !state.offline));
+  const canSharedExport = useShared(canExportSharedProducts);
+  const sharedExportReady = useShared(state => !state.pendingCount && !state.syncError);
+  const sharedSnapshot = useLiveQuery(() => remoteId ? db.sharedSync.get("snapshot") : undefined);
   const canScanProducts = useShared((state) => !remoteId || state.account?.productScanCodes === true);
   const [draft, set] = useState<Product>(),
     [edit, editing] = useState(false),
@@ -369,18 +372,21 @@ export function Products({
           onDelete={canDelete && !busy ? deleteProduct : undefined}
           select={(p) => openFromList(p, true)}
         />
-        {canBulkImport && (
+        {(canBulkImport || canSharedExport) && (
           <details>
-            <summary>{remoteId ? "CSV 一括取込" : "CSV 入出力"}</summary>
+            <summary>CSV 入出力</summary>
             <p>
               商品名,価格,在庫,カテゴリー,ID,読取コード,税率（UTF-8）
               <br />
-              在庫の空欄は管理なし。同じIDは上書きします。
-              {remoteId && <>
+              在庫の空欄は管理なし。{canBulkImport && "同じIDは上書きします。"}
+              {remoteId && canBulkImport && <>
                 <br />最大10,000件・4MB。全件を確認して一括取り込みします。
               </>}
+              {remoteId && canSharedExport && <>
+                <br />最後に同期が完了した全商品を保存します。絞り込みやページにかかわらず出力します。
+              </>}
             </p>
-            <input
+            {canBulkImport && <input
               aria-label="CSV取込"
               disabled={busy}
               type="file"
@@ -411,16 +417,30 @@ export function Products({
                   wait(false);
                 }
               }}
-            />
-            {!remoteId && (
+            />}
+            {(!remoteId || canSharedExport) && (
               <Button
                 variant="ghost"
-                disabled={!products.length}
-                onClick={() => exportRows(productRows(products), "商品")}
+                disabled={busy || !products.length || Boolean(remoteId && (!sharedExportReady || !sharedSnapshot ||
+                  sharedSnapshot.shop.id !== remoteId || sharedSnapshot.dirtyProductIds?.length))}
+                onClick={async () => {
+                  if (!remoteId) return exportRows(productRows(products), "商品");
+                  if (busy) return;
+                  wait(true);
+                  try {
+                    await exportSharedProductCsv();
+                  } catch (error) {
+                    fail(error);
+                  } finally {
+                    wait(false);
+                  }
+                }}
               >
                 商品CSVを保存
               </Button>
             )}
+            {remoteId && canSharedExport && (!sharedExportReady || !sharedSnapshot || sharedSnapshot.dirtyProductIds?.length) &&
+              <small>同期完了後に商品CSVを保存できます。</small>}
           </details>
         )}
       </section>
