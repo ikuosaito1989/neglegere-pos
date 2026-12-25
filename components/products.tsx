@@ -6,9 +6,9 @@ import { BackHeading } from "./back-heading";
 import { ClearableInput } from "./clearable-input";
 import { scrollToPageTop } from "../lib/scroll";
 import { emojiPhoto, resizePhoto } from "../lib/photo";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Package, Plus, Copy, Trash2, ChevronRight } from "lucide-react";
+import { Package, Plus, Copy, Trash2, ChevronRight, ArrowDownUp } from "lucide-react";
 import QR from "qrcode";
 import {
   blank,
@@ -22,6 +22,7 @@ import { notify, fail, productPrice } from "../lib/store";
 import { importRows, productRows, exportRows, previewImport, maxSharedCsvBytes } from "../lib/csv";
 import { Button } from "./button";
 import { Scanner } from "./scanner";
+import { productSortOptions, sortProducts, type ProductSort } from "../lib/product-sort";
 import { findProductName, isInternalCode, isJanBarcode, scanCodeSchema, type ScannedCode } from "../lib/product-code";
 export function Thumb({ id }: { id: string }) {
   const img = useLiveQuery(() => db.productImages.get(id), [id]);
@@ -36,21 +37,28 @@ export function List({
   select,
   category,
   hideSearch = false,
+  sort,
+  onSortChange,
 }: {
   products: Product[];
   select: (p: Product) => void;
   category?: string;
   hideSearch?: boolean;
+  sort?: ProductSort;
+  onSortChange?: (order: ProductSort) => void;
 }) {
   const [query, set] = useState("");
-  const matches = products.filter(
-    (p) =>
-      (category === undefined || p.category === category) &&
-      [p.name, p.category, p.id, p.scanCode]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.toLowerCase()),
-  );
+  const matches = useMemo(() => {
+    const filtered = products.filter(
+      (p) =>
+        (category === undefined || p.category === category) &&
+        [p.name, p.category, p.id, p.scanCode]
+          .join(" ")
+          .toLowerCase()
+          .includes(query.toLowerCase()),
+    );
+    return sort ? sortProducts(filtered, sort) : filtered;
+  }, [products, category, query, sort]);
   return (
     <>
       {!hideSearch && (
@@ -61,7 +69,24 @@ export function List({
           onValueChange={set}
         />
       )}
-      <Paginated key={JSON.stringify([category, query])} items={matches} label="商品一覧" render={(page) => page.map((p) => (
+      {sort && onSortChange && (
+        <div className="product-list-sort-row">
+          <small aria-live="polite">{matches.length.toLocaleString("ja-JP")}件の商品</small>
+          <div className="product-list-sort">
+            <ArrowDownUp aria-hidden="true" size={17} />
+            <select
+              aria-label="並べ替え"
+              value={sort}
+              onChange={(event) => onSortChange(event.target.value as ProductSort)}
+            >
+              {productSortOptions.map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+      <Paginated key={JSON.stringify([category, query, sort])} items={matches} label="商品一覧" render={(page) => page.map((p) => (
         <button className="line text-left" key={p.id} onClick={() => select(p)}>
           <Thumb id={p.id} />
           <div className="flex-1">
@@ -101,6 +126,7 @@ export function Products({
     [busy, wait] = useState(false),
     [qr, code] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>();
+  const [sort, setSort] = useState<ProductSort>("updated-new");
   const [addingCategory, setAddingCategory] = useState(false);
   const [masterStatus, setMasterStatus] = useState<"" | "loading" | "found" | "missing">("");
   const [masterName, setMasterName] = useState("");
@@ -217,6 +243,8 @@ export function Products({
         <List
           products={products}
           category={categoryFilter}
+          sort={sort}
+          onSortChange={setSort}
           select={(p) => open(p, true)}
         />
         {canBulkImport && (

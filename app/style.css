@@ -1542,3 +1542,42 @@ body[data-swiping="settle"] .back-preview {
 :root[data-theme="dark"] .loading-track { background: #334155; }
 :root[data-theme="dark"] .loading-fill { background: #d9c5ae; }
 :root[data-theme="dark"] .loading-count { color: #cbd5e1; }
+
+/* 商品メイン一覧だけの件数とコンパクトな並べ替え。 */
+.product-list-sort-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.product-list-sort-row small {
+  color: var(--sub);
+  font-size: 14px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+.product-list-sort {
+  position: relative;
+  width: 180px;
+  min-width: 0;
+  flex: 0 1 180px;
+}
+.product-list-sort svg {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--sub);
+  pointer-events: none;
+}
+.product-list-sort select {
+  min-height: 44px;
+  background: var(--paper);
+  padding: 8px 8px 8px 32px;
+  font-weight: 600;
+}
+@media (max-width: 360px) {
+  .product-list-sort svg { display: none; }
+  .product-list-sort select { padding-left: 8px; }
+}

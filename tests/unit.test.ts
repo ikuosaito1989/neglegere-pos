@@ -10,6 +10,7 @@ import { refundLine } from "../lib/refunds";
 import { backup, restore, validate } from "../lib/backup";
 import { csv, importRows, productRows, previewImport } from "../lib/csv";
 import QR from "qrcode";
+import { sortProducts } from "../lib/product-sort";
 const p = {
   ...blank(),
   price: 150,
@@ -496,3 +497,21 @@ it("validates and bulk imports 10,000 local CSV rows atomically without changing
   expect(await db.products.count()).toBe(10000);
   expect(await backup()).not.toContain('"sharedImports"');
 }, 30000);
+
+it("sorts product dates, Japanese numeric names and displayed prices with deterministic ID ties", () => {
+  const samples = [
+    { ...blank(), id: "P0000000000000003", name: "かき", createdAt: 10, updatedAt: 20, price: 100, taxRate: 0 as const },
+    { ...blank(), id: "P0000000000000002", name: "アメ10", createdAt: 5, updatedAt: 30, price: 90, taxRate: 10 as const },
+    { ...blank(), id: "P0000000000000001", name: "あめ2", createdAt: 10, updatedAt: 20, price: 100, taxRate: 8 as const },
+  ];
+  const ids = (order: import("../lib/product-sort").ProductSort) => sortProducts(samples, order).map((p) => p.id.slice(-1));
+  expect(ids("updated-new")).toEqual(["2", "1", "3"]);
+  expect(ids("updated-old")).toEqual(["1", "3", "2"]);
+  expect(ids("created-new")).toEqual(["1", "3", "2"]);
+  expect(ids("created-old")).toEqual(["2", "1", "3"]);
+  expect(ids("name-asc")).toEqual(["1", "2", "3"]);
+  expect(ids("name-desc")).toEqual(["3", "2", "1"]);
+  expect(ids("price-asc")).toEqual(["2", "1", "3"]);
+  expect(ids("price-desc")).toEqual(["1", "3", "2"]);
+  expect(samples.map((p) => p.id.slice(-1))).toEqual(["3", "2", "1"]);
+});
