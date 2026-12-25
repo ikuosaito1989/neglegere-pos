@@ -1644,7 +1644,7 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
   await expect(anchor).toBeFocused();
   await back.click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("0商品を選択中", { exact: true })).toBeVisible();
+  await expect(page.locator("main fieldset").getByText("0商品を選択中", { exact: true })).toBeVisible();
   await opener.click();
   await expect(dialog.getByRole("spinbutton")).toHaveCount(20);
   await dialog.getByLabel("試験商品25の枚数", { exact: true }).fill("3");
