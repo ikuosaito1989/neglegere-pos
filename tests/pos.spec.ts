@@ -2032,3 +2032,63 @@ test("共有差分は変更・削除のみ反映、再起動・通信断・決�
   expect(readPayloads.at(-1)?.cursor).toBeUndefined();
   await expect(button("QR・バーコードをスキャン")).toBeEnabled();
 });
+
+test("500件超の差分をページ分割して取得し、変更と削除をまとめて確定する", async ({ page }) => {
+  const store = { id: crypto.randomUUID(), name: "大きな差分店舗", role: "owner" };
+  const first = { id: "PFFFFFFFFFFFFFFFF", name: "差分で削除", stock: 1, price: 100, taxRate: 10, category: "", createdAt: 1, updatedAt: 1 };
+  const products = Array.from({ length: 500 }, (_, index) => ({
+    ...first, id: "P" + index.toString(16).toUpperCase().padStart(16, "0"), name: "新規" + index,
+  }));
+  const issuedAt = Date.now();
+  const grant = { actor: "actor", issuedAt, expiresAt: issuedAt + 600000 };
+  let version = 1, full = 0;
+  const offsets: number[] = [];
+  let finish!: () => void;
+  const gate = new Promise<void>((resolve) => { finish = resolve; });
+  await page.addInitScript((id) => {
+    localStorage.setItem("pos.remote", id);
+    localStorage.setItem("pos.session", "d".repeat(64));
+  }, store.id);
+  await page.route("https://neglegere.com/api/pos", async (route) => {
+    const { action, payload } = route.request().postDataJSON();
+    const summary = { role: store.role, version, serverTime: Date.now(), offlineGrant: { ...grant, proofs: {} } };
+    let json: unknown;
+    if (action === "account") json = { owner: true, deltaSync: true, offlineCheckout: true, stores: [store], members: [], invitations: [] };
+    else if (payload.snapshot?.complete) {
+      await gate;
+      json = { ...summary, delta: true, cursor: "v2", deleted: {}, data: {} };
+    } else if (payload.snapshot) {
+      const { offset } = payload.snapshot;
+      offsets.push(offset);
+      json = {
+        ...summary, delta: true,
+        data: { products: offset === 0 ? products : [] },
+        deleted: { products: offset === 500 ? [first.id] : [] },
+        offlineGrant: { ...grant, proofs: offset === 0 ? Object.fromEntries(products.map((row) => [row.id, "proof"])) : {} },
+      };
+    } else if (payload.cursor === "v1" && version === 2) {
+      json = { ...summary, delta: true, data: {}, snapshotPlan: { token: "delta-v2", delta: true, collections: { products: 501 }, pageSize: 500 } };
+    } else if (payload.cursor === "v2") {
+      json = { ...summary, delta: true, cursor: "v2", deleted: {}, data: {} };
+    } else {
+      full++;
+      json = { ...summary, cursor: "v1", data: { products: [first] }, offlineGrant: { ...grant, proofs: { [first.id]: "proof" } } };
+    }
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+  });
+  const button = page.getByRole("button", { name: "QR・バーコードをスキャン", exact: true });
+  await page.goto("/");
+  await expect(button).toBeEnabled();
+  version = 2;
+  await page.reload();
+  await expect.poll(() => offsets.length).toBe(2);
+  await expect(button).toBeEnabled(); // old completed snapshot remains usable
+  expect((await sharedRows<typeof first>(page, store.id, "products")).map((row) => row.id)).toEqual([first.id]);
+  finish();
+  await expect.poll(async () => (await sharedRows(page, store.id, "products")).length).toBe(500);
+  expect(offsets.sort((a, b) => a - b)).toEqual([0, 500]);
+  expect(full).toBe(1);
+  const local = await sharedRows<typeof first>(page, store.id, "products");
+  expect(local.some((row) => row.id === first.id)).toBe(false);
+  expect(local.map((row) => row.id).sort()).toEqual(products.map((row) => row.id).sort());
+});

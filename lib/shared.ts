@@ -257,6 +257,7 @@ type SharedRead = {
     collections: Record<string, number>;
     pageSize: number;
     pageSizes?: Record<string, number>;
+    delta?: true;
   };
 };
 
@@ -382,12 +383,13 @@ const snapshotCollections = new Set([
 // Until the final version validation succeeds, these pages live only in
 // temporary memory. The prior complete IndexedDB snapshot remains untouched.
 async function collectSnapshot(
-  initial: SharedRead,
+  initialRequest: ReadRequest,
   read: (snapshot: { token: string; collection?: string; offset?: number; complete?: true }) => Promise<ReadRequest>,
 ): Promise<ReadRequest> {
+  const initial = initialRequest.result;
   const plan = initial.snapshotPlan!;
   const tasks: { collection: string; offset: number; count: number }[] = [];
-  if (!plan.token || !Object.hasOwn(plan.collections, "products") || !Number.isSafeInteger(plan.pageSize) || plan.pageSize < 1 || plan.pageSize > 500)
+  if (!plan.token || (!plan.delta && !Object.hasOwn(plan.collections, "products")) || !Number.isSafeInteger(plan.pageSize) || plan.pageSize < 1 || plan.pageSize > 500)
     throw new SharedNetworkError("同期計画を確認できませんでした");
   for (const [collection, count] of Object.entries(plan.collections)) {
     const size = plan.pageSizes?.[collection] ?? plan.pageSize;
@@ -399,13 +401,14 @@ async function collectSnapshot(
   }
   const data: Record<string, object[]> = {};
   const refs: ProductImageRef[] = [];
+  const deleted: Record<string, string[]> = {};
   const proofs: Record<string, string> = {};
   const ids = new Map<string, Set<string>>();
   const grant = initial.offlineGrant;
   function verify(response: SharedRead) {
     if (response.role !== initial.role)
       throw Error("店舗の権限が変更されました");
-    if (response.version !== initial.version || response.delta || response.snapshotPlan)
+    if (response.version !== initial.version || Boolean(response.delta) !== Boolean(plan.delta) || response.snapshotPlan)
       throw new SharedNetworkError("同期中に店舗データが変更されました");
     if (grant && (!response.offlineGrant || response.offlineGrant.actor !== grant.actor ||
         response.offlineGrant.issuedAt !== grant.issuedAt || response.offlineGrant.expiresAt !== grant.expiresAt))
@@ -422,8 +425,9 @@ async function collectSnapshot(
       const { result } = settled.value;
       verify(result);
       const task = batch[index];
-      const rows = task.collection === "productImages" ? result.productImageRefs : result.data[task.collection];
-      if (!rows || rows.length !== task.count) throw new SharedNetworkError("同期データが不足しています");
+      const rows = (task.collection === "productImages" ? result.productImageRefs : result.data[task.collection]) ?? [];
+      const removed = plan.delta ? result.deleted?.[task.collection] ?? [] : [];
+      if (rows.length + removed.length !== task.count) throw new SharedNetworkError("同期データが不足しています");
       let seen = ids.get(task.collection);
       if (!seen) { seen = new Set(); ids.set(task.collection, seen); }
       for (const row of rows as { id: string }[]) {
@@ -431,6 +435,12 @@ async function collectSnapshot(
           throw new SharedNetworkError("同期データに重複があります");
         seen.add(row.id);
       }
+      for (const id of removed) {
+        if (typeof id !== "string" || seen.has(id))
+          throw new SharedNetworkError("同期データに重複があります");
+        seen.add(id);
+      }
+      if (removed.length) (deleted[task.collection] ??= []).push(...removed);
       if (task.collection === "productImages") refs.push(...rows as ProductImageRef[]);
       else (data[task.collection] ??= []).push(...rows);
       Object.assign(proofs, result.offlineGrant?.proofs);
@@ -442,8 +452,10 @@ async function collectSnapshot(
     throw new SharedNetworkError("同期完了を確認できませんでした");
   return {
     ...completed,
+    base: plan.delta ? initialRequest.base : undefined,
     result: {
       ...completed.result,
+      ...(plan.delta ? { delta: true as const, deleted } : {}),
       data,
       productImageRefs: refs,
       offlineGrant: grant ? { ...grant, proofs } : undefined,
@@ -508,7 +520,7 @@ export function refresh() {
       } else if (!useShared.getState().active) {
         useShared.setState({ syncingInitial: true, error: "" });
       }
-      const fetchRead = async (base?: SharedSync, snapshot?: { token: string; collection?: string; offset?: number; complete?: true }): Promise<ReadRequest> => {
+      const fetchRead = async (base?: SharedSync, snapshot?: { token: string; collection?: string; offset?: number; complete?: true }, pageForced?: string[]): Promise<ReadRequest> => {
         const startedAt = Date.now();
         const result = await api<SharedRead>("read", {
           imageReferences: true,
@@ -517,8 +529,10 @@ export function refresh() {
           ...(snapshot ? { snapshot } : {}),
           ...(base?.cursor ? {
             cursor: base.cursor,
-            ...(base.dirtyProductIds?.length ? { forceProductIds: base.dirtyProductIds } : {}),
+
           } : {}),
+          ...((pageForced ?? (base?.cursor ? base.dirtyProductIds : undefined))?.length
+            ? { forceProductIds: pageForced ?? base?.dirtyProductIds } : {}),
         }, remoteId, 10000);
         return { result, base, startedAt };
       };
@@ -543,7 +557,7 @@ export function refresh() {
             const initial = await fetchRead(attempt ? undefined : base);
             if (initial.result.role !== active?.role) await confirmPermission(initial.result.role);
             return initial.result.snapshotPlan
-              ? await collectSnapshot(initial.result, (snapshot) => fetchRead(undefined, snapshot))
+              ? await collectSnapshot(initial, (snapshot) => fetchRead(undefined, snapshot, initial.base?.dirtyProductIds))
               : initial;
           } catch (error) {
             if (!(error instanceof Error) ||

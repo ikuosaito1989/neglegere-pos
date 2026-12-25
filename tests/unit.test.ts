@@ -464,4 +464,11 @@ it("stages share checkout and local stock together, persists after reopen, dedup
   expect((await lookup(p.id))?.stock).toBe(2);
   expect(() => capturedTime(cache, cache.receivedAt + 120000)).toThrow();
   expect(await backup()).not.toContain('"pendingSales"');
+  expect(await backup()).not.toContain('"sharedSync"');
+  // A delta reuses the grant window; a new receivedAt must not reset expiry.
+  const renewedReference = {
+    ...cache, serverTime: cache.grant.issuedAt + 59000, receivedAt: Date.now(),
+  };
+  expect(capturedTime(renewedReference, renewedReference.receivedAt + 500)).toBe(cache.grant.issuedAt + 59500);
+  expect(() => capturedTime(renewedReference, renewedReference.receivedAt + 2000)).toThrow();
 });
