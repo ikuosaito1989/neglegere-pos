@@ -26,6 +26,7 @@ import { Button } from "./button";
 import { Scanner } from "./scanner";
 import { productSortOptions, sortProducts, type ProductSort } from "../lib/product-sort";
 import { findProductName, isInternalCode, isJanBarcode, scanCodeSchema, type ScannedCode } from "../lib/product-code";
+import { productMasterLabels, productMasterLink, productMasterOriginalLinks, type ProductMasterSource } from "../lib/jan-product-master";
 export function Thumb({ id }: { id: string }) {
   const img = useLiveQuery(() => db.productImages.get(id), [id]);
   return img ? (
@@ -143,6 +144,7 @@ export function Products({
   const [addingCategory, setAddingCategory] = useState(false);
   const [masterStatus, setMasterStatus] = useState<"" | "loading" | "found" | "missing">("");
   const [masterName, setMasterName] = useState("");
+  const [masterSource, setMasterSource] = useState<ProductMasterSource>();
   const masterRequest = useRef(0);
   const savedCategories = useLiveQuery(() => db.categories.toArray()) ?? [];
   const categories = Array.from(
@@ -173,6 +175,7 @@ export function Products({
     masterRequest.current++;
     setMasterStatus("");
     setMasterName("");
+    setMasterSource(undefined);
     image(existing ? ((await db.productImages.get(p.id))?.src ?? "") : photo);
     code(await QR.toDataURL(p.id, { margin: 4, scale: 6 }));
     set(p);
@@ -211,12 +214,15 @@ export function Products({
     set((p) => p?.id === draftId ? { ...p, scanCode: value.code } : p);
     setMasterStatus("");
     setMasterName("");
+    setMasterSource(undefined);
     if (!isJanBarcode(value)) return;
     setMasterStatus("loading");
-    void findProductName(value.code).catch(() => "").then((name) => {
+    void findProductName(value.code).catch(() => null).then((candidate) => {
       if (request !== masterRequest.current) return;
+      const name = candidate?.name ?? "";
       setMasterStatus(name ? "found" : "missing");
       setMasterName(name);
+      setMasterSource(candidate?.source);
       if (name) set((p) => p?.id === draftId && p.scanCode === value.code && !p.name.trim() ? { ...p, name } : p);
     });
   }, [draft, products]);
@@ -400,6 +406,7 @@ export function Products({
           <button type="button" className="scanCodeRemove" disabled={busy || !canScanProducts} onClick={() => {
             masterRequest.current++;
             setMasterName("");
+            setMasterSource(undefined);
             setMasterStatus("");
             set({ ...p, scanCode: null });
           }}>商品コードを外す</button>
@@ -421,7 +428,7 @@ export function Products({
               masterStatus === "missing" ? "商品名を取得できませんでした。手入力してください。" :
               <>商品マスターから取得{p.name === masterName ? "・編集できます" : (
                 <Button type="button" variant="outline" disabled={busy} onClick={() => set({ ...p, name: masterName })}>「{masterName}」を反映</Button>
-              )}<small>出典：<a href="https://opendata.neglegere.com/apis/open-facts-jan/" target="_blank" rel="noreferrer">Open Facts 日本JAN商品情報 API</a></small></>}
+              )}{masterSource && <small>出典：<a href={productMasterLink(masterSource)} target="_blank" rel="noreferrer">{productMasterLabels[masterSource]}</a>（<a href={productMasterOriginalLinks[masterSource]} target="_blank" rel="noreferrer">原本</a>）</small>}</>}
           </div>
         )}
         <div className="row">

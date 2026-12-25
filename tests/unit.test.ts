@@ -2,8 +2,9 @@ import { invitationMessage } from "../lib/invite";
 import { centered, ScanGate } from "../lib/scan";
 import "fake-indexeddb/auto";
 import { salesDocuments } from "../lib/sales-documents";
-import { it, expect, beforeEach } from "vitest";
-import { isJapanJan, isJanBarcode } from "../lib/product-code";
+import { it, expect, beforeEach, vi } from "vitest";
+import { findProductName, isJapanJan, isJanBarcode } from "../lib/product-code";
+import { lookupProductMaster, lookupMasterSource, productMasterSources } from "../lib/jan-product-master";
 import { blank, db, lookup, save, remove } from "../lib/db";
 import { amount, cancel, cancelRefund, checkout, returnProducts, summarize } from "../lib/sales";
 import { refundLine } from "../lib/refunds";
@@ -527,4 +528,110 @@ it("sorts product dates, Japanese numeric names and displayed prices with determ
   expect(ids("price-asc")).toEqual(["2", "1", "3"]);
   expect(ids("price-desc")).toEqual(["1", "3", "2"]);
   expect(samples.map((p) => p.id.slice(-1))).toEqual(["3", "2", "1"]);
+});
+
+
+it("recognizes valid imported GTIN scans, still rejects an ISBN and QR", () => {
+  expect(isJanBarcode({ code: "0011152174754", format: "EAN13" })).toBe(true);
+  expect(isJanBarcode({ code: "9784761274207", format: "EAN13" })).toBe(false);
+  expect(isJanBarcode({ code: "0011152174754", format: "QRCode" })).toBe(false);
+});
+
+it("all supplemental sources use their actual original key/name fields and exact padded aliases", async () => {
+  const examples = [
+    ["madb-game-jan", "4996802990518", { "schema:gtin": "4996802990518", "schema:name": ["こみっくパーティー", { "@value": "Komikku pati", "@language": "ja-latn" }] }, "こみっくパーティー"],
+    ["madb-anime-jan", "4988023013718", { "schema:gtin": ["4988023013718"], "schema:name": ["美少女ソフト　オリジナル　カタログ　２"] }, "美少女ソフト　オリジナル　カタログ　２"],
+    ["gamepres-jan", "4988601002493", { "schema:gtin13": "4988601002493", "schema:name": [{ "@value": "46 okunen monogatari", "@language": "ja-Latn" }, "46億年物語 The 進化論"] }, "46億年物語 The 進化論"],
+    ["datakick-jan", "4901681661107", { gtin14: "04901681661107", name: "Mini/Pocket Mechanical Pencil, TS-3" }, "Mini/Pocket Mechanical Pencil, TS-3"],
+    ["wikidata-jan", "4960759905901", { gtin: "04960759905901", labelEn: "Nikon ℤ 6Ⅱ", labelJa: "ニコン Z 6II" }, "ニコン Z 6II"],
+    ["usda-branded-jan", "4978245331332", { gtin_upc: "4978245331332", fdc_id: "1121284", food: [{ fdc_id: "other", description: "wrong" }, { fdc_id: "1121284", description: "POCKIN FRUITS SOFT DRINK" }] }, "POCKIN FRUITS SOFT DRINK"],
+    ["musicbrainz-release-jan", "4941135990247", { barcode: "4941135990247", name: "Scytale" }, "Scytale"],
+  ] as const;
+  for (const [source, code, row, name] of examples) {
+    const get = vi.fn(async () => Response.json([row]));
+    expect(await lookupMasterSource(source, code, new AbortController().signal, get)).toMatchObject({ source, name });
+    expect(get).toHaveBeenCalledWith("https://opendata.neglegere.com/v1/" + source + "/by-key/" + code, expect.objectContaining({ credentials: "omit" }));
+  }
+  const byJan = vi.fn(async (input: RequestInfo | URL) => String(input).includes("/by-jan/")
+    ? Response.json([{ barcode: "04522197152585", name: "Exact alternate" }])
+    : Response.json([{ barcode: "4522197152585", name: "" }]));
+  expect(await lookupMasterSource("musicbrainz-release-jan", "4522197152585", new AbortController().signal, byJan)).toMatchObject({ name: "Exact alternate" });
+  expect(byJan).toHaveBeenCalledTimes(2);
+});
+
+it("starts all eight static lookups in parallel, preserves priority, and ignores mismatched or blank rows", async () => {
+  const code = "4902102072618";
+  const started: string[] = [];
+  let finishOpenFacts!: (response: Response) => void;
+  const get = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    started.push(url.split("/v1/")[1].split("/")[0]);
+    if (url.includes("open-facts-jan")) return new Promise<Response>(resolve => { finishOpenFacts = resolve; });
+    if (url.includes("madb-game-jan")) return Response.json([{ "schema:gtin": "4996802990518", "schema:name": "wrong" }]);
+    if (url.includes("madb-anime-jan")) return Response.json([{ "schema:gtin": code, "schema:name": "" }]);
+    if (url.includes("gamepres-jan")) return Response.json([{ "schema:gtin13": code, "schema:name": "候補ゲーム" }]);
+    return new Response(null, { status: 404 });
+  });
+  const pending = lookupProductMaster(code, get);
+  expect(started.slice(0, 8)).toEqual([...productMasterSources]);
+  finishOpenFacts(Response.json([{ code, product_name: "優先商品" }]));
+  expect(await pending).toMatchObject({ source: "open-facts-jan", name: "優先商品" });
+
+  const missingFirst = vi.fn(async (input: RequestInfo | URL) => String(input).includes("open-facts-jan")
+    ? new Response(null, { status: 404 }) : get(input));
+  expect(await lookupProductMaster(code, missingFirst)).toMatchObject({ source: "gamepres-jan", name: "候補ゲーム" });
+});
+
+it("cancels slower lookups once the higher-priority source resolves and bounds timeouts", async () => {
+  const code = "4902102072618";
+  const aborted: string[] = [];
+  const get = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("open-facts-jan")) return Response.json([{ code, product_name: "コカ・コーラ" }]);
+    return new Promise<Response>((resolve) => {
+      init?.signal?.addEventListener("abort", () => { aborted.push(url); resolve(new Response(null, { status: 408 })); });
+    });
+  });
+  expect(await lookupProductMaster(code, get)).toMatchObject({ name: "コカ・コーラ" });
+  expect(aborted).toHaveLength(7);
+  const slow = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>(resolve =>
+    init?.signal?.addEventListener("abort", () => resolve(new Response(null, { status: 408 }))),
+  ));
+  expect(await lookupProductMaster(code, slow, 10)).toBeNull();
+});
+
+it("one authenticated translation request for simultaneous candidates, never for Japanese, empty, or offline", async () => {
+  const code = "4902102072618";
+  vi.stubGlobal("navigator", { onLine: true });
+  vi.stubGlobal("localStorage", { getItem: (key: string) => key === "pos.session" ? "session" : null });
+  let mode = "english";
+  let requests = 0;
+  const get = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === "https://neglegere.com/api/pos") {
+      requests++;
+      const body = JSON.parse(String(init?.body));
+      expect(body.action).toBe("productName");
+      expect(body.payload).toEqual({ code, source: "datakick-jan" });
+      return Response.json({ code, source: "datakick-jan", productName: "日本語候補" });
+    }
+    if (mode !== "missing" && url.includes("datakick-jan")) return Response.json([{ gtin14: "04902102072618", name: mode === "english" ? "Foreign title" : "日本の商品" }]);
+    if (mode !== "missing" && url.includes("musicbrainz-release-jan")) return Response.json([{ barcode: code, name: "Other match" }]);
+    return new Response(null, { status: 404 });
+  });
+  vi.stubGlobal("fetch", get);
+  try {
+    expect(await findProductName(code)).toMatchObject({ source: "datakick-jan", name: "日本語候補" });
+    expect(requests).toBe(1);
+    mode = "japanese";
+    expect(await findProductName(code)).toMatchObject({ name: "日本の商品" });
+    expect(requests).toBe(1);
+    mode = "missing";
+    expect(await findProductName(code)).toBeNull();
+    expect(requests).toBe(1);
+    const before = get.mock.calls.length;
+    vi.stubGlobal("navigator", { onLine: false });
+    expect(await findProductName(code)).toBeNull();
+    expect(get.mock.calls.length).toBe(before);
+  } finally { vi.unstubAllGlobals(); }
 });

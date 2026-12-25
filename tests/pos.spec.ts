@@ -1787,9 +1787,13 @@ test("商品登録のJANスキャンで候補を入力し、同じコードを�
   const { image } = await writeBarcode(code, { format: "EAN13", scale: 5, addQuietZones: true });
   if (!image) throw new Error("barcode fixture was not generated");
   const buffer = Buffer.from(await image.arrayBuffer());
-  await page.route("https://opendata.neglegere.com/v1/open-facts-jan/by-key/" + code, (route) =>
-    route.fulfill({ json: [{ code, product_name: "コカ・コーラ" }], headers: { "Access-Control-Allow-Origin": "*" } }),
-  );
+  let masterRequests = 0;
+  await page.route("https://opendata.neglegere.com/v1/**", (route) => {
+    masterRequests++;
+    return route.request().url().includes("/open-facts-jan/by-key/" + code)
+      ? route.fulfill({ json: [{ code, product_name: "コカ・コーラ" }], headers: { "Access-Control-Allow-Origin": "*" } })
+      : route.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" } });
+  });
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => {
       const c = document.createElement("canvas");
@@ -1813,12 +1817,45 @@ test("商品登録のJANスキャンで候補を入力し、同じコードを�
   await expect(page.getByLabel("価格（円）")).toHaveValue("");
   await page.getByLabel("価格（円）").fill("150");
   await button("保存する").click();
+  const registrationRequests = masterRequests;
   await button("レジ").click();
   await button("QR・バーコードをスキャン").click();
   await page.locator(".scanner[data-full=true] input[type=file]").setInputFiles({ name: "jan.png", mimeType: "image/png", buffer });
   await expect(page.getByRole("dialog", { name: "スキャン結果" })).toContainText("コカ・コーラ");
+  expect(masterRequests).toBe(registrationRequests);
   await button("カートに入れる").click();
   await expect(button("カートを見る")).toBeVisible();
+});
+
+test("補完データのJAN候補を原本の出典で表示しユーザーが編集できる", async ({ page }) => {
+  const code = "4901681661107";
+  const { image } = await writeBarcode(code, { format: "EAN13", scale: 5, addQuietZones: true });
+  if (!image) throw new Error("barcode fixture was not generated");
+  const buffer = Buffer.from(await image.arrayBuffer());
+  await page.route("https://opendata.neglegere.com/v1/**", route =>
+    route.request().url().includes("/datakick-jan/by-key/" + code)
+      ? route.fulfill({ json: [{ gtin14: "04901681661107", name: "Mini/Pocket Mechanical Pencil, TS-3" }], headers: { "Access-Control-Allow-Origin": "*" } })
+      : route.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" } }),
+  );
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const c = document.createElement("canvas");
+      c.width = 480;
+      c.height = 360;
+      c.getContext("2d")!.fillRect(0, 0, 480, 360);
+      return c.captureStream(15);
+    };
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "商品", exact: true }).click();
+  await page.getByRole("button", { name: "商品を登録", exact: true }).click();
+  await page.getByRole("button", { name: /コードをスキャン/ }).click();
+  await page.locator(".scanner[data-full=true] input[type=file]").setInputFiles({ name: "jan.png", mimeType: "image/png", buffer });
+  const name = page.getByLabel("商品名", { exact: true });
+  await expect(name).toHaveValue("Mini/Pocket Mechanical Pencil, TS-3");
+  await expect(page.getByRole("link", { name: /Datakick 日本JAN/ })).toHaveAttribute("href", "https://opendata.neglegere.com/apis/datakick-jan/");
+  await name.fill("手入力した名前");
+  await expect(name).toHaveValue("手入力した名前");
 });
 
 test("共有店舗は通信切断中も会計し、再起動後に未同期を自動再送する", async ({ page, context }) => {

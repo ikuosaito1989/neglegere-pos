@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { api } from "./shared";
+import { hasJapaneseName, isProductGtin, lookupProductMaster, normalizeJapanJan, type ProductMasterCandidate } from "./jan-product-master";
 
 export type ScannedCode = { code: string; format: string };
 
@@ -14,33 +15,28 @@ export const scanCodeSchema = z.string().min(1).max(100).refine(
 );
 
 export function isJapanJan(code: string) {
-  if (!/^(?:45|49)(?:[0-9]{6}|[0-9]{11})$/.test(code)) return false;
-  const sum = [...code.slice(0, -1)].reverse().reduce(
-    (value, digit, i) => value + Number(digit) * (i % 2 === 0 ? 3 : 1),
-    0,
-  );
-  return (10 - sum % 10) % 10 === Number(code.at(-1));
+  return normalizeJapanJan(code) === code;
 }
 
 export function isJanBarcode({ code, format }: ScannedCode) {
-  return ["EAN13", "EAN8"].includes(format) && isJapanJan(code);
+  return ((format === "EAN13" && code.length === 13) ||
+    (format === "EAN8" && code.length === 8) ||
+    (format === "UPCA" && code.length === 12)) && isProductGtin(code);
 }
 
-const masterRows = z.array(z.object({ code: z.string(), product_name: z.string() }));
-
-// 無料・オフライン利用を維持。認証済みの利用者のみ非公開のAI変換を使用する。
-export async function findProductName(code: string) {
-  if (!isJapanJan(code) || !navigator.onLine) return "";
-  if (localStorage.getItem("pos.session")) {
-    const result = await api<{ productName: string }>("productName", { code });
-    return typeof result.productName === "string" ? result.productName.trim().slice(0, 100) : "";
-  }
-  const response = await fetch(
-    "https://opendata.neglegere.com/v1/open-facts-jan/by-key/" + encodeURIComponent(code),
-    { credentials: "omit", signal: AbortSignal.timeout(5000) },
-  );
-  if (!response.ok) return "";
-  const rows = masterRows.safeParse(await response.json());
-  if (!rows.success || rows.data.some((row) => row.code !== code)) return "";
-  return rows.data.find((row) => row.product_name.trim())?.product_name.trim().slice(0, 100) ?? "";
+// Public masters are read concurrently at product registration, never at
+// checkout. Only the selected candidate may trigger one authenticated, no-web
+// translation request. The original is usable if that request fails.
+export async function findProductName(code: string): Promise<ProductMasterCandidate | null> {
+  if (!isProductGtin(code) || !navigator.onLine) return null;
+  const candidate = await lookupProductMaster(code);
+  if (!candidate) return null;
+  const raw = { ...candidate, name: candidate.name.slice(0, 100) };
+  if (!localStorage.getItem("pos.session") || hasJapaneseName(candidate.name)) return raw;
+  const translated = await api<{ productName: string; source?: string; code?: string }>(
+    "productName", { code, source: candidate.source }, undefined, 12000,
+  ).catch(() => null);
+  const name = translated?.source === candidate.source && translated.code === code && typeof translated.productName === "string"
+    ? translated.productName.trim() : "";
+  return name ? { ...raw, name: name.slice(0, 100) } : raw;
 }
