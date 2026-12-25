@@ -46,10 +46,17 @@ self.onmessage = async ({ data }: { data: ImageData }) => {
           transform: `translate3d(${Math.min(...xs)}%,${Math.min(...ys)}%,0) scale(${(Math.max(...xs) - Math.min(...xs)) / 100},${(Math.max(...ys) - Math.min(...ys)) / 100})`,
         }
       : undefined;
+    const bounds = hit ? {
+      left: `${Math.min(...xs)}%`,
+      top: `${Math.min(...ys)}%`,
+      width: `${Math.max(...xs) - Math.min(...xs)}%`,
+      height: `${Math.max(...ys) - Math.min(...ys)}%`,
+    } : undefined;
     self.postMessage({
       code,
       format: hit?.format,
       box,
+      bounds,
       single: hits.length === 1 ? hits[0].text : undefined,
       singleFormat: hits.length === 1 ? hits[0].format : undefined,
       ms: performance.now() - start,

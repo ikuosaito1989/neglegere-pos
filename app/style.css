@@ -1492,7 +1492,28 @@ body[data-swiping="settle"] .back-preview {
   width: min(84vw, 52dvh, 460px);
   aspect-ratio: 1.55;
 }
-
+/* Keep the camera crop stationary; animate only the single visible register frame. */
+.scanner.active:not(.registrationScanner) .target {
+  aspect-ratio: 4 / 3;
+}
+.checkoutAim {
+  opacity: 1;
+  inset: 0 auto auto 0;
+  width: 100%;
+  height: 100%;
+  min-width: 6px;
+  min-height: 6px;
+  box-sizing: border-box;
+  border-width: 3px;
+  background: transparent;
+  transition: left 0.14s ease-out, top 0.14s ease-out,
+    width 0.14s ease-out, height 0.14s ease-out,
+    transform 0.14s ease-out, background-color 0.14s ease;
+}
+.checkoutAim.found { background: #308bff33; }
+@media (prefers-reduced-motion: reduce) {
+  .checkoutAim { transition: none; }
+}
 
 /* The blocking overlay is shared by first sync and other operations. */
 .loading-content {
