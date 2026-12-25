@@ -1,4 +1,4 @@
-import type { db as shopDatabase } from "./db";
+import type { db as shopDatabase, Photo } from "./db";
 import type { SharedShop } from "./shared";
 
 export type CheckoutPayload = {
@@ -20,7 +20,22 @@ export type SharedCache = {
   shop: SharedShop;
   tokenHash: string;
   receivedAt: number;
+  // Server clock at the last snapshot/delta, not the reused grant issuance.
+  serverTime?: number;
   grant: OfflineGrant;
+};
+export type SharedSync = {
+  id: "snapshot";
+  revision: string;
+  shop: SharedShop;
+  tokenHash: string;
+  version: number;
+  cursor?: string;
+  imageRefs?: Omit<Photo, "src">[];
+  pendingImageIds?: string[];
+  // Strict online checkout may be an idempotent receipt replay. Request EVERY
+  // optimistically touched product authoritatively even at an unchanged version.
+  dirtyProductIds?: string[];
 };
 export type PendingCheckout = {
   id: string;
@@ -44,9 +59,10 @@ export async function sessionHash(token: string) {
 }
 export function capturedTime(cache: SharedCache, now = Date.now()) {
   const elapsed = now - cache.receivedAt;
-  if (elapsed < -300000 || cache.grant.issuedAt + elapsed > cache.grant.expiresAt)
+  const serverTime = cache.serverTime ?? cache.grant.issuedAt;
+  if (elapsed < -300000 || serverTime + Math.max(0, elapsed) > cache.grant.expiresAt)
     throw Error("オフライン会計の有効期限が切れました。再接続してください");
-  return Math.max(cache.grant.issuedAt, cache.grant.issuedAt + elapsed);
+  return Math.max(cache.grant.issuedAt, serverTime + Math.max(0, elapsed));
 }
 export async function stageCheckout(
   db: typeof shopDatabase,
@@ -55,7 +71,7 @@ export async function stageCheckout(
   deferred: boolean,
   names?: Record<string, string>,
 ) {
-  return db.transaction("rw", db.products, db.pendingSales, async () => {
+  return db.transaction("rw", db.products, db.pendingSales, db.sharedSync, async () => {
     const original = await db.pendingSales.get(payload.id);
     if (original) {
       if (original.actor !== cache.grant.actor || original.store !== cache.shop.id ||
@@ -97,6 +113,18 @@ export async function stageCheckout(
         lines,
       },
     };
+    // The cursor and optimistic stock are committed together. A recovered
+    // outbox always forces a complete read, but direct online success can use
+    // a delta which explicitly returns each dirty product.
+    const sync = await db.sharedSync.get("snapshot");
+    if (sync) {
+      if (deferred) await db.sharedSync.delete("snapshot");
+      else await db.sharedSync.put({
+        ...sync,
+        revision: crypto.randomUUID(),
+        dirtyProductIds: [...new Set([...(sync.dirtyProductIds ?? []), ...payload.lines.map((line) => line.id)])],
+      });
+    }
     await db.pendingSales.add(entry);
     return { entry, created: true };
   });

@@ -1844,3 +1844,251 @@ test("オフライン非対応の旧APIではオンライン会計のみ使え�
   await expect(page.getByRole("button", { name: "もう一度読み込む" })).toBeVisible();
   await expect(page.getByRole("button", { name: "商品一覧から追加" })).toHaveCount(0);
 });
+
+async function sharedRows<T>(page: import("@playwright/test").Page, store: string, table: string) {
+  return page.evaluate(({ store, table }) => new Promise<T[]>((resolve, reject) => {
+    const request = indexedDB.open("neglegere-pos-remote-" + store);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+      const transaction = database.transaction(table, "readonly");
+      const rows = transaction.objectStore(table).getAll();
+      rows.onsuccess = () => resolve(rows.result);
+      rows.onerror = () => reject(rows.error);
+      transaction.oncomplete = () => database.close();
+    };
+  }), { store, table });
+}
+
+test("初回ページ同期は最大4並行・500件、全件確定前はスキャンとオフライン会計不可", async ({ page, context }) => {
+  const store = { id: crypto.randomUUID(), name: "ページ同期店舗", role: "owner" };
+  const products = Array.from({ length: 2001 }, (_, index) => ({
+    id: "P" + index.toString(16).toUpperCase().padStart(16, "0"),
+    name: "商品" + index, price: 100, stock: 3, taxRate: 10, category: "", createdAt: 1, updatedAt: 1,
+  }));
+  const issuedAt = Date.now();
+  const grant = { actor: "test-actor", issuedAt, expiresAt: issuedAt + 600000 };
+  let activePages = 0, maxPages = 0, pageCalls = 0, completed = 0, interrupt = true;
+  let releasePages!: () => void;
+  const gate = new Promise<void>((resolve) => { releasePages = resolve; });
+  const summary = { role: store.role, version: 1, serverTime: Date.now(), offlineGrant: { ...grant, proofs: {} } };
+  await page.addInitScript((id) => {
+    localStorage.setItem("pos.remote", id);
+    localStorage.setItem("pos.session", "b".repeat(64));
+  }, store.id);
+  await page.route("https://neglegere.com/api/pos", async (route) => {
+    const { action, payload } = route.request().postDataJSON();
+    let json: unknown;
+    if (action === "account") json = { owner: true, deltaSync: true, offlineCheckout: true, stores: [store], members: [], invitations: [] };
+    else if (action === "read" && payload.snapshot?.complete) {
+      completed++;
+      json = { ...summary, cursor: "complete-v1", data: {} };
+    } else if (action === "read" && payload.snapshot) {
+      const { collection, offset } = payload.snapshot;
+      expect(collection).toBe("products");
+      activePages++;
+      maxPages = Math.max(maxPages, activePages);
+      pageCalls++;
+      try {
+        await gate;
+        if (interrupt && offset === 2000) return await route.abort("failed");
+        const rows = products.slice(offset, offset + 500);
+        expect(rows.length).toBeLessThanOrEqual(500);
+        json = { ...summary, data: { products: rows },
+          offlineGrant: { ...grant, proofs: Object.fromEntries(rows.map((row) => [row.id, "proof"])) } };
+      } finally { activePages--; }
+    } else if (action === "read" && payload.cursor === "complete-v1") {
+      json = { ...summary, delta: true, cursor: "complete-v1", data: {}, deleted: {}, productImageRefs: [] };
+    } else {
+      expect(payload).toMatchObject({ deltaSync: true, paged: true });
+      expect(payload.cursor).toBeUndefined();
+      json = { ...summary, data: {}, snapshotPlan: { token: "snapshot-v1", collections: { products: products.length }, pageSize: 500 } };
+    }
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await expect(page.getByText("商品データを同期中", { exact: true })).toBeVisible();
+  await expect(button("QR・バーコードをスキャン")).toBeDisabled();
+  await expect.poll(() => activePages).toBe(4);
+  expect(await sharedRows(page, store.id, "products")).toHaveLength(0);
+  releasePages();
+  await expect(button("もう一度読み込む")).toBeVisible();
+  expect(pageCalls).toBe(5);
+  expect(completed).toBe(0);
+  expect(maxPages).toBe(4);
+  expect(await sharedRows(page, store.id, "products")).toHaveLength(0);
+  expect(await sharedRows(page, store.id, "sharedCache")).toHaveLength(0);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(button("もう一度読み込む")).toBeVisible();
+  await expect(button("QR・バーコードをスキャン")).toHaveCount(0);
+  interrupt = false;
+  await context.setOffline(false);
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled();
+  expect(completed).toBe(1);
+  expect(await sharedRows(page, store.id, "products")).toHaveLength(products.length);
+  await expect(page.getByText("商品データを同期中")).toHaveCount(0);
+});
+
+test("共有差分は変更・削除のみ反映、再起動・通信断・決済・権限縮小で整合性を維持", async ({ page, context }) => {
+  const store = { id: crypto.randomUUID(), name: "差分同期店舗", role: "owner" };
+  const product = { id: "P1234567890ABCDEF", name: "差分商品", price: 100, stock: 5, taxRate: 10, category: "", createdAt: 1, updatedAt: 1 };
+  const deleted = { ...product, id: "PABCDEF1234567890", name: "削除商品" };
+  const addition = { ...product, id: "P0000000000000003", name: "新規商品" };
+  const photoRef = { id: product.id, createdAt: 1, updatedAt: 1 };
+  const sale = { id: "old-sale", total: 100, discount: 0, paid: 100, method: "現金", void: false, createdAt: 1, updatedAt: 1 };
+  const issuedAt = Date.now();
+  const grant = { actor: "actor", issuedAt, expiresAt: issuedAt + 600000 };
+  let version = 1, fullReads = 0, unchangedReads = 0, checkoutCount = 0, photoReads = 0;
+  let reachable = true;
+  const forced: string[][] = [];
+  const readPayloads: { cursor?: string; forceProductIds?: string[] }[] = [];
+  await page.addInitScript((id) => {
+    localStorage.setItem("pos.remote", id);
+    localStorage.setItem("pos.session", "c".repeat(64));
+  }, store.id);
+  await page.route("https://neglegere.com/api/pos", async (route) => {
+    if (!reachable) return route.abort("failed");
+    const { action, payload } = route.request().postDataJSON();
+    let json: unknown = {};
+    const current = { role: store.role, version, serverTime: Date.now(), cursor: "v" + version };
+    if (action === "account") json = { owner: store.role === "owner", deltaSync: true, offlineCheckout: true, stores: [store], members: [], invitations: [] };
+    if (action === "productImage") {
+      photoReads++;
+      if (photoReads === 1) return route.abort("failed");
+      json = { ...photoRef, src: "data:image/jpeg;base64,AA==" };
+    }
+    if (action === "read") {
+      readPayloads.push(payload);
+      expect(payload.deltaSync).toBe(true);
+      if (!payload.cursor) {
+        fullReads++;
+        const rows = version === 1 ? [product, deleted] : [{ ...product, price: 120, updatedAt: 2 }, addition];
+        json = { ...current, data: { products: rows, sales: store.role === "owner" ? [sale] : [] },
+          productImageRefs: [photoRef],
+          offlineGrant: { ...grant, proofs: Object.fromEntries(rows.map((row) => [row.id, "proof"])) } };
+      } else {
+        expect(store.role).toBe("owner");
+        const changed = payload.cursor === "v1" && version === 2;
+        const force = payload.forceProductIds ?? [];
+        if (force.length) forced.push(force);
+        if (!changed && !force.length) unchangedReads++;
+        const rows = changed ? [{ ...product, price: 120, updatedAt: 2 }, addition] : force.includes(product.id) ? [{ ...product, price: 120, updatedAt: 2 }] : [];
+        json = {
+          ...current, delta: true, data: { products: rows, ...(changed ? { sales: [{ ...sale, void: true, updatedAt: 2 }] } : {}) },
+          deleted: changed ? { products: [deleted.id] } : {}, productImageRefs: [],
+          offlineGrant: { ...grant, proofs: Object.fromEntries(rows.map((row) => [row.id, "proof2"])) },
+        };
+      }
+    }
+    if (action === "checkout") {
+      expect(payload.offline).toBeUndefined();
+      checkoutCount++;
+      // Idempotent receipt replay need not change the server version or stock.
+    }
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const cursor = async () => (await sharedRows<{ cursor?: string; dirtyProductIds?: string[] }>(page, store.id, "sharedSync"))[0]?.cursor;
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled();
+  await expect.poll(cursor).toBe("v1");
+  await expect.poll(() => photoReads).toBe(1);
+  await page.reload();
+  await expect.poll(() => unchangedReads).toBeGreaterThan(0);
+  await expect.poll(async () => (await sharedRows(page, store.id, "productImages")).length).toBe(1);
+  version = 2;
+  await page.reload();
+  await expect.poll(cursor).toBe("v2");
+  const rows = await sharedRows<typeof product>(page, store.id, "products");
+  expect(rows.map((row) => row.id).sort()).toEqual([product.id, addition.id].sort());
+  expect(rows.find((row) => row.id === product.id)?.price).toBe(120);
+  expect((await sharedRows<typeof sale>(page, store.id, "sales"))[0].void).toBe(true);
+  await button("商品一覧から追加").click();
+  await page.getByText(product.name, { exact: true }).click();
+  await button("会計へ進む").click();
+  await page.getByLabel("お預かり（円）").fill("120");
+  await button("会計を完了").click();
+  await expect.poll(() => forced.length).toBeGreaterThan(0);
+  expect(forced[0]).toEqual([product.id]);
+  expect(checkoutCount).toBe(1);
+  await expect.poll(async () => (await sharedRows<typeof product>(page, store.id, "products")).find((row) => row.id === product.id)?.stock).toBe(5);
+  expect(fullReads).toBe(1);
+  reachable = false;
+  await page.reload();
+  await expect(page.getByText("オフライン（会計のみ）", { exact: true })).toBeVisible();
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled();
+  expect(await sharedRows(page, store.id, "products")).toHaveLength(2);
+  reachable = true;
+  store.role = "cashier";
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await expect(button("売上")).toBeDisabled();
+  await expect.poll(() => fullReads).toBe(2);
+  await expect.poll(async () => (await sharedRows(page, store.id, "sales")).length).toBe(0);
+  expect(readPayloads.at(-1)?.cursor).toBeUndefined();
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled();
+});
+
+test("500件超の差分をページ分割して取得し、変更と削除をまとめて確定する", async ({ page }) => {
+  const store = { id: crypto.randomUUID(), name: "大きな差分店舗", role: "owner" };
+  const first = { id: "PFFFFFFFFFFFFFFFF", name: "差分で削除", stock: 1, price: 100, taxRate: 10, category: "", createdAt: 1, updatedAt: 1 };
+  const products = Array.from({ length: 500 }, (_, index) => ({
+    ...first, id: "P" + index.toString(16).toUpperCase().padStart(16, "0"), name: "新規" + index,
+  }));
+  const issuedAt = Date.now();
+  const grant = { actor: "actor", issuedAt, expiresAt: issuedAt + 600000 };
+  let version = 1, full = 0;
+  const offsets: number[] = [];
+  let finish!: () => void;
+  const gate = new Promise<void>((resolve) => { finish = resolve; });
+  await page.addInitScript((id) => {
+    localStorage.setItem("pos.remote", id);
+    localStorage.setItem("pos.session", "d".repeat(64));
+  }, store.id);
+  await page.route("https://neglegere.com/api/pos", async (route) => {
+    const { action, payload } = route.request().postDataJSON();
+    const summary = { role: store.role, version, serverTime: Date.now(), offlineGrant: { ...grant, proofs: {} } };
+    let json: unknown;
+    if (action === "account") json = { owner: true, deltaSync: true, offlineCheckout: true, stores: [store], members: [], invitations: [] };
+    else if (payload.snapshot?.complete) {
+      await gate;
+      json = { ...summary, delta: true, cursor: "v2", deleted: {}, data: {} };
+    } else if (payload.snapshot) {
+      const { offset } = payload.snapshot;
+      offsets.push(offset);
+      json = {
+        ...summary, delta: true,
+        data: { products: offset === 0 ? products : [] },
+        deleted: { products: offset === 500 ? [first.id] : [] },
+        offlineGrant: { ...grant, proofs: offset === 0 ? Object.fromEntries(products.map((row) => [row.id, "proof"])) : {} },
+      };
+    } else if (payload.cursor === "v1" && version === 2) {
+      json = { ...summary, delta: true, data: {}, snapshotPlan: { token: "delta-v2", delta: true, collections: { products: 501 }, pageSize: 500 } };
+    } else if (payload.cursor === "v2") {
+      json = { ...summary, delta: true, cursor: "v2", deleted: {}, data: {} };
+    } else {
+      full++;
+      json = { ...summary, cursor: "v1", data: { products: [first] }, offlineGrant: { ...grant, proofs: { [first.id]: "proof" } } };
+    }
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+  });
+  const button = page.getByRole("button", { name: "QR・バーコードをスキャン", exact: true });
+  await page.goto("/");
+  await expect(button).toBeEnabled();
+  version = 2;
+  await page.reload();
+  await expect.poll(() => offsets.length).toBe(2);
+  await expect(button).toBeEnabled(); // old completed snapshot remains usable
+  expect((await sharedRows<typeof first>(page, store.id, "products")).map((row) => row.id)).toEqual([first.id]);
+  finish();
+  await expect.poll(async () => (await sharedRows(page, store.id, "products")).length).toBe(500);
+  expect(offsets.sort((a, b) => a - b)).toEqual([0, 500]);
+  expect(full).toBe(1);
+  const local = await sharedRows<typeof first>(page, store.id, "products");
+  expect(local.some((row) => row.id === first.id)).toBe(false);
+  expect(local.map((row) => row.id).sort()).toEqual(products.map((row) => row.id).sort());
+});

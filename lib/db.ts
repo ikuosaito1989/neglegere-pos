@@ -2,7 +2,7 @@ import { remoteId, mutate } from "../lib/shared";
 import { currentShopId, shopGeneration } from "./shops";
 import { type CashSession, type CashMovement } from "./cash-model";
 import Dexie, { type Table } from "dexie";
-import type { PendingCheckout, SharedCache } from "./shared-offline";
+import type { PendingCheckout, SharedCache, SharedSync } from "./shared-offline";
 import { z } from "zod";
 import { isInternalCode, scanCodeSchema } from "./product-code";
 export const taxRate = z
@@ -93,6 +93,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
     cashMovements: Table<CashMovement, string>;
     pendingSales: Table<PendingCheckout, string>;
     sharedCache: Table<SharedCache, string>;
+    sharedSync: Table<SharedSync, string>;
   };
   database.version(1).stores({
     products: "id,jan,updatedAt",
@@ -128,6 +129,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
   database.version(4).stores({ cashSessions: "id,openedAt", cashMovements: "id,sessionId" });
   database.version(5).stores({ products: "id,scanCode,updatedAt" });
   database.version(6).stores({ pendingSales: "id,startedAt", sharedCache: "id" });
+  database.version(7).stores({ sharedSync: "id" });
   return database;
 }
 export const db = remoteId
