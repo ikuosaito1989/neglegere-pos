@@ -188,6 +188,10 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
               {s.method} ・ 値引き {yen(s.discount)} ・ 預かり {yen(s.paid)}
             </p>
             {s.cashier && <p>担当 {s.cashier}</p>}
+            {s.offlineSyncedAt !== undefined && (
+              <p>オフライン会計 ・ 同期 {new Date(s.offlineSyncedAt).toLocaleString("ja-JP")}。締め済みの履歴には後から反映されないため、必要に応じて現金残高を確認してください。</p>
+            )}
+            {!!s.offlineStockReview && <p role="alert">在庫差異 {s.offlineStockReview} 点：実在庫を確認してください。</p>}
             {!!s.refunds?.length && (
               <div>
                 <h3>返品履歴</h3>

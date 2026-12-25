@@ -429,3 +429,39 @@ it("uses the external master only for valid JAN barcode formats, not QR and ISBN
   expect(isJanBarcode({ code: "4902102072618", format: "QRCode" })).toBe(false);
   expect(isJanBarcode({ code: "4902102072618", format: "EAN13" })).toBe(true);
 });
+
+it("stages share checkout and local stock together, persists after reopen, deduplicates and rolls back only strict rejection", async () => {
+  const { stageCheckout, rejectCheckout, capturedTime } = await import("../lib/shared-offline");
+  const current = (await lookup(p.id))!;
+  const cache = {
+    id: "catalog" as const,
+    shop: { id: "shared-test", name: "テスト", role: "owner" as const },
+    tokenHash: "session",
+    receivedAt: Date.now(),
+    grant: { actor: "actor", issuedAt: Date.now(), expiresAt: Date.now() + 60000, proofs: { [p.id]: "proof" } },
+  };
+  const payload = {
+    id: crypto.randomUUID(), method: "現金", cashPayment: true, paid: 150, discount: 0,
+    lines: [{ id: p.id, price: current.price, taxRate: current.taxRate, quantity: 1 }],
+  };
+  const first = await stageCheckout(db, cache, payload, true);
+  expect(first.created).toBe(true);
+  expect((await lookup(p.id))?.stock).toBe(2);
+  db.close();
+  await db.open();
+  expect(await db.pendingSales.get(payload.id)).toMatchObject({
+    payload,
+    offline: { lines: [{ id: p.id, name: p.name, tracked: true, proof: "proof" }] },
+  });
+  expect((await stageCheckout(db, cache, payload, true)).created).toBe(false);
+  expect((await lookup(p.id))?.stock).toBe(2);
+  await rejectCheckout(db, first.entry);
+  expect(await db.pendingSales.count()).toBe(1); // never discard deferred sale
+  const second = await stageCheckout(db, cache, { ...payload, id: crypto.randomUUID() }, false);
+  expect((await lookup(p.id))?.stock).toBe(1);
+  await rejectCheckout(db, second.entry);
+  expect(await db.pendingSales.count()).toBe(1);
+  expect((await lookup(p.id))?.stock).toBe(2);
+  expect(() => capturedTime(cache, cache.receivedAt + 120000)).toThrow();
+  expect(await backup()).not.toContain('"pendingSales"');
+});

@@ -1698,3 +1698,82 @@ test("商品登録のJANスキャンで候補を入力し、同じコードを�
   await button("カートに入れる").click();
   await expect(button("カートを見る")).toBeVisible();
 });
+
+test("共有店舗は通信切断中も会計し、再起動後に未同期を自動再送する", async ({ page, context }) => {
+  const store = { id: crypto.randomUUID(), name: "通信断テスト店舗", role: "owner" };
+  const product = { id: "P1234567890ABCDEF", name: "通信断テスト商品", price: 100, taxRate: 10, stock: 2, category: "", createdAt: 1, updatedAt: 1 };
+  const saved = new Map<string, { id: string; method: string; discount: number; paid: number; cashPayment: boolean; lines: { id: string; price: number; quantity: number; taxRate: number }[] }>();
+  let reachable = true;
+  let loseFirstResponse = true;
+  let receivedOffline = 0;
+  await page.addInitScript((id) => {
+    localStorage.setItem("pos.remote", id);
+    if (!localStorage.getItem("pos.session")) localStorage.setItem("pos.session", "a".repeat(64));
+  }, store.id);
+  await page.route("https://neglegere.com/api/pos", async (route) => {
+    if (!reachable) return route.abort("failed");
+    const { action, payload, store: target } = route.request().postDataJSON();
+    expect(target).toBe(store.id);
+    let json: unknown = {};
+    if (action === "account") json = {
+      owner: true, cashClosing: true, canManageStores: true, offlineCheckout: true,
+      stores: [store], members: [], invitations: [],
+    };
+    if (action === "read") {
+      const issuedAt = Date.now();
+      const sales = [...saved.values()].map((sale) => ({
+        id: sale.id, total: 100, discount: 0, paid: 100, method: "現金", cashPayment: true, void: false,
+        createdAt: Date.now(), updatedAt: Date.now(),
+      }));
+      json = {
+        role: store.role, version: 1 + saved.size,
+        offlineGrant: { actor: "test-actor", issuedAt, expiresAt: issuedAt + 600000, proofs: { [product.id]: "signed" } },
+        data: { products: [{ ...product, stock: Math.max(0, 2 - saved.size) }], sales, saleItems: [], categories: [], productImages: [], paymentQrs: [], cashSessions: [], cashMovements: [] },
+      };
+    }
+    if (action === "checkout") {
+      if (payload.offline) {
+        expect(payload.offline.lines[0]).toMatchObject({ name: product.name, tracked: true, proof: "signed" });
+        expect(payload.lines[0]).toMatchObject({ price: 100, taxRate: 10 });
+        receivedOffline++;
+      }
+      if (!saved.has(payload.id)) saved.set(payload.id, payload);
+      if (loseFirstResponse) {
+        loseFirstResponse = false;
+        reachable = false;
+        return route.abort("failed");
+      }
+    }
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  async function checkout() {
+    await button("商品一覧から追加").click();
+    await page.getByText(product.name, { exact: true }).click();
+    await button("会計へ進む").click();
+    await page.getByLabel("お預かり（円）").fill("100");
+    await button("会計を完了").click();
+  }
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await expect(page.locator(".shop-select")).toContainText(store.name);
+  await checkout();
+  await expect(page.getByText("未同期 1 件", { exact: true })).toBeVisible();
+  expect(saved.size).toBe(1);
+  await expect(button("設定")).toBeDisabled();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByText("未同期 1 件", { exact: true })).toBeVisible();
+  await checkout();
+  await expect(page.getByText("未同期 2 件", { exact: true })).toBeVisible();
+  expect(saved.size).toBe(1);
+  await expect(button("売上")).toBeDisabled();
+  reachable = true;
+  await context.setOffline(false);
+  await expect(page.getByText("未同期 2 件", { exact: true })).toHaveCount(0);
+  await expect(button("売上")).toBeEnabled();
+  expect(saved.size).toBe(2);
+  expect(receivedOffline).toBe(2);
+  await button("売上").click();
+  await expect(page.getByText("¥200", { exact: true }).first()).toBeVisible();
+});

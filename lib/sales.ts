@@ -1,5 +1,5 @@
 import { currentShopId, sharedDestination } from "./shops";
-import { remoteId, mutate } from "../lib/shared";
+import { remoteId, mutate, checkoutShared } from "../lib/shared";
 import {
   db,
   stamp,
@@ -56,8 +56,9 @@ export function checkout(
   method: string,
   cashPayment = method === "現金",
 ) {
-  if (remoteId)
-    return mutate("checkout", {
+  if (remoteId) {
+    amount(cart, discount, paid);
+    return checkoutShared({
       id,
       discount,
       paid,
@@ -69,7 +70,8 @@ export function checkout(
         taxRate: p.taxRate,
         quantity: q,
       })),
-    });
+    }, Object.fromEntries(cart.map(({ p }) => [p.id, p.name])));
+  }
   return atomic(async () => {
     if (sharedDestination(currentShopId))
       throw Error("共有店舗で会計してください");

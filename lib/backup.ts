@@ -25,14 +25,18 @@ const schema = z.object({
   cashSessions: cashSession.array().default([]),
   cashMovements: cashMovement.array().default([]),
 });
+const backupTables = (database: typeof db) => database.tables.filter(
+  (table) => table.name !== "sharedCache" && table.name !== "pendingSales",
+);
 export function backup(database = db) {
-  return database.transaction("r", database.tables, async () =>
+  const tables = backupTables(database);
+  return database.transaction("r", tables, async () =>
     JSON.stringify({
       format: "neglegere-pos",
       version: 5,
       ...Object.fromEntries(
         await Promise.all(
-          database.tables.map(async (t) => [t.name, await t.toArray()]),
+          tables.map(async (t) => [t.name, await t.toArray()]),
         ),
       ),
     }),
@@ -129,8 +133,9 @@ export async function restore(text: string, confirmRestore: () => boolean | Prom
 }
 
 async function writeStore(database: typeof db, data: z.infer<typeof schema>) {
-  await database.transaction("rw", database.tables, async () => {
-    for (const table of database.tables) {
+  const tables = backupTables(database);
+  await database.transaction("rw", tables, async () => {
+    for (const table of tables) {
       await table.clear();
       await table.bulkAdd(
         data[table.name as keyof Omit<typeof data, "format" | "version">],

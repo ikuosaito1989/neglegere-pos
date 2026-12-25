@@ -2,7 +2,7 @@ import { confirmAction } from "./confirmation-dialog";
 import { duplicateShop } from "../lib/duplicate-shop";
 import { startLoading } from "../lib/loading";
 import { useEffect, useRef, useState } from "react";
-import { api, refresh, useShared, selectShared, labels, remoteId } from "../lib/shared";
+import { api, refresh, useShared, selectShared, canSwitchShared, labels, remoteId } from "../lib/shared";
 import { Store, ChevronDown, Plus } from "lucide-react";
 import {
   localShops,
@@ -24,7 +24,7 @@ export function ShopSwitcher() {
   const [busy, setBusy] = useState(false);
   const menu = useRef<HTMLDetailsElement>(null);
   const cart = usePOS((s) => s.cart);
-  const { account, active: shared, archived } = useShared();
+  const { account, active: shared, archived, offline, pendingCount } = useShared();
   useEffect(() => {
     function refresh() {
       setItems(localShops());
@@ -44,10 +44,11 @@ export function ShopSwitcher() {
   }, []);
   const active = shared ?? items.find((item) => item.id === currentShopId);
   if (!active && !archived) return null;
-  function select(id: string) {
+  async function select(id: string) {
     if (!remoteId && id === currentShopId) return;
     if (cart.length)
       return notify("会計を完了するか、カートを空にしてください");
+    if (!await canSwitchShared()) return;
     if (id === "add") return setMode("add");
     try {
       switchShop(id);
@@ -56,7 +57,7 @@ export function ShopSwitcher() {
     }
   }
   async function deleteShop() {
-    if (!active || busy) return;
+    if (!active || busy || !await canSwitchShared()) return;
     if (usePOS.getState().cart.length)
       return notify("カートを空にしてください");
     const warning = shared
@@ -110,6 +111,7 @@ export function ShopSwitcher() {
           <ChevronDown size={16} aria-hidden="true" />
         </summary>
         <section className="shop-menu-panel" aria-label="店舗一覧">
+          {remoteId && (offline || pendingCount > 0) ? <p>同期完了後に店舗を切り替えられます。</p> : <>
           {account && account.stores.length > 0 && (
             <>
               <small>共有店舗</small>
@@ -161,6 +163,7 @@ export function ShopSwitcher() {
               端末に店舗を追加
             </Button>
           )}
+          </>}
         </section>
       </details>
       {mode && (
@@ -173,7 +176,7 @@ export function ShopSwitcher() {
               event.preventDefault();
               const form = new FormData(event.currentTarget);
               const name = String(form.get("shop")).trim();
-              if (busy) return;
+              if (busy || !await canSwitchShared()) return;
               if (!name) return notify("店舗名を入力してください");
               if (mode === "add" && cart.length)
                 return notify("カートを空にしてください");

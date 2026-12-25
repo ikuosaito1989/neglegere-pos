@@ -25,6 +25,7 @@ import { List } from "./products";
 import { insufficientStock, usePOS, notify, fail, productPrice, yen } from "../lib/store";
 import { db, type Product } from "../lib/db";
 import { checkout } from "../lib/sales";
+import { remoteId, useShared } from "../lib/shared";
 const reset = { cart: [], discount: "", id: "" };
 export function Register({
   products,
@@ -122,7 +123,8 @@ export function Register({
       choose("現金");
       set(false);
       toggle(false);
-      notify("会計完了 ・ お釣り " + yen(received - total));
+      notify("会計完了 ・ お釣り " + yen(received - total) +
+        (remoteId && useShared.getState().pendingCount ? "（未同期）" : ""));
       scrollToPageTop();
     } catch (e) {
       fail(e);
