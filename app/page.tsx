@@ -2,7 +2,7 @@
 import { confirmAction } from "../components/confirmation-dialog";
 import { useState, useSyncExternalStore } from "react";
 import { InstallGuide } from "../components/install-guide";
-import { LoadingOverlay, InitialSyncOverlay } from "../components/loading-overlay";
+import { LoadingOverlay } from "../components/loading-overlay";
 import { useLoading, withLoading } from "../lib/loading";
 import { useShared, remoteId, refresh, selectShared } from "../lib/shared";
 import { useSharing, ExternalInvite, Sharing } from "../components/sharing";
@@ -66,6 +66,7 @@ export default function App() {
   const message = usePOS((s) => s.message);
   const operation = useLoading((s) => s.operations.at(-1)?.label);
   const blocked = shopLoading || Boolean(operation);
+  const initialSync = shopLoading && syncingInitial;
   if (external)
     return (
       <main>
@@ -187,8 +188,9 @@ export default function App() {
         inert={Boolean(operation)}
         data-shop-initial={sharedId === undefined ? "" : undefined}
       >
-        {!operation && (sharedId === undefined || (shopLoading && !syncingInitial)) && (
-          <LoadingOverlay label="店舗を確認中…" visible={shopLoading} />
+        {/* Keep the pre-hydration fallback inside main for the SSR rule. */}
+        {!blocked && sharedId === undefined && (
+          <LoadingOverlay label="店舗を確認中…" visible={false} />
         )}
         {canRefresh && (
           <div className="pull-refresh">
@@ -196,9 +198,13 @@ export default function App() {
           </div>
         )}
         {screen(tab)}
-        {!operation && shopLoading && syncingInitial && <InitialSyncOverlay progress={syncProgress} />}
       </main>
-      {operation && <LoadingOverlay label={operation} />}
+      {blocked && (
+        <LoadingOverlay
+          label={initialSync ? "店舗データを同期中" : operation ?? "店舗を確認中…"}
+          progress={initialSync ? syncProgress : undefined}
+        />
+      )}
       {preview !== null && !disabledTabs.includes(preview.tab) && (
         <div
           className="back-preview"

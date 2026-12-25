@@ -1283,6 +1283,8 @@ test("共有店舗は初回描画からローディングを表示する", async
   const overlay = initial.getByRole("status");
   await expect(overlay).toBeVisible();
   await expect(overlay).toHaveCSS("position", "fixed");
+  await expect(overlay.locator(".pos-logo")).toBeVisible();
+  await expect(overlay.getByRole("progressbar", { name: "処理の進捗" })).not.toHaveAttribute("aria-valuenow", /.+/);
   expect(await overlay.boundingBox()).toEqual({ x: 0, y: 0, ...page.viewportSize() });
   await expect(initial.getByText("QR・バーコードをスキャン", { exact: true })).toBeHidden();
 });
@@ -1338,6 +1340,14 @@ test("共有店舗の管理者が名前変更と削除の確認を行える", as
   await button("店舗名を保存").click();
   try {
     await expect(saving).toBeVisible();
+    await expect(page.locator(".loading-overlay:visible")).toHaveCount(1);
+    await expect(saving.locator(".pos-logo")).toBeVisible();
+    const progress = saving.getByRole("progressbar", { name: "処理の進捗" });
+    await expect(progress).not.toHaveAttribute("aria-valuenow", /.+/);
+    await expect(progress).toHaveAttribute("data-indeterminate", "");
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+    await expect(saving).toHaveCSS("background-color", "rgba(2, 6, 23, 0.89)");
+    await expect(progress.locator(".loading-fill")).toHaveCSS("animation-name", "none");
     await expect(page.locator("main")).toHaveAttribute("inert", "");
   } finally {
     releaseFirstRename.resolve();
@@ -1999,6 +2009,7 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   await expect(page.getByText("店舗データを同期中", { exact: true })).toBeVisible();
   await expect(page.getByText("完了するまでお待ちください")).toBeVisible();
   await expect(page.locator(".initial-sync-overlay .pos-logo")).toBeVisible();
+  await expect(page.locator(".loading-overlay:visible")).toHaveCount(1);
   const progress = page.getByRole("progressbar", { name: "店舗データの取得進捗" });
   await expect(progress).not.toHaveAttribute("aria-valuenow", /.+/);
   await expect(page.getByText("件数を確認中…", { exact: true })).toBeVisible();
@@ -2043,6 +2054,7 @@ test("共有差分は変更・削除のみ反映、再起動・通信断・決�
   const issuedAt = Date.now();
   const grant = { actor: "actor", issuedAt, expiresAt: issuedAt + 600000 };
   let version = 1, fullReads = 0, unchangedReads = 0, checkoutCount = 0, photoReads = 0;
+  const releaseCheckout = Promise.withResolvers<void>();
   let reachable = true;
   const forced: string[][] = [];
   const readPayloads: { cursor?: string; forceProductIds?: string[] }[] = [];
@@ -2087,6 +2099,7 @@ test("共有差分は変更・削除のみ反映、再起動・通信断・決�
     if (action === "checkout") {
       expect(payload.offline).toBeUndefined();
       checkoutCount++;
+      await releaseCheckout.promise;
       // Idempotent receipt replay need not change the server version or stock.
     }
     await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
@@ -2113,6 +2126,15 @@ test("共有差分は変更・削除のみ反映、再起動・通信断・決�
   await button("会計へ進む").click();
   await page.getByLabel("お預かり（円）").fill("120");
   await button("会計を完了").click();
+  try {
+    const overlay = page.locator(".loading-overlay:visible");
+    await expect(overlay).toHaveCount(1);
+    await expect(overlay).toContainText("会計を確定中…");
+    await expect(overlay.locator(".pos-logo")).toBeVisible();
+    await expect(overlay.getByRole("progressbar", { name: "処理の進捗" })).not.toHaveAttribute("aria-valuenow", /.+/);
+  } finally {
+    releaseCheckout.resolve();
+  }
   await expect.poll(() => forced.length).toBeGreaterThan(0);
   expect(forced[0]).toEqual([product.id]);
   expect(checkoutCount).toBe(1);
@@ -2203,6 +2225,7 @@ test("共有店舗の10,000件CSVは確認後1リクエスト、応答欠落後�
   }));
   const data = "商品名,価格,在庫\n" + rows.map((row) => row.name + ",100,1").join("\n");
   let version = 1, capability = false, commits = 0;
+  const releaseImport = Promise.withResolvers<void>();
   const submissions: { importId: string; expectedVersion: number; csv: string }[] = [];
   await page.addInitScript((id) => {
     localStorage.setItem("pos.remote", id);
@@ -2224,6 +2247,7 @@ test("共有店舗の10,000件CSVは確認後1リクエスト、応答欠落後�
         expect(payload.importId).toMatch(/^[0-9a-f-]{36}$/);
         commits++;
         version = 2;
+        await releaseImport.promise;
         return route.abort("failed");
       }
       expect(payload).toEqual(submissions[0]);
@@ -2250,6 +2274,16 @@ test("共有店舗の10,000件CSVは確認後1リクエスト、応答欠落後�
   await expect(dialog).toContainText("10000件（新規10000件・更新0件）");
   expect(submissions).toHaveLength(0);
   await dialog.getByRole("button", { name: "続ける" }).click();
+  try {
+    const overlay = page.locator(".loading-overlay:visible");
+    await expect(overlay).toHaveCount(1);
+    await expect(overlay).toContainText("商品CSVを取り込み中…");
+    await expect(overlay.locator(".pos-logo")).toBeVisible();
+    await expect(overlay.getByRole("progressbar", { name: "処理の進捗" })).not.toHaveAttribute("aria-valuenow", /.+/);
+    await expect(page.locator("main")).toHaveAttribute("inert", "");
+  } finally {
+    releaseImport.resolve();
+  }
   await expect(page.getByText(/CSV取込の結果が未確定です/)).toBeVisible({ timeout: 30000 });
   expect(submissions).toHaveLength(1);
   expect(commits).toBe(1);

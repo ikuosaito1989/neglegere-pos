@@ -1,48 +1,59 @@
-import { LoaderCircle } from "lucide-react";
 import { Logo } from "./logo";
+
+type LoadingProgress = { loaded: number; total: number };
 
 export function LoadingOverlay({
   label,
   visible = true,
+  progress,
 }: {
   label: string;
   visible?: boolean;
+  // undefined = an operation without known progress; null = collecting
+  // snapshot size; a value means the real number of records received.
+  progress?: LoadingProgress | null;
 }) {
+  const initialSync = progress !== undefined;
+  const total = progress?.total;
+  const loaded = progress && Math.min(progress.loaded, progress.total);
+  const percentage = progress
+    ? progress.total === 0
+      ? 100
+      : Math.max(0, Math.min(100, progress.loaded / progress.total * 100))
+    : undefined;
+  const count = progress
+    ? `${progress.loaded.toLocaleString("ja-JP")} / ${progress.total.toLocaleString("ja-JP")} 件`
+    : null;
+  const status = count ?? (initialSync ? "件数を確認中…" : null);
   return (
-    <div role="status" className="loading-overlay" data-loading={visible ? "" : undefined}>
-      <div className="loading-card">
-        <LoaderCircle aria-hidden="true" className="size-8 motion-safe:animate-spin" />
-        <span>{label}</span>
-      </div>
-    </div>
-  );
-}
-
-
-export function InitialSyncOverlay({ progress }: { progress: { loaded: number; total: number } | null }) {
-  const percentage = progress ? progress.total === 0 ? 100 : Math.min(100, progress.loaded / progress.total * 100) : 0;
-  const count = progress ? `${progress.loaded.toLocaleString("ja-JP")} / ${progress.total.toLocaleString("ja-JP")} 件` : "";
-  return (
-    <div role="status" aria-live="polite" className="initial-sync-overlay">
-      <div className="initial-sync-content">
+    <div
+      role="status"
+      aria-live="polite"
+      className={initialSync ? "loading-overlay initial-sync-overlay" : "loading-overlay"}
+      data-loading={visible ? "" : undefined}
+    >
+      <div className="loading-content">
         <Logo width={188} height={148} alt="" />
-        <p className="initial-sync-title">店舗データを同期中</p>
-        <div className="initial-sync-progress">
+        <p className="loading-title">{label}</p>
+        <div className="loading-progress">
           <div
             role="progressbar"
-            aria-label="店舗データの取得進捗"
-            aria-valuemin={0}
-            aria-valuemax={progress ? Math.max(1, progress.total) : 100}
-            aria-valuenow={progress ? progress.loaded : undefined}
-            aria-valuetext={count || "件数を確認中"}
-            className="initial-sync-track"
-            data-indeterminate={progress === null ? "" : undefined}
+            aria-label={initialSync ? "店舗データの取得進捗" : "処理の進捗"}
+            aria-valuemin={progress ? 0 : undefined}
+            aria-valuemax={progress ? Math.max(1, progress.total) : undefined}
+            aria-valuenow={progress ? total === 0 ? 1 : loaded ?? undefined : undefined}
+            aria-valuetext={count ?? (initialSync ? "件数を確認中" : "処理中")}
+            className="loading-track"
+            data-indeterminate={progress ? undefined : ""}
           >
-            <span className="initial-sync-fill" style={progress ? { width: `${percentage}%` } : undefined} />
+            <span
+              className="loading-fill"
+              style={percentage === undefined ? undefined : { width: `${percentage}%` }}
+            />
           </div>
-          <p className="initial-sync-count">{count || "件数を確認中…"}</p>
+          {status && <p className="loading-count">{status}</p>}
         </div>
-        <p className="initial-sync-help">完了するまでお待ちください</p>
+        <p className="loading-help">完了するまでお待ちください</p>
       </div>
     </div>
   );
