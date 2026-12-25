@@ -2,6 +2,7 @@ import { remoteId, mutate } from "../lib/shared";
 import { currentShopId, shopGeneration } from "./shops";
 import { type CashSession, type CashMovement } from "./cash-model";
 import Dexie, { type Table } from "dexie";
+import type { PendingCheckout, SharedCache } from "./shared-offline";
 import { z } from "zod";
 import { isInternalCode, scanCodeSchema } from "./product-code";
 export const taxRate = z
@@ -41,6 +42,8 @@ export type Refund = z.infer<typeof refund>;
 export const sale = meta.extend({
   cashier: z.string().optional(),
   cashPayment: z.boolean().optional(),
+  offlineSyncedAt: integer.optional(),
+  offlineStockReview: integer.optional(),
   total: integer,
   paid: integer,
   discount: integer,
@@ -88,6 +91,8 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
     paymentQrs: Table<PaymentQr, string>;
     cashSessions: Table<CashSession, string>;
     cashMovements: Table<CashMovement, string>;
+    pendingSales: Table<PendingCheckout, string>;
+    sharedCache: Table<SharedCache, string>;
   };
   database.version(1).stores({
     products: "id,jan,updatedAt",
@@ -122,6 +127,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
     });
   database.version(4).stores({ cashSessions: "id,openedAt", cashMovements: "id,sessionId" });
   database.version(5).stores({ products: "id,scanCode,updatedAt" });
+  database.version(6).stores({ pendingSales: "id,startedAt", sharedCache: "id" });
   return database;
 }
 export const db = remoteId

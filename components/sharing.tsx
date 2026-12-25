@@ -12,6 +12,7 @@ import {
   refresh,
   remoteId,
   selectShared,
+  sharedDisconnected,
   useShared,
   type SharedShop,
   type Account,
@@ -92,14 +93,10 @@ export function useSharing(tab: number | undefined) {
     }
     void resume();
     const timer = setInterval(() => {
-      if (localStorage.getItem(pending)) void resume();
+      if (localStorage.getItem(pending) || (remoteId && (useShared.getState().offline || useShared.getState().pendingCount))) void resume();
     }, 5000);
     function offline() {
-      if (remoteId)
-        useShared.setState({
-          active: null,
-          error: "共有店舗はオンラインでご利用ください",
-        });
+      sharedDisconnected();
     }
     document.addEventListener("visibilitychange", resume);
     function sessionChanged(e: StorageEvent) {
@@ -108,7 +105,8 @@ export function useSharing(tab: number | undefined) {
         void resume();
       }
       if (e.key === "pos.session") {
-        useShared.setState({ account: null, active: null });
+        usePOS.setState({ cart: [], discount: "", id: "" });
+        useShared.setState({ account: null, active: null, offline: false });
         void resume();
       }
     }
@@ -540,7 +538,7 @@ export function Sharing() {
     const name = shops().find((s) => s.id === currentShopId)!.name;
     if (
       !await confirmAction(
-        `「${name}」を共有店舗に切り替えますか？\n\n商品・在庫・写真・売上・決済QRはそのまま引き継ぎます。データは消えません。\n\n今後の会計や編集にはインターネット接続が必要です。`,
+        `「${name}」を共有店舗に切り替えますか？\n\n商品・在庫・写真・売上・決済QRはそのまま引き継ぎます。データは消えません。\n\n通信切断時は最後に取得した商品で会計を一時継続でき、復旧時に同期します。商品編集や管理にはインターネット接続が必要です。`,
       )
     )
       return;
@@ -595,7 +593,7 @@ export function Sharing() {
             </details>
           )}
         <small>
-          共有店舗はオンライン専用です。端末内の店舗は登録不要です。
+          共有店舗は通信切断時に会計のみ一時継続できます。端末内の店舗は登録不要です。
         </small>
         {a ? (
           <>

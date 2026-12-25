@@ -45,7 +45,9 @@ function Balance({
 }
 
 export function CashClosing({ onBack }: { onBack: () => void }) {
-  const { active: shop, account } = useShared();
+  const { active: shop, account, offline } = useShared();
+  const pending = useLiveQuery(() => db.pendingSales.count()) ?? 0;
+  const unavailable = !!remoteId && (offline || pending > 0);
   const data = useLiveQuery(() =>
     db.transaction(
       "r",
@@ -80,7 +82,7 @@ export function CashClosing({ onBack }: { onBack: () => void }) {
   const summary = session && reconcile(session, data.movements, data.sales);
   const name = remoteId ? "管理者" : operator.trim();
   async function run(action: CashAction, message: string) {
-    if (busy || !name) return;
+    if (busy || !name || unavailable) return;
     setBusy(true);
     try {
       await withLoading("レジ締めを保存中…", () => changeCash(action, name));
@@ -104,6 +106,8 @@ export function CashClosing({ onBack }: { onBack: () => void }) {
       <p>
         任意の機能です。営業開始から締めまでの現金を照合します。期間外の取引は集計されません。締め後の返品・取消は次の営業開始後に行ってください。
       </p>
+      {remoteId && <p>共有店舗のレジ締め前に、別端末も含めて全端末の未同期会計が0件になったことを確認してください。通信切断中の別端末の会計は、この端末からは把握できません。</p>}
+      {unavailable && <p role="alert">未同期の会計があります。同期完了後にレジ締めを行ってください。</p>}
       {!remoteId && (
         <label>
           担当者名
@@ -143,7 +147,7 @@ export function CashClosing({ onBack }: { onBack: () => void }) {
               onChange={(e) => setOpening(e.target.value)}
             />
           </label>
-          <Button disabled={busy || !name}>営業開始</Button>
+          <Button disabled={busy || !name || unavailable}>営業開始</Button>
         </form>
       ) : (
         <div className="stack">
@@ -215,7 +219,7 @@ export function CashClosing({ onBack }: { onBack: () => void }) {
                 onChange={(e) => setNote(e.target.value)}
               />
             </label>
-            <Button variant="outline" disabled={busy || !name}>
+            <Button variant="outline" disabled={busy || !name || unavailable}>
               入出金を登録
             </Button>
           </form>
@@ -226,6 +230,7 @@ export function CashClosing({ onBack }: { onBack: () => void }) {
               if (
                 !summary ||
                 !(await confirmAction(
+                  (remoteId ? "全端末の未同期会計が0件であることを確認しましたか？\n" : "") +
                   "実残高と理論残高を確認しましたか？\n締めた履歴は後から変更できません。",
                 ))
               )
@@ -259,7 +264,7 @@ export function CashClosing({ onBack }: { onBack: () => void }) {
                 <b>{yen(money(actual) - summary!.expected)}</b>
               </div>
             )}
-            <Button disabled={busy || !name}>レジ締めを確定する</Button>
+            <Button disabled={busy || !name || unavailable}>レジ締めを確定する</Button>
           </form>
         </div>
       )}

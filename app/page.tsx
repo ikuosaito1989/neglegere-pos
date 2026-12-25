@@ -31,12 +31,13 @@ import { usePOS } from "../lib/store";
 const tabs = ["商品", "バーコード", "レジ", "売上", "設定"];
 const icons = [Package, Barcode, ScanLine, ChartNoAxesColumn, Settings];
 const cashierDisabledTabs = [0, 1, 3];
+const offlineDisabledTabs = [0, 1, 3, 4];
 const allTabsEnabled: number[] = [];
 const subscribeToShop = () => () => {};
 export default function App() {
   const [scanEdit, setScanEdit] = useState<Product>();
-  const { active, error, archived } = useShared();
-  const disabledTabs =
+  const { active, error, archived, offline, syncError } = useShared();
+  const disabledTabs = offline && active ? offlineDisabledTabs :
     active?.role === "cashier" ? cashierDisabledTabs : allTabsEnabled;
   const { tab, restored, visit, gestures, preview, menu } = useTabNavigation(
     2,
@@ -60,6 +61,7 @@ export default function App() {
         .filter((p) => !p.deleted)
         .toArray(),
     ) ?? [];
+  const pendingCount = useLiveQuery(() => db.pendingSales.count()) ?? 0;
   const message = usePOS((s) => s.message);
   const operation = useLoading((s) => s.operations.at(-1)?.label);
   const blocked = shopLoading || Boolean(operation);
@@ -98,6 +100,7 @@ export default function App() {
       return (
         <section>
           <p role="alert">{error}</p>
+          {pendingCount > 0 && <p>未同期 {pendingCount} 件。会計データは端末に保存されています。元のアカウントで再接続してください。</p>}
           <button
             className="primary"
             onClick={() =>
@@ -115,7 +118,7 @@ export default function App() {
                 await confirmAction("カートを破棄して戻りますか？")
               ) {
                 usePOS.setState({ cart: [] });
-                selectShared();
+                void selectShared(undefined, true);
               }
             }}
           >
@@ -126,6 +129,15 @@ export default function App() {
     return (
       <>
         <ShopSwitcher />
+        {sharedId && (offline || pendingCount > 0) && (
+          <section role="status" className="stack shared-sync-notice">
+            <strong>{offline ? "オフライン（会計のみ）" : "共有店舗の同期中"}</strong>
+            <p>未同期 {pendingCount} 件</p>
+            {syncError ? <p role="alert">{syncError}。会計データは端末に保存されています。</p> :
+              <small>会計は端末に保存され、通信復旧後に自動で同期されます。</small>}
+            <button type="button" onClick={() => void refresh().catch(() => undefined)}>同期を確認</button>
+          </section>
+        )}
         {index === 0 ? (
           <Products products={products} initialEdit={isPreview ? undefined : scanEdit} onEditOpened={setScanEdit} />
         ) : index === 1 ? (
@@ -134,7 +146,7 @@ export default function App() {
           <Register
             preview={isPreview}
             products={products}
-            editOutOfStock={!isPreview && active?.role !== "cashier" ? (product) => {
+            editOutOfStock={!isPreview && !offline && active?.role !== "cashier" ? (product) => {
               setScanEdit(product);
               visit(0);
             } : undefined}
