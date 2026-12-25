@@ -5,9 +5,9 @@ import { startLoading } from "../lib/loading";
 import { remoteId, useShared } from "../lib/shared";
 import { BackHeading } from "./back-heading";
 import { ClearableInput } from "./clearable-input";
-import { scrollToPageTop } from "../lib/scroll";
+import { getPageScrollPosition, scrollToPagePosition, scrollToPageTop } from "../lib/scroll";
 import { emojiPhoto, resizePhoto } from "../lib/photo";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Package, Plus, Copy, Trash2, ChevronRight, ArrowDownUp } from "lucide-react";
 import QR from "qrcode";
@@ -43,6 +43,11 @@ export function List({
   sort,
   onSortChange,
   onDelete,
+  scrollToTop = false,
+  query: controlledQuery,
+  onQueryChange,
+  page,
+  onPageChange,
 }: {
   products: Product[];
   select: (p: Product) => void;
@@ -51,8 +56,15 @@ export function List({
   sort?: ProductSort;
   onSortChange?: (order: ProductSort) => void;
   onDelete?: (product: Product) => void;
+  scrollToTop?: boolean;
+  query?: string;
+  onQueryChange?: (query: string) => void;
+  page?: number;
+  onPageChange?: (page: number) => void;
 }) {
-  const [query, set] = useState("");
+  const [internalQuery, setInternalQuery] = useState("");
+  const query = controlledQuery ?? internalQuery;
+  const set = onQueryChange ?? setInternalQuery;
   const matches = useMemo(() => {
     const filtered = products.filter(
       (p) =>
@@ -91,7 +103,7 @@ export function List({
           </div>
         </div>
       )}
-      <Paginated key={JSON.stringify([category, query, sort])} items={matches} label="商品一覧" render={(page) => {
+      <Paginated key={JSON.stringify([category, query, sort])} items={matches} label="商品一覧" scrollToTop={scrollToTop} page={page} onPageChange={onPageChange} render={(page) => {
         const renderContent = (p: Product) => <>
           <Thumb id={p.id} />
           <div className="flex-1">
@@ -122,14 +134,32 @@ export function List({
     </>
   );
 }
+export type ProductListView = {
+  query: string;
+  page: number;
+  category?: string;
+  sort: ProductSort;
+  scrollTop: number;
+  previewTop: number;
+};
+
+function listScope() {
+  const selected = localStorage.getItem("pos.remote") ?? sessionStorage.getItem("pos.remote");
+  return JSON.stringify([remoteId, selected, remoteId ? localStorage.getItem("pos.session") : localShopSelectionStamp()]);
+}
+
 export function Products({
   products,
   initialEdit,
   onEditOpened,
+  previewView,
+  onReturnView,
 }: {
   products: Product[];
   initialEdit?: Product;
   onEditOpened?: (value: undefined) => void;
+  previewView?: ProductListView;
+  onReturnView?: (view?: ProductListView) => void;
 }) {
   const canDelete = useShared((state) => !remoteId || (state.active?.id === remoteId && state.active.role !== "cashier" && !state.offline && !state.pendingCount));
   const canBulkImport = useShared((state) => !remoteId || (state.account?.productBulkImport === true && state.active?.role !== "cashier" && !state.offline));
@@ -139,8 +169,33 @@ export function Products({
     [src, image] = useState(""),
     [busy, wait] = useState(false),
     [qr, code] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState<string>();
-  const [sort, setSort] = useState<ProductSort>("updated-new");
+  const [categoryFilter, setCategoryFilter] = useState<string | undefined>(previewView?.category);
+  const [sort, setSort] = useState<ProductSort>(previewView?.sort ?? "updated-new");
+  const [query, setQuery] = useState(previewView?.query ?? "");
+  const [page, setPage] = useState(previewView?.page ?? 0);
+  const listSection = useRef<HTMLElement>(null);
+  const returnView = useRef<{ view: ProductListView; scope: string; database: typeof db } | undefined>(undefined);
+  const draftId = draft?.id;
+
+  // Both the back button and the existing swipe invoke the same detail close.
+  // Restore when React has committed the list, before the browser paints it.
+  useLayoutEffect(() => {
+    if (previewView) {
+      listSection.current?.closest("main")?.scrollTo(0, previewView.previewTop);
+      return;
+    }
+    if (draftId) {
+      scrollToPageTop();
+      return;
+    }
+    const saved = returnView.current;
+    if (!saved) return;
+    returnView.current = undefined;
+    scrollToPagePosition(saved.database === db && saved.scope === listScope() ? saved.view.scrollTop : 0);
+    onReturnView?.(undefined);
+  }, [draftId, onReturnView, previewView]);
+
+  useEffect(() => () => { onReturnView?.(undefined); }, [onReturnView]);
   const [addingCategory, setAddingCategory] = useState(false);
   const [masterStatus, setMasterStatus] = useState<"" | "loading" | "found" | "missing">("");
   const [masterName, setMasterName] = useState("");
@@ -183,8 +238,21 @@ export function Products({
     setEmoji("");
     setShowEmoji(false);
     setAddingCategory(false);
-    scrollToPageTop();
   }, []);
+  function openFromList(product: Product, existing = false) {
+    const scrollTop = getPageScrollPosition();
+    const main = listSection.current?.closest("main");
+    const previewTop = document.documentElement.hasAttribute("data-ios-standalone")
+      ? scrollTop : Math.max(0, -(main?.getBoundingClientRect().top ?? 0));
+    const view = { query, page, category: categoryFilter, sort, scrollTop, previewTop };
+    returnView.current = { view, scope: listScope(), database: db };
+    onReturnView?.(view);
+    void open(product, existing).catch(error => {
+      returnView.current = undefined;
+      onReturnView?.(undefined);
+      fail(error);
+    });
+  }
   useEffect(() => {
     if (!initialEdit) return;
     let cancelled = false;
@@ -256,8 +324,8 @@ export function Products({
   }
   if (!draft)
     return (
-      <section>
-        <Button onClick={() => open(blank())}>
+      <section ref={listSection}>
+        <Button onClick={() => openFromList(blank())}>
           <Plus />
           商品を登録
         </Button>
@@ -270,13 +338,14 @@ export function Products({
                 ? "all"
                 : "category:" + categoryFilter
             }
-            onChange={(e) =>
+            onChange={(e) => {
               setCategoryFilter(
                 e.target.value === "all"
                   ? undefined
                   : e.target.value.slice("category:".length),
-              )
-            }
+              );
+              setPage(0);
+            }}
           >
             <option value="all">すべてのカテゴリー</option>
             <option value="category:">カテゴリーなし</option>
@@ -291,9 +360,14 @@ export function Products({
           products={products}
           category={categoryFilter}
           sort={sort}
-          onSortChange={setSort}
+          onSortChange={order => { setSort(order); setPage(0); }}
+          scrollToTop
+          query={query}
+          onQueryChange={value => { setQuery(value); setPage(0); }}
+          page={page}
+          onPageChange={setPage}
           onDelete={canDelete && !busy ? deleteProduct : undefined}
-          select={(p) => open(p, true)}
+          select={(p) => openFromList(p, true)}
         />
         {canBulkImport && (
           <details>

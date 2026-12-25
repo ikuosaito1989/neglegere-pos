@@ -1,5 +1,7 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "./button";
+import { flushSync } from "react-dom";
+import { scrollToPageTop } from "../lib/scroll";
 
 const pageSize = 20;
 
@@ -7,19 +9,40 @@ export function Paginated<T>({
   items,
   label,
   render,
+  scrollToTop = false,
+  page: controlledPage,
+  onPageChange,
 }: {
   items: T[];
   label: string;
   render: (items: T[]) => ReactNode;
+  scrollToTop?: boolean;
+  page?: number;
+  onPageChange?: (page: number) => void;
 }) {
-  const [page, setPage] = useState(0);
+  const [internalPage, setInternalPage] = useState(0);
+  const page = controlledPage ?? internalPage;
+  const setPage = onPageChange ?? setInternalPage;
   const start = useRef<HTMLDivElement>(null);
   const pages = Math.ceil(items.length / pageSize);
   const current = Math.min(page, Math.max(0, pages - 1));
   const offset = current * pageSize;
+  // If rows disappeared while the detail screen was open, keep the selection
+  // on the last available page instead of resurrecting a nonexistent page.
+  useLayoutEffect(() => {
+    if (controlledPage !== undefined && controlledPage !== current)
+      onPageChange?.(current);
+  }, [controlledPage, current, onPageChange]);
   function go(next: number) {
-    setPage(next);
-    start.current?.scrollIntoView({ block: "start" });
+    if (scrollToTop) {
+      // Commit the new rows before scrolling; scroll anchoring must not restore
+      // the old list position when the page becomes shorter.
+      flushSync(() => setPage(next));
+      scrollToPageTop();
+    } else {
+      setPage(next);
+      start.current?.scrollIntoView({ block: "start" });
+    }
   }
   return (
     <>
