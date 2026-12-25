@@ -8,7 +8,7 @@ import { blank, db, lookup, save, remove } from "../lib/db";
 import { amount, cancel, cancelRefund, checkout, returnProducts, summarize } from "../lib/sales";
 import { refundLine } from "../lib/refunds";
 import { backup, restore, validate } from "../lib/backup";
-import { csv, importRows, productRows } from "../lib/csv";
+import { csv, importRows, productRows, previewImport } from "../lib/csv";
 import QR from "qrcode";
 const p = {
   ...blank(),
@@ -472,3 +472,27 @@ it("stages share checkout and local stock together, persists after reopen, dedup
   expect(capturedTime(renewedReference, renewedReference.receivedAt + 500)).toBe(cache.grant.issuedAt + 59500);
   expect(() => capturedTime(renewedReference, renewedReference.receivedAt + 2000)).toThrow();
 });
+
+
+it("validates and bulk imports 10,000 local CSV rows atomically without changing sale history", async () => {
+  await buy();
+  const existing = (await lookup(p.id))!;
+  const rows = [
+    { ...productRows([existing])[0], 商品名: "変更済み", 価格: 250 },
+    ...Array.from({ length: 9999 }, (_, number) => ({
+      商品名: "一括商品" + number, 価格: 100, 在庫: 1, カテゴリー: "一括",
+      ID: "", 読取コード: String(4900000000000 + number), 税率: 10,
+    })),
+  ];
+  const data = csv(rows);
+  expect(await previewImport(data)).toMatchObject({ rows: 10000, inserted: 9999, updated: 1 });
+  expect(await db.products.count()).toBe(1);
+  expect(await importRows(data)).toMatchObject({ rows: 10000, inserted: 9999, updated: 1 });
+  expect(await db.products.count()).toBe(10000);
+  expect(await db.categories.where("name").equals("一括").count()).toBe(1);
+  expect((await lookup(p.id))?.price).toBe(250);
+  expect((await db.saleItems.toArray())[0]).toMatchObject({ name: p.name, price: p.price });
+  await expect(importRows("商品名,価格\n新商品,20\n一括商品9998,20")).rejects.toThrow("同じ名前の商品が登録済みです");
+  expect(await db.products.count()).toBe(10000);
+  expect(await backup()).not.toContain('"sharedImports"');
+}, 30000);

@@ -26,7 +26,7 @@ const schema = z.object({
   cashMovements: cashMovement.array().default([]),
 });
 const backupTables = (database: typeof db) => database.tables.filter(
-  (table) => !["sharedCache", "pendingSales", "sharedSync"].includes(table.name),
+  (table) => !["sharedCache", "pendingSales", "sharedSync", "sharedImports"].includes(table.name),
 );
 export function backup(database = db) {
   const tables = backupTables(database);

@@ -1801,6 +1801,7 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
   await expect(button("売上")).toBeDisabled();
   reachable = true;
   await context.setOffline(false);
+  await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
   await expect(page.getByText("未同期 2 件", { exact: true })).toHaveCount(0);
   await expect(button("売上")).toBeEnabled();
   expect(saved.size).toBe(2);
@@ -1869,8 +1870,12 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   const issuedAt = Date.now();
   const grant = { actor: "test-actor", issuedAt, expiresAt: issuedAt + 600000 };
   let activePages = 0, maxPages = 0, pageCalls = 0, completed = 0, interrupt = true;
+  let releasePlan!: () => void;
+  const planGate = new Promise<void>((resolve) => { releasePlan = resolve; });
   let releasePages!: () => void;
   const gate = new Promise<void>((resolve) => { releasePages = resolve; });
+  let releaseLast!: () => void;
+  const last = new Promise<void>((resolve) => { releaseLast = resolve; });
   const summary = { role: store.role, version: 1, serverTime: Date.now(), offlineGrant: { ...grant, proofs: {} } };
   await page.addInitScript((id) => {
     localStorage.setItem("pos.remote", id);
@@ -1891,7 +1896,7 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
       pageCalls++;
       try {
         await gate;
-        if (interrupt && offset === 2000) return await route.abort("failed");
+        if (interrupt && offset === 2000) { await last; return await route.abort("failed"); }
         const rows = products.slice(offset, offset + 500);
         expect(rows.length).toBeLessThanOrEqual(500);
         json = { ...summary, data: { products: rows },
@@ -1902,6 +1907,7 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
     } else {
       expect(payload).toMatchObject({ deltaSync: true, paged: true });
       expect(payload.cursor).toBeUndefined();
+      await planGate;
       json = { ...summary, data: {}, snapshotPlan: { token: "snapshot-v1", collections: { products: products.length }, pageSize: 500 } };
     }
     await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
@@ -1909,12 +1915,26 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-  await expect(page.getByText("商品データを同期中", { exact: true })).toBeVisible();
+  await expect(page.getByText("店舗データを同期中", { exact: true })).toBeVisible();
+  await expect(page.getByText("完了するまでお待ちください")).toBeVisible();
+  await expect(page.locator(".initial-sync-overlay .pos-logo")).toBeVisible();
+  const progress = page.getByRole("progressbar", { name: "店舗データの取得進捗" });
+  await expect(progress).not.toHaveAttribute("aria-valuenow", /.+/);
+  await expect(page.getByText("件数を確認中…", { exact: true })).toBeVisible();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator(".initial-sync-overlay")).toHaveCSS("background-color", "rgba(2, 6, 23, 0.89)");
+  releasePlan();
+  await expect(progress).toHaveAttribute("aria-valuemax", "2001");
+  await expect(progress).toHaveAttribute("aria-valuenow", "0");
   await expect(button("QR・バーコードをスキャン")).toBeDisabled();
   await expect.poll(() => activePages).toBe(4);
   expect(await sharedRows(page, store.id, "products")).toHaveLength(0);
   releasePages();
+  await expect(progress).toHaveAttribute("aria-valuenow", "2000");
+  await expect(page.getByText("2,000 / 2,001 件", { exact: true })).toBeVisible();
+  releaseLast();
   await expect(button("もう一度読み込む")).toBeVisible();
+  await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
   expect(pageCalls).toBe(5);
   expect(completed).toBe(0);
   expect(maxPages).toBe(4);
@@ -1929,7 +1949,7 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   await expect(button("QR・バーコードをスキャン")).toBeEnabled();
   expect(completed).toBe(1);
   expect(await sharedRows(page, store.id, "products")).toHaveLength(products.length);
-  await expect(page.getByText("商品データを同期中")).toHaveCount(0);
+  await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
 });
 
 test("共有差分は変更・削除のみ反映、再起動・通信断・決済・権限縮小で整合性を維持", async ({ page, context }) => {
@@ -2083,6 +2103,7 @@ test("500件超の差分をページ分割して取得し、変更と削除を�
   await page.reload();
   await expect.poll(() => offsets.length).toBe(2);
   await expect(button).toBeEnabled(); // old completed snapshot remains usable
+  await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
   expect((await sharedRows<typeof first>(page, store.id, "products")).map((row) => row.id)).toEqual([first.id]);
   finish();
   await expect.poll(async () => (await sharedRows(page, store.id, "products")).length).toBe(500);
@@ -2091,4 +2112,78 @@ test("500件超の差分をページ分割して取得し、変更と削除を�
   const local = await sharedRows<typeof first>(page, store.id, "products");
   expect(local.some((row) => row.id === first.id)).toBe(false);
   expect(local.map((row) => row.id).sort()).toEqual(products.map((row) => row.id).sort());
+});
+
+test("共有店舗の10,000件CSVは確認後1リクエスト、応答欠落後も同じ受領IDで二重登録しない", async ({ page }) => {
+  const store = { id: crypto.randomUUID(), name: "CSV一括共有店舗", role: "owner" };
+  const rows = Array.from({ length: 10000 }, (_, index) => ({
+    id: "P" + index.toString(16).toUpperCase().padStart(16, "0"),
+    name: "一括商品" + index, price: 100, stock: 1, taxRate: 10, category: "", createdAt: 1, updatedAt: 1,
+  }));
+  const data = "商品名,価格,在庫\n" + rows.map((row) => row.name + ",100,1").join("\n");
+  let version = 1, capability = false, commits = 0;
+  const submissions: { importId: string; expectedVersion: number; csv: string }[] = [];
+  await page.addInitScript((id) => {
+    localStorage.setItem("pos.remote", id);
+    localStorage.setItem("pos.session", "e".repeat(64));
+  }, store.id);
+  await page.route("https://neglegere.com/api/pos", async (route) => {
+    const { action, payload } = route.request().postDataJSON();
+    let json: unknown = {};
+    if (action === "account") json = { owner: true, deltaSync: true, productBulkImport: capability, stores: [store], members: [], invitations: [] };
+    if (action === "read") json = {
+      role: store.role, version, cursor: "import-v" + version, serverTime: Date.now(),
+      data: { products: version === 1 ? [] : rows },
+    };
+    if (action === "importProductsCsv") {
+      submissions.push(payload);
+      expect(payload.csv).toBe(data);
+      expect(payload.expectedVersion).toBe(1);
+      if (submissions.length === 1) {
+        expect(payload.importId).toMatch(/^[0-9a-f-]{36}$/);
+        commits++;
+        version = 2;
+        return route.abort("failed");
+      }
+      expect(payload).toEqual(submissions[0]);
+      json = { importId: payload.importId, rows: 10000, inserted: 10000, updated: 0, version: 2 };
+    }
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/");
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled();
+  await button("商品").click();
+  await expect(page.getByText("CSV 一括取込", { exact: true })).toHaveCount(0);
+  capability = true;
+  await page.reload();
+  await button("商品").click();
+  await page.getByText("CSV 一括取込", { exact: true }).click();
+  const file = { name: "bulk.csv", mimeType: "text/csv", buffer: Buffer.from(data) };
+  // A malformed file fails locally and cannot submit any data.
+  await page.getByLabel("CSV取込").setInputFiles({ name: "invalid.csv", mimeType: "text/csv", buffer: Buffer.from("商品名,価格\n不正,-1") });
+  await expect(page.getByText("価格・在庫は半角整数を指定してください", { exact: true })).toBeVisible();
+  expect(submissions).toHaveLength(0);
+  await page.getByLabel("CSV取込").setInputFiles(file);
+  const dialog = page.getByRole("dialog", { name: "確認" });
+  await expect(dialog).toContainText("10000件（新規10000件・更新0件）");
+  expect(submissions).toHaveLength(0);
+  await dialog.getByRole("button", { name: "続ける" }).click();
+  await expect(page.getByText(/CSV取込の結果が未確定です/)).toBeVisible({ timeout: 30000 });
+  expect(submissions).toHaveLength(1);
+  expect(commits).toBe(1);
+  expect(await sharedRows(page, store.id, "sharedImports")).toHaveLength(1);
+  await expect.poll(async () => (await sharedRows(page, store.id, "products")).length).toBe(10000);
+  await page.reload();
+  await button("商品").click();
+  const disclosure = page.getByText("CSV 一括取込", { exact: true });
+  await disclosure.click();
+  await page.getByLabel("CSV取込").setInputFiles(file);
+  await expect(dialog).toContainText("前回のCSV取込結果が未確定です");
+  await dialog.getByRole("button", { name: "続ける" }).click();
+  await expect(page.getByText(/10000件を取り込みました/)).toBeVisible({ timeout: 30000 });
+  expect(submissions).toHaveLength(2); // one POST per explicitly confirmed attempt
+  expect(commits).toBe(1);
+  expect(await sharedRows(page, store.id, "sharedImports")).toHaveLength(0);
+  expect(await sharedRows(page, store.id, "products")).toHaveLength(10000);
 });
