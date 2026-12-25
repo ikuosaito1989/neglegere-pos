@@ -2708,9 +2708,15 @@ test("共有店舗の商品CSVは最後の完全同期の全件を出力し、�
   page.on("download", () => unexpectedDownloads++);
   await page.evaluate(() => localStorage.setItem("pos.session", "other-user"));
   await save.click();
-  await expect(page.getByText("店舗または権限を確認し、開き直してください", { exact: true })).toBeVisible();
+  await expect(page.getByText("共有店舗を同期してからCSVを保存してください", { exact: true })).toBeVisible();
   expect(unexpectedDownloads).toBe(0);
   await page.evaluate(value => localStorage.setItem("pos.session", value), session);
+
+  await page.evaluate(() => localStorage.setItem("pos.remote", crypto.randomUUID()));
+  await save.click();
+  await expect(page.getByText("店舗または権限を確認し、開き直してください", { exact: true })).toBeVisible();
+  expect(unexpectedDownloads).toBe(0);
+  await page.evaluate(id => localStorage.setItem("pos.remote", id), store.id);
 
   // Simulate a checkout acknowledgement before authoritative stock refresh.
   await page.evaluate(id => new Promise<void>((resolve, reject) => {
