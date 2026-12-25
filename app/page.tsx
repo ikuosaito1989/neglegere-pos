@@ -26,6 +26,7 @@ import type { Product } from "../lib/db";
 import { Products } from "../components/products";
 import { Print } from "../components/print";
 import { Register } from "../components/register";
+import { Scanner } from "../components/scanner";
 import { Reports, Preferences } from "../components/reports";
 import { usePOS } from "../lib/store";
 const tabs = ["商品", "バーコード", "レジ", "売上", "設定"];
@@ -36,7 +37,7 @@ const allTabsEnabled: number[] = [];
 const subscribeToShop = () => () => {};
 export default function App() {
   const [scanEdit, setScanEdit] = useState<Product>();
-  const { active, error, archived, offline, syncError } = useShared();
+  const { active, error, archived, offline, syncError, syncingInitial } = useShared();
   const disabledTabs = offline && active ? offlineDisabledTabs :
     active?.role === "cashier" ? cashierDisabledTabs : allTabsEnabled;
   const { tab, restored, visit, gestures, preview, menu } = useTabNavigation(
@@ -95,7 +96,12 @@ export default function App() {
           <Sharing />
         </>
       );
-    if (shopLoading) return null;
+    if (shopLoading) return syncingInitial ? (
+      <section className="stack">
+        <p role="status">商品データを同期中</p>
+        <Scanner disabled />
+      </section>
+    ) : null;
     if (sharedId && !active)
       return (
         <section>
@@ -182,7 +188,7 @@ export default function App() {
         inert={Boolean(operation)}
         data-shop-initial={sharedId === undefined ? "" : undefined}
       >
-        {!operation && (sharedId === undefined || shopLoading) && (
+        {!operation && (sharedId === undefined || (shopLoading && !syncingInitial)) && (
           <LoadingOverlay label="店舗を確認中…" visible={shopLoading} />
         )}
         {canRefresh && (

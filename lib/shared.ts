@@ -16,6 +16,8 @@ import {
   stageCheckout,
   type CheckoutPayload,
   type OfflineGrant,
+  type SharedCache,
+  type SharedSync,
 } from "./shared-offline";
 export type Role = "owner" | "staff" | "cashier";
 export const labels = {
@@ -34,6 +36,7 @@ export type Account = {
   cashClosing?: boolean;
   productScanCodes?: boolean;
   offlineCheckout?: boolean;
+  deltaSync?: boolean;
   owner: boolean;
   name: string;
   stores: SharedShop[];
@@ -63,6 +66,7 @@ export const useShared = create(() => ({
   offline: false,
   pendingCount: 0,
   syncError: "",
+  syncingInitial: false,
 }));
 export async function canSwitchShared(recovery = false) {
   if (!remoteId) return true;
@@ -144,48 +148,57 @@ export async function api<T = void>(
 }
 type ProductImageRef = Omit<Photo, "src">;
 
-async function syncProductImages(
-  db: typeof shopDatabase,
-  references: ProductImageRef[],
-) {
-  const expected = new Map(
-    references.map((reference) => [reference.id, reference]),
-  );
-  const stale = (photo: Photo, reference = expected.get(photo.id)) =>
-    !reference ||
-    photo.updatedAt !== reference.updatedAt ||
-    photo.createdAt !== reference.createdAt;
-  const cached = await db.productImages.toArray();
-  const cachedById = new Map(cached.map((photo) => [photo.id, photo]));
-  const needsDownload = references.filter((reference) => {
-    const photo = cachedById.get(reference.id);
-    return !photo || stale(photo, reference);
+function sameScope(snapshot: { shop: SharedShop; tokenHash: string } | undefined, shop: SharedShop, tokenHash: string) {
+  return snapshot?.shop.id === shop.id && snapshot.shop.role === shop.role && snapshot.tokenHash === tokenHash;
+}
+
+function sameImage(photo: ProductImageRef | undefined, reference: ProductImageRef) {
+  return photo?.updatedAt === reference.updatedAt && photo.createdAt === reference.createdAt;
+}
+
+const dataTables = (db: typeof shopDatabase) => db.tables.filter((table) =>
+  !["settings", "sharedCache", "sharedSync", "pendingSales"].includes(table.name),
+);
+
+async function forgetSnapshot(db: typeof shopDatabase) {
+  useShared.setState({ active: null });
+  usePOS.setState({ cart: [] });
+  await db.transaction("rw", db.tables, async () => {
+    for (const table of dataTables(db)) await table.clear();
+    await db.sharedSync.clear();
+    await db.sharedCache.clear();
   });
-  await db.productImages.bulkDelete(
-    cached.filter((photo) => stale(photo)).map((photo) => photo.id),
-  );
-  // A photo fetch failure must not prevent use of the register. Retry on refresh.
-  for (let start = 0; start < needsDownload.length; start += 4) {
-    const downloads = await Promise.allSettled(
-      needsDownload
-        .slice(start, start + 4)
-        .map((reference) =>
-          api<Photo>("productImage", {
-            id: reference.id,
-            updatedAt: reference.updatedAt,
-          }),
-        ),
-    );
-    await db.productImages.bulkPut(
-      downloads.flatMap((result) =>
-        result.status === "fulfilled" ? [result.value] : [],
-      ),
-    );
+}
+
+// The durable reference list and pending downloads are changed in the same
+// transaction as the catalog. Binary images can be retried independently.
+async function syncProductImages(db: typeof shopDatabase, snapshot: SharedSync, token: string) {
+  if (!snapshot.imageRefs || !snapshot.pendingImageIds?.length) return;
+  const expected = new Map(snapshot.imageRefs.map((ref) => [ref.id, ref]));
+  const downloads = snapshot.pendingImageIds.flatMap((id) => {
+    const ref = expected.get(id);
+    return ref ? [ref] : [];
+  });
+  for (let start = 0; start < downloads.length; start += 4) {
+    const batch = downloads.slice(start, start + 4);
+    const received = await Promise.allSettled(batch.map((reference) =>
+      api<Photo>("productImage", { id: reference.id, updatedAt: reference.updatedAt }, snapshot.shop.id),
+    ));
+    await db.transaction("rw", db.productImages, db.sharedSync, async () => {
+      const current = await db.sharedSync.get("snapshot");
+      if (!current || current.revision !== snapshot.revision || localStorage.getItem("pos.session") !== token) return;
+      const images = received.flatMap((result, index) => result.status === "fulfilled" &&
+        result.value.id === batch[index].id && sameImage(result.value, batch[index]) ? [result.value] : []);
+      await db.productImages.bulkPut(images);
+      const done = new Set(images.map((image) => image.id));
+      await db.sharedSync.update("snapshot", {
+        pendingImageIds: current.pendingImageIds?.filter((id) => !done.has(id)),
+      });
+    });
   }
 }
 
 let serial: Promise<unknown> = Promise.resolve();
-let version = 0;
 
 export function withSharedOperation<T>(operation: () => Promise<T>) {
   const task = serial.then(async () => {
@@ -235,7 +248,208 @@ type SharedRead = {
   data: Record<string, object[]>;
   productImageRefs?: ProductImageRef[];
   offlineGrant?: OfflineGrant;
+  cursor?: string;
+  delta?: true;
+  deleted?: Record<string, string[]>;
+  serverTime?: number;
+  snapshotPlan?: {
+    token: string;
+    collections: Record<string, number>;
+    pageSize: number;
+    pageSizes?: Record<string, number>;
+  };
 };
+
+type ReadRequest = { result: SharedRead; startedAt: number; base?: SharedSync };
+function canApplyDelta(request: ReadRequest, shop: SharedShop, tokenHash: string, cache?: SharedCache) {
+  const { result, base } = request;
+  if (!result.delta) return true;
+  if (!base?.cursor || !result.cursor || !sameScope(base, shop, tokenHash) ||
+      result.role !== shop.role || result.version < base.version ||
+      !Number.isFinite(result.serverTime)) return false;
+  if (result.offlineGrant && (!sameScope(cache, shop, tokenHash) ||
+      cache?.grant.actor !== result.offlineGrant.actor ||
+      cache?.grant.issuedAt !== result.offlineGrant.issuedAt ||
+      cache?.grant.expiresAt !== result.offlineGrant.expiresAt)) return false;
+  const authoritative = new Set([
+    ...(result.data.products ?? []).map((item) => (item as { id: string }).id),
+    ...(result.deleted?.products ?? []),
+  ]);
+  return (base.dirtyProductIds ?? []).every((id) => authoritative.has(id));
+}
+
+async function applyRead(
+  db: typeof shopDatabase, request: ReadRequest, shop: SharedShop, tokenHash: string,
+  token: string, expected: SharedSync | undefined,
+) {
+  const { result } = request;
+  return db.transaction("rw", db.tables, async () => {
+    if (localStorage.getItem("pos.session") !== token || await db.pendingSales.count()) return;
+    const previous = await db.sharedSync.get("snapshot");
+    // In browsers without Web Locks, a competing tab or staged checkout may
+    // have already committed newer data while this response was in flight.
+    if (previous?.revision !== expected?.revision) return;
+    if (result.delta && previous?.revision !== request.base?.revision) return;
+    const oldCache = await db.sharedCache.get("catalog");
+    const same = sameScope(previous, shop, tokenHash);
+    const imageRefs = result.productImageRefs ??
+      (result.delta && previous?.imageRefs ? [] : undefined);
+    for (const table of dataTables(db)) {
+      if (table.name === "productImages" && imageRefs !== undefined) continue;
+      if (!result.delta) await table.clear();
+      else await table.bulkDelete(result.deleted?.[table.name] ?? []);
+      const changed = result.data[table.name] ?? [];
+      // Categories have a unique name index; delete changed IDs before insert
+      // so a pair of renamed categories cannot collide during an atomic delta.
+      if (result.delta && table.name === "categories")
+        await table.bulkDelete(changed.map((row) => (row as { id: string }).id));
+      await table.bulkPut(changed);
+    }
+
+    let refs: ProductImageRef[] | undefined;
+    let pendingImageIds: string[] | undefined;
+    if (imageRefs !== undefined) {
+      if (result.delta && previous?.imageRefs) {
+        const removed = new Set(result.deleted?.productImages ?? []);
+        const expected = new Map(previous.imageRefs.map((reference) => [reference.id, reference]));
+        const pending = new Set(previous.pendingImageIds ?? []);
+        for (const id of removed) {
+          expected.delete(id);
+          pending.delete(id);
+        }
+        await db.productImages.bulkDelete([...removed]);
+        for (const ref of imageRefs) {
+          const current = expected.get(ref.id);
+          if (!sameImage(current, ref)) {
+            await db.productImages.delete(ref.id);
+            pending.add(ref.id);
+          }
+          expected.set(ref.id, ref);
+        }
+        refs = [...expected.values()];
+        pendingImageIds = [...pending];
+      } else {
+        // A full snapshot must never retain binary images from a previous
+        // authorization scope, even if the IDs/timestamps happen to match.
+        if (!same) await db.productImages.clear();
+        refs = imageRefs;
+        const cached = new Map((await db.productImages.toArray()).map((photo) => [photo.id, photo]));
+        const expected = new Map(refs.map((ref) => [ref.id, ref]));
+        await db.productImages.bulkDelete([...cached.values()].filter((photo) => {
+          const ref = expected.get(photo.id);
+          return !ref || !sameImage(photo, ref);
+        }).map((photo) => photo.id));
+        pendingImageIds = refs.filter((ref) => !sameImage(cached.get(ref.id), ref)).map((ref) => ref.id);
+      }
+    }
+
+    if (result.offlineGrant) {
+      const grant = { ...result.offlineGrant };
+      if (result.delta) {
+        // A delta grant reuses the existing issuance/expiry window; a new
+        // full snapshot is required before the server issues a new window.
+        if (!oldCache || !sameScope(oldCache, shop, tokenHash) ||
+            oldCache.grant.actor !== grant.actor || oldCache.grant.issuedAt !== grant.issuedAt ||
+            oldCache.grant.expiresAt !== grant.expiresAt) throw Error("オフライン情報の更新を確認できません");
+        grant.proofs = { ...oldCache.grant.proofs, ...grant.proofs };
+        for (const id of result.deleted?.products ?? []) delete grant.proofs[id];
+        for (const product of (result.data.products ?? []) as { id: string; deleted?: boolean }[])
+          if (product.deleted) delete grant.proofs[product.id];
+      }
+      const cache: SharedCache = {
+        id: "catalog", shop, tokenHash,
+        receivedAt: result.serverTime === undefined ? Date.now() : request.startedAt,
+        serverTime: result.serverTime,
+        grant,
+      };
+      await db.sharedCache.put(cache);
+    } else await db.sharedCache.delete("catalog");
+
+    const snapshot: SharedSync = {
+      id: "snapshot", revision: crypto.randomUUID(), shop, tokenHash,
+      version: result.version, cursor: result.cursor, imageRefs: refs, pendingImageIds,
+    };
+    await db.sharedSync.put(snapshot);
+    return snapshot;
+  });
+}
+
+const snapshotCollections = new Set([
+  "products", "categories", "sales", "saleItems", "productImages", "paymentQrs",
+  "cashSessions", "cashMovements",
+]);
+
+// Until the final version validation succeeds, these pages live only in
+// temporary memory. The prior complete IndexedDB snapshot remains untouched.
+async function collectSnapshot(
+  initial: SharedRead,
+  read: (snapshot: { token: string; collection?: string; offset?: number; complete?: true }) => Promise<ReadRequest>,
+): Promise<ReadRequest> {
+  const plan = initial.snapshotPlan!;
+  const tasks: { collection: string; offset: number; count: number }[] = [];
+  if (!plan.token || !Object.hasOwn(plan.collections, "products") || !Number.isSafeInteger(plan.pageSize) || plan.pageSize < 1 || plan.pageSize > 500)
+    throw new SharedNetworkError("同期計画を確認できませんでした");
+  for (const [collection, count] of Object.entries(plan.collections)) {
+    const size = plan.pageSizes?.[collection] ?? plan.pageSize;
+    if (!snapshotCollections.has(collection) || !Number.isSafeInteger(count) || count < 0 ||
+        !Number.isSafeInteger(size) || size < 1 || size > 500)
+      throw new SharedNetworkError("同期計画を確認できませんでした");
+    for (let offset = 0; offset < count; offset += size)
+      tasks.push({ collection, offset, count: Math.min(size, count - offset) });
+  }
+  const data: Record<string, object[]> = {};
+  const refs: ProductImageRef[] = [];
+  const proofs: Record<string, string> = {};
+  const ids = new Map<string, Set<string>>();
+  const grant = initial.offlineGrant;
+  function verify(response: SharedRead) {
+    if (response.role !== initial.role)
+      throw Error("店舗の権限が変更されました");
+    if (response.version !== initial.version || response.delta || response.snapshotPlan)
+      throw new SharedNetworkError("同期中に店舗データが変更されました");
+    if (grant && (!response.offlineGrant || response.offlineGrant.actor !== grant.actor ||
+        response.offlineGrant.issuedAt !== grant.issuedAt || response.offlineGrant.expiresAt !== grant.expiresAt))
+      throw new SharedNetworkError("同期中にオフライン情報が変更されました");
+  }
+  for (let start = 0; start < tasks.length; start += 4) {
+    const batch = tasks.slice(start, start + 4);
+    // Wait for all four in-flight requests before retrying a new plan.
+    const responses = await Promise.allSettled(batch.map(({ collection, offset }) =>
+      read({ token: plan.token, collection, offset }),
+    ));
+    for (const [index, settled] of responses.entries()) {
+      if (settled.status === "rejected") throw settled.reason;
+      const { result } = settled.value;
+      verify(result);
+      const task = batch[index];
+      const rows = task.collection === "productImages" ? result.productImageRefs : result.data[task.collection];
+      if (!rows || rows.length !== task.count) throw new SharedNetworkError("同期データが不足しています");
+      let seen = ids.get(task.collection);
+      if (!seen) { seen = new Set(); ids.set(task.collection, seen); }
+      for (const row of rows as { id: string }[]) {
+        if (typeof row.id !== "string" || seen.has(row.id))
+          throw new SharedNetworkError("同期データに重複があります");
+        seen.add(row.id);
+      }
+      if (task.collection === "productImages") refs.push(...rows as ProductImageRef[]);
+      else (data[task.collection] ??= []).push(...rows);
+      Object.assign(proofs, result.offlineGrant?.proofs);
+    }
+  }
+  const completed = await read({ token: plan.token, complete: true });
+  verify(completed.result);
+  if (!completed.result.cursor || !Number.isFinite(completed.result.serverTime))
+    throw new SharedNetworkError("同期完了を確認できませんでした");
+  return {
+    ...completed,
+    result: {
+      ...completed.result,
+      data,
+      productImageRefs: refs,
+      offlineGrant: grant ? { ...grant, proofs } : undefined,
+    },
+  };
+}
 
 export function refresh() {
   return withSharedOperation(async () => {
@@ -246,7 +460,7 @@ export function refresh() {
         if (remoteId) throw Error("再ログインしてください");
         return;
       }
-      const account = await api<Account>("account", undefined, remoteId, 10000);
+      let account = await api<Account>("account", undefined, remoteId, 10000);
       // Match pre-upgrade stores by the owner-only migration UUID, never by name.
       if (account.owner) {
         for (const local of shops()) {
@@ -266,29 +480,98 @@ export function refresh() {
         return;
       }
       if (!remoteId) return;
-      const active = account.stores.find((s) => s.id === remoteId);
+      let active = account.stores.find((s) => s.id === remoteId);
       if (!active) throw Error("店舗の権限がありません");
       const { db } = await import("./db");
-      const read = () => api<SharedRead>("read", {
-        imageReferences: true,
-        offlineCheckout: Boolean(account.offlineCheckout),
-      }, remoteId, 10000);
-      let result = await read();
       const tokenHash = await sessionHash(token);
       if (token !== localStorage.getItem("pos.session"))
         throw Error("ログイン状態が変更されました");
+      let expected = await db.sharedSync.get("snapshot");
+      let cache = await db.sharedCache.get("catalog");
+      if ((expected && !sameScope(expected, active, tokenHash)) ||
+          (cache && !sameScope(cache, active, tokenHash))) {
+        await forgetSnapshot(db);
+        expected = undefined;
+        cache = undefined;
+      }
+      // A recovered outbox may have committed just before a crash. Never use a
+      // delta after replaying it, even if the queue is now empty.
       const queued = await db.pendingSales.orderBy("startedAt").toArray();
+      if (queued.length && expected) {
+        await db.sharedSync.delete("snapshot");
+        expected = undefined;
+      }
+      // Account permission is confirmed. A completed same-scope snapshot
+      // can remain usable while an incremental or full refresh is in flight.
+      if (expected && sameScope(expected, active, tokenHash) && !queued.length) {
+        useShared.setState({ active, account, offline: false, error: "", syncingInitial: false });
+      } else if (!useShared.getState().active) {
+        useShared.setState({ syncingInitial: true, error: "" });
+      }
+      const fetchRead = async (base?: SharedSync, snapshot?: { token: string; collection?: string; offset?: number; complete?: true }): Promise<ReadRequest> => {
+        const startedAt = Date.now();
+        const result = await api<SharedRead>("read", {
+          imageReferences: true,
+          offlineCheckout: Boolean(account.offlineCheckout),
+          ...(account.deltaSync ? { deltaSync: true, paged: true } : {}),
+          ...(snapshot ? { snapshot } : {}),
+          ...(base?.cursor ? {
+            cursor: base.cursor,
+            ...(base.dirtyProductIds?.length ? { forceProductIds: base.dirtyProductIds } : {}),
+          } : {}),
+        }, remoteId, 10000);
+        return { result, base, startedAt };
+      };
+      async function confirmPermission(role?: Role) {
+        // Role is also checked on every server page/final validation. If the
+        // account shrank during a multi-page sync, invalidate the prior view.
+        const latest = await api<Account>("account", undefined, remoteId, 10000);
+        account = latest;
+        const shop = latest.stores.find((s) => s.id === remoteId);
+        if (!shop || (role && shop.role !== role)) throw Error("店舗の権限がありません");
+        if (active?.role !== shop.role) {
+          await forgetSnapshot(db);
+          expected = undefined;
+          cache = undefined;
+          active = shop;
+          useShared.setState({ account: latest, syncingInitial: true, error: "" });
+        }
+      }
+      const read = async (base?: SharedSync): Promise<ReadRequest> => {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            const initial = await fetchRead(attempt ? undefined : base);
+            if (initial.result.role !== active?.role) await confirmPermission(initial.result.role);
+            return initial.result.snapshotPlan
+              ? await collectSnapshot(initial.result, (snapshot) => fetchRead(undefined, snapshot))
+              : initial;
+          } catch (error) {
+            if (!(error instanceof Error) ||
+                !/更新が競合しました|同期中に店舗データが変更|同期中にオフライン情報が変更|店舗の権限が変更/.test(error.message))
+              throw error;
+            await confirmPermission();
+            if (attempt >= 2) throw new SharedNetworkError("共有店舗のデータ更新が続いています。再同期してください");
+          }
+        }
+      };
+      const base = account.deltaSync && !queued.length &&
+        (expected?.dirtyProductIds?.length ?? 0) <= 200 &&
+        (!account.offlineCheckout || cache) ? expected : undefined;
+      let request = await read(base);
+      if (!active) throw Error("店舗の権限がありません");
+      if (!canApplyDelta(request, active, tokenHash, cache)) request = await read();
+      if (!canApplyDelta(request, active, tokenHash, cache))
+        throw new SharedNetworkError("共有店舗の更新を確認できませんでした");
+      let result = request.result;
+      if (token !== localStorage.getItem("pos.session"))
+        throw Error("ログイン状態が変更されました");
       let syncError = "";
       if (queued.length) {
         if (!result.offlineGrant || queued.some((entry) =>
           entry.actor !== result.offlineGrant?.actor || entry.store !== remoteId)) {
           throw Error("未同期の会計があります。元のアカウントで再ログインしてください");
         }
-        // The server checks the original store, actor, signature and UUID.
-        // Old strict requests whose response was lost are idempotent here too.
         for (const entry of queued) {
-          // On browsers without Web Locks, allow a concurrently running first
-          // request to complete. A reload/crash is recovered after this delay.
           if (!entry.deferred && !navigator.locks &&
               Date.now() - entry.startedAt < 30000) break;
           try {
@@ -297,42 +580,26 @@ export function refresh() {
           } catch (error) {
             if (error instanceof SharedNetworkError) throw error;
             syncError = error instanceof Error ? error.message : "会計を同期できません";
-            // Preserve every unacknowledged sale and retry after reconnection.
             break;
           }
         }
-        if (!await db.pendingSales.count()) result = await read();
+        if (!await db.pendingSales.count()) {
+          request = await read();
+          if (request.result.delta) throw new SharedNetworkError("共有店舗の全件を確認できませんでした");
+          result = request.result;
+        }
       }
       const pendingCount = await db.pendingSales.count();
       const shop = { ...active, role: result.role };
-      // Never overwrite the optimistic master while durable sales are waiting.
-      // The queue and its grant are independent of the refreshed store tables.
-      if (!pendingCount) {
-        await db.transaction("rw", db.tables, async () => {
-          if (await db.pendingSales.count()) return;
-          if (version !== result.version || result.role !== useShared.getState().active?.role) {
-            for (const table of db.tables) {
-              if (["settings", "sharedCache", "pendingSales"].includes(table.name) ||
-                  (table.name === "productImages" && result.productImageRefs))
-                continue;
-              await table.clear();
-              await table.bulkPut(result.data[table.name] ?? []);
-            }
-            version = result.version;
-          }
-          if (result.offlineGrant) {
-            await db.sharedCache.put({
-              id: "catalog",
-              shop,
-              tokenHash,
-              receivedAt: Date.now(),
-              grant: result.offlineGrant,
-            });
-          } else {
-            await db.sharedCache.delete("catalog");
-          }
-        });
+      let snapshot: SharedSync | undefined;
+      if (!pendingCount) snapshot = await applyRead(db, request, shop, tokenHash, token, expected);
+      if (!pendingCount && !snapshot) {
+        // A different tab committed a newer snapshot; retry rather than
+        // rendering local rows under the losing response's permissions.
+        throw new SharedNetworkError("共有店舗を再同期しています");
       }
+      if (pendingCount && (!cache || !sameScope(cache, shop, tokenHash)))
+        throw Error("未同期の会計があります。元のアカウントで再ログインしてください");
       if (token !== localStorage.getItem("pos.session"))
         throw Error("ログイン状態が変更されました");
       useShared.setState({
@@ -342,16 +609,17 @@ export function refresh() {
         pendingCount: await db.pendingSales.count(),
         syncError,
         error: "",
+        syncingInitial: false,
       });
-      if (!pendingCount && result.productImageRefs)
-        await syncProductImages(db, result.productImageRefs);
+      if (snapshot) await syncProductImages(db, snapshot, token);
     } catch (error) {
+      useShared.setState({ syncingInitial: false });
       if (remoteId) {
         if (error instanceof SharedNetworkError) {
           await offlineCache(error);
         } else {
           const { db } = await import("./db");
-          await db.sharedCache.delete("catalog");
+          await forgetSnapshot(db);
           useShared.setState({
             active: null,
             account: null,
@@ -404,7 +672,10 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
       await db.pendingSales.delete(entry.id);
     } catch (error) {
       if (error instanceof SharedNetworkError) {
-        await db.pendingSales.update(entry.id, { deferred: true });
+        await db.transaction("rw", db.pendingSales, db.sharedSync, async () => {
+          await db.pendingSales.update(entry.id, { deferred: true });
+          await db.sharedSync.delete("snapshot");
+        });
         await offlineCache(error);
       } else {
         await rejectCheckout(db, entry);
