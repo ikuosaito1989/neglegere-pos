@@ -436,6 +436,7 @@ export function Scanner({
               <>
                 <span className="scanIllustration" aria-hidden="true">
                   <QrCode strokeWidth={1.45} />
+                  <Barcode strokeWidth={1.45} />
                 </span>
                 <span>QR・バーコードをスキャン</span>
               </>
