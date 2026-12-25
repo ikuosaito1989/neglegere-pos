@@ -1067,6 +1067,11 @@ body:not([data-swiping]) > .back-preview {
   transform: translate3d(calc((var(--swipe-x, 0px) - min(100vw, var(--app-width))) * 0.2), 0, 0);
   animation: none;
 }
+/* When returning to a product detail's list, preview its saved page and offset. */
+.back-preview[data-product-list] main {
+  max-height: 100%;
+  overflow-y: auto;
+}
 .back-preview * {
   animation: none !important;
 }

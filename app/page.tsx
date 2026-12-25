@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { db } from "../lib/db";
 import type { Product } from "../lib/db";
-import { Products } from "../components/products";
+import { Products, type ProductListView } from "../components/products";
 import { Print } from "../components/print";
 import { Register } from "../components/register";
 import { Scanner } from "../components/scanner";
@@ -37,6 +37,7 @@ const allTabsEnabled: number[] = [];
 const subscribeToShop = () => () => {};
 export default function App() {
   const [scanEdit, setScanEdit] = useState<Product>();
+  const [productReturnView, setProductReturnView] = useState<ProductListView>();
   const { active, error, archived, offline, syncError, syncingInitial, syncProgress } = useShared();
   const disabledTabs = offline && active ? offlineDisabledTabs :
     active?.role === "cashier" ? cashierDisabledTabs : allTabsEnabled;
@@ -145,7 +146,9 @@ export default function App() {
           </section>
         )}
         {index === 0 ? (
-          <Products products={products} initialEdit={isPreview ? undefined : scanEdit} onEditOpened={setScanEdit} />
+          <Products products={products} initialEdit={isPreview ? undefined : scanEdit} onEditOpened={setScanEdit}
+            previewView={isPreview && tab === 0 ? productReturnView : undefined}
+            onReturnView={isPreview ? undefined : setProductReturnView} />
         ) : index === 1 ? (
           <Print products={products} />
         ) : index === 2 ? (
@@ -208,6 +211,7 @@ export default function App() {
       {preview !== null && !disabledTabs.includes(preview.tab) && (
         <div
           className="back-preview"
+          data-product-list={preview.tab === 0 && tab === 0 && productReturnView ? "" : undefined}
           style={{ top: preview.top }}
           inert
           aria-hidden="true"

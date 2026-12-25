@@ -2583,5 +2583,56 @@ for (const standalone of [false, true]) {
     await expect(category).toHaveValue("category:食品");
     await expect(sort).toHaveValue("price-desc");
     await expect(page.getByText("1 / 3 ページ", { exact: true })).toBeVisible();
+
+    // Opening details is still a full screen at the top. Returning restores the
+    // second page plus the exact list offset, not just the first visible row.
+    await next.scrollIntoViewIfNeeded();
+    await next.click();
+    await expect(firstName).toHaveText("対象商品25");
+    const selected = rows.nth(10).locator(".product-swipe-content");
+    await selected.scrollIntoViewIfNeeded();
+    const savedOffset = await position();
+    expect(savedOffset).toBeGreaterThan(300);
+    await selected.click();
+    await expect(page.getByRole("heading", { name: "商品を編集" })).toBeVisible();
+    await expect(page.getByLabel("商品名", { exact: true })).toHaveValue("対象商品15");
+    await expect.poll(position).toBeLessThanOrEqual(1);
+    await page.getByRole("button", { name: "戻る", exact: true }).click();
+    await expect(firstName).toHaveText("対象商品25");
+    await expect(page.getByText("2 / 3 ページ", { exact: true })).toBeVisible();
+    await expect.poll(async () => Math.abs((await position()) - savedOffset)).toBeLessThanOrEqual(2);
+    await expect(search).toHaveValue("対象");
+    await expect(category).toHaveValue("category:食品");
+    await expect(sort).toHaveValue("price-desc");
+
+    // Exercise the installed/home-screen and browser swipe path with real
+    // CDP touches, including the inert return preview's selected page.
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await selected.scrollIntoViewIfNeeded();
+    const swipeOffset = await position();
+    await selected.click();
+    const heading = page.getByRole("heading", { name: "商品を編集" });
+    await expect(heading).toBeVisible();
+    await expect.poll(position).toBeLessThanOrEqual(1);
+    const headingBox = (await heading.boundingBox())!;
+    const x = Math.min(150, headingBox.x + headingBox.width * .75);
+    const y = headingBox.y + headingBox.height / 2;
+    const client = await page.context().newCDPSession(page);
+    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 100, y }] });
+    const preview = page.locator(".back-preview[data-product-list]");
+    await expect(preview).toHaveCount(1);
+    await expect(preview.locator(".product-swipe-row").first().locator("b").first()).toHaveText("対象商品25");
+    await expect(preview.getByText("2 / 3 ページ", { exact: true })).toHaveCount(1);
+    await expect.poll(() => preview.locator("main").evaluate(main => main.scrollTop)).toBeGreaterThan(100);
+    await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 160, y }] });
+    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(preview).toHaveCount(0);
+    await expect(firstName).toHaveText("対象商品25");
+    await expect(page.getByText("2 / 3 ページ", { exact: true })).toBeVisible();
+    await expect.poll(async () => Math.abs((await position()) - swipeOffset)).toBeLessThanOrEqual(2);
+    await expect(search).toHaveValue("対象");
+    await expect(category).toHaveValue("category:食品");
+    await expect(sort).toHaveValue("price-desc");
   });
 }
