@@ -1439,3 +1439,45 @@ body[data-swiping="settle"] .back-preview {
     display: none;
   }
 }
+
+/* 商品登録でも同じスキャナーを使用し、通常フォームではコンパクトに表示。 */
+.scanner.registrationScanner:not(.active) {
+  padding: 0;
+  gap: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  border-radius: 14px;
+}
+.scanner.registrationScanner .productScanButton {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  min-height: 66px;
+  text-align: left;
+}
+.productScanText {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.productScanText small { font-size: 12px; font-weight: normal; }
+.productRescan { font-size: 12px; flex-shrink: 0; }
+.scanCodeRemove { font-size: 12px; justify-self: end; min-height: 32px; }
+.productMasterStatus {
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.productMasterStatus small { display: block; font-size: 11px; }
+.productMasterStatus a { text-decoration: underline; }
+.scanner.active .target {
+  width: min(84vw, 52dvh, 460px);
+  aspect-ratio: 1.55;
+}

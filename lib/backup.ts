@@ -14,7 +14,7 @@ import {
 } from "./db";
 const schema = z.object({
   format: z.literal("neglegere-pos"),
-  version: z.union([z.literal(1), z.literal(3)]),
+  version: z.union([z.literal(1), z.literal(3), z.literal(5)]),
   products: product.array(),
   sales: sale.array(),
   saleItems: item.array(),
@@ -29,7 +29,7 @@ export function backup(database = db) {
   return database.transaction("r", database.tables, async () =>
     JSON.stringify({
       format: "neglegere-pos",
-      version: 3,
+      version: 5,
       ...Object.fromEntries(
         await Promise.all(
           database.tables.map(async (t) => [t.name, await t.toArray()]),
@@ -47,6 +47,8 @@ function validateStore(data: z.infer<typeof schema>) {
   const invalid = () => {
     throw Error("バックアップの整合性を確認できません");
   };
+  const codes = data.products.filter((p) => !p.deleted && p.scanCode).map((p) => p.scanCode);
+  if (new Set(codes).size !== codes.length) invalid();
   if (data.productImages.some((x) => !products.has(x.id))) invalid();
   const sums = new Map<string, [number, number]>();
   for (const l of data.saleItems) {
@@ -139,7 +141,7 @@ async function writeStore(database: typeof db, data: z.infer<typeof schema>) {
 
 const archive = z.object({
   format: z.literal("neglegere-pos"),
-  version: z.union([z.literal(2), z.literal(4)]),
+  version: z.union([z.literal(2), z.literal(4), z.literal(6)]),
   active: z.string(),
   stores: z.array(shop.extend({ data: schema })).min(1),
 });
@@ -155,7 +157,7 @@ export async function backupDevice() {
   }
   return JSON.stringify({
     format: "neglegere-pos",
-    version: 4,
+    version: 6,
     active: currentShopId,
     stores,
   });
@@ -166,7 +168,7 @@ export async function restoreDevice(
   confirmRestore: (all: boolean) => boolean | Promise<boolean>,
 ) {
   const input = JSON.parse(text);
-  if (input?.version === 1 || input?.version === 3)
+  if (input?.version === 1 || input?.version === 3 || input?.version === 5)
     return (await restore(text, () => confirmRestore(false))) ? "shop" : false;
   const { stores, active } = archive.parse(input);
   const ids = new Set(stores.map((store) => store.id));

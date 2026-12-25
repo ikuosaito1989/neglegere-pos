@@ -1,5 +1,6 @@
 import { centerHit, sharpen, threshold } from "./scan";
-import { prepareZXingModule, readBarcodes } from "zxing-wasm/reader";
+import { prepareZXingModule, readBarcodes, type ReadInputBarcodeFormat } from "zxing-wasm/reader";
+const formats: ReadInputBarcodeFormat[] = ["QRCode", "EAN13", "EAN8", "UPCA", "UPCE", "Code128"];
 const ready = prepareZXingModule({
   overrides: { locateFile: () => "/reader.wasm" },
   fireImmediately: true,
@@ -9,7 +10,7 @@ self.onmessage = async ({ data }: { data: ImageData }) => {
     await ready;
     const start = performance.now();
     let hits = await readBarcodes(data, {
-      formats: ["QRCode"],
+      formats,
       maxNumberOfSymbols: 12,
       tryHarder: true,
     });
@@ -21,7 +22,7 @@ self.onmessage = async ({ data }: { data: ImageData }) => {
       );
       threshold(contrast);
       const extra = await readBarcodes(contrast, {
-        formats: ["QRCode"],
+        formats,
         tryHarder: true,
         maxNumberOfSymbols: 12,
       });
@@ -30,7 +31,7 @@ self.onmessage = async ({ data }: { data: ImageData }) => {
     if (!hits.length) {
       sharpen(data);
       hits = await readBarcodes(data, {
-        formats: ["QRCode"],
+        formats,
         tryHarder: true,
         maxNumberOfSymbols: 12,
       });
@@ -47,8 +48,10 @@ self.onmessage = async ({ data }: { data: ImageData }) => {
       : undefined;
     self.postMessage({
       code,
+      format: hit?.format,
       box,
       single: hits.length === 1 ? hits[0].text : undefined,
+      singleFormat: hits.length === 1 ? hits[0].format : undefined,
       ms: performance.now() - start,
     });
   } catch {

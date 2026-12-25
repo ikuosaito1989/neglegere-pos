@@ -3,6 +3,7 @@ import { currentShopId, shopGeneration } from "./shops";
 import { type CashSession, type CashMovement } from "./cash-model";
 import Dexie, { type Table } from "dexie";
 import { z } from "zod";
+import { isInternalCode, scanCodeSchema } from "./product-code";
 export const taxRate = z
   .union([z.literal(0), z.literal(8), z.literal(10)])
   .default(0);
@@ -16,6 +17,7 @@ export const product = meta.extend({
   deleted: z.boolean().optional(),
   id: z.string().regex(/^P[0-9A-F]{16}$/),
   name: z.string().trim().min(1).max(100),
+  scanCode: scanCodeSchema.nullable().optional(),
   taxRate,
   price: integer.max(99999999),
   stock: integer.max(99999999).nullable(),
@@ -119,6 +121,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
           });
     });
   database.version(4).stores({ cashSessions: "id,openedAt", cashMovements: "id,sessionId" });
+  database.version(5).stores({ products: "id,scanCode,updatedAt" });
   return database;
 }
 export const db = remoteId
@@ -140,10 +143,13 @@ export const blank = (): Product => ({
   category: "",
 });
 export async function lookup(code: string) {
-  const p = /^P[0-9A-F]{16}$/.test(code)
-    ? await db.products.get(code)
-    : undefined;
-  return p?.deleted ? undefined : p;
+  if (isInternalCode(code)) {
+    const p = await db.products.get(code);
+    return p?.deleted ? undefined : p;
+  }
+  if (!scanCodeSchema.safeParse(code).success) return undefined;
+  const matches = await db.products.where("scanCode").equals(code).filter((p) => !p.deleted).toArray();
+  return matches.length === 1 ? matches[0] : undefined;
 }
 export const productNameKey = (name: string) =>
   name.normalize("NFKC").trim().toLowerCase();
@@ -168,6 +174,10 @@ export async function save(input: Product, edit = false, src?: string) {
       const old = await db.products.get(p.id);
       if (edit && old?.updatedAt !== p.updatedAt)
         throw Error("商品が更新されました。開き直してください");
+      if (p.scanCode === undefined && old?.scanCode !== undefined) p.scanCode = old.scanCode;
+      if (p.deleted) p.scanCode = null;
+      if (p.scanCode && await db.products.where("scanCode").equals(p.scanCode).filter((item) => !item.deleted && item.id !== p.id).first())
+        throw Error("同じ商品コードが登録済みです");
       if (await hasProductName(p.name, p.id))
         throw Error("同じ名前の商品が登録済みです");
       if (
@@ -189,13 +199,14 @@ export async function save(input: Product, edit = false, src?: string) {
 export async function remove(id: string) {
   if (remoteId) {
     const p = await db.products.get(id);
-    if (p) return save({ ...p, deleted: true }, true, "");
+    if (p) return save({ ...p, deleted: true, scanCode: null }, true, "");
     return;
   }
   return db.transaction("rw", db.products, db.productImages, async () => {
     await db.productImages.delete(id);
     await db.products.update(id, {
       deleted: true,
+      scanCode: null,
       updatedAt: Date.now(),
     });
   });

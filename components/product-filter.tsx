@@ -11,7 +11,7 @@ export function useProductFilter(products: Product[]) {
   const filtered = products.filter(
     (p) =>
       (category === "all" || category === "category:" + p.category) &&
-      [p.name, p.category, p.id]
+      [p.name, p.category, p.id, p.scanCode]
         .join(" ")
         .toLowerCase()
         .includes(query.trim().toLowerCase()),

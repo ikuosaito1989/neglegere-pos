@@ -1,6 +1,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { Image as Photo, Zap, ZapOff, TriangleAlert } from "lucide-react";
 import { db, type Product } from "../lib/db";
+import type { ScannedCode } from "../lib/product-code";
 import { productPrice } from "../lib/store";
 
 export async function toggleLight(video: HTMLVideoElement, on: boolean) {
@@ -16,7 +17,7 @@ export async function toggleLight(video: HTMLVideoElement, on: boolean) {
   });
 }
 
-export async function fromPhoto(file: File) {
+export async function readCodePhoto(file: File) {
   const image = await createImageBitmap(file);
   const c = document.createElement("canvas");
   const scale = Math.min(1, 1600 / Math.max(image.width, image.height));
@@ -27,15 +28,20 @@ export async function fromPhoto(file: File) {
   image.close();
   const worker = new Worker("/reader.js");
   try {
-    return await new Promise<string | undefined>((resolve, reject) => {
+    return await new Promise<ScannedCode | undefined>((resolve, reject) => {
       worker.onerror = reject;
       worker.onmessage = ({ data }) =>
-        data.error ? reject() : resolve(data.single);
+        data.error ? reject() : resolve(data.single ? { code: data.single, format: data.singleFormat ?? "QRCode" } : undefined);
       worker.postMessage(ctx.getImageData(0, 0, c.width, c.height));
     });
   } finally {
     worker.terminate();
   }
+}
+
+export async function fromPhoto(file: File) {
+  const result = await readCodePhoto(file);
+  return result?.format.startsWith("QR") ? result.code : undefined;
 }
 
 export function ScanTools({
@@ -61,7 +67,7 @@ export function ScanTools({
           }}
         />
       </label>
-      <button aria-label="ライト" aria-pressed={lit} onClick={onLight}>
+      <button type="button" aria-label="ライト" aria-pressed={lit} onClick={onLight}>
         {lit ? <Zap fill="currentColor" /> : <ZapOff />}
       </button>
     </div>
