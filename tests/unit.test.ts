@@ -32,6 +32,19 @@ it("product CRUD and QR lookup", async () => {
   await remove(p.id);
   expect(await lookup(p.id)).toBeUndefined();
 });
+it("stale deletion cannot delete a product edited after confirmation; sales history stays intact", async () => {
+  await buy();
+  const before = (await lookup(p.id))!;
+  await save({ ...before, name: "変更後" }, true);
+  await expect(remove(p.id, before.updatedAt)).rejects.toThrow("商品が更新されました");
+  const latest = (await lookup(p.id))!;
+  expect(latest.name).toBe("変更後");
+  await remove(p.id, latest.updatedAt);
+  expect(await lookup(p.id)).toBeUndefined();
+  expect((await db.products.get(p.id))?.deleted).toBeTruthy();
+  expect(await db.sales.count()).toBe(1);
+  expect((await db.saleItems.toArray())[0]?.name).toBe(p.name);
+});
 it("unique id, version 1 QR and duplicate rejection", async () => {
   expect(new Set(Array.from({ length: 10000 }, () => blank().id)).size).toBe(
     10000,

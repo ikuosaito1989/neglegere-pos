@@ -206,13 +206,19 @@ export async function save(input: Product, edit = false, src?: string) {
     },
   );
 }
-export async function remove(id: string) {
+export async function remove(id: string, expectedUpdatedAt?: number) {
+  function assertCurrent(p?: Product) {
+    if (expectedUpdatedAt !== undefined && (!p || p.deleted || p.updatedAt !== expectedUpdatedAt))
+      throw Error("商品が更新されました。開き直してください");
+  }
   if (remoteId) {
     const p = await db.products.get(id);
+    assertCurrent(p);
     if (p) return save({ ...p, deleted: true, scanCode: null }, true, "");
     return;
   }
   return db.transaction("rw", db.products, db.productImages, async () => {
+    assertCurrent(await db.products.get(id));
     await db.productImages.delete(id);
     await db.products.update(id, {
       deleted: true,
