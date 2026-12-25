@@ -2302,3 +2302,82 @@ test("共有店舗の10,000件CSVは確認後1リクエスト、応答欠落後�
   expect(await sharedRows(page, store.id, "sharedImports")).toHaveLength(0);
   expect(await sharedRows(page, store.id, "products")).toHaveLength(10000);
 });
+
+test("商品メイン一覧を絞込後に全件並べ替え、ページを先頭へ戻す", async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.getByRole("button", { name: "商品", exact: true }).click();
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open("neglegere-pos");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const transaction = open.result.transaction("products", "readwrite");
+      transaction.oncomplete = () => { open.result.close(); resolve(); };
+      transaction.onabort = () => reject(transaction.error);
+      for (let index = 1; index <= 25; index++) {
+        transaction.objectStore("products").add({
+          id: "P" + String(index).padStart(16, "0"),
+          name: index === 1 ? "あめ2" : index === 2 ? "アメ10" : "商品" + index,
+          stock: 1,
+          category: index % 2 === 0 ? "食品" : "文具",
+          price: index * 10,
+          taxRate: index % 2 === 0 ? 10 : 0,
+          createdAt: index,
+          updatedAt: 26 - index,
+        });
+      }
+    };
+  }));
+  await context.setOffline(true);
+  await page.reload();
+  const sort = page.getByRole("combobox", { name: "並べ替え", exact: true });
+  const rows = page.locator("main section button.line.text-left");
+  const nameOf = (index: number) => rows.nth(index).locator("b").first();
+  const count = page.getByText("25件の商品", { exact: true });
+  const search = page.getByPlaceholder("商品名・カテゴリー・商品コードで検索");
+  await expect(sort).toHaveValue("updated-new");
+  await expect(count).toBeVisible();
+  await expect(rows).toHaveCount(20);
+  await expect(nameOf(0)).toHaveText("あめ2");
+  // 320px / dark: unchanged full-width search, count left, native sort right.
+  await expect.poll(async () => (await sort.boundingBox())?.y).toBeGreaterThan((await search.boundingBox())!.y);
+  expect((await count.boundingBox())!.x).toBeLessThan((await sort.boundingBox())!.x);
+  expect((await sort.boundingBox())!.x + (await sort.boundingBox())!.width).toBeLessThanOrEqual(320);
+  await page.getByRole("button", { name: "次へ", exact: true }).click();
+  await expect(rows).toHaveCount(5);
+  await expect(nameOf(0)).toHaveText("商品21");
+  await sort.selectOption("created-new");
+  await expect(rows).toHaveCount(20);
+  await expect(page.getByText("1 / 2 ページ", { exact: true })).toBeVisible();
+  await expect(nameOf(0)).toHaveText("商品25");
+  await sort.selectOption("created-old");
+  await expect(nameOf(0)).toHaveText("あめ2");
+  await sort.selectOption("updated-old");
+  await expect(nameOf(0)).toHaveText("商品25");
+  await sort.selectOption("name-asc");
+  await expect(nameOf(0)).toHaveText("あめ2");
+  await expect(nameOf(1)).toHaveText("アメ10");
+  await search.fill("商品");
+  await expect(page.getByText("23件の商品", { exact: true })).toBeVisible();
+  await expect(nameOf(0)).toHaveText("商品3");
+  await expect(nameOf(6)).toHaveText("商品9");
+  await expect(nameOf(7)).toHaveText("商品10");
+  await sort.selectOption("name-desc");
+  await expect(nameOf(0)).toHaveText("商品25");
+  await page.getByRole("combobox", { name: "カテゴリーで絞り込む" }).selectOption("category:食品");
+  await expect(page.getByText("11件の商品", { exact: true })).toBeVisible();
+  await sort.selectOption("price-asc");
+  await expect(nameOf(0)).toHaveText("商品4");
+  await expect(nameOf(10)).toHaveText("商品24");
+  await sort.selectOption("price-desc");
+  await expect(nameOf(0)).toHaveText("商品24");
+  await expect(nameOf(10)).toHaveText("商品4");
+  await search.fill("見つからない");
+  await expect(page.getByText("0件の商品", { exact: true })).toBeVisible();
+  await expect(rows).toHaveCount(0);
+  await page.getByRole("button", { name: "レジ", exact: true }).click();
+  await page.getByRole("button", { name: "商品一覧から追加", exact: true }).click();
+  await expect(sort).toHaveCount(0); // register product picker is unchanged
+});
