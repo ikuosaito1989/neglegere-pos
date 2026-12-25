@@ -221,7 +221,7 @@ export function Products({
         />
         {canBulkImport && (
           <details>
-            <summary>CSV 入出力</summary>
+            <summary>{remoteId ? "CSV 一括取込" : "CSV 入出力"}</summary>
             <p>
               商品名,価格,在庫,カテゴリー,ID,読取コード,税率（UTF-8）
               <br />
@@ -262,13 +262,15 @@ export function Products({
                 }
               }}
             />
-            <Button
-              variant="ghost"
-              disabled={!products.length}
-              onClick={() => exportRows(productRows(products), "商品")}
-            >
-              商品CSVを保存
-            </Button>
+            {!remoteId && (
+              <Button
+                variant="ghost"
+                disabled={!products.length}
+                onClick={() => exportRows(productRows(products), "商品")}
+              >
+                商品CSVを保存
+              </Button>
+            )}
           </details>
         )}
       </section>

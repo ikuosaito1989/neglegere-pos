@@ -2154,11 +2154,11 @@ test("共有店舗の10,000件CSVは確認後1リクエスト、応答欠落後�
   await page.goto("/");
   await expect(button("QR・バーコードをスキャン")).toBeEnabled();
   await button("商品").click();
-  await expect(page.getByText("CSV 入出力", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("CSV 一括取込", { exact: true })).toHaveCount(0);
   capability = true;
   await page.reload();
   await button("商品").click();
-  await page.getByText("CSV 入出力", { exact: true }).click();
+  await page.getByText("CSV 一括取込", { exact: true }).click();
   const file = { name: "bulk.csv", mimeType: "text/csv", buffer: Buffer.from(data) };
   // A malformed file fails locally and cannot submit any data.
   await page.getByLabel("CSV取込").setInputFiles({ name: "invalid.csv", mimeType: "text/csv", buffer: Buffer.from("商品名,価格\n不正,-1") });
@@ -2176,7 +2176,7 @@ test("共有店舗の10,000件CSVは確認後1リクエスト、応答欠落後�
   await expect.poll(async () => (await sharedRows(page, store.id, "products")).length).toBe(10000);
   await page.reload();
   await button("商品").click();
-  const disclosure = page.getByText("CSV 入出力", { exact: true });
+  const disclosure = page.getByText("CSV 一括取込", { exact: true });
   await disclosure.click();
   await page.getByLabel("CSV取込").setInputFiles(file);
   await expect(dialog).toContainText("前回のCSV取込結果が未確定です");
