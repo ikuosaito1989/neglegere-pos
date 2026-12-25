@@ -18,6 +18,7 @@ import {
   returnDay,
   returnedQuantity,
 } from "./refunds";
+import { assertTaxRateAvailable } from "./tax-rate";
 import type { Line } from "./store";
 export function amount(cart: Line[], discount: number, paid: number) {
   const gross = cart.reduce((s, x) => s + x.p.price * x.q, 0),
@@ -60,6 +61,7 @@ export function checkout(
     amount(cart, discount, paid);
     return checkoutShared({
       id,
+      taxRateOne: true,
       discount,
       paid,
       method,
@@ -76,8 +78,10 @@ export function checkout(
     if (sharedDestination(currentShopId))
       throw Error("共有店舗で会計してください");
     const { total, gross } = amount(cart, discount, paid);
+    const checkoutTime = Date.now();
+    for (const {p} of cart) assertTaxRateAvailable(p.taxRate, checkoutTime);
     await db.sales.add(
-      sale.parse({ ...stamp(id), total, discount, paid, method, cashPayment, void: false }),
+      sale.parse({ id, createdAt: checkoutTime, updatedAt: checkoutTime, total, discount, paid, method, cashPayment, void: false }),
     );
     for (const { p, q, net } of saleLines(cart, gross, total)) {
       const current = await db.products.get(p.id);
@@ -98,7 +102,9 @@ export function checkout(
       }
       await db.saleItems.add(
         item.parse({
-          ...stamp(crypto.randomUUID()),
+          id: crypto.randomUUID(),
+          createdAt: checkoutTime,
+          updatedAt: checkoutTime,
           saleId: id,
           productId: p.id,
           name: p.name,

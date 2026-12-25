@@ -1,7 +1,9 @@
 import type { db as shopDatabase, Photo } from "./db";
 import type { SharedShop } from "./shared";
+import { assertTaxRateAvailable } from "./tax-rate";
 
 export type CheckoutPayload = {
+  taxRateOne?: true;
   id: string;
   method: string;
   cashPayment: boolean;
@@ -62,6 +64,12 @@ export type PendingCheckout = {
     lines: { id: string; name: string; tracked: boolean; proof: string }[];
   };
 };
+// Capability is advertised only on the outgoing copy. Never modify the
+// durable UUID, captured timestamp, proof, or legacy receipt payload.
+export function checkoutReplayPayload(entry: PendingCheckout) {
+  return { ...entry.payload, taxRateOne: true as const, offline: entry.offline };
+}
+
 export async function sessionHash(token: string) {
   return Array.from(
     new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))),
@@ -86,11 +94,12 @@ export async function stageCheckout(
     const original = await db.pendingSales.get(payload.id);
     if (original) {
       if (original.actor !== cache.grant.actor || original.store !== cache.shop.id ||
-          JSON.stringify(original.payload) !== JSON.stringify(payload))
+          JSON.stringify({ ...original.payload, taxRateOne: undefined }) !== JSON.stringify({ ...payload, taxRateOne: undefined }))
         throw Error("同じ会計IDの内容が異なります");
       return { entry: original, created: false };
     }
     const capturedAt = capturedTime(cache);
+    for (const line of payload.lines) assertTaxRateAvailable(line.taxRate, capturedAt);
     const lines: PendingCheckout["offline"]["lines"] = [];
     if (new Set(payload.lines.map((line) => line.id)).size !== payload.lines.length)
       throw Error("商品明細が重複しています");

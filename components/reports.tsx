@@ -115,7 +115,7 @@ export function Reports() {
       </section>
       <section>
         <h2>税率別売上（取消を除く全期間）</h2>
-        {[0, 8, 10].map((rate) => {
+        {[0, 1, 8, 10].map((rate) => {
           const active = new Set(sales.filter((s) => !s.void).map((s) => s.id));
           const total =
             items

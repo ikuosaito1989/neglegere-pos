@@ -1,4 +1,5 @@
-import { remoteId, mutate } from "../lib/shared";
+import { assertTaxRateAvailable } from "./tax-rate";
+import { remoteId, mutate, useShared } from "../lib/shared";
 import { currentShopId, shopGeneration } from "./shops";
 import { type CashSession, type CashMovement } from "./cash-model";
 import Dexie, { type Table } from "dexie";
@@ -6,7 +7,7 @@ import type { PendingCheckout, SharedCache, SharedSync, PendingProductImport } f
 import { z } from "zod";
 import { isInternalCode, scanCodeSchema } from "./product-code";
 export const taxRate = z
-  .union([z.literal(0), z.literal(8), z.literal(10)])
+  .union([z.literal(0), z.literal(1), z.literal(8), z.literal(10)])
   .default(0);
 const integer = z.number().int().nonnegative();
 const meta = z.object({
@@ -174,7 +175,10 @@ export function hasProductName(name: string, exceptId: string) {
 }
 export async function save(input: Product, edit = false, src?: string) {
   const p = product.parse(input);
-  if (remoteId) return mutate("product", { item: p, edit, src });
+  if (remoteId) {
+    if (!p.deleted) assertTaxRateAvailable(p.taxRate, Date.now(), useShared.getState().account?.taxRateOne === true);
+    return mutate("product", { item: p, edit, src });
+  }
   await db.transaction(
     "rw",
     db.products,
@@ -198,6 +202,7 @@ export async function save(input: Product, edit = false, src?: string) {
           ...stamp(crypto.randomUUID()),
           name: p.category,
         });
+      if (!p.deleted) assertTaxRateAvailable(p.taxRate);
       p.updatedAt = Math.max(Date.now(), p.updatedAt + 1);
       if (edit) await db.products.put(p);
       else await db.products.add(p);

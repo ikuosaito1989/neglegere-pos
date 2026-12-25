@@ -2023,6 +2023,7 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
       };
     }
     if (action === "checkout") {
+      expect(payload.taxRateOne).toBe(true);
       if (payload.offline) {
         expect(payload.offline.lines[0]).toMatchObject({ name: product.name, tracked: true, proof: "signed" });
         expect(payload.lines[0]).toMatchObject({ price: 100, taxRate: 10 });
@@ -2903,4 +2904,35 @@ test("端末内商品のCSV入出力は従来どおりオフラインで全商�
   expect(parsed.data).toHaveLength(1);
   expect(parsed.data[0]["商品名"]).toBe("端末内CSV商品");
   expect(parsed.data[0]["価格"]).toBe("100");
+});
+
+
+test("1％税率選択をJSTの開始・終了時刻で更新し保存する", async ({ page }) => {
+  const before = new Date("2027-03-31T14:59:59.000Z");
+  await page.clock.setFixedTime(before);
+  await page.goto("/");
+  await page.getByRole("button",{name:"商品",exact:true}).click();
+  await page.getByRole("button",{name:"商品を登録",exact:true}).click();
+  const select = page.getByLabel("税率（内税）");
+  const one = select.locator('option[value="1"]');
+  await expect(one).toBeDisabled();
+  await page.clock.setFixedTime(new Date("2027-03-31T15:00:00.000Z"));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(one).toBeEnabled();
+  await select.selectOption("1");
+  await page.getByLabel("商品名").fill("期間内飲料");
+  await page.getByLabel("価格（円）").fill("101");
+  await page.getByRole("button",{name:"保存する",exact:true}).click();
+  await expect(page.getByText("期間内飲料",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:/期間内飲料/}).click();
+  await expect(select).toHaveValue("1");
+  await page.clock.setFixedTime(new Date("2029-03-31T15:00:00.000Z"));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(one).toBeDisabled();
+  await expect(select).toHaveValue("1");
+  await page.getByRole("button",{name:"保存する",exact:true}).click();
+  await expect(page.getByText(/1％の税率は.*のみ利用できます/)).toBeVisible();
+  await select.selectOption("8");
+  await page.getByRole("button",{name:"保存する",exact:true}).click();
+  await expect(page.getByRole("button",{name:/期間内飲料/})).toBeVisible();
 });

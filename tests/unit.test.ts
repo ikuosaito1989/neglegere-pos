@@ -1,3 +1,4 @@
+import { isRateOneActive, rateOneStart, rateOneEnd } from "../lib/tax-rate";
 import { invitationMessage } from "../lib/invite";
 import { centered, ScanGate } from "../lib/scan";
 import "fake-indexeddb/auto";
@@ -6,7 +7,7 @@ import { it, expect, beforeEach, vi } from "vitest";
 import { findProductName, isJapanJan, isJanBarcode, isJapanJanBarcode } from "../lib/product-code";
 import { lookupProductMaster, lookupMasterSource, productMasterSources } from "../lib/jan-product-master";
 import { blank, db, lookup, save, remove } from "../lib/db";
-import { amount, cancel, cancelRefund, checkout, returnProducts, summarize } from "../lib/sales";
+import { amount, includedTax, cancel, cancelRefund, checkout, returnProducts, summarize } from "../lib/sales";
 import { refundLine } from "../lib/refunds";
 import { backup, restore, validate } from "../lib/backup";
 import { csv, importRows, productRows, previewImport } from "../lib/csv";
@@ -187,7 +188,7 @@ it("reports sales at checkout date and returns at cancellation date", async () =
   });
   expect(salesReport.売上報告書.rows).toContainEqual(["売上合計", 290]);
   expect(salesReport.商品別売上表.rows).toEqual([
-    [p.id, p.name, 150, 2, 10, 290],
+    [p.id, p.name, 150, 2, 10, 290, p.taxRate],
   ]);
   const refundReport = salesDocuments(sales, items, {
     start: returned,
@@ -200,6 +201,7 @@ it("reports sales at checkout date and returns at cancellation date", async () =
     -2,
     -10,
     -290,
+    p.taxRate,
     "現金",
     "返品",
   ]);
@@ -644,4 +646,115 @@ it("one authenticated translation request for simultaneous candidates, never for
     expect(await findProductName(code)).toBeNull();
     expect(get.mock.calls.length).toBe(before);
   } finally { vi.unstubAllGlobals(); }
+});
+
+
+it("1% tax JST boundaries: exact start and end, historical data is independent", () => {
+  expect(new Date(rateOneStart).toISOString()).toBe("2027-03-31T15:00:00.000Z");
+  expect(new Date(rateOneEnd).toISOString()).toBe("2029-03-31T15:00:00.000Z");
+  expect([rateOneStart - 1, rateOneStart, rateOneEnd - 1, rateOneEnd].map(isRateOneActive)).toEqual([false,true,true,false]);
+  expect([0, 1, 8, 10].map((rate) => includedTax(1100, rate))).toEqual([0,10,81,100]);
+  expect(includedTax(100, 1)).toBe(0);
+  expect(includedTax(101, 1)).toBe(1);
+});
+
+it("1% manual product and CSV date gates, historical backup, checkout and refund after expiry", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(rateOneStart - 1);
+  try {
+    const one = { ...blank(), taxRate: 1 as const, price: 101, name: "飲食料品", stock: 5 };
+    const rows = csv([{ 商品名:"試験CSV", 価格:100, 税率:0 }, { 商品名:"飲料CSV", 価格:101, 税率:1 }]);
+    await expect(save(one)).rejects.toThrow("1％の税率は");
+    await expect(importRows(rows)).rejects.toThrow("1％の税率は");
+    expect(await db.products.count()).toBe(1);
+    clock.mockReturnValue(rateOneStart);
+    await save(one);
+    await importRows(rows);
+    expect(await db.products.count()).toBe(4);
+    const zero = {...blank(), taxRate: 0 as const, price: 100, name: "非課税"};
+    const eight = {...blank(), taxRate: 8 as const, price:108, name:"新聞"};
+    await save(zero); await save(eight);
+    await checkout("mix", [{p:one,q:2},{p:zero,q:1},{p:eight,q:1},{p,q:1}], 5, 600, "現金");
+    const sale = (await db.sales.get("mix"))!;
+    const items = await db.saleItems.toArray();
+    expect(sale.createdAt).toBe(rateOneStart);
+    expect(items.map((item) => item.taxRate).sort((a,b) => a-b)).toEqual([0,1,8,10]);
+    expect(items.reduce((sum,item) => sum + item.net, 0)).toBe(555);
+    const historical = items.find((item) => item.taxRate === 1)!;
+    const saved = await backup();
+    clock.mockReturnValue(rateOneEnd);
+    await restore(saved, () => true);
+    expect((await db.saleItems.get(historical.id))?.taxRate).toBe(1);
+    await expect(checkout("expired", [{p:one,q:1}],0,101,"現金")).rejects.toThrow("1％の税率は");
+    expect(await db.sales.count()).toBe(1);
+    const current = (await db.products.get(one.id))!;
+    await expect(save({...current, name:"変更"}, true)).rejects.toThrow("1％の税率は");
+    await expect(importRows("商品名,価格,税率\n期間外CSV,101,1")).rejects.toThrow("1％の税率は");
+    await returnProducts("mix", {id:"late-return",createdAt:rateOneEnd,restock:true,lines:[refundLine(historical,0,1)]});
+    await cancelRefund("mix","late-return");
+    await cancel("mix");
+    expect((await db.sales.get("mix"))?.void).toBe(true);
+    expect((await db.saleItems.get(historical.id))?.taxRate).toBe(1);
+    await save({...current,updatedAt:(await db.products.get(one.id))!.updatedAt,taxRate:8}, true);
+    const csvProduct = (await db.products.toArray()).find((item) => item.name === "飲料CSV")!;
+    await remove(csvProduct.id);
+    expect((await db.products.get(csvProduct.id))?.deleted).toBe(true);
+  } finally { clock.mockRestore(); }
+});
+
+it("shared 1% sale uses trusted captured time; no new expired checkout but old outbox deduplicates", async () => {
+  const { stageCheckout, checkoutReplayPayload } = await import("../lib/shared-offline");
+  const clock = vi.spyOn(Date,"now").mockReturnValue(rateOneStart);
+  try {
+    const one = {...blank(),taxRate:1 as const,name:"共有飲料",price:101,stock:5};
+    await save(one);
+    const cache = {
+      id:"catalog" as const, shop:{id:"tax-shop",name:"共有",role:"owner" as const},
+      tokenHash:"session",receivedAt:rateOneStart,serverTime:rateOneStart-1,
+      grant:{actor:"actor",issuedAt:rateOneStart-1000,expiresAt:rateOneStart+60000,proofs:{[one.id]:"proof"}},
+    };
+    const payload = {
+      id:"one",method:"現金",cashPayment:true,paid:101,discount:0,
+      lines:[{id:one.id,price:101,taxRate:1,quantity:1}],
+    };
+    await expect(stageCheckout(db,cache,payload,true)).rejects.toThrow("1％の税率は");
+    expect(await db.pendingSales.count()).toBe(0);
+    expect((await db.products.get(one.id))?.stock).toBe(5);
+    const entry = await stageCheckout(db,{...cache,serverTime:rateOneStart},payload,true);
+    expect(entry.entry.offline.capturedAt).toBe(rateOneStart);
+    clock.mockReturnValue(rateOneEnd);
+    const replay = await stageCheckout(db,cache,{...payload,taxRateOne:true},true);
+    expect(replay.created).toBe(false);
+    expect(replay.entry.payload).toEqual(payload);
+    expect(checkoutReplayPayload(replay.entry)).toEqual({...payload,taxRateOne:true,offline:entry.entry.offline});
+    expect((await db.pendingSales.get(payload.id))?.payload).toEqual(payload);
+    expect((await db.products.get(one.id))?.stock).toBe(4);
+    const endCache = {...cache,receivedAt:rateOneEnd,serverTime:rateOneEnd,
+      grant:{...cache.grant,issuedAt:rateOneEnd-100,expiresAt:rateOneEnd+100}};
+    await expect(stageCheckout(db,endCache,{...payload,id:"expired",taxRateOne:true},true)).rejects.toThrow("1％の税率は");
+    expect(await db.pendingSales.count()).toBe(1);
+  } finally { clock.mockRestore(); }
+});
+
+it("same product and price but different historical tax rate have separate report rows", async () => {
+  const {day} = await import("../lib/sales");
+  const {reportCsv} = await import("../lib/sales-documents");
+  const clock=vi.spyOn(Date,"now").mockReturnValue(rateOneStart-1);
+  try {
+    const oneProduct={...(await db.products.get(p.id))!,taxRate:8 as const,price:101};
+    await save(oneProduct,true);
+    await checkout("eight",[{p:oneProduct,q:1}],0,101,"現金");
+    clock.mockReturnValue(rateOneStart);
+    const changed={...(await db.products.get(p.id))!,taxRate:1 as const};
+    await save(changed,true);
+    await checkout("one",[{p:changed,q:1}],0,101,"現金");
+    const report=salesDocuments(await db.sales.toArray(),await db.saleItems.toArray(),{
+      start:day(rateOneStart-1),end:day(rateOneStart)
+    });
+    expect(report.売上報告書.rows).toContainEqual(["売上合計",202]);
+    expect(report.商品別売上表.rows).toEqual([[p.id,p.name,101,1,0,101,8],[p.id,p.name,101,1,0,101,1]]);
+    expect(report.売上明細表.rows.map((row)=>row[8])).toEqual([8,1]);
+    const contents=await reportCsv(report.商品別売上表).text();
+    expect(contents).toContain("税率（％）");
+    expect(contents.trim()).toMatch(/,101,1$/);
+  } finally {clock.mockRestore();}
 });
