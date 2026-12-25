@@ -275,6 +275,78 @@ test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る
   await expect(frame).toHaveCSS("transition-property", "none");
 });
 
+test("registration and checkout camera cover only displays ready intrinsic frames", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLElement.prototype, "requestFullscreen", {
+      value: undefined,
+    });
+    for (const key of ["videoWidth", "videoHeight"] as const) {
+      const original = Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, key)!;
+      Object.defineProperty(HTMLVideoElement.prototype, key, {
+        configurable: true,
+        get() {
+          return document.body.dataset.cameraReady === "yes" ? original.get!.call(this) : 0;
+        },
+      });
+    }
+    navigator.mediaDevices.getUserMedia = async () => {
+      const c = document.createElement("canvas");
+      const portrait = !!document.querySelector(".registrationScanner.active");
+      c.width = portrait ? 360 : 480;
+      c.height = portrait ? 480 : 360;
+      const ctx = c.getContext("2d")!;
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, c.width, c.height);
+      const stream = c.captureStream(15);
+      const timer = setInterval(() => {
+        if (!stream.active) clearInterval(timer);
+        else ctx.fillRect(0, 0, c.width, c.height);
+      }, 100);
+      return stream;
+    };
+  });
+  await page.goto("/");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("商品").click();
+  await button("商品を登録").click();
+  const panel = page.locator(".scanner[data-full=true]");
+  const video = panel.locator("video");
+  async function cover() {
+    await expect(video).toHaveAttribute("data-camera-ready", "");
+    await expect(video).toBeVisible();
+    await expect.poll(() => panel.evaluate((el) => {
+      const v = el.querySelector("video")!;
+      const b = v.getBoundingClientRect();
+      const p = el.getBoundingClientRect();
+      return getComputedStyle(v).objectFit === "cover" &&
+        Math.abs(b.x - p.x) < 1 && Math.abs(b.y - p.y) < 1 &&
+        Math.abs(b.width - p.width) < 1 && Math.abs(b.height - p.height) < 1;
+    })).toBe(true);
+  }
+  async function check() {
+    await expect.poll(() => video.evaluate(v => (v as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
+    await expect(video).toBeHidden();
+    await expect(video).not.toHaveAttribute("data-camera-ready", "");
+    await page.evaluate(() => { document.body.dataset.cameraReady = "yes"; });
+    await cover();
+    await page.setViewportSize({ width: 667, height: 375 });
+    await cover();
+    await page.setViewportSize({ width: 375, height: 667 });
+    await cover();
+    await panel.getByRole("button", { name: "戻る" }).click();
+    await expect(panel).toHaveCount(0);
+    await page.evaluate(() => { delete document.body.dataset.cameraReady; });
+  }
+  await page.locator(".productScanButton").click();
+  await check();
+  await button("戻る").click();
+  await button("レジ").click();
+  await button("QR・バーコードをスキャン").click();
+  await check();
+});
+
 test("fullscreen only scanner releases camera on cart, checkout and exit", async ({
   page,
 }) => {
@@ -427,14 +499,12 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
           const view = el.getBoundingClientRect();
           return (
             video.readyState >= 2 &&
-            bounds.left <= view.left &&
-            bounds.top <= view.top &&
-            bounds.right >= view.right &&
-            bounds.bottom >= view.bottom &&
-            Math.abs(
-              bounds.width / bounds.height -
-                video.videoWidth / video.videoHeight,
-            ) < 0.005
+            video.hasAttribute("data-camera-ready") &&
+            getComputedStyle(video).objectFit === "cover" &&
+            Math.abs(bounds.left - view.left) < 1 &&
+            Math.abs(bounds.top - view.top) < 1 &&
+            Math.abs(bounds.right - view.right) < 1 &&
+            Math.abs(bounds.bottom - view.bottom) < 1
           );
         }),
       )
