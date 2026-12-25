@@ -1,3 +1,4 @@
+import { assertTaxRateAvailable } from "./tax-rate";
 import {
   shops,
   currentShopId,
@@ -11,6 +12,7 @@ import { usePOS, notify } from "./store";
 import type { db as shopDatabase, Photo } from "./db";
 import {
   capturedTime,
+  checkoutReplayPayload,
   rejectCheckout,
   sessionHash,
   stageCheckout,
@@ -33,6 +35,7 @@ export type SharedShop = {
   role: Role;
 };
 export type Account = {
+  taxRateOne?: true;
   canManageStores?: boolean;
   cashClosing?: boolean;
   productScanCodes?: boolean;
@@ -552,6 +555,7 @@ export function refresh() {
         const startedAt = Date.now();
         const result = await api<SharedRead>("read", {
           imageReferences: true,
+          taxRateOne: true,
           offlineCheckout: Boolean(account.offlineCheckout),
           ...(account.deltaSync ? { deltaSync: true, paged: true } : {}),
           ...(snapshot ? { snapshot } : {}),
@@ -617,7 +621,7 @@ export function refresh() {
           if (!entry.deferred && !navigator.locks &&
               Date.now() - entry.startedAt < 30000) break;
           try {
-            await api("checkout", { ...entry.payload, offline: entry.offline }, remoteId);
+            await api("checkout", checkoutReplayPayload(entry), remoteId);
             await db.pendingSales.delete(entry.id);
           } catch (error) {
             if (error instanceof SharedNetworkError) throw error;
@@ -685,6 +689,7 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
   // the new server has issued a signed catalog for this exact store/session.
   const cached = await db.sharedCache.get("catalog");
   if (!cached && !state.offline && !state.account?.offlineCheckout) {
+    for (const line of payload.lines) assertTaxRateAvailable(line.taxRate, Date.now(), state.account?.taxRateOne === true);
     await mutate("checkout", payload);
     return;
   }
