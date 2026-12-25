@@ -1029,8 +1029,13 @@ test("ピンチ・ダブルタップ・入力で拡大せず縦スクロール�
     type: "touchEnd",
     touchPoints: [],
   });
-  await page.touchscreen.tap(200, 230);
-  await page.touchscreen.tap(200, 230);
+  // Double-tap non-interactive content, not a coordinate that can become
+  // the registration camera button when layout or font metrics change.
+  const heading = await page.getByRole("heading", { name: "新規商品", exact: true }).boundingBox();
+  if (!heading) throw Error("新規商品見出しが表示されていません");
+  await page.touchscreen.tap(heading.x + heading.width / 2, heading.y + heading.height / 2);
+  await page.touchscreen.tap(heading.x + heading.width / 2, heading.y + heading.height / 2);
+  await expect(page.locator(".registrationScanner.active")).toHaveCount(0);
   for (const name of ["商品名", "価格（円）"]) {
     const input = page.getByLabel(name, { exact: true });
     await input.tap();
