@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+// WebKit sends requests from a controlling service worker outside page.route.
+test.use({ serviceWorkers: "block" });
 const cors = (origin: string) => ({
   "Access-Control-Allow-Origin": origin,
   "Access-Control-Allow-Credentials": "true",

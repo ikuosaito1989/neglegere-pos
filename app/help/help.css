@@ -33,6 +33,9 @@
   font-size: 13px;
 }
 .help-chat header b {
+  background: transparent;
+  color: var(--ink);
+  padding: 0;
   flex: 1;
   font-size: 18px;
 }
