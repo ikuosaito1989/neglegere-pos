@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 
 test("LPの5つの価値、画像、リンク、SEOとレスポンシブ表示",async ({page})=>{
   await page.goto("/lp/");
+  await expect(page.getByRole("link",{name:"利用規約"})).toHaveAttribute("href","https://neglegere.com/terms#pos");
+  await expect(page.getByRole("link",{name:"プライバシーポリシー"})).toHaveAttribute("href","https://neglegere.com/privacy#pos");
   await expect(page.getByRole("heading",{level:1})).toContainText("スマホひとつで、今日からお店。");
   await expect(page).toHaveTitle("neglegere ぽす | 無料のスマホレジ");
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href","https://pos.neglegere.com/lp");

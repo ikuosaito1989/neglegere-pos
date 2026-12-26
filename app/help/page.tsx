@@ -280,7 +280,7 @@ export default function Help() {
             }}
           >
             <small>
-              個人情報や取引内容は入力しないでください。質問と直近の質問は必要に応じてOpenAIに送信されます。
+              個人情報や取引内容は入力しないでください。質問と直近の質問は必要に応じてOpenAIに送信されます。{" "}<a href="https://neglegere.com/privacy#pos" target="_blank" rel="noopener noreferrer">送信内容の詳細</a>
             </small>
             <div>
               <textarea

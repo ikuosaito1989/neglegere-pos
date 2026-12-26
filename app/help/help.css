@@ -216,3 +216,4 @@ body:has(.help-chat) {
   font-size: 12px;
   text-decoration: underline;
 }
+.help-chat footer small a { display: inline; margin: 0; color: inherit; }

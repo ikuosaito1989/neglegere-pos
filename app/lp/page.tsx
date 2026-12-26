@@ -1,3 +1,4 @@
+import { LegalLinks } from "../../components/legal-links";
 import type { Metadata, Viewport } from "next";
 import Image from "next/image";
 import {
@@ -231,7 +232,7 @@ export default function LandingPage() {
     </main>
     <footer className="lp-footer">
       <a href="/lp/" aria-label="紹介ページの先頭"><Image src="/lp/brand.webp" unoptimized loading="lazy" width={94} height={64} alt="neglegere ぽす"/></a>
-      <p>© neglegere</p><a href="https://neglegere.com">運営サイト</a>
+      <p>© neglegere</p><nav aria-label="ご利用にあたって"><LegalLinks /><a href="https://neglegere.com">運営サイト</a></nav>
     </footer>
   </div>;
 }
