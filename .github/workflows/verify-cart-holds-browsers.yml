@@ -1,0 +1,28 @@
+name: Verify cart holds browsers
+on:
+  push:
+    branches: [verify/cart-holds-browsers-d3a618c]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d3a618c67dd2a0614e2367d9387f3683d37e1cbd
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npx playwright test --browser=${{ matrix.browser }} --grep '保留中の会計|保留から再開した共有会計|共有店舗はAPI通信切断中|オフラインで店舗を追加|選択中の店舗を複製|レジ締めの営業開始' --workers=2 --reporter=line
+      - if: failure()
+        run: find test-results -name error-context.md -exec sh -c 'echo "$1"; sed -n "/^# Error details/,/^# Test source/p" "$1"' _ {} \;
