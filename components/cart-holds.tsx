@@ -1,0 +1,134 @@
+import { ChevronRight, Pause, X, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { useLiveQuery } from "dexie-react-hooks";
+import { db } from "../lib/db";
+import { deleteHeldCart, holdActiveCart, previewHeldCart, resumeHeldCart, useCartDrafts, type ResumePlan } from "../lib/cart-drafts";
+import { fail, notify, usePOS, yen } from "../lib/store";
+import { Button } from "./button";
+import { confirmAction } from "./confirmation-dialog";
+
+const date = new Intl.DateTimeFormat("ja-JP", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Tokyo" });
+
+export function HoldCartButton({ disabled }: { disabled: boolean }) {
+  return <Button type="button" variant="outline" className="cart-hold-button" disabled={disabled}
+    onClick={async () => {
+      try { await holdActiveCart(); notify("会計を保留しました"); } catch (error) { fail(error); }
+    }}>
+    <Pause size={17} aria-hidden="true" />保留
+  </Button>;
+}
+
+export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume: () => void }) {
+  const scope = useCartDrafts(state => state.scope);
+  const changing = useCartDrafts(state => state.busy);
+  const hasCart = usePOS(state => state.cart.length > 0);
+  const records = useLiveQuery(async () => scope
+    ? (await db.cartDrafts.where("scope").equals(scope).filter(row => row.status === "held").toArray())
+        .sort((a,b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))
+    : [], [scope]) ?? [];
+  const dialog = useRef<HTMLDialogElement>(null);
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const [plan, setPlan] = useState<ResumePlan>();
+  const [working, setWorking] = useState(false);
+  const [problem, setProblem] = useState("");
+  const showProblem = (error: unknown) => setProblem(error instanceof Error ? error.message : "保留中の会計を確認できませんでした");
+  function close() {
+    dialog.current?.close();
+    setPlan(undefined);
+    setProblem("");
+  }
+  async function resume(mode: "empty" | "hold" | "discard") {
+    if (!plan || working || changing) return;
+    if (mode === "discard" && !await confirmAction("現在のカートを破棄して保留中の会計を再開しますか？")) return;
+    setWorking(true);
+    setProblem("");
+    try {
+      await resumeHeldCart(plan, mode);
+      close();
+      onResume();
+      notify("保留中の会計を再開しました");
+    } catch (error) { showProblem(error); }
+    finally { setWorking(false); }
+  }
+  return <>
+    <button type="button" className="held-carts-open line text-left" disabled={disabled} aria-haspopup="dialog"
+      onClick={() => {
+        setPlan(undefined);
+        setProblem("");
+        dialog.current?.showModal();
+        dialog.current?.querySelector<HTMLElement>(".held-carts-content")?.focus({ preventScroll: true });
+      }}>
+      <Pause size={20} aria-hidden="true" />
+      <b className="flex-1">保留中の会計</b>
+      <span className="held-carts-count" aria-label={records.length + "件"}>{records.length}</span>
+      <ChevronRight size={18} aria-hidden="true" />
+    </button>
+    <dialog className="held-carts-dialog" ref={dialog} aria-label="保留中の会計" onClose={() => setPlan(undefined)}>
+      <div className="held-carts-content" tabIndex={-1} ref={node => { node?.setAttribute("autofocus", ""); }}>
+        <div className="held-carts-grip" aria-hidden="true" onPointerDown={event => {
+          if (!event.isPrimary || working) return;
+          drag.current = { x: event.clientX, y: event.clientY };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }} onPointerCancel={() => { drag.current = null; }} onPointerUp={event => {
+          const start = drag.current;
+          drag.current = null;
+          if (start && event.clientY - start.y > 70 && Math.abs(event.clientX - start.x) < (event.clientY - start.y) / 2) close();
+        }}><div className="held-carts-handle" /></div>
+        <div className="between">
+          <h2>保留中の会計</h2>
+          <Button type="button" variant="ghost" size="icon" aria-label="閉じる" onClick={close}><X aria-hidden="true" /></Button>
+        </div>
+        {problem && <p role="alert" className="danger">{problem}</p>}
+        <div className="held-carts-body">
+          {plan ? <>
+            <h3>会計の再開を確認</h3>
+            {plan.changes.length > 0 && <>
+              <p>商品情報が変更されています。最新の価格・税率で再開し、値引きを解除します。</p>
+              <ul className="held-carts-changes">{plan.changes.map((change, i) => <li key={i}>{change}</li>)}</ul>
+            </>}
+            {hasCart ? <>
+              <p>現在のカートをどうしますか？</p>
+              <Button disabled={working || changing} onClick={() => void resume("hold")}>現在のカートを保留して再開</Button>
+              <Button variant="outline" className="danger" disabled={working || changing} onClick={() => void resume("discard")}>現在のカートを破棄して再開</Button>
+            </> : <Button disabled={working || changing} onClick={() => void resume("empty")}>{plan.changes.length ? "最新の内容で再開" : "再開する"}</Button>}
+            <Button variant="ghost" onClick={() => setPlan(undefined)}>キャンセル</Button>
+          </> : records.length ? records.map(row => {
+            const units = row.cart.reduce((n, item) => n + item.q, 0);
+            const total = row.cart.reduce((n, item) => n + item.p.price * item.q, 0) - Number(row.discount);
+            return <article key={row.id} className="held-cart-card">
+              <small>{date.format(row.updatedAt)}</small>
+              <div className="between"><span>{units}点</span><strong>{yen(total)}</strong></div>
+              <div className="row">
+                <Button disabled={working || changing} onClick={async () => {
+                  setWorking(true);
+    setProblem("");
+                  try {
+                    const next = await previewHeldCart(row.id);
+                    if (!next.changes.length && !hasCart) {
+                      await resumeHeldCart(next, "empty");
+                      close();
+                      onResume();
+                      notify("保留中の会計を再開しました");
+                    } else setPlan(next);
+                  } catch (error) { showProblem(error); }
+                  finally { setWorking(false); }
+                }}>再開</Button>
+                <Button variant="outline" className="danger" disabled={working || changing}
+                  onClick={async () => {
+                    if (!await confirmAction("この保留中の会計を削除しますか？")) return;
+                    setWorking(true);
+    setProblem("");
+                    try { await deleteHeldCart(row.id); notify("保留を削除しました"); }
+                    catch (error) { showProblem(error); }
+                    finally { setWorking(false); }
+                  }}><Trash2 size={16} aria-hidden="true" />削除</Button>
+              </div>
+            </article>;
+          }) : <p>保留中の会計はありません。</p>}
+        </div>
+        <Button variant="outline" onClick={close}>閉じる</Button>
+        <small>保留はこの端末だけに保存されます。売上登録まで在庫は変更されません。</small>
+      </div>
+    </dialog>
+  </>;
+}

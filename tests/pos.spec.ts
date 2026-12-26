@@ -852,6 +852,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   await page.locator(".shop-select").click();
   await button("店舗管理").click();
   await button("店舗を追加").click();
+  await expect(page.getByRole("heading", { name: "店舗を追加", exact: true })).toBeVisible();
   await page.getByLabel("店舗名", { exact: true }).fill("支店");
   await Promise.all([
     page.waitForNavigation(),
@@ -1728,6 +1729,7 @@ test("値引き済みの会計を部分返品し、残りの数量と在庫を�
   await button("変更を反映").click();
   await page.getByLabel("お預かり").fill("1000");
   await button("会計を完了").click();
+  await expect(page.getByText(/会計完了/)).toBeVisible();
   await page.clock.setFixedTime(new Date("2026-12-21T03:00:00Z"));
   await button("売上").click();
   await page.locator("summary").filter({ hasText: "¥999" }).click();
@@ -1777,6 +1779,7 @@ test("選択中の店舗を複製して商品と在庫を引き継げる", async
   await page.locator(".shop-select").click();
   await button("店舗管理").click();
   await button("店舗を追加").click();
+  await expect(page.getByRole("heading", { name: "店舗を追加", exact: true })).toBeVisible();
   await page.getByLabel("店舗名", {exact: true}).fill("支店");
   await page.getByLabel("「店舗1」を複製する").check();
   await Promise.all([page.waitForNavigation(), button("追加して切り替え").click()]);
@@ -2008,6 +2011,7 @@ test("レジ締めの営業開始・現金照合・再起動・店舗切替", as
   await page.locator(".shop-select").click();
   await button("店舗管理").click();
   await button("店舗を追加").click();
+  await expect(page.getByRole("heading", { name: "店舗を追加", exact: true })).toBeVisible();
   await page.getByLabel("店舗名", { exact: true }).fill("別店舗");
   await Promise.all([page.waitForNavigation(), button("追加して切り替え").click()]);
   await button("売上").click();
@@ -2576,7 +2580,8 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
     localStorage.setItem("pos.remote", id);
     if (!localStorage.getItem("pos.session")) localStorage.setItem("pos.session", "a".repeat(64));
   }, store.id);
-  await page.route("https://neglegere.com/api/pos", async (route) => {
+  await context.route("https://neglegere.com/api/pos", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({status:204,headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
     if (!reachable) return route.abort("failed");
     const { action, payload, store: target } = route.request().postDataJSON();
     expect(target).toBe(store.id);
@@ -2615,12 +2620,21 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
         return route.abort("failed");
       }
     }
-    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" } });
   });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   async function checkout(adjusted: number) {
     await button("商品一覧から追加").click();
     await page.getByText(product.name, { exact: true }).click();
+    if (adjusted === 0) {
+      await button("保留").click();
+      await expect(page.getByText("カートは空です", { exact: true })).toBeVisible();
+      await expect.poll(async () => (await sharedRows<{status:string}>(page, store.id, "cartDrafts")).map(row => row.status)).toEqual(["held"]);
+      await page.reload();
+      await page.getByRole("button", { name: /保留中の会計/ }).click();
+      await page.getByRole("dialog", { name: "保留中の会計" }).getByRole("button", { name: "再開", exact: true }).click();
+      await expect(page.locator(".cart .quantity")).toHaveText("1");
+    }
     await button("会計へ進む").click();
     await button("会計金額を変更").click();
     await page.getByLabel("変更後の会計金額").fill(String(adjusted));
@@ -2633,14 +2647,15 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
   await expect(page.locator(".shop-select")).toContainText(store.name);
   await checkout(83);
   await expect(page.getByText("未同期 1 件", { exact: true })).toBeVisible();
-  expect(saved.size).toBe(1);
+  await expect.poll(() => saved.size).toBe(1);
   await expect(button("設定")).toBeDisabled();
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByText("未同期 1 件", { exact: true })).toBeVisible();
   await checkout(0);
   await expect(page.getByText("未同期 2 件", { exact: true })).toBeVisible();
-  expect(saved.size).toBe(1);
+  expect(await sharedRows(page, store.id, "cartDrafts")).toHaveLength(0);
+  await expect.poll(() => saved.size).toBe(1);
   await expect(button("売上")).toBeDisabled();
   reachable = true;
   await context.setOffline(false);
@@ -4351,4 +4366,416 @@ test("商品登録ボタンは一覧カードの外、短いネイティブソ�
   await expect(search).toHaveValue("あめ2");
   await expect(sort).toHaveValue("price-desc");
   await expect(rows).toHaveCount(1);
+});
+
+
+test("保留中の会計を複数保存・再起動・再開・交換・削除し、在庫と売上は会計時だけ変わる", async ({ page, context }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名", { exact: true }).fill("保留商品");
+  await page.getByLabel("価格（円）").fill("100");
+  await page.getByLabel("在庫数").fill("5");
+  await button("保存する").click();
+  await button("レジ").click();
+  async function add() {
+    await button("商品一覧から追加").click();
+    await page.getByRole("button", { name: /保留商品/ }).click();
+    await expect(page.locator(".cart .line").first()).toBeVisible();
+  }
+  await add();
+  await button("増やす").click();
+  await expect(page.locator(".cart .quantity")).toHaveText("2");
+  await page.getByLabel("値引き（円）").fill("10");
+  await expect(page.getByRole("textbox", { name: "合計金額（円）" })).toHaveValue("190");
+  await button("保留").click();
+  await expect(page.getByText("カートは空です", { exact: true })).toBeVisible();
+  await add(); await button("保留").click();
+  await expect(page.getByText("カートは空です", { exact: true })).toBeVisible();
+  await context.setOffline(true);
+  await page.reload();
+  const opener = page.getByRole("button", { name: /保留中の会計/ });
+  await expect(opener).toContainText("2");
+  await opener.click();
+  const sheet = page.getByRole("dialog", { name: "保留中の会計" });
+  await expect(sheet).toBeVisible();
+  const cards = sheet.locator(".held-cart-card");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.nth(1)).toContainText("¥190");
+  expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  await cards.nth(1).getByRole("button", { name: "再開", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator(".cart .quantity")).toHaveText("2");
+  await expect(page.getByRole("textbox", { name: "合計金額（円）" })).toHaveValue("190");
+  await opener.click();
+  await cards.first().getByRole("button", { name: "再開", exact: true }).click();
+  await expect(sheet.getByText("現在のカートをどうしますか？")).toBeVisible();
+  await sheet.getByRole("button", { name: "キャンセル", exact: true }).click();
+  await cards.first().getByRole("button", { name: "再開", exact: true }).click();
+  await sheet.getByRole("button", { name: "現在のカートを保留して再開", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator(".cart .quantity")).toHaveText("1");
+  await opener.click();
+  await cards.first().getByRole("button", { name: "削除", exact: true }).click();
+  const confirm = page.getByRole("dialog", { name: "確認" });
+  await confirm.getByRole("button", { name: "続ける", exact: true }).click();
+  await expect(cards).toHaveCount(0);
+  await sheet.getByRole("button", { name: "閉じる", exact: true }).last().click();
+  await button("会計へ進む").click();
+  await button("丁度").click();
+  await button("会計を完了").click();
+  await expect(page.getByText(/会計完了/)).toBeVisible();
+  await button("商品").click();
+  await expect(page.getByText("在庫 4")).toBeVisible();
+  await button("売上").click();
+  await expect(page.getByText("¥100", { exact: true }).first()).toBeVisible();
+});
+
+test("保留中の会計は店舗ごとに分離し、再開前に価格変更・在庫不足を確認する", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名", { exact: true }).fill("店舗別保留商品");
+  await page.getByLabel("価格（円）").fill("100");
+  await page.getByLabel("在庫数").fill("2");
+  await button("保存する").click();
+  await button("レジ").click();
+  await button("商品一覧から追加").click();
+  await page.getByText("店舗別保留商品", { exact: true }).click();
+  await button("増やす").click();
+  await button("保留").click();
+  const opener = page.getByRole("button", { name: /保留中の会計/ });
+  await expect(opener).toContainText("1");
+  await context.setOffline(true);
+  await page.locator(".shop-select").click();
+  await button("店舗管理").click();
+  await button("店舗を追加").click();
+  await expect(page.getByRole("heading", { name: "店舗を追加", exact: true })).toBeVisible();
+  await page.getByLabel("店舗名", { exact: true }).fill("保留のない店舗");
+  await Promise.all([page.waitForNavigation(), button("追加して切り替え").click()]);
+  await expect(opener).toContainText("0");
+  await page.locator(".shop-select").click();
+  await Promise.all([page.waitForNavigation(), button("店舗1").click()]);
+  await expect(opener).toContainText("1");
+  async function edit(price: string, stock: string) {
+    await button("商品").click();
+    await page.getByText("店舗別保留商品", { exact: true }).click();
+    await page.getByLabel("価格（円）").fill(price);
+    await page.getByLabel("在庫数").fill(stock);
+    await button("保存する").click();
+    await button("レジ").click();
+  }
+  await edit("120", "1");
+  await opener.click();
+  const sheet = page.getByRole("dialog", { name: "保留中の会計" });
+  await sheet.getByRole("button", { name: "再開", exact: true }).click();
+  await expect(page.getByText(/在庫が不足しています/)).toBeVisible();
+  await expect(sheet.locator(".held-cart-card")).toHaveCount(1);
+  await sheet.getByRole("button", { name: "閉じる", exact: true }).last().click();
+  await edit("120", "2");
+  await opener.click();
+  await sheet.getByRole("button", { name: "再開", exact: true }).click();
+  await expect(sheet.getByText(/商品情報が変更されています/)).toBeVisible();
+  await sheet.getByRole("button", { name: "キャンセル", exact: true }).click();
+  await expect(sheet.locator(".held-cart-card")).toHaveCount(1);
+  await sheet.getByRole("button", { name: "再開", exact: true }).click();
+  await sheet.getByRole("button", { name: "最新の内容で再開", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("textbox", { name: "合計金額（円）" })).toHaveValue("240");
+  await expect(opener).toContainText("0");
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "合計金額（円）" })).toHaveValue("240");
+});
+
+test("保留中の会計の複数タブ競合は既存会計を上書きせず二重に売上登録しない", async ({ page, context }) => {
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  const btn = (name: string) => page.getByRole("button", {name, exact:true});
+  await btn("商品").click();
+  await btn("商品を登録").click();
+  await page.getByLabel("商品名", { exact:true }).fill("競合保留商品");
+  await page.getByLabel("価格（円）").fill("100");
+  await page.getByLabel("在庫数").fill("5");
+  await btn("保存する").click();
+  await btn("レジ").click();
+  await btn("商品一覧から追加").click();
+  await page.getByText("競合保留商品", {exact:true}).click();
+  await btn("保留").click();
+  const other = await context.newPage();
+  await other.goto(page.url());
+  const open = (p: typeof page) => p.getByRole("button", {name:/保留中の会計/});
+  await expect(open(other)).toContainText("1");
+  await open(page).click();
+  await open(other).click();
+  await page.getByRole("dialog",{name:"保留中の会計"}).getByRole("button",{name:"再開",exact:true}).click();
+  await expect(page.locator(".cart .quantity")).toHaveText("1");
+  await expect(other.getByRole("dialog",{name:"保留中の会計"}).locator(".held-cart-card")).toHaveCount(0);
+  await other.getByRole("dialog",{name:"保留中の会計"}).getByRole("button",{name:"閉じる",exact:true}).last().click();
+  await other.reload();
+  await expect(other.locator(".cart .quantity")).toHaveText("1");
+  await btn("会計へ進む").click();
+  await btn("丁度").click();
+  await btn("会計を完了").click();
+  await expect(page.getByText(/会計完了/)).toBeVisible();
+  await other.getByRole("button",{name:"会計へ進む",exact:true}).click();
+  await other.getByRole("button",{name:"丁度",exact:true}).click();
+  await other.getByRole("button",{name:"会計を完了",exact:true}).click();
+  await expect(other.getByText(/別の画面でカートが更新されました/)).toBeVisible();
+  await other.reload();
+  await expect(other.getByText("カートは空です",{exact:true})).toBeVisible();
+  await btn("商品").click();
+  await expect(page.getByText("在庫 4")).toBeVisible();
+  await other.close();
+});
+
+// WebKit routing does not intercept mock API calls once a real service
+// worker controls the page. Separate API-transport failures from the
+// real offline-PWA test above, which remains mandatory in Chromium.
+test.describe("共有APIのモックを使う保留中の会計", () => {
+  test.use({ serviceWorkers: "block" });
+
+test("共有店舗はAPI通信切断中も保留から会計を再開し再起動後に自動再送する", async ({ page, context }) => {
+  const store = { id: crypto.randomUUID(), name: "通信断テスト店舗", role: "owner" };
+  const product = { id: "P1234567890ABCDEF", name: "通信断テスト商品", price: 100, taxRate: 10, stock: 2, category: "", createdAt: 1, updatedAt: 1 };
+  const saved = new Map<string, { id: string; method: string; discount: number; paid: number; cashPayment: boolean; lines: { id: string; price: number; quantity: number; taxRate: number }[] }>();
+  let reachable = true;
+  let loseFirstResponse = true;
+  let receivedOffline = 0;
+  await page.addInitScript((id) => {
+    localStorage.setItem("pos.remote", id);
+    if (!localStorage.getItem("pos.session")) localStorage.setItem("pos.session", "a".repeat(64));
+  }, store.id);
+  await context.route("https://neglegere.com/api/pos", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({status:204,headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
+    if (!reachable) return route.abort("failed");
+    const { action, payload, store: target } = route.request().postDataJSON();
+    expect(target).toBe(store.id);
+    let json: unknown = {};
+    if (action === "account") json = {
+      owner: true, cashClosing: true, canManageStores: true, offlineCheckout: true,
+      stores: [store], members: [], invitations: [],
+    };
+    if (action === "read") {
+      const issuedAt = Date.now();
+      const sales = [...saved.values()].map((sale) => ({
+        id: sale.id, total: 100 - sale.discount, discount: sale.discount, paid: sale.paid, method: "現金", cashPayment: true, void: false,
+        createdAt: Date.now(), updatedAt: Date.now(),
+      }));
+      json = {
+        role: store.role, version: 1 + saved.size,
+        offlineGrant: { actor: "test-actor", issuedAt, expiresAt: issuedAt + 600000, proofs: { [product.id]: "signed" } },
+        data: { products: [{ ...product, stock: Math.max(0, 2 - saved.size) }], sales, saleItems: [], categories: [], productImages: [], paymentQrs: [], cashSessions: [], cashMovements: [] },
+      };
+    }
+    if (action === "checkout") {
+      expect(payload.taxRateOne).toBe(true);
+      if (payload.offline) {
+        expect(payload.offline.lines[0]).toMatchObject({ name: product.name, tracked: true, proof: "signed" });
+        expect(payload.lines[0]).toMatchObject({ price: 100, taxRate: 10 });
+        receivedOffline++;
+      }
+      const previous = saved.get(payload.id);
+      if (previous) {
+        const { offline: _offline, ...replay } = payload;
+        expect(replay).toEqual(previous);
+      } else saved.set(payload.id, payload);
+      if (loseFirstResponse) {
+        loseFirstResponse = false;
+        reachable = false;
+        return route.abort("failed");
+      }
+    }
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" } });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  async function checkout(adjusted: number) {
+    await button("商品一覧から追加").click();
+    await page.getByText(product.name, { exact: true }).click();
+    if (adjusted === 0) {
+      await button("保留").click();
+      await expect(page.getByText("カートは空です", { exact: true })).toBeVisible();
+      await expect.poll(async () => (await sharedRows<{status:string}>(page, store.id, "cartDrafts")).map(row => row.status)).toEqual(["held"]);
+      await page.reload();
+      await page.getByRole("button", { name: /保留中の会計/ }).click();
+      await page.getByRole("dialog", { name: "保留中の会計" }).getByRole("button", { name: "再開", exact: true }).click();
+      await expect(page.locator(".cart .quantity")).toHaveText("1");
+    }
+    await button("会計へ進む").click();
+    await button("会計金額を変更").click();
+    await page.getByLabel("変更後の会計金額").fill(String(adjusted));
+    await button("変更を反映").click();
+    await page.getByLabel("お預かり（円）").fill(String(adjusted));
+    await button("会計を完了").click();
+  }
+  await page.goto("/");
+  await expect(page.locator(".shop-select")).toContainText(store.name);
+  await checkout(83);
+  await expect(page.getByText("未同期 1 件", { exact: true })).toBeVisible();
+  await expect.poll(() => saved.size).toBe(1);
+  await expect(button("設定")).toBeDisabled();
+  // The app shell remains reachable; only the shared API is disconnected.
+  await page.reload();
+  await expect(page.getByText("未同期 1 件", { exact: true })).toBeVisible();
+  await checkout(0);
+  await expect(page.getByText("未同期 2 件", { exact: true })).toBeVisible();
+  expect(await sharedRows(page, store.id, "cartDrafts")).toHaveLength(0);
+  await expect.poll(() => saved.size).toBe(1);
+  await expect(button("売上")).toBeDisabled();
+  reachable = true;
+  await button("同期を確認").click();
+  await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
+  await expect(page.getByText("未同期 2 件", { exact: true })).toHaveCount(0);
+  await expect(button("売上")).toBeEnabled();
+  await expect.poll(() => saved.size).toBe(2);
+  expect(receivedOffline).toBe(2);
+  expect([...saved.values()].map(sale => [sale.discount, sale.paid]).sort((a,b) => a[0] - b[0])).toEqual([[17,83],[100,0]]);
+  await button("売上").click();
+  await expect(page.getByText("¥83", { exact: true }).first()).toBeVisible();
+});
+
+test("保留中の会計は共有店舗の利用者と権限が同じ時だけ再開できる", async ({ page, context }) => {
+  const store = { id: crypto.randomUUID(), name: "保留権限店舗", role: "owner" };
+  const product = { id: "P1234567890ABCDEF", name: "権限保留商品", price: 100, taxRate: 10, stock: 5, category: "", createdAt: 1, updatedAt: 1 };
+  const ownerA = "a".repeat(64), ownerB = "b".repeat(64), ownerAnew = "c".repeat(64), staffA = "d".repeat(64);
+  let checkoutCalls = 0;
+  await page.addInitScript(({id,token}) => {
+    localStorage.setItem("pos.remote", id);
+    if (!localStorage.getItem("pos.session")) localStorage.setItem("pos.session", token);
+  }, {id:store.id,token:ownerA});
+  await context.route("https://neglegere.com/api/pos", async route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({status:204,headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
+    const {action} = route.request().postDataJSON();
+    const auth = route.request().headers()["authorization"];
+    const actor = auth === "Bearer " + ownerB ? "other-user" : "first-user";
+    const role = auth === "Bearer " + staffA ? "staff" : "owner";
+    const accountStore = {...store,role};
+    let json: unknown = {};
+    if (action === "account") json = {owner:role === "owner", offlineCheckout:true, cashClosing:true, canManageStores:role === "owner", stores:[accountStore], members:[], invitations:[]};
+    if (action === "read") {
+      const issuedAt = Date.now();
+      json = {role,version:1,offlineGrant:{actor,issuedAt,expiresAt:issuedAt+600000,proofs:{[product.id]:"signed"}},
+        data:{products:[product],sales:[],saleItems:[],categories:[],productImages:[],paymentQrs:[],cashSessions:[],cashMovements:[]}};
+    }
+    if (action === "checkout") checkoutCalls++;
+    await route.fulfill({json,headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"商品一覧から追加",exact:true}).click();
+  await page.getByText(product.name,{exact:true}).click();
+  await page.getByRole("button",{name:"保留",exact:true}).click();
+  const opener = page.getByRole("button",{name:/保留中の会計/});
+  await expect(opener).toContainText("1");
+  async function switchSession(token:string) {
+    await page.evaluate(value=>localStorage.setItem("pos.session",value),token);
+    await page.reload();
+    await expect(opener).toBeEnabled();
+  }
+  await switchSession(ownerB);
+  await expect(opener).toContainText("0");
+  await switchSession(staffA);
+  await expect(opener).toContainText("0");
+  await switchSession(ownerAnew);
+  await expect(opener).toContainText("1");
+  await opener.click();
+  await page.getByRole("dialog",{name:"保留中の会計"}).getByRole("button",{name:"再開",exact:true}).click();
+  await expect(page.locator(".cart .quantity")).toHaveText("1");
+  expect(checkoutCalls).toBe(0);
+});
+
+test("保留から再開した共有会計を別の利用者の資格で送信しない", async ({ page, context }) => {
+  const store = { id: crypto.randomUUID(), name: "会計競合店舗", role: "owner" };
+  const product = { id: "P1234567890ABCDEF", name: "資格競合商品", price: 100, taxRate: 10, stock: 5, category: "", createdAt: 1, updatedAt: 1 };
+  const sent: string[] = [];
+  await page.addInitScript(id => {
+    localStorage.setItem("pos.remote", id);
+    if (!localStorage.getItem("pos.session")) localStorage.setItem("pos.session", "a".repeat(64));
+  }, store.id);
+  await context.route("https://neglegere.com/api/pos", async route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({status:204,headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
+    const {action} = route.request().postDataJSON();
+    const actor = route.request().headers()["authorization"] === "Bearer " + "a".repeat(64) ? "first-user" : "second-user";
+    let json: unknown = {};
+    if (action === "account") json = {owner:true, offlineCheckout:true, cashClosing:true, canManageStores:true, stores:[store], members:[], invitations:[]};
+    if (action === "read") {
+      const issuedAt=Date.now();
+      json={role:store.role,version:1,offlineGrant:{actor,issuedAt,expiresAt:issuedAt+600000,proofs:{[product.id]:"signed"}},data:{products:[product],sales:[],saleItems:[],categories:[],productImages:[],paymentQrs:[],cashSessions:[],cashMovements:[]}};
+    }
+    if (action === "checkout") sent.push(actor);
+    await route.fulfill({json,headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
+  });
+  await page.goto("/");
+  test.skip(!await page.evaluate(() => Boolean(navigator.locks)), "Web Locks required for the deterministic scheduling race");
+  const btn = (name:string) => page.getByRole("button",{name,exact:true});
+  await btn("商品一覧から追加").click();
+  await page.getByText(product.name,{exact:true}).click();
+  await btn("保留").click();
+  await page.getByRole("button",{name:/保留中の会計/}).click();
+  await page.getByRole("dialog",{name:"保留中の会計"}).getByRole("button",{name:"再開",exact:true}).click();
+  await btn("会計へ進む").click();
+  await btn("丁度").click();
+  await page.evaluate(id => new Promise<void>(resolve => {
+    void navigator.locks.request("pos-shared-"+id, () => new Promise<void>(release => {
+      (window as Window & {releaseCheckoutTest?:()=>void}).releaseCheckoutTest=release;
+      resolve();
+    }));
+  }),store.id);
+  await btn("会計を完了").click();
+  await expect.poll(async () => (await sharedRows<{status:string}>(page,store.id,"cartDrafts"))[0]?.status).toBe("committing");
+  await page.evaluate(() => {
+    localStorage.setItem("pos.session","b".repeat(64));
+    (window as Window & {releaseCheckoutTest?:()=>void}).releaseCheckoutTest?.();
+  });
+  await expect(page.getByText(/店舗またはログイン状態が変更されました/)).toBeVisible();
+  expect(sent).toEqual([]);
+  expect(await sharedRows(page,store.id,"pendingSales")).toHaveLength(0);
+});
+
+test("保留中の会計は店舗の共有・削除・復元で失わない", async ({ page, context }) => {
+  let shares = 0;
+  await context.route("https://neglegere.com/api/pos", async route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({status:204,headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
+    const {action} = route.request().postDataJSON();
+    if (action === "share") shares++;
+    await route.fulfill({json:{owner:true,canManageStores:true,offlineCheckout:true,cashClosing:true,stores:[],members:[],invitations:[]},headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
+  });
+  await page.goto("/");
+  await page.evaluate(()=>localStorage.setItem("pos.session","a".repeat(64)));
+  const btn=(name:string)=>page.getByRole("button",{name,exact:true});
+  await btn("商品").click();
+  await btn("商品を登録").click();
+  await page.getByLabel("商品名",{exact:true}).fill("保留保護商品");
+  await page.getByLabel("価格（円）").fill("100");
+  await btn("保存する").click();
+  await btn("レジ").click();
+  await btn("商品一覧から追加").click();
+  await page.getByText("保留保護商品",{exact:true}).click();
+  await btn("保留").click();
+  await btn("設定").click();
+  await page.reload();
+  const share=btn("共有店舗に切り替える");
+  await share.click();
+  await expect(page.getByText("会計中・保留中のカートを完了するか削除してください",{exact:true})).toBeVisible();
+  expect(shares).toBe(0);
+  const download=page.waitForEvent("download");
+  await btn("全データを保存").click();
+  const buffer=await readFile(await (await download).path());
+  expect(buffer.toString()).not.toContain("cartDrafts");
+  await page.getByLabel("ファイルから復元").setInputFiles({name:"backup.json",mimeType:"application/json",buffer});
+  await page.getByRole("dialog",{name:"確認"}).getByRole("button",{name:"続ける",exact:true}).click();
+  await expect(page.getByText("会計中・保留中のカートを完了するか削除してください",{exact:true})).toBeVisible();
+  await page.locator(".shop-select").click();
+  await btn("店舗管理").click();
+  await btn("店舗を削除").click();
+  await expect(page.getByText("会計中・保留中のカートを完了するか削除してください",{exact:true})).toBeVisible();
+  await btn("レジ").click();
+  await expect(page.getByRole("button",{name:/保留中の会計/})).toContainText("1");
+});
+
 });

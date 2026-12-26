@@ -1,7 +1,9 @@
 import { confirmAction } from "./confirmation-dialog";
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { usePOS } from "../lib/store";
+import { usePOS, fail } from "../lib/store";
+import { assertNoActiveCart, useCartDrafts, withCartWriteLock } from "../lib/cart-drafts";
+import { db } from "../lib/db";
 import { Button } from "./button";
 
 const useUpdate = create(() => ({
@@ -61,8 +63,12 @@ async function check() {
   }
 }
 
+function cartBlocksUpdate() {
+  const { ready, busy, payment } = useCartDrafts.getState();
+  return !ready || busy || Boolean(payment) || usePOS.getState().cart.length > 0;
+}
 async function apply() {
-  if (usePOS.getState().cart.length || useUpdate.getState().applying) return;
+  if (cartBlocksUpdate() || useUpdate.getState().applying) return;
   if (!navigator.onLine) return finish(offline, true);
   if (!registration?.waiting) return void check();
   if (
@@ -71,6 +77,10 @@ async function apply() {
     )
   )
     return;
+  try { await withCartWriteLock(db.name, async () => {
+  if (cartBlocksUpdate() || !registration?.waiting) return;
+  await assertNoActiveCart();
+  if (cartBlocksUpdate()) return;
   useUpdate.setState({ applying: true });
   timeout = window.setTimeout(
     () =>
@@ -81,11 +91,14 @@ async function apply() {
     15000,
   );
   registration.waiting.postMessage({ type: "SKIP_WAITING" });
+  }); } catch (error) { fail(error); }
 }
 
 export function UpdateNotice({ settings }: { settings: boolean }) {
   const { ready, applying, message } = useUpdate();
-  const busy = usePOS((s) => s.cart.length > 0);
+  const cartBusy = usePOS((s) => s.cart.length > 0);
+  const draftBusy = useCartDrafts(s => !s.ready || s.busy || Boolean(s.payment));
+  const busy = cartBusy || draftBusy;
   const [dismissed, dismiss] = useState(false);
   useEffect(() => {
     const sw = navigator.serviceWorker;
@@ -95,7 +108,13 @@ export function UpdateNotice({ settings }: { settings: boolean }) {
     function activated() {
       const requested = useUpdate.getState().applying;
       finish("");
-      if (requested && !usePOS.getState().cart.length) window.location.reload();
+      if (requested && !cartBlocksUpdate()) {
+        void withCartWriteLock(db.name, async () => {
+          if (cartBlocksUpdate()) return;
+          await assertNoActiveCart();
+          if (!cartBlocksUpdate()) window.location.reload();
+        }).catch(fail);
+      }
     }
     void check();
     document.addEventListener("visibilitychange", resume);
@@ -131,7 +150,9 @@ export function UpdateNotice({ settings }: { settings: boolean }) {
 
 export function UpdateSettings() {
   const { ready, checking, applying, message } = useUpdate();
-  const busy = usePOS((s) => s.cart.length > 0);
+  const cartBusy = usePOS((s) => s.cart.length > 0);
+  const draftBusy = useCartDrafts(s => !s.ready || s.busy || Boolean(s.payment));
+  const busy = cartBusy || draftBusy;
   return (
     <div className="mt-3 grid justify-items-center gap-2">
       <Button variant="outline" disabled={checking || applying} onClick={check}>

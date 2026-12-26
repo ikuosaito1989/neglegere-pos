@@ -32,7 +32,7 @@ export function Scanner({
   onViewCart?: () => void;
   editOutOfStock?: (p: Product) => void;
   onCreateProduct?: (handoff: ProductRegistrationHandoff) => void;
-  add?: (p: Product) => boolean;
+  add?: (p: Product) => boolean | Promise<boolean>;
   onCapture?: (value: ScannedCode) => boolean;
   scanCode?: string | null;
   disabled?: boolean;
@@ -533,7 +533,7 @@ export function Scanner({
               confirm={(p) => {
                 if (!paused.current) return;
                 display("");
-                add?.(p);
+                void add?.(p);
               }}
               close={() => display("")}
             />

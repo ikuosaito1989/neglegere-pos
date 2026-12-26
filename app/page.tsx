@@ -1,6 +1,6 @@
 "use client";
 import { confirmAction } from "../components/confirmation-dialog";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { InstallGuide } from "../components/install-guide";
 import { LoadingOverlay } from "../components/loading-overlay";
 import { useLoading, withLoading } from "../lib/loading";
@@ -28,7 +28,8 @@ import { Print } from "../components/print";
 import { Register } from "../components/register";
 import { Scanner } from "../components/scanner";
 import { Reports, Preferences } from "../components/reports";
-import { usePOS } from "../lib/store";
+import { usePOS, fail } from "../lib/store";
+import { initializeCartDrafts, invalidateCartDrafts, useCartDrafts } from "../lib/cart-drafts";
 import { canRegisterScannedProduct, currentRegistrationHandoff, type ProductRegistrationHandoff } from "../lib/product-registration";
 const tabs = ["商品", "バーコード", "レジ", "売上", "設定"];
 const icons = [Package, Barcode, ScanLine, ChartNoAxesColumn, Settings];
@@ -54,6 +55,17 @@ export default function App() {
     () => remoteId,
     () => undefined,
   );
+  const cartEpoch = useCartDrafts(state => state.epoch);
+  const loadedCartEpoch = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (external || (!sharedId && archived) || (sharedId && !active?.id)) {
+      if (useCartDrafts.getState().ready) invalidateCartDrafts();
+      return;
+    }
+    if (loadedCartEpoch.current === cartEpoch) return;
+    loadedCartEpoch.current = cartEpoch;
+    void initializeCartDrafts().catch(fail);
+  }, [external, sharedId, active?.id, active?.role, archived, cartEpoch]);
   const shopLoading = Boolean(sharedId && !active && !error);
   const canRefresh = Boolean(sharedId && !external && !shopLoading);
   usePullToRefresh(gestures.ref, canRefresh, tab);
@@ -87,8 +99,8 @@ export default function App() {
             {usePOS.getState().cart.length > 0 && (
               <button
                 onClick={async () => {
-                  if (await confirmAction("カートを空にして共有店舗へ移動しますか？")) {
-                    usePOS.setState({ cart: [] });
+                  if (await confirmAction("端末内の未完了会計を保存したまま共有店舗へ移動しますか？")) {
+                    usePOS.setState({ cart: [], id: "", discount: "" });
                     selectShared(archived);
                   }
                 }}
@@ -124,9 +136,9 @@ export default function App() {
             onClick={async () => {
               if (
                 !usePOS.getState().cart.length ||
-                await confirmAction("カートを破棄して戻りますか？")
+                await confirmAction("端末内の未完了会計を保存したまま戻りますか？")
               ) {
-                usePOS.setState({ cart: [] });
+                usePOS.setState({ cart: [], id: "", discount: "" });
                 void selectShared(undefined, true);
               }
             }}

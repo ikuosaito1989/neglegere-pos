@@ -91,6 +91,10 @@ export async function selectShared(id?: string, recovery = false) {
   if (usePOS.getState().cart.length)
     return notify("会計を完了するか、カートを空にしてください");
   if (!await canSwitchShared(recovery)) return;
+  if (!recovery && (remoteId || !sharedDestination(currentShopId))) {
+    try { const { assertNoActiveCart } = await import("./cart-drafts"); await assertNoActiveCart(); }
+    catch (error) { notify(error instanceof Error ? error.message : "カートを確認してください"); return; }
+  }
   if (id) {
     localStorage.removeItem("pos.pick");
     localStorage.setItem("pos.remote", id);
@@ -115,11 +119,13 @@ export async function api<T = void>(
   payload?: unknown,
   store = remoteId,
   timeout = 20000,
+  authorization?: CheckoutAuthorization,
 ): Promise<T> {
   if (["logout", "leave", "deleteStore", "renameStore", "access", "invite", "revoke", "share", "product", "importProductsCsv", "payment", "cashClosing", "cancel", "returnProducts", "cancelRefund"].includes(action))
     await assertOnlineMutation();
   if (!navigator.onLine) throw new SharedNetworkError("共有店舗に接続できませんでした");
-  const token = localStorage.getItem("pos.session");
+  if (authorization) assertCheckoutAuthorization(authorization);
+  const token = authorization?.token ?? localStorage.getItem("pos.session");
   const res = await fetch("https://neglegere.com/api/pos", {
     method: "POST",
     credentials: "omit",
@@ -163,12 +169,12 @@ function sameImage(photo: ProductImageRef | undefined, reference: ProductImageRe
 }
 
 const dataTables = (db: typeof shopDatabase) => db.tables.filter((table) =>
-  !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports"].includes(table.name),
+  !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports", "cartDrafts"].includes(table.name),
 );
 
 async function forgetSnapshot(db: typeof shopDatabase) {
   useShared.setState({ active: null });
-  usePOS.setState({ cart: [] });
+  usePOS.setState({ cart: [], discount: "", id: "" });
   await db.transaction("rw", db.tables, async () => {
     for (const table of dataTables(db)) await table.clear();
     await db.sharedSync.clear();
@@ -205,6 +211,15 @@ async function syncProductImages(db: typeof shopDatabase, snapshot: SharedSync, 
 }
 
 let serial: Promise<unknown> = Promise.resolve();
+
+// Remove the active checkout draft atomically with the acknowledged outbox
+// entry, including cashier sessions that cannot read the sales collection.
+async function settleCheckout(db: typeof shopDatabase, checkoutId: string) {
+  await db.transaction("rw", db.pendingSales, db.cartDrafts, async () => {
+    await db.pendingSales.delete(checkoutId);
+    await db.cartDrafts.where("checkoutId").equals(checkoutId).delete();
+  });
+}
 
 export function withSharedOperation<T>(operation: () => Promise<T>) {
   const task = serial.then(async () => {
@@ -622,7 +637,7 @@ export function refresh() {
               Date.now() - entry.startedAt < 30000) break;
           try {
             await api("checkout", checkoutReplayPayload(entry), remoteId);
-            await db.pendingSales.delete(entry.id);
+            await settleCheckout(db, entry.id);
           } catch (error) {
             if (error instanceof SharedNetworkError) throw error;
             syncError = error instanceof Error ? error.message : "会計を同期できません";
@@ -681,16 +696,29 @@ export function refresh() {
   });
 }
 
-export async function checkoutShared(payload: CheckoutPayload, names: Record<string, string>) {
+export type CheckoutAuthorization = { store: string; token: string; role: string; actor?: string };
+function assertCheckoutAuthorization(expected: CheckoutAuthorization) {
+  const active = useShared.getState().active;
+  if (remoteId !== expected.store ||
+      (localStorage.getItem("pos.remote") ?? sessionStorage.getItem("pos.remote")) !== expected.store ||
+      localStorage.getItem("pos.session") !== expected.token ||
+      active?.id !== expected.store || active.role !== expected.role)
+    throw new SharedNetworkError("店舗またはログイン状態が変更されました");
+}
+export async function checkoutShared(payload: CheckoutPayload, names: Record<string, string>, authorization?: CheckoutAuthorization) {
   const { db } = await import("./db");
   const state = useShared.getState();
   if (!remoteId || !state.active) throw Error("共有店舗に接続してください");
+  if (authorization) assertCheckoutAuthorization(authorization);
   // A legacy server is still usable online. Never send deferred sales until
   // the new server has issued a signed catalog for this exact store/session.
   const cached = await db.sharedCache.get("catalog");
   if (!cached && !state.offline && !state.account?.offlineCheckout) {
     for (const line of payload.lines) assertTaxRateAvailable(line.taxRate, Date.now(), state.account?.taxRateOne === true);
-    await mutate("checkout", payload);
+    await withSharedOperation(async () => {
+      if (authorization) assertCheckoutAuthorization(authorization);
+      await api("checkout", payload, remoteId, 20000, authorization);
+    }).finally(() => refresh().catch(() => notify("再接続してください")));
     return;
   }
   // Refresh an expired grant while connected instead of blocking a new sale.
@@ -703,21 +731,24 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
     }
   }
   await withSharedOperation(async () => {
-    const token = localStorage.getItem("pos.session");
+    if (authorization) assertCheckoutAuthorization(authorization);
+    const token = authorization?.token ?? localStorage.getItem("pos.session");
     const cache = await db.sharedCache.get("catalog");
     const active = useShared.getState().active;
     if (!token || !cache || !active || cache.shop.id !== remoteId ||
-        cache.shop.id !== active.id || cache.tokenHash !== await sessionHash(token))
+        cache.shop.id !== active.id || cache.tokenHash !== await sessionHash(token) ||
+        (authorization && (cache.shop.role !== authorization.role || cache.grant.actor !== authorization.actor)))
       throw Error("再接続して商品マスタを取得してください");
     const deferred = !navigator.onLine || useShared.getState().offline;
-    const { entry, created } = await stageCheckout(db, cache, payload, deferred, names);
+    const { entry, created } = await stageCheckout(db, cache, payload, deferred, names,
+      authorization ? () => assertCheckoutAuthorization(authorization) : undefined);
     useShared.setState({ pendingCount: await db.pendingSales.count() });
     if (!created || deferred) return;
     try {
       // First request is strict, preserving the original online behavior.
       // The exact same UUID/payload is retained across a missing response.
-      await api("checkout", payload, remoteId, 5000);
-      await db.pendingSales.delete(entry.id);
+      await api("checkout", payload, remoteId, 5000, authorization);
+      await settleCheckout(db, entry.id);
     } catch (error) {
       if (error instanceof SharedNetworkError) {
         await db.transaction("rw", db.pendingSales, db.sharedSync, async () => {
