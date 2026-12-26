@@ -1,0 +1,47 @@
+name: POS storage bars mobile review
+on:
+  push:
+    branches: [wip/pos-storage-ui-webkit]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run lint
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run e2e -- tests/storage-usage.spec.ts --browser=chromium
+      - run: npm run e2e -- tests/storage-usage.spec.ts --browser=webkit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: POS-storage-preview
+          path: |
+            /tmp/pos-storage-*.png
+            test-results/**/error-context.md
+          retention-days: 7
+      - name: Report fixture failure context
+        if: failure()
+        run: find test-results -name error-context.md -exec cat {} \\;
+      - name: Emit synthetic preview image
+        if: always()
+        run: |
+          node --input-type=module - <<'JS'
+          import {existsSync,readFileSync} from 'node:fs';
+          for(const name of ["light","dark","normal"]){
+            const path="/tmp/pos-storage-"+name+".png";
+            if(!existsSync(path))continue;
+            const data=readFileSync(path).toString("base64");
+            for(let i=0;i<data.length;i+=3000)console.log("STORAGE_PREVIEW:"+name+":"+i+":"+data.slice(i,i+3000));
+            console.log("STORAGE_LENGTH:"+name+":"+data.length);
+          }
+          JS

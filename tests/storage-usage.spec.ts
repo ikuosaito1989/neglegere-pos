@@ -44,6 +44,7 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   await expect(db).toHaveAttribute("aria-valuetext","使用量が目安に近づいています");
   await expect(images).toHaveAttribute("aria-valuetext","使用量が目安に達しています");
   expect(await card.innerText()).not.toMatch(/%|％|MB|D1|R2|\d/);
+  await card.screenshot({path:"/tmp/pos-storage-light.png"});
   await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(217, 119, 6)");
   await expect(images).toHaveCSS("height","16px");
   for(const width of [320,375,390]){
@@ -54,6 +55,7 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   }
   await page.emulateMedia({colorScheme:"dark"});
   await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(246, 172, 81)");
+  await card.screenshot({path:"/tmp/pos-storage-dark.png"});
   await button("レジ").click();await button("設定").click();
   await expect(db).toHaveAttribute("aria-valuenow","80");
   expect(calls).toEqual([stores[0].id]);
@@ -66,6 +68,7 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   await expect(db).toHaveAttribute("aria-valuetext","目安の範囲内");
   expect(calls).toEqual([stores[0].id,stores[1].id]);
   await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(139, 168, 208)");
+  await card.screenshot({path:"/tmp/pos-storage-normal.png"});
   await page.context().setOffline(true);
   await expect(card.locator(".storage-usage-fill")).toHaveCount(0);
   expect(calls).toEqual([stores[0].id,stores[1].id]);
