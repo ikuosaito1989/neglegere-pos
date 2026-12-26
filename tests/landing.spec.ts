@@ -160,3 +160,33 @@ test("A4の正確な枚数と実際の値札を無変形で荷札に重ねる",a
   if(width===375||width===1440){const path=testInfo.outputPath("lp-revised-kraft-"+width+".jpg");await figure.screenshot({path,type:"jpeg",quality:82,animations:"disabled"});await testInfo.attach("kraft-"+width,{path,contentType:"image/jpeg"});}
  }
 });
+
+test("LPのQR決済は実画面とぽすの支払い不可の見本を表示する",async ({page},testInfo)=>{
+  await page.goto("/lp/");
+  const section=page.getByRole("region",{name:/いつものQR決済も、\s*もっとスムーズに。/});
+  await expect(section).toBeVisible();
+  await expect(section).toContainText("入金を確認して会計完了");
+  await expect(section).toContainText("決済・入金確認は、ご利用の決済サービスで行います。");
+  await expect(section).toContainText("掲載のQRコードでは決済できません。");
+  await expect(page.locator(".pos-lp")).not.toContainText(/PayPay/i);
+  const actual=section.locator('img[src="/lp/payment-qr-demo.webp"]');
+  const sample=section.locator('img[src="/lp/qr-payment-sample.webp"]');
+  for(const width of [320,375,390,768,1024,1440]){
+    await page.setViewportSize({width,height:960});
+    for(const img of [actual,sample]){
+      await img.scrollIntoViewIfNeeded();
+      await expect.poll(()=>img.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth>0)).toBe(true);
+      const b=(await img.boundingBox())!;
+      expect(b.x).toBeGreaterThanOrEqual(0);
+      expect(b.x+b.width).toBeLessThanOrEqual(width+1);
+    }
+    const b=(await sample.boundingBox())!;
+    expect(Math.abs(b.width/b.height-2/3)).toBeLessThan(.02);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
+    if(width===390||width===1440){
+      const screenshot=testInfo.outputPath("lp-qr-"+width+".jpg");
+      await section.screenshot({path:screenshot,type:"jpeg",quality:85,animations:"disabled"});
+      await testInfo.attach("QR-payment-"+width,{path:screenshot,contentType:"image/jpeg"});
+    }
+  }
+});
