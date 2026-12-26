@@ -74,7 +74,7 @@ export function RefundSignEditor({session,isCurrent,onCancel,onResult}:{
     if(frame.current) frame.current.src=signatureUrl+"#session="+encodeURIComponent(session);
     return ()=>{live=false;window.clearTimeout(timeout);window.clearInterval(watch);window.removeEventListener("message",receive);window.removeEventListener("offline",offline);dialog?.close();};
   },[session]);
-  return createPortal(<dialog className="refund-sign-editor" ref={modal} aria-labelledby={title}
+  return createPortal(<dialog className="refund-sign-editor" data-child-toolbar={childToolbar ? "" : undefined} ref={modal} aria-labelledby={title}
     onCancel={e=>{e.preventDefault();onCancel();}}>
     <h2 className="sr-only" id={title}>受領サイン</h2>
     {(!childToolbar || phase==="error") && <div className="background-editor-heading"><h2 aria-hidden="true">受領サイン</h2>

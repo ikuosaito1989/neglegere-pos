@@ -2135,4 +2135,5 @@ body[data-swiping="settle"] .back-preview {
 .refund-sign-view {width:min(calc(100% - 2rem),480px); max-height:calc(100dvh - 2rem); padding:1rem; border:1px solid var(--line); border-radius:16px; background:var(--paper); color:var(--ink);}
 .refund-sign-view[open] {display:grid; gap:.75rem;}
 
-.refund-sign-editor .refund-sign-check-cancel {position:absolute; z-index:2; top:max(8px,env(safe-area-inset-top)); right:max(12px,env(safe-area-inset-right)); background:var(--paper); min-width:44px;min-height:44px;}
+.refund-sign-editor[data-child-toolbar] {box-sizing:border-box;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);}
+.refund-sign-editor .refund-sign-check-cancel {position:absolute; z-index:2; top:8px; right:12px; background:var(--paper); min-width:44px;min-height:44px;}
