@@ -2025,13 +2025,20 @@ test("登録バーコード・Google検索・店舗独自コード・成功音",
   await expect(page.locator(".registrationScanner")).toContainText("45123450");
   await expect(page.getByLabel("商品名", { exact: true })).toHaveValue("手入力の商品");
   try {
-    await expect(page.getByText("商品マスターを検索中…", { exact: true })).toBeVisible();
+    const productName = page.getByLabel("商品名", { exact: true });
+    await expect(productName).toHaveAttribute("aria-busy", "true");
+    await expect(productName).toBeEditable();
+    const clearable = page.locator(".clearable-input[data-loading]");
+    await expect(clearable.locator(".clearable-spinner")).toBeVisible();
+    await expect(clearable.getByRole("button", { name: "入力を消去" })).toBeVisible();
     await expect(google).toHaveCount(0);
     expect(googleRequests).toHaveLength(0);
   } finally {
     releaseMaster.resolve();
   }
-  await expect(page.getByText("商品名を取得できませんでした。手入力してください。")).toBeVisible();
+  await expect(page.getByLabel("商品名", { exact: true })).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.locator(".clearable-spinner")).toHaveCount(0);
+  await expect(page.getByText("商品名を取得できませんでした。手入力してください。")).toHaveCount(0);
   await expect(google).toHaveAttribute("href", "https://www.google.com/search?q=45123450");
   const tone = (await audioEvents()).find(event => event.frequency === 2800);
   if (!tone) throw Error("missing success tone");
@@ -2194,9 +2201,83 @@ test("補完データのJAN候補を原本の出典で表示しユーザーが�
   const name = page.getByLabel("商品名", { exact: true });
   await expect(name).toHaveValue("Mini/Pocket Mechanical Pencil, TS-3");
   await expect(page.getByRole("link", { name: /^\d+ で検索$/ })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: /Datakick 日本JAN/ })).toHaveAttribute("href", "https://opendata.neglegere.com/apis/datakick-jan/");
+  await expect(page.getByRole("link", { name: "Datakick 日本JAN商品情報 API", exact: true })).toHaveAttribute("href", "https://opendata.neglegere.com/apis/datakick-jan/");
+  await expect(page.getByRole("link", { name: "Datakick 日本JAN商品情報 API", exact: true })).toHaveText("Datakick");
+  await expect(page.getByRole("link", { name: "Datakick 日本JAN商品情報 API 原本", exact: true })).toHaveAttribute("href", "https://gtinsearch.org/download");
+  await expect(page.locator(".productMasterApply")).toHaveCount(0);
   await name.fill("手入力した名前");
   await expect(name).toHaveValue("手入力した名前");
+  await expect(page.getByText("商品マスターの候補", { exact: true })).toBeVisible();
+  const apply = page.locator(".productMasterApply");
+  await expect(apply).toContainText("Mini/Pocket Mechanical Pencil, TS-3");
+  await expect(apply).toContainText("反映");
+  expect((await apply.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await apply.click();
+  await expect(name).toHaveValue("Mini/Pocket Mechanical Pencil, TS-3");
+  await expect(apply).toHaveCount(0);
+});
+
+test("商品候補は手入力を上書きせず、長い名前と読み込み・旧応答を安全に扱う", async ({ page }) => {
+  const first = "4902102072618", next = "4901681661107";
+  const candidate = "すごく長い商品候補" + "あいうえお".repeat(16);
+  const release = Promise.withResolvers<void>(), releaseOld = Promise.withResolvers<void>();
+  let firstReads = 0;
+  await page.route("https://opendata.neglegere.com/v1/**", async route => {
+    const url = route.request().url();
+    const code = url.split("/").at(-1);
+    if (!url.includes("/open-facts-jan/")) return route.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" } });
+    if (code === first) {
+      firstReads++;
+      await (firstReads === 1 ? release.promise : releaseOld.promise);
+    }
+    return route.fulfill({ json: [{ code, product_name: code === first ? "古い商品候補" : candidate }], headers: { "Access-Control-Allow-Origin": "*" } });
+  });
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const c = document.createElement("canvas"); c.width = 480; c.height = 360;
+      c.getContext("2d")!.fillRect(0, 0, 480, 360); return c.captureStream(15);
+    };
+  });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "商品", exact: true }).click();
+  await page.getByRole("button", { name: "商品を登録", exact: true }).click();
+  const name = page.getByLabel("商品名", { exact: true });
+  async function read(code: string, rescan = false) {
+    await page.getByRole("button", { name: rescan ? /再スキャン/ : /商品バーコードをスキャン/ }).click();
+    const { image } = await writeBarcode(code, { format: "EAN13", scale: 5, addQuietZones: true });
+    if (!image) throw Error("missing barcode fixture");
+    const photo = page.locator(".scanner[data-full=true] input[type=file]");
+    await photo.setInputFiles({ name: "jan.png", mimeType: "image/png", buffer: Buffer.from(await image.arrayBuffer()) });
+    await expect(photo).toHaveCount(0);
+  }
+  await read(first);
+  await expect(name).toHaveAttribute("aria-busy", "true");
+  await expect(page.locator(".clearable-spinner")).toHaveCSS("animation-name", "none");
+  await name.fill("自分で入力");
+  await expect(page.locator(".clearable-input[data-loading] button")).toBeVisible();
+  await page.locator(".clearable-input[data-loading] button").click();
+  await expect(name).toHaveValue("");
+  release.resolve();
+  await expect(page.locator(".productMasterApply")).toContainText("古い商品候補");
+  await expect(name).toHaveValue("");
+  await read(first, true);
+  await expect(name).toHaveAttribute("aria-busy", "true");
+  await read(next, true);
+  const apply = page.locator(".productMasterApply");
+  await expect(apply).toContainText(candidate);
+  await expect(name).not.toHaveAttribute("aria-busy", "true");
+  releaseOld.resolve();
+  await expect(apply).toContainText(candidate);
+  await expect(name).toHaveValue("");
+  expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
+  await expect(apply).toHaveCSS("background-color", "rgb(15, 23, 42)");
+  await apply.click();
+  await expect(name).toHaveValue(candidate);
+  await expect(apply).toHaveCount(0);
+  await page.getByRole("button", { name: "商品コードを外す", exact: true }).click();
+  await expect(page.locator(".productMasterCandidate")).toHaveCount(0);
 });
 
 test("共有店舗は通信切断中も会計し、再起動後に未同期を自動再送する", async ({ page, context }) => {

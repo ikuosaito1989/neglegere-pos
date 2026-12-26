@@ -28,7 +28,7 @@ import { Button } from "./button";
 import { Scanner } from "./scanner";
 import { productSortOptions, sortProducts, type ProductSort } from "../lib/product-sort";
 import { findProductName, isRegistrationBarcode, registrationBarcodeNotice, registrationMasterKey, type ScannedCode } from "../lib/product-code";
-import { productMasterLabels, productMasterLink, productMasterOriginalLinks, type ProductMasterSource } from "../lib/jan-product-master";
+import { productMasterLabels, productMasterShortLabels, productMasterLink, productMasterOriginalLinks, type ProductMasterSource } from "../lib/jan-product-master";
 export function Thumb({ id }: { id: string }) {
   const img = useLiveQuery(() => db.productImages.get(id), [id]);
   return img ? (
@@ -204,10 +204,12 @@ export function Products({
 
   useEffect(() => () => { onReturnView?.(undefined); }, [onReturnView]);
   const [addingCategory, setAddingCategory] = useState(false);
-  const [masterStatus, setMasterStatus] = useState<"" | "loading" | "found" | "missing" | "manual">("");
+  const [masterStatus, setMasterStatus] = useState<"" | "loading" | "found" | "missing" | "manual" | "offline" | "error">("");
   const [masterName, setMasterName] = useState("");
   const [masterSource, setMasterSource] = useState<ProductMasterSource>();
   const masterRequest = useRef(0);
+  const nameEdited = useRef(false);
+  useEffect(() => () => { masterRequest.current++; }, []);
   const savedCategories = useLiveQuery(() => db.categories.toArray()) ?? [];
   const categories = Array.from(
     new Set(
@@ -235,6 +237,7 @@ export function Products({
   const open = useCallback(async (p: Product, existing = false, photo = "") => {
     photoRequest.current++;
     masterRequest.current++;
+    nameEdited.current = false;
     setMasterStatus("");
     setMasterName("");
     setMasterSource(undefined);
@@ -290,14 +293,20 @@ export function Products({
       setMasterStatus("manual");
       return true;
     }
+    if (!navigator.onLine) {
+      setMasterStatus("offline");
+      return true;
+    }
     setMasterStatus("loading");
-    void findProductName(masterKey).catch(() => null).then((candidate) => {
+    void findProductName(masterKey).then((candidate) => {
       if (request !== masterRequest.current) return;
       const name = candidate?.name ?? "";
-      setMasterStatus(name ? "found" : "missing");
+      setMasterStatus(name ? "found" : navigator.onLine ? "missing" : "offline");
       setMasterName(name);
       setMasterSource(candidate?.source);
-      if (name) set((p) => p?.id === draftId && p.scanCode === value.code && !p.name.trim() ? { ...p, name } : p);
+      if (name && !nameEdited.current) set((p) => p?.id === draftId && p.scanCode === value.code && !p.name.trim() && !nameEdited.current ? { ...p, name } : p);
+    }).catch(() => {
+      if (request === masterRequest.current) setMasterStatus(navigator.onLine ? "error" : "offline");
     });
     return true;
   }, [draft, products]);
@@ -516,29 +525,49 @@ export function Products({
             required
             maxLength={100}
             value={p.name}
-            onValueChange={(name) => set((current) => current ? { ...current, name } : current)}
+            loading={masterStatus === "loading"}
+            onValueChange={(name) => {
+              nameEdited.current = true;
+              set((current) => current ? { ...current, name } : current);
+            }}
             placeholder="例：手作りクッキー"
           />
         </label>
-        {masterStatus && (
+        <span className="sr-only" role="status">{masterStatus === "loading" ? "商品マスターを検索中…" : ""}</span>
+        {masterStatus && masterStatus !== "loading" && (
           <div className="productMasterStatus" aria-live="polite">
-            {masterStatus === "loading" ? "商品マスターを検索中…" :
-              masterStatus === "manual" ? "店舗独自のバーコード等は商品名を手入力してください。" :
-              masterStatus === "missing" ? <>
-                商品名を取得できませんでした。手入力してください。
-                {p.scanCode && (
-                  <div>
-                    <a className="productMasterSearch" href={`https://www.google.com/search?q=${encodeURIComponent(p.scanCode)}`}
-                      target="_blank" rel="noopener noreferrer">
-                      <Search size={17} aria-hidden="true" /> <span>{p.scanCode} で検索</span>
-                      <ExternalLink size={14} aria-hidden="true" />
-                    </a>
+            {masterStatus === "manual" ? "店舗独自のバーコード等は商品名を手入力してください。" :
+              masterStatus === "offline" ? "オフラインのため、商品名を手入力してください。" :
+              masterStatus === "error" ? "商品マスターを検索できませんでした。商品名を手入力してください。" :
+              masterStatus === "missing" ? p.scanCode && (
+                <a className="productMasterSearch" href={`https://www.google.com/search?q=${encodeURIComponent(p.scanCode)}`}
+                  target="_blank" rel="noopener noreferrer">
+                  <Search size={17} aria-hidden="true" /> <span>{p.scanCode} で検索</span>
+                  <ExternalLink size={14} aria-hidden="true" />
+                </a>
+              ) : <>
+                {p.name !== masterName && (
+                  <div className="productMasterCandidate">
+                    <p>商品マスターの候補</p>
+                    <button type="button" disabled={busy} className="productMasterApply"
+                      onClick={() => {
+                        nameEdited.current = true;
+                        set(current => current?.id === p.id ? { ...current, name: masterName } : current);
+                      }}>
+                      <span className="productMasterCandidateName">{masterName}</span>
+                      <span className="productMasterAction">反映 <ChevronRight size={16} aria-hidden="true" /></span>
+                    </button>
                   </div>
                 )}
-              </> :
-              <>商品マスターから取得{p.name === masterName ? "・編集できます" : (
-                <Button type="button" variant="outline" disabled={busy} onClick={() => set({ ...p, name: masterName })}>「{masterName}」を反映</Button>
-              )}{masterSource && <small>出典：<a href={productMasterLink(masterSource)} target="_blank" rel="noreferrer">{productMasterLabels[masterSource]}</a>（<a href={productMasterOriginalLinks[masterSource]} target="_blank" rel="noreferrer">原本</a>）</small>}</>}
+                {masterSource && (
+                  <small className="productMasterSource">出典：
+                    <a href={productMasterLink(masterSource)} target="_blank" rel="noreferrer"
+                      title={productMasterLabels[masterSource]} aria-label={productMasterLabels[masterSource]}>{productMasterShortLabels[masterSource]}</a>
+                    <a href={productMasterOriginalLinks[masterSource]} target="_blank" rel="noreferrer"
+                      aria-label={productMasterLabels[masterSource] + " 原本"}>原本</a>
+                  </small>
+                )}
+              </>}
           </div>
         )}
         <div className="row">
