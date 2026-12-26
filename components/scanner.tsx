@@ -9,6 +9,7 @@ import { ScanTools, ScanSheet, toggleLight, readCodePhoto } from "./scan-tools";
 import { useLiveQuery } from "dexie-react-hooks";
 import { readSound, prepareAudio, playSound } from "../lib/scan-sound";
 import { isRegistrationCodeText, isRegistrationBarcode, registrationBarcodeNotice, type ScannedCode } from "../lib/product-code";
+import { currentRegistrationHandoff, productRegistrationScope, registrationHandoff, registeredScanCode, type ProductRegistrationHandoff } from "../lib/product-registration";
 type CameraRequest = { promise: Promise<MediaStream>; cancelled: boolean; stream?: MediaStream };
 function cancelRequest(request: CameraRequest) {
   if (request.cancelled) return;
@@ -21,6 +22,7 @@ export function Scanner({
   checkout,
   onViewCart,
   editOutOfStock,
+  onCreateProduct,
   onCapture,
   scanCode,
   disabled,
@@ -29,6 +31,7 @@ export function Scanner({
   checkout?: () => void;
   onViewCart?: () => void;
   editOutOfStock?: (p: Product) => void;
+  onCreateProduct?: (handoff: ProductRegistrationHandoff) => void;
   add?: (p: Product) => boolean;
   onCapture?: (value: ScannedCode) => boolean;
   scanCode?: string | null;
@@ -40,6 +43,8 @@ export function Scanner({
     [lit, light] = useState(false),
     [sheet, show] = useState<string | Product>(""),
     [timing, measure] = useState("");
+  const [unregistered, setUnregistered] = useState<ProductRegistrationHandoff>();
+  const openingRegistration = useRef(false);
   const video = useRef<HTMLVideoElement>(null),
     audio = useRef<AudioContext | null>(null);
   const sound = useLiveQuery(readSound);
@@ -66,6 +71,7 @@ export function Scanner({
   const display = useCallback((detail: string | Product) => {
     version.current++;
     paused.current = !!detail;
+    setUnregistered(undefined);
     show(detail);
   }, []);
   const canEditStock = Boolean(editOutOfStock);
@@ -77,14 +83,21 @@ export function Scanner({
     playSound(audio.current, latestSound.current, unavailable);
     return !unavailable;
   }, [display, canEditStock]);
-  const showUnregistered = useCallback(() => {
+  const showUnregistered = useCallback((handoff?: ProductRegistrationHandoff) => {
     display("未登録の商品コードです");
     playSound(audio.current, latestSound.current, true);
+    if (!handoff) return;
+    const shown = version.current;
+    void registeredScanCode(handoff.value.code).then(exists => {
+      if (!exists && shown === version.current && currentRegistrationHandoff(handoff))
+        setUnregistered(handoff);
+    }).catch(() => {});
   }, [display]);
   async function readPhoto(file: File) {
     if (registration) audio.current = prepareAudio(audio.current);
     display("busy");
     const key = version.current;
+    const scope = productRegistrationScope();
     try {
       const result = await readCodePhoto(file);
       if (version.current !== key) return;
@@ -102,7 +115,7 @@ export function Scanner({
       if (version.current !== key) return;
       if (!p)
         return code
-          ? showUnregistered()
+          ? showUnregistered(result ? registrationHandoff(result, scope) : undefined)
           : display("コードが1つだけ写った写真を選んでください");
       showProduct(p);
     } catch {
@@ -126,6 +139,24 @@ export function Scanner({
     if (document.fullscreenElement === panel.current && panel.current)
       return document.exitFullscreen().catch(() => {});
   }, [display]);
+  async function createUnregisteredProduct() {
+    const handoff = unregistered;
+    if (!handoff || !onCreateProduct || openingRegistration.current) return;
+    openingRegistration.current = true;
+    const shown = version.current;
+    try {
+      const exists = currentRegistrationHandoff(handoff) && await registeredScanCode(handoff.value.code);
+      if (shown !== version.current) return;
+      if (exists || !currentRegistrationHandoff(handoff)) {
+        setUnregistered(undefined);
+        notify("店舗の状態または商品登録を確認してください");
+        return;
+      }
+      await stopCamera();
+      if (currentRegistrationHandoff(handoff)) onCreateProduct(handoff);
+    } catch (error) { fail(error); }
+    finally { openingRegistration.current = false; }
+  }
   const captureRegistration = useCallback((value: ScannedCode) => {
     if (registrationDone.current || !onCapture) return;
     registrationDone.current = true;
@@ -314,13 +345,14 @@ export function Scanner({
             return;
           }
           try {
+            const handoff = registrationHandoff({ code, format: data.format ?? "" });
             const p = await lookup(code);
             if (closed) return;
             if (paused.current) {
               timer = window.setTimeout(frame, 80);
               return;
             }
-            if (!p) showUnregistered();
+            if (!p) showUnregistered(handoff);
             else if (showProduct(p)) {
               requestAnimationFrame(() =>
                 requestAnimationFrame(() =>
@@ -497,6 +529,7 @@ export function Scanner({
             <ScanSheet
               detail={sheet}
               editOutOfStock={editOutOfStock}
+              createUnregistered={onCreateProduct && unregistered && currentRegistrationHandoff(unregistered) ? createUnregisteredProduct : undefined}
               confirm={(p) => {
                 if (!paused.current) return;
                 display("");
