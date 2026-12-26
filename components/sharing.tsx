@@ -1,3 +1,4 @@
+import { assertNoCartDrafts, withCartWriteLock } from "../lib/cart-drafts";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { withLoading } from "../lib/loading";
@@ -537,6 +538,7 @@ export function Sharing() {
     if (usePOS.getState().cart.length) throw Error("カートを空にしてください");
     if (sharedDestination(currentShopId)) throw Error("この店舗は共有済みです");
     const { db } = await import("../lib/db");
+    await assertNoCartDrafts(db);
     if (await db.cashSessions.count() && !(await api<Account>("account")).cashClosing)
       throw Error("共有店舗のレジ締め機能を更新してから共有してください");
     const name = shops().find((s) => s.id === currentShopId)!.name;
@@ -546,17 +548,21 @@ export function Sharing() {
       )
     )
       return;
-    const key = sourceKey(currentShopId);
-    const source = localStorage.getItem(key) || crypto.randomUUID();
-    localStorage.setItem(key, source);
-    const { id } = await api<{ id: string }>("share", {
-      source,
-      name,
-      data: JSON.parse(await backup()),
+    await withCartWriteLock(db.name, async () => {
+      await assertNoCartDrafts(db);
+      const key = sourceKey(currentShopId);
+      const source = localStorage.getItem(key) || crypto.randomUUID();
+      localStorage.setItem(key, source);
+      const { id } = await api<{ id: string }>("share", {
+        source,
+        name,
+        data: JSON.parse(await backup()),
+      });
+      await assertNoCartDrafts(db);
+      localStorage.setItem(archiveKey(currentShopId), id);
+      useShared.setState({ archived: id });
+      await selectShared(id);
     });
-    localStorage.setItem(archiveKey(currentShopId), id);
-    useShared.setState({ archived: id });
-    selectShared(id);
   }
   async function downloadArchive() {
     const token = localStorage.getItem("pos.session");
@@ -621,8 +627,10 @@ export function Sharing() {
                   key={s.id}
                   variant="outline"
                   onClick={async () => {
-                    if (remoteId === s.id && usePOS.getState().cart.length)
-                      return notify("カートを空にしてください");
+                    if (remoteId === s.id) {
+                      try { const { db } = await import("../lib/db"); await assertNoCartDrafts(db); }
+                      catch (error) { fail(error); return; }
+                    }
                     if (await confirmAction(s.name + " から退出しますか？"))
                       api("leave", undefined, s.id)
                         .then(() =>
@@ -639,6 +647,8 @@ export function Sharing() {
               onClick={async () => {
                 if (usePOS.getState().cart.length)
                   return notify("カートを空にしてください");
+                try { const { db } = await import("../lib/db"); await assertNoCartDrafts(db); }
+                catch (error) { fail(error); return; }
                 if (
                   await confirmAction(
                     "ログアウトしますか？スタッフの再参加には再招待が必要です。",

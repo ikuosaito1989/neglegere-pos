@@ -2643,7 +2643,7 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
   await expect(page.locator(".shop-select")).toContainText(store.name);
   await checkout(83);
   await expect(page.getByText("未同期 1 件", { exact: true })).toBeVisible();
-  expect(saved.size).toBe(1);
+  await expect.poll(() => saved.size).toBe(1);
   await expect(button("設定")).toBeDisabled();
   await context.setOffline(true);
   await page.reload();
@@ -2651,7 +2651,7 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
   await checkout(0);
   await expect(page.getByText("未同期 2 件", { exact: true })).toBeVisible();
   expect(await sharedRows(page, store.id, "cartDrafts")).toHaveLength(0);
-  expect(saved.size).toBe(1);
+  await expect.poll(() => saved.size).toBe(1);
   await expect(button("売上")).toBeDisabled();
   reachable = true;
   await context.setOffline(false);
@@ -4528,4 +4528,99 @@ test("保留中の会計の複数タブ競合は既存会計を上書きせず�
   await btn("商品").click();
   await expect(page.getByText("在庫 4")).toBeVisible();
   await other.close();
+});
+
+test("保留中の会計は共有店舗の利用者と権限が同じ時だけ再開できる", async ({ page }) => {
+  const store = { id: crypto.randomUUID(), name: "保留権限店舗", role: "owner" };
+  const product = { id: "P1234567890ABCDEF", name: "権限保留商品", price: 100, taxRate: 10, stock: 5, category: "", createdAt: 1, updatedAt: 1 };
+  const ownerA = "a".repeat(64), ownerB = "b".repeat(64), ownerAnew = "c".repeat(64), staffA = "d".repeat(64);
+  let checkoutCalls = 0;
+  await page.addInitScript(({id,token}) => {
+    localStorage.setItem("pos.remote", id);
+    if (!localStorage.getItem("pos.session")) localStorage.setItem("pos.session", token);
+  }, {id:store.id,token:ownerA});
+  await page.route("https://neglegere.com/api/pos", async route => {
+    const {action} = route.request().postDataJSON();
+    const auth = route.request().headers()["authorization"];
+    const actor = auth === "Bearer " + ownerB ? "other-user" : "first-user";
+    const role = auth === "Bearer " + staffA ? "staff" : "owner";
+    const accountStore = {...store,role};
+    let json: unknown = {};
+    if (action === "account") json = {owner:role === "owner", offlineCheckout:true, cashClosing:true, canManageStores:role === "owner", stores:[accountStore], members:[], invitations:[]};
+    if (action === "read") {
+      const issuedAt = Date.now();
+      json = {role,version:1,offlineGrant:{actor,issuedAt,expiresAt:issuedAt+600000,proofs:{[product.id]:"signed"}},
+        data:{products:[product],sales:[],saleItems:[],categories:[],productImages:[],paymentQrs:[],cashSessions:[],cashMovements:[]}};
+    }
+    if (action === "checkout") checkoutCalls++;
+    await route.fulfill({json,headers:{"access-control-allow-origin":"*"}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"商品一覧から追加",exact:true}).click();
+  await page.getByText(product.name,{exact:true}).click();
+  await page.getByRole("button",{name:"保留",exact:true}).click();
+  const opener = page.getByRole("button",{name:/保留中の会計/});
+  await expect(opener).toContainText("1");
+  async function switchSession(token:string) {
+    await page.evaluate(value=>localStorage.setItem("pos.session",value),token);
+    await page.reload();
+    await expect(opener).toBeEnabled();
+  }
+  await switchSession(ownerB);
+  await expect(opener).toContainText("0");
+  await switchSession(staffA);
+  await expect(opener).toContainText("0");
+  await switchSession(ownerAnew);
+  await expect(opener).toContainText("1");
+  await opener.click();
+  await page.getByRole("dialog",{name:"保留中の会計"}).getByRole("button",{name:"再開",exact:true}).click();
+  await expect(page.locator(".cart .quantity")).toHaveText("1");
+  expect(checkoutCalls).toBe(0);
+});
+
+test("保留から再開した共有会計を別の利用者の資格で送信しない", async ({ page }) => {
+  const store = { id: crypto.randomUUID(), name: "会計競合店舗", role: "owner" };
+  const product = { id: "P1234567890ABCDEF", name: "資格競合商品", price: 100, taxRate: 10, stock: 5, category: "", createdAt: 1, updatedAt: 1 };
+  const sent: string[] = [];
+  await page.addInitScript(id => {
+    localStorage.setItem("pos.remote", id);
+    if (!localStorage.getItem("pos.session")) localStorage.setItem("pos.session", "a".repeat(64));
+  }, store.id);
+  await page.route("https://neglegere.com/api/pos", async route => {
+    const {action} = route.request().postDataJSON();
+    const actor = route.request().headers()["authorization"] === "Bearer " + "a".repeat(64) ? "first-user" : "second-user";
+    let json: unknown = {};
+    if (action === "account") json = {owner:true, offlineCheckout:true, cashClosing:true, canManageStores:true, stores:[store], members:[], invitations:[]};
+    if (action === "read") {
+      const issuedAt=Date.now();
+      json={role:store.role,version:1,offlineGrant:{actor,issuedAt,expiresAt:issuedAt+600000,proofs:{[product.id]:"signed"}},data:{products:[product],sales:[],saleItems:[],categories:[],productImages:[],paymentQrs:[],cashSessions:[],cashMovements:[]}};
+    }
+    if (action === "checkout") sent.push(actor);
+    await route.fulfill({json,headers:{"access-control-allow-origin":"*"}});
+  });
+  await page.goto("/");
+  test.skip(!await page.evaluate(() => Boolean(navigator.locks)), "Web Locks required for the deterministic scheduling race");
+  const btn = (name:string) => page.getByRole("button",{name,exact:true});
+  await btn("商品一覧から追加").click();
+  await page.getByText(product.name,{exact:true}).click();
+  await btn("保留").click();
+  await page.getByRole("button",{name:/保留中の会計/}).click();
+  await page.getByRole("dialog",{name:"保留中の会計"}).getByRole("button",{name:"再開",exact:true}).click();
+  await btn("会計へ進む").click();
+  await btn("丁度").click();
+  await page.evaluate(id => new Promise<void>(resolve => {
+    void navigator.locks.request("pos-shared-"+id, () => new Promise<void>(release => {
+      (window as Window & {releaseCheckoutTest?:()=>void}).releaseCheckoutTest=release;
+      resolve();
+    }));
+  }),store.id);
+  await btn("会計を完了").click();
+  await expect.poll(async () => (await sharedRows<{status:string}>(page,store.id,"cartDrafts"))[0]?.status).toBe("committing");
+  await page.evaluate(() => {
+    localStorage.setItem("pos.session","b".repeat(64));
+    (window as Window & {releaseCheckoutTest?:()=>void}).releaseCheckoutTest?.();
+  });
+  await expect(page.getByText(/店舗またはログイン状態が変更されました/)).toBeVisible();
+  expect(sent).toEqual([]);
+  expect(await sharedRows(page,store.id,"pendingSales")).toHaveLength(0);
 });

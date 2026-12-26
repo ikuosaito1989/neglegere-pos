@@ -1,10 +1,10 @@
 import { create } from "zustand";
 import { db, type Product } from "./db";
-import { remoteId, SharedNetworkError, useShared } from "./shared";
+import { remoteId, SharedNetworkError, useShared, type CheckoutAuthorization } from "./shared";
 import { capturedTime, sessionHash } from "./shared-offline";
 import { usePOS, type Line } from "./store";
 import { assertTaxRateAvailable } from "./tax-rate";
-import { sharedDestination, currentShopId } from "./shops";
+import { sharedDestination, currentShopId, localShopSelectionStamp } from "./shops";
 
 export type CartPayment = { paid: number; method: string; cashPayment: boolean };
 export type CartDraft = {
@@ -18,9 +18,10 @@ export type CartDraft = {
   cart: Line[];
   discount: string;
   payment?: CartPayment;
+  leaseUntil?: number;
 };
 type CartValues = { cart: Line[]; discount: string; id: string };
-type Scope = { key: string; role?: string; token?: string; store: string | null };
+type Scope = { key: string; role?: string; token?: string; actor?: string; store: string | null; selectionStamp?: string };
 const empty: CartValues = { cart: [], discount: "", id: "" };
 export const useCartDrafts = create(() => ({
   ready: false,
@@ -29,15 +30,41 @@ export const useCartDrafts = create(() => ({
   revision: undefined as string | undefined,
   payment: undefined as CartPayment | undefined,
 }));
+export function invalidateCartDrafts() {
+  usePOS.setState(empty);
+  useCartDrafts.setState({ ready: false, scope: "", revision: undefined, payment: undefined });
+}
+if (typeof window !== "undefined") {
+  useShared.subscribe((state, previous) => {
+    if (state.active?.id !== previous.active?.id || state.active?.role !== previous.active?.role)
+      invalidateCartDrafts();
+  });
+  window.addEventListener("storage", event => {
+    if (event.key === "pos.session" || event.key === "pos.remote") invalidateCartDrafts();
+  });
+}
 const activeKey = (scope: string) => "active:" + scope;
 const heldKey = (checkoutId: string) => "held:" + checkoutId;
 let serial: Promise<unknown> = Promise.resolve();
 let queued = 0;
 
+export function withCartWriteLock<T>(databaseName: string, operation: () => Promise<T>) {
+  if (typeof navigator !== "undefined" && navigator.locks)
+    return navigator.locks.request("pos-cart-write:" + databaseName, operation);
+  return operation();
+}
+export async function assertNoCartDrafts(database = db) {
+  if (await database.cartDrafts.count())
+    throw Error("会計中・保留中のカートを完了するか削除してください");
+}
+export async function assertNoActiveCart() {
+  const scope = await resolveScope();
+  if (await db.cartDrafts.get(activeKey(scope.key))) throw Error("会計を完了するか、カートを空にしてください");
+}
 function serialize<T>(operation: () => Promise<T>) {
   queued++;
   useCartDrafts.setState({ busy: true });
-  const task = serial.then(operation);
+  const task = serial.then(() => withCartWriteLock(db.name, operation));
   serial = task.catch(() => undefined);
   return task.finally(() => {
     if (--queued === 0) useCartDrafts.setState({ busy: false });
@@ -45,7 +72,7 @@ function serialize<T>(operation: () => Promise<T>) {
 }
 function verifyScope(scope: Scope) {
   if (!scope.store) {
-    if (remoteId || sharedDestination(currentShopId) || scope.key !== "local:" + db.name) throw Error("店舗を確認してください");
+    if (remoteId || sharedDestination(currentShopId) || scope.key !== "local:" + db.name || scope.selectionStamp !== localShopSelectionStamp()) throw Error("店舗を確認してください");
     return;
   }
   const state = useShared.getState();
@@ -56,7 +83,7 @@ function verifyScope(scope: Scope) {
 }
 async function resolveScope(): Promise<Scope> {
   if (!remoteId) {
-    const scope = { key: "local:" + db.name, store: null };
+    const scope = { key: "local:" + db.name, store: null, selectionStamp: localShopSelectionStamp() };
     verifyScope(scope);
     return scope;
   }
@@ -75,7 +102,7 @@ async function resolveScope(): Promise<Scope> {
   // The server-issued actor is stable across a verified re-login. A legacy
   // server without a grant falls back to the current hashed session only.
   const actor = cache && matches(cache) ? "actor:" + cache.grant.actor : "session:" + hash;
-  const scope = { key: actor + ":" + shop.role, store: remoteId, role: shop.role, token };
+  const scope = { key: actor + ":" + shop.role, store: remoteId, role: shop.role, token, actor: cache && matches(cache) ? cache.grant.actor : undefined };
   verifyScope(scope);
   return scope;
 }
@@ -125,7 +152,7 @@ export function initializeCartDrafts() {
     const draft = await db.transaction("rw", db.cartDrafts, db.sales, db.pendingSales, async () => {
       verifyScope(scope);
       const row = await db.cartDrafts.get(activeKey(scope.key));
-      if (row && (await db.sales.get(row.checkoutId) || await db.pendingSales.get(row.checkoutId))) {
+      if (row && (await db.sales.get(row.checkoutId) || (await db.pendingSales.get(row.checkoutId))?.deferred)) {
         await db.cartDrafts.delete(row.id);
         return undefined;
       }
@@ -142,6 +169,7 @@ export function mutateCartDraft(update: (current: CartValues) => CartValues) {
       if (current?.status === "committing") throw Error("先に会計結果を確認してください");
       const item = update(values(current));
       checkValues(item, true);
+      verifyScope(scope);
       if (!item.cart.length) {
         await db.cartDrafts.delete(activeKey(scope.key));
         return undefined;
@@ -167,6 +195,7 @@ export function holdActiveCart() {
         updatedAt: Date.now(), revision: crypto.randomUUID(),
       });
       await db.cartDrafts.delete(current.id);
+      verifyScope(scope);
     });
     install(scope);
   });
@@ -224,6 +253,7 @@ export function resumeHeldCart(plan: ResumePlan, mode: "empty" | "hold" | "disca
       const resumed = newDraft(scope, item, target);
       await db.cartDrafts.put(resumed);
       await db.cartDrafts.delete(target.id);
+      verifyScope(scope);
       return resumed;
     });
     install(scope, next);
@@ -239,25 +269,36 @@ export function deleteHeldCart(id: string) {
     });
   });
 }
-export async function checkoutCartDraft(payment: CartPayment, execute: (draft: CartDraft, payment: CartPayment) => Promise<void>) {
+export async function checkoutCartDraft(payment: CartPayment, execute: (draft: CartDraft, payment: CartPayment, authorization?: CheckoutAuthorization) => Promise<void>) {
   return serialize(async () => {
     const scope = await resolveScope();
+    const authorization = scope.store && scope.token && scope.role ? {store:scope.store, token:scope.token, role:scope.role, actor:scope.actor} : undefined;
+    const hasLocks = typeof navigator !== "undefined" && Boolean(navigator.locks);
+    const attempt = async () => {
     const draft = await db.transaction("rw", db.cartDrafts, db.products, async () => {
       const active = await currentActive(scope);
       if (!active?.cart.length) throw Error("カートを確認してください");
-      if (active.status === "committing" && active.payment) return active;
+      if (active.status === "committing" && active.payment) {
+        if (!hasLocks && (active.leaseUntil ?? 0) > Date.now())
+          throw Error("別の画面で会計を確認中です。しばらく待って読み込み直してください");
+        const retried = { ...active, revision: crypto.randomUUID(), leaseUntil: Date.now() + 180000 };
+        await db.cartDrafts.put(retried);
+        return retried;
+      }
       checkValues(values(active));
       const latest = await latestLines(active);
       if (latest.changes.length) throw Error("商品価格・税率が変更されました。カートを確認してください");
       const total = active.cart.reduce((sum, {p,q}) => sum + p.price * q, 0) - Number(active.discount);
       if (!Number.isSafeInteger(payment.paid) || payment.paid < total) throw Error("お預かり金額を確認してください");
-      const next: CartDraft = { ...active, status: "committing", payment, revision: crypto.randomUUID(), updatedAt: Date.now() };
+      const next: CartDraft = { ...active, status: "committing", payment, leaseUntil: Date.now() + 180000, revision: crypto.randomUUID(), updatedAt: Date.now() };
       await db.cartDrafts.put(next);
+      verifyScope(scope);
       return next;
     });
     install(scope, draft);
     try {
-      await execute(draft, draft.payment!);
+      verifyScope(scope);
+      await execute(draft, draft.payment!, authorization);
       await db.transaction("rw", db.cartDrafts, async () => {
         const current = await db.cartDrafts.get(draft.id);
         if (current?.checkoutId === draft.checkoutId) await db.cartDrafts.delete(draft.id);
@@ -277,15 +318,29 @@ export async function checkoutCartDraft(payment: CartPayment, execute: (draft: C
         return;
       }
       if (!(error instanceof SharedNetworkError)) {
-        const restored: CartDraft = { ...draft, status: "active", payment: undefined, revision: crypto.randomUUID() };
+        const restored: CartDraft = { ...draft, status: "active", payment: undefined, leaseUntil: undefined, revision: crypto.randomUUID() };
         await db.transaction("rw", db.cartDrafts, async () => {
           const current = await db.cartDrafts.get(draft.id);
           if (current?.revision === draft.revision) await db.cartDrafts.put(restored);
           else throw Error("別の画面でカートが更新されました。読み込み直してください");
         });
         install(scope, restored);
+      } else {
+        // Allow a same-ID retry after a known ambiguous result. A dead tab's
+        // stale lease is only used in browsers lacking cross-tab Web Locks.
+        await db.transaction("rw", db.cartDrafts, async () => {
+          const current = await db.cartDrafts.get(draft.id);
+          if (current?.revision === draft.revision) await db.cartDrafts.update(draft.id, { leaseUntil: 0 });
+        });
       }
       throw error;
     }
+    };
+    if (hasLocks) return navigator.locks.request("pos-cart-checkout:" + db.name + ":" + scope.key,
+      { ifAvailable: true }, lock => {
+        if (!lock) throw Error("別の画面で会計を確認中です");
+        return attempt();
+      });
+    return attempt();
   });
 }

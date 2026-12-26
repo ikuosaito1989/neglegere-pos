@@ -1,3 +1,4 @@
+import { assertNoCartDrafts, withCartWriteLock } from "./cart-drafts";
 import { shop, localShops, currentShopId, publishShops } from "./shops";
 import { refundLine, returnDay } from "./refunds";
 import { z } from "zod";
@@ -128,16 +129,15 @@ function validateStore(data: z.infer<typeof schema>) {
 export async function restore(text: string, confirmRestore: () => boolean | Promise<boolean>) {
   const data = validate(text);
   if (!(await confirmRestore())) return false;
-  await writeStore(db, data);
+  await withCartWriteLock(db.name, () => writeStore(db, data));
   return true;
 }
 
 async function writeStore(database: typeof db, data: z.infer<typeof schema>) {
   const tables = backupTables(database);
   await database.transaction("rw", [...tables, database.cartDrafts], async () => {
-    // A confirmed restore replaces the active cart, but unrelated held carts
-    // remain private and must pass the latest product check before resuming.
-    await database.cartDrafts.filter(row => row.status !== "held").delete();
+    // A restore must not discard an uncompleted sale or silently strand a hold.
+    await assertNoCartDrafts(database);
     for (const table of tables) {
       await table.clear();
       await table.bulkAdd(
@@ -185,6 +185,18 @@ export async function restoreDevice(
   for (const store of stores) validateStore(store.data);
   if (!(await confirmRestore(true))) return false;
 
+  async function ensureNoDrafts() {
+    for (const store of localShops()) {
+      const database = openShopDatabase(store.id);
+      try { await assertNoCartDrafts(database); } finally { database.close(); }
+    }
+  }
+  const names = localShops().map(store => { const database = openShopDatabase(store.id); const name = database.name; database.close(); return name; }).sort();
+  async function locked<T>(index: number, run: () => Promise<T>): Promise<T> {
+    return index === names.length ? run() : withCartWriteLock(names[index], () => locked(index + 1, run));
+  }
+  return locked(0, async () => {
+  await ensureNoDrafts();
   // Stage every store before exposing the restored set. The original stays
   // available if a write or the final registry update fails.
   const generation = crypto.randomUUID();
@@ -196,6 +208,7 @@ export async function restoreDevice(
       await writeStore(database, store.data);
       database.close();
     }
+    await ensureNoDrafts();
     publishShops(
       generation,
       stores.map(({ id, name }) => ({ id, name })),
@@ -205,5 +218,6 @@ export async function restoreDevice(
     await Promise.allSettled(staged.map((database) => database.delete()));
     throw error;
   }
-  return "device";
+  return "device" as const;
+  });
 }

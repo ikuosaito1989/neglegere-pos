@@ -71,10 +71,6 @@ export function Register({
     ]),
   ];
   const { ready: draftReady, busy: draftBusy, payment: uncertainPayment } = useCartDrafts();
-  const sharedRole = useShared(state => state.active?.role);
-  useEffect(() => {
-    if (!preview) void initializeCartDrafts().catch(fail);
-  }, [preview, sharedRole]);
   const cartEditDisabled = !draftReady || Boolean(uncertainPayment);
   const cartLocked = cartEditDisabled || draftBusy;
   const add = useCallback(async (p: Product) => {
@@ -119,8 +115,8 @@ export function Register({
       if (sound?.enabled && sound.volume)
         audio.current = prepareAudio(audio.current);
       const payment = retry ?? { paid: received, method: qrPayment?.name ?? method, cashPayment: method === "現金" && !qrPayment };
-      await checkoutCartDraft(payment, (draft, confirmed) => checkout(
-        draft.checkoutId, draft.cart, Number(draft.discount), confirmed.paid, confirmed.method, confirmed.cashPayment,
+      await checkoutCartDraft(payment, (draft, confirmed, authorization) => checkout(
+        draft.checkoutId, draft.cart, Number(draft.discount), confirmed.paid, confirmed.method, confirmed.cashPayment, authorization,
       ));
       if (sound) {
         try {

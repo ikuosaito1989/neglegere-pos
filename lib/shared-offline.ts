@@ -89,9 +89,12 @@ export async function stageCheckout(
   payload: CheckoutPayload,
   deferred: boolean,
   names?: Record<string, string>,
+  assertScope?: () => void,
 ) {
   return db.transaction("rw", db.products, db.pendingSales, db.sharedSync, async () => {
+    assertScope?.();
     const original = await db.pendingSales.get(payload.id);
+    assertScope?.();
     if (original) {
       if (original.actor !== cache.grant.actor || original.store !== cache.shop.id ||
           JSON.stringify({ ...original.payload, taxRateOne: undefined }) !== JSON.stringify({ ...payload, taxRateOne: undefined }))
@@ -146,6 +149,7 @@ export async function stageCheckout(
       });
     }
     await db.pendingSales.add(entry);
+    assertScope?.();
     return { entry, created: true };
   });
 }

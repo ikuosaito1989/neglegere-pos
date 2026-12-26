@@ -1,3 +1,4 @@
+import { assertNoActiveCart, assertNoCartDrafts, withCartWriteLock } from "../lib/cart-drafts";
 import { confirmAction } from "./confirmation-dialog";
 import { duplicateShop } from "../lib/duplicate-shop";
 import { startLoading } from "../lib/loading";
@@ -50,6 +51,7 @@ export function ShopSwitcher() {
     if (cart.length)
       return notify("会計を完了するか、カートを空にしてください");
     if (!await canSwitchShared()) return;
+    if (!archived) { try { await assertNoActiveCart(); } catch (error) { fail(error); return; } }
     if (id === "add") return setMode("add");
     try {
       switchShop(id);
@@ -61,6 +63,7 @@ export function ShopSwitcher() {
     if (!active || busy || !await canSwitchShared()) return;
     if (usePOS.getState().cart.length)
       return notify("カートを空にしてください");
+    try { await assertNoCartDrafts(db); } catch (error) { fail(error); return; }
     const warning = shared
       ? "共有店舗の商品・在庫・売上・画像・決済QRがすべて削除され、スタッフはアクセスできなくなります。この店舗を含む未使用の招待も無効になります。この端末に共有前のデータがあれば削除します。"
       : "端末内のこの店舗の商品・在庫・売上・画像・設定・決済QRがすべて削除されます。";
@@ -69,6 +72,8 @@ export function ShopSwitcher() {
     setBusy(true);
     const stop = startLoading("店舗を削除中…");
     try {
+      await withCartWriteLock(db.name, async () => {
+      await assertNoCartDrafts(db);
       if (shared) {
         await withSharedOperation(async () => {
           await api("deleteStore", { name: active.name, confirmed: true }, shared.id);
@@ -94,6 +99,7 @@ export function ShopSwitcher() {
         await db.delete();
         switchShop(removeShop(active.id));
       }
+      });
     } catch (error) {
       fail(error);
       setBusy(false);

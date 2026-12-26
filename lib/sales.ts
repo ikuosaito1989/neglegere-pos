@@ -1,5 +1,5 @@
 import { currentShopId, sharedDestination } from "./shops";
-import { remoteId, mutate, checkoutShared } from "../lib/shared";
+import { remoteId, mutate, checkoutShared, type CheckoutAuthorization } from "../lib/shared";
 import {
   db,
   stamp,
@@ -56,6 +56,7 @@ export function checkout(
   paid: number,
   method: string,
   cashPayment = method === "現金",
+  authorization?: CheckoutAuthorization,
 ) {
   if (remoteId) {
     amount(cart, discount, paid);
@@ -72,7 +73,7 @@ export function checkout(
         taxRate: p.taxRate,
         quantity: q,
       })),
-    }, Object.fromEntries(cart.map(({ p }) => [p.id, p.name])));
+    }, Object.fromEntries(cart.map(({ p }) => [p.id, p.name])), authorization);
   }
   return atomic(async () => {
     if (sharedDestination(currentShopId))
