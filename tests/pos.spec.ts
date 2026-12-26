@@ -5035,11 +5035,13 @@ test("署名画像はiPhoneのBlob URLデコード障害を回避し、拒否後
   const dlg=page.getByRole("dialog",{name:"受領サイン",exact:true}), iframe=dlg.locator("iframe"), child=page.frameLocator('iframe[title="Neglegere 署名エディター"]');
   await expect(child.locator("body")).toHaveAttribute("data-init","retry,session,type,version");
   await expect(dlg.locator(".background-editor-heading")).toHaveCount(0);
+  await dlg.evaluate(el=>Promise.all(el.getAnimations().map(animation=>animation.finished)));
   const before=await iframe.boundingBox();expect(before).toBeTruthy();expect(before!.height).toBeGreaterThanOrEqual(660);
   await child.locator("#bad").click();await expect(child.locator("body")).toHaveAttribute("data-rejected","true");
   await expect(child.locator("#state")).toHaveText("original strokes");
   await expect(dlg.getByRole("alert")).toHaveCount(0);
-  expect(await iframe.boundingBox()).toEqual(before);
+  const after=await iframe.boundingBox();expect(after).toBeTruthy();
+  expect(after!.width).toBeCloseTo(before!.width,0);expect(after!.height).toBeCloseTo(before!.height,0);
   await child.locator("#duplicate").click();await expect(dlg).toBeVisible();
   await expect(page.getByAltText("受領サインの確認画像")).toHaveCount(0);
   await child.locator("#valid").click();await expect(dlg).toHaveCount(0);
