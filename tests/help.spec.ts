@@ -16,7 +16,12 @@ test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを
     if (body.check) return route.fulfill({ headers, json: {} });
     count++;
     expect(body.version).toMatch(/^[a-f0-9]{64}$/);
-    expect(Object.keys(body).sort()).toEqual(["id", "question", "version"]);
+    expect(Object.keys(body).sort()).toEqual(
+      count === 1
+        ? ["id", "question", "version"]
+        : ["context", "id", "question", "version"],
+    );
+    if (count > 1) expect(body.context).toBe("return");
     await route.fulfill(
       count === 1
         ? { headers, json: { answer: "合成回答", article: "return" } }
