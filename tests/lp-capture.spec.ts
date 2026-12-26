@@ -38,4 +38,17 @@ test("LP用の実画面を架空店舗データで撮影", async ({ page }) => {
   await page.getByText(/プレビューを作成/).click();
   await expect(page.getByRole("heading",{name:"印刷プレビュー"})).toBeVisible();
   await take("print");
+  const savePDF=async(name:string)=>{
+    const pending=page.waitForEvent("download");
+    await button("PDFを保存").click();
+    const downloaded=await pending;
+    await downloaded.saveAs("lp-captures/"+name+".pdf");
+  };
+  await savePDF("horizontal");
+  await button("戻る").click();
+  await page.getByLabel("種類").selectOption("タグ");
+  await page.locator('input[name="label-design"][value="ナチュラル"]').check();
+  await page.getByText(/プレビューを作成/).click();
+  await expect(page.getByRole("heading",{name:"印刷プレビュー"})).toBeVisible();
+  await savePDF("vertical");
 });
