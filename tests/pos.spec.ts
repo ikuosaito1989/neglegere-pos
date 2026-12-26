@@ -232,6 +232,9 @@ test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る
   if (!image) throw Error("missing barcode fixture");
   const bar = "data:image/png;base64," + Buffer.from(await image.arrayBuffer()).toString("base64");
   await page.addInitScript(({ qr, bar }) => {
+    // Test stationary crop inside CSS fullscreen, independent of native
+    // fullscreen viewport transition which is covered separately.
+    Object.defineProperty(HTMLElement.prototype, "requestFullscreen", { value: undefined });
     navigator.mediaDevices.getUserMedia = async () => {
       const images = await Promise.all([qr, bar].map(async src => {
         const img = new Image(); img.src = src; await img.decode(); return img;
@@ -255,21 +258,28 @@ test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る
   const frame = guide.locator(".checkoutAim");
   await expect(frame).toBeVisible();
   await expect(guide.locator(".searchFrame")).toHaveCount(0);
+  await expect(panel.locator("video")).toHaveAttribute("data-camera-ready", "");
   const fixed = await guide.boundingBox();
   if (!fixed) throw Error("missing guide bounds");
   expect(fixed.width / fixed.height).toBeCloseTo(4 / 3, 2);
+  const relative = () => guide.evaluate(el => {
+    const b = el.getBoundingClientRect();
+    const p = el.closest(".scanner")!.getBoundingClientRect();
+    return { x: b.x - p.x, y: b.y - p.y, width: b.width, height: b.height };
+  });
+  const fixedRelative = await relative();
   await expect(frame).toHaveCSS("transition-property", /width/);
   for (const kind of ["qr", "bar"]) {
     await page.evaluate(kind => { document.body.dataset.frameCode = kind; }, kind);
     await expect(panel.getByText("未登録の商品コードです")).toBeVisible();
     await expect(frame).toHaveClass(/found/);
     await expect.poll(async () => (await frame.boundingBox())!.width).toBeLessThan(fixed.width - 5);
-    expect(await guide.boundingBox()).toEqual(fixed);
+    expect(await relative()).toEqual(fixedRelative);
     await page.evaluate(() => { delete document.body.dataset.frameCode; });
     await panel.getByRole("button", { name: "閉じる", exact: true }).click();
     await expect(frame).not.toHaveClass(/found/);
     await expect.poll(async () => Math.abs((await frame.boundingBox())!.width - fixed.width)).toBeLessThan(0.5);
-    expect(await guide.boundingBox()).toEqual(fixed);
+    expect(await relative()).toEqual(fixedRelative);
   }
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(frame).toHaveCSS("transition-property", "none");
