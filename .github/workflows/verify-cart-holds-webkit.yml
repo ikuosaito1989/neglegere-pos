@@ -1,0 +1,23 @@
+name: Verify cart holds WebKit
+on:
+  push:
+    branches: [verify/cart-holds-webkit-c225a54]
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c225a54106b5f34d63a5bc8be48968f52c3d4751
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: npx playwright install --with-deps webkit
+      - run: npx playwright test --browser=webkit --grep '保留中の会計|共有店舗は通信切断中も会計'
