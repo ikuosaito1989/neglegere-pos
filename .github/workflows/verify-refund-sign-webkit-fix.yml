@@ -1,0 +1,30 @@
+name: Verify signature acceptance and retry on WebKit
+on:
+  push:
+    branches: ["wip/verify-refund-sign-webkit-fix"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps webkit
+      - run: npx playwright test tests/pos.spec.ts --browser=webkit --workers=1 -g "署名画像はiPhone|返品の受領サイン|共有店舗の受領サイン|共有店舗の署名付き返品|署名付き端末店舗の共有移行"
+        env:
+          DEBUG: pw:api
+      - if: failure()
+        run: find test-results -name error-context.md -print -exec cat {} +
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: signature-webkit-fix-results
+          path: test-results
+          retention-days: 1
