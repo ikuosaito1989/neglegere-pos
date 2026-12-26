@@ -275,12 +275,30 @@ test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る
   await expect(frame).toHaveCSS("transition-property", "none");
 });
 
-test("registration and checkout camera cover only displays ready intrinsic frames", async ({ page }) => {
+test("registration and checkout camera is visible before playback and only decodes ready frames", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await page.addInitScript(() => {
     Object.defineProperty(HTMLElement.prototype, "requestFullscreen", {
       value: undefined,
     });
+    // Model WebKit's requirement for a visible inline video at play().
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      if (this instanceof HTMLVideoElement && this.closest(".scanner.active")) {
+        if (this.hidden || getComputedStyle(this).visibility === "hidden") {
+          return Promise.reject(new DOMException("Hidden inline video", "NotAllowedError"));
+        }
+        document.body.dataset.visibleCameraPlay = "yes";
+      }
+      return play.call(this);
+    };
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (...args: unknown[]) {
+      if (args[0] instanceof ImageData && document.querySelector(".scanner.active")) {
+        document.body.dataset.scanFrames = String(Number(document.body.dataset.scanFrames ?? 0) + 1);
+      }
+      Reflect.apply(post, this, args);
+    };
     for (const key of ["videoWidth", "videoHeight"] as const) {
       const original = Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, key)!;
       Object.defineProperty(HTMLVideoElement.prototype, key, {
@@ -327,17 +345,24 @@ test("registration and checkout camera cover only displays ready intrinsic frame
   }
   async function check() {
     await expect.poll(() => video.evaluate(v => (v as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
-    await expect(video).toBeHidden();
+    await expect(video).toBeVisible();
+    await expect(page.locator("body")).toHaveAttribute("data-visible-camera-play", "yes");
     await expect(video).not.toHaveAttribute("data-camera-ready", "");
+    await expect(page.locator("body")).not.toHaveAttribute("data-scan-frames", /.+/);
     await page.evaluate(() => { document.body.dataset.cameraReady = "yes"; });
     await cover();
+    await expect(page.locator("body")).toHaveAttribute("data-scan-frames", /^[1-9]\d*$/);
     await page.setViewportSize({ width: 667, height: 375 });
     await cover();
     await page.setViewportSize({ width: 375, height: 667 });
     await cover();
     await panel.getByRole("button", { name: "戻る" }).click();
     await expect(panel).toHaveCount(0);
-    await page.evaluate(() => { delete document.body.dataset.cameraReady; });
+    await page.evaluate(() => {
+      delete document.body.dataset.cameraReady;
+      delete document.body.dataset.visibleCameraPlay;
+      delete document.body.dataset.scanFrames;
+    });
   }
   await page.locator(".productScanButton").click();
   await check();
