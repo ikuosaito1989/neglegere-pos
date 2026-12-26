@@ -15,6 +15,7 @@ export function ProductImagePicker({ existing, onClose, onPhoto, onEmoji }: {
   const title = useId();
   const [showEmoji, setShowEmoji] = useState(false);
   const [emoji, setEmoji] = useState("");
+  const [error, setError] = useState("");
   const gesture = useRef<{ id: number; x: number; y: number } | null>(null);
   useLayoutEffect(() => {
     const modal = dialog.current;
@@ -35,6 +36,7 @@ export function ProductImagePicker({ existing, onClose, onPhoto, onEmoji }: {
   }
   function choose(value: string) {
     if (onEmoji(value)) dismiss();
+    else setError("絵文字を確認してください");
   }
   function pointerDown(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType !== "touch" || !event.isPrimary) return;
@@ -60,7 +62,7 @@ export function ProductImagePicker({ existing, onClose, onPhoto, onEmoji }: {
         </div>
         <div className="product-image-picker-heading">
           {showEmoji && <Button type="button" size="icon" variant="ghost" aria-label="画像の選択に戻る"
-            onClick={() => { setShowEmoji(false); setEmoji(""); content.current?.focus({preventScroll:true}); }}>
+            onClick={() => { setShowEmoji(false); setEmoji(""); setError(""); content.current?.focus({preventScroll:true}); }}>
             <ChevronLeft aria-hidden="true" />
           </Button>}
           <h2 id={title}>{showEmoji ? "絵文字を選択" : existing ? "画像を変更" : "画像を追加"}</h2>
@@ -77,7 +79,7 @@ export function ProductImagePicker({ existing, onClose, onPhoto, onEmoji }: {
           </div>
           <div className="row">
             <ClearableInput aria-label="好きな絵文字" placeholder="好きな絵文字を入力"
-              value={emoji} onValueChange={setEmoji}
+              value={emoji} onValueChange={value => { setEmoji(value); setError(""); }}
               onKeyDown={e => {
                 if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                   e.preventDefault();
@@ -86,6 +88,7 @@ export function ProductImagePicker({ existing, onClose, onPhoto, onEmoji }: {
               }} />
             <Button type="button" variant="outline" disabled={!emoji.trim()} onClick={() => choose(emoji)}>適用</Button>
           </div>
+          {error && <p className="product-image-picker-error" role="alert">{error}</p>}
         </>}
       </div>
     </dialog>, document.body);

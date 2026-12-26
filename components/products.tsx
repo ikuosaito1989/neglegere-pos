@@ -259,6 +259,8 @@ export function Products({
     } catch (error) { fail(error); }
   }
   const [imagePicker, setImagePicker] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const photoRequest = useRef(0);
   function chooseEmoji(value: string) {
     if (!draft || busy || draftScope.current !== listScope()) return false;
     try {
@@ -271,8 +273,6 @@ export function Products({
       return false;
     }
   }
-  const photoInput = useRef<HTMLInputElement>(null);
-  const photoRequest = useRef(0);
 
   const open = useCallback(async (p: Product, existing = false, photo = "", guard?: () => boolean) => {
     const scope = listScope();

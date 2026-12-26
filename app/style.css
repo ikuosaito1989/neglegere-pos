@@ -1863,6 +1863,7 @@ body[data-swiping="settle"] .back-preview {
 .product-image-picker .row { min-width: 0; }
 .product-image-picker .row > button { flex: 0 0 auto; }
 .product-image-picker .row > :first-child { min-width: 0; }
+.product-image-picker-error { color: var(--red); }
 .product-background-editor {
   position: fixed;
   inset: 0;
