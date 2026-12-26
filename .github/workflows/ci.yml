@@ -16,6 +16,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --check verify-deploy.mjs
+      - run: node --test tests/wrangler-version.test.mjs
       - run: npm run check
       - run: npm run lint
       - run: npm test
