@@ -133,7 +133,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 }, true);
               }
               window.addEventListener("blur", clearPress);
-              if ("ontouchstart" in window) {
+              if ("ontouchstart" in window && location.pathname !== "/lp" && location.pathname !== "/lp/") {
                 for (const type of ["gesturestart", "gesturechange"]) {
                   document.addEventListener(type, event => event.preventDefault(), { passive: false });
                 }
