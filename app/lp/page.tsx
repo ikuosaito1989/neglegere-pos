@@ -46,12 +46,12 @@ const faq = [
   {question:"端末を変更するときはどうすればよいですか？",answer:"端末内店舗のデータはブラウザ内に保存されます。端末変更・データ消去の前に、設定からバックアップを保存してください。共有店舗ではログイン・同期状態と未同期会計の有無を確認してから移行してください。"},
 ];
 
-function Phone({name,alt,priority=false}:{name:string;alt:string;priority?:boolean}) {
+function Phone({name,alt,priority=false,caption="実際の操作画面（サンプル店舗）"}:{name:string;alt:string;priority?:boolean;caption?:string}) {
   return <figure className="lp-phone">
     <div className="lp-phone-bezel">
       <Image src={"/lp/"+name+".webp"} alt={alt} width={780} height={1688} unoptimized priority={priority} />
     </div>
-    <figcaption>実際の操作画面（サンプル店舗）</figcaption>
+    <figcaption>{caption}</figcaption>
   </figure>;
 }
 
@@ -80,7 +80,7 @@ export default function LandingPage() {
         </div>
         <div className="lp-hero-visual">
           <Image className="lp-hero-photo" src="/lp/market.webp" width={1440} height={960} alt="小さなフリーマーケットでスマホを使って会計する様子" unoptimized priority />
-          <div className="lp-hero-phone"><Phone name="register" alt="実際のスマホレジ画面" priority/></div>
+          <div className="lp-hero-phone"><Phone name="register" alt="実際のスマホレジ画面（サンプル店舗）" priority caption="実際の画面"/></div>
           <span className="lp-photo-note">小さな販売の、頼れる相棒。</span>
         </div>
       </section>
