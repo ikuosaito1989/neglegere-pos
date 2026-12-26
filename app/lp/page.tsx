@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Image from "next/image";
 import {
   ArrowDown, ArrowRight, Barcode, Check, ChevronDown, Wallet,
-  ClipboardList, PackageCheck, Printer, ScanLine, Smartphone, Users, WifiOff, ImageIcon, ReceiptText, Percent,
+  ClipboardList, Printer, ScanLine, Smartphone, Users, WifiOff, ImageIcon, ReceiptText, Percent,
 } from "lucide-react";
 import { Logo } from "../../components/logo";
 import "./landing.css";
@@ -131,11 +131,23 @@ export default function LandingPage() {
         </div>
       </section>
       <section className="lp-section lp-uses">
-        <div className="lp-section-heading"><p className="lp-kicker">FOR YOUR SHOP</p><h2>こんな販売に、ぴったり。</h2></div>
+        <div className="lp-section-heading"><p className="lp-kicker">FOR YOUR SHOP</p><h2>こんな販売に、ぴったり。</h2><p>売る場所も、スタイルも。<br/>ぽすなら、あなたのお店に合わせられます。</p></div>
         <div className="lp-use-grid">
-          <article><span>01</span><h3>フリーマーケット</h3><p>手作り雑貨や不用品など、一日だけの店舗も手軽に。</p></article>
-          <article><span>02</span><h3>学園祭・地域イベント</h3><p>複数人で商品と売上を共有しながら、スムーズにお店番。</p></article>
-          <article><span>03</span><h3>小さなお店・移動販売</h3><p>日々の在庫、会計、売上をひとつのスマホで管理。</p></article>
+          <article>
+            <Image src="/lp/market-groundsheet.webp" width={1536} height={512} alt="公園のブルーシートに雑貨を並べて座る出店者" unoptimized loading="lazy"/>
+            <h3><span>01</span>フリーマーケット</h3>
+            <p>手作り雑貨や不用品の販売に。<br/>1日だけのお店も、気軽にはじめられます。</p>
+          </article>
+          <article>
+            <Image src="/lp/festival-boy-girl.webp" width={1536} height={512} alt="文化祭の模擬店で接客する制服姿の生徒たち" unoptimized loading="lazy"/>
+            <h3><span>02</span>学園祭・地域イベント</h3>
+            <p>仲間と商品や売上を共有。<br/>複数人でスムーズにお店番。</p>
+          </article>
+          <article>
+            <Image src="/lp/coffee-truck-scene.webp" width={768} height={512} alt="キッチンカーからコーヒーを手渡す店主" unoptimized loading="lazy"/>
+            <h3><span>03</span>小さなお店・移動販売</h3>
+            <p>少ない荷物で、会計から売上管理まで。<br/>キッチンカーや小さなお店にも。</p>
+          </article>
         </div>
       </section>
       <section className="lp-section lp-free" id="free">
@@ -145,13 +157,22 @@ export default function LandingPage() {
         </div>
       </section>
       <section className="lp-section lp-how" id="usage">
-        <div className="lp-section-heading"><p className="lp-kicker">GET STARTED</p><h2>始め方は、3ステップ。</h2><p>まずはお手持ちのスマホでお試しください。</p></div>
+        <div className="lp-section-heading"><p className="lp-kicker">GET STARTED</p><h2>始め方は、3ステップ。</h2><p>スマホひとつで、今日から。<br/>実際の操作画面で流れをチェック。</p></div>
         <ol className="lp-steps">
-          <li><span>01</span><Smartphone size={35} aria-hidden="true"/><h3>ぽすを開く</h3><p>ブラウザから無料でスタート。ホーム画面に追加すれば、アプリのように開けます。</p></li>
-          <li><span>02</span><PackageCheck size={35} aria-hidden="true"/><h3>商品を登録する</h3><p>商品名、価格、在庫を入力。必要に応じて写真や値札も用意できます。</p></li>
-          <li><span>03</span><ScanLine size={35} aria-hidden="true"/><h3>会計する</h3><p>商品を読み取ってカートに入れ、支払いを確認したら会計を記録します。</p></li>
+          <li>
+            <Image src="/lp/register.webp" width={390} height={844} alt="QR・バーコードの読み取りを開始できるレジ画面" unoptimized loading="lazy"/>
+            <div><span>STEP 01</span><h3>ぽすを開く</h3><p>登録不要。ブラウザで無料スタート。ホーム画面に追加すると、アプリ感覚で使えます。</p><small>実際の操作画面</small></div>
+          </li>
+          <li>
+            <Image src="/manual-shots/new-product.webp" width={390} height={844} alt="商品名や価格を入力する新規商品登録画面" unoptimized loading="lazy"/>
+            <div><span>STEP 02</span><h3>商品を登録する</h3><p>商品名・価格・在庫を入力。写真やJANコードも必要に応じて登録できます。</p><small>実際の操作画面</small></div>
+          </li>
+          <li>
+            <Image src="/lp/camera.webp" width={390} height={844} alt="商品タグのQRコードをカメラで読み取る画面" unoptimized loading="lazy"/>
+            <div><span>STEP 03</span><h3>スキャンして会計</h3><p>QR・バーコードを読み取り、商品をカートに追加。金額を確認してお会計。</p><small>実際の操作画面</small></div>
+          </li>
         </ol>
-        <div className="lp-how-actions"><Start/><p>専用レジ端末の購入は不要です。</p></div>
+        <div className="lp-how-actions"><Start/><p>専用のレジ端末は不要。スマホで完結。</p></div>
       </section>
       <section className="lp-section lp-assurance">
         <article><WifiOff size={26} aria-hidden="true"/><h3>通信が途切れても。</h3><p>端末内店舗は事前に読み込んであればオフライン利用が可能。共有店舗も初回同期済み・認証期限内なら一時的に会計を続け、通信復旧後に同期。初回同期など一部操作はオンラインが必要です。</p></article>
@@ -162,12 +183,14 @@ export default function LandingPage() {
         <div className="lp-questions">{faq.map(({question,answer})=><details key={question}><summary><span>{question}</span><ChevronDown size={20} aria-hidden="true"/></summary><p>{answer}</p></details>)}</div>
       </section>
       <section className="lp-final">
-        <div className="lp-final-logo"><Logo width={124} height={84} alt="neglegere ぽす"/></div>
+        <Image className="lp-final-photo" src="/lp/cta-scene.webp" width={768} height={512} alt="店員がお客さまに紙袋を手渡す様子" unoptimized loading="lazy"/>
+        <Image className="lp-final-logo" src="/lp/brand.webp" width={114} height={78} alt="neglegere ぽす" unoptimized loading="lazy"/>
         <p className="lp-kicker">YOUR LITTLE SHOP</p><h2>さあ、あなたのお店を<br/>はじめましょう。</h2><p>スマホひとつで、新しい「売る」を。</p><Start light/>
+        <small>ひとりなら登録不要・専用レジ端末不要</small><p>今すぐ、あなたのスマホで。</p>
       </section>
     </main>
     <footer className="lp-footer">
-      <a href="/lp/" aria-label="紹介ページの先頭"><Logo width={94} height={64} alt="neglegere ぽす"/></a>
+      <a href="/lp/" aria-label="紹介ページの先頭"><Image src="/lp/brand.webp" unoptimized loading="lazy" width={94} height={64} alt="neglegere ぽす"/></a>
       <p>© neglegere</p><a href="https://neglegere.com">運営サイト</a>
     </footer>
   </div>;
