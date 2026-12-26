@@ -69,7 +69,7 @@ export function useSharing(tab: number | undefined) {
         !localStorage.getItem(pending) &&
         !localStorage.getItem("pos.session")
       ) {
-        notify("ホーム画面からぽすを開くとログインが完了します");
+        notify("ホーム画面から「ぽす」を開くとログインが完了します");
       }
     }
     let running = false;
@@ -177,7 +177,7 @@ export function ExternalInvite({ code }: { code: string }) {
   }, [code]);
   return (
     <section>
-      <h1>ぽすへの招待</h1>
+      <h1>スマホレジ「ぽす」への招待</h1>
       {error}
       {data && (
         <>
@@ -186,7 +186,7 @@ export function ExternalInvite({ code }: { code: string }) {
           <h2>{code}</h2>
           <Copy text={code} />
           <p>
-            ホーム画面からぽすを起動し、設定の「店舗に参加する」でコードを入力してください。
+            ホーム画面から「ぽす」を起動し、設定の「店舗に参加する」でコードを入力してください。
           </p>
           <p>
             未インストールの場合は下のリンクを開き、ブラウザの共有メニューから「ホーム画面に追加」を選んでください。
@@ -197,7 +197,7 @@ export function ExternalInvite({ code }: { code: string }) {
               location.reload();
             }}
           >
-            ぽすを開く
+            「ぽす」を開く
           </Button>
         </>
       )}

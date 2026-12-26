@@ -18,7 +18,7 @@ test("初回準備済みならオフライン・小画面でも記事と画像�
  if (!await page.evaluate(()=>!!navigator.serviceWorker.controller)) await page.reload();
  await context.setOffline(true);await page.setViewportSize({width:320,height:667});await page.emulateMedia({colorScheme:"dark"});
  await page.getByRole("button",{name:"設定",exact:true}).click();await page.getByRole("link",{name:/操作マニュアル/}).click();
- await page.getByRole("link",{name:/初めてぽすを使う方/}).click();await page.getByRole("link",{name:/はじめての会計：商品を1つ売る/}).click();
+ await page.getByRole("link",{name:/初めてスマホレジ「ぽす」を使う方/}).click();await page.getByRole("link",{name:/はじめての会計：商品を1つ売る/}).click();
  await expect(page.getByRole("heading",{name:"はじめての会計：商品を1つ売る"})).toBeVisible();
  const img=page.getByRole("img");await img.scrollIntoViewIfNeeded();await expect.poll(()=>img.evaluate(el=>(el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);

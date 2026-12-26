@@ -105,7 +105,7 @@ export function InstallGuide() {
           <h2 id="install-title">
             ホーム画面に追加して
             <br />
-            ぽすをもっと快適に
+            「ぽす」をもっと快適に
           </h2>
         </div>
         <p className="mt-3">

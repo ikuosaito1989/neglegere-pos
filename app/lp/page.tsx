@@ -39,12 +39,12 @@ const features = [
 ] as const;
 
 const faq = [
-  {question:"本当に無料ですか？",answer:"はい。ぽすの基本機能は無料で利用できます。スマホからブラウザでアクセスするだけです。印刷する際の用紙・プリンターや通信料、外部の決済サービス利用料は別途必要になる場合があります。"},
+  {question:"本当に無料ですか？",answer:"はい。スマホレジ「ぽす」の基本機能は無料で利用できます。スマホからブラウザでアクセスするだけです。印刷する際の用紙・プリンターや通信料、外部の決済サービス利用料は別途必要になる場合があります。"},
   {question:"アカウント登録は必要ですか？",answer:"ひとりで端末内の店舗を使う場合は、アカウント登録不要です。複数の端末で店舗を共有する場合は、管理者がログインして共有店舗を作成し、スタッフを招待します。"},
   {question:"インターネットがなくても使えますか？",answer:"端末内の店舗は、利用前に一度オンラインで読み込んでおけばオフラインでも会計できます。共有店舗は同期済み・認証期限内の端末で一時的に会計を続け、復旧後に同期します。共有店舗の初回同期や一部の操作はオンラインが必要です。"},
   {question:"専用機器やアプリは必要ですか？",answer:"スマホのカメラとブラウザで利用できるので、専用のレジ端末は不要です。ホーム画面に追加するとアプリのように開けます。値札を紙に印刷するにはプリンター等が必要です。"},
-  {question:"PayPayやクレジットカードの決済もできますか？",answer:"PayPayなど事業者から提供された決済QR画像を登録して会計画面に表示できます。ぽすは会計金額や支払い方法、売上を記録するレジです。決済そのものは行いません。外部決済サービスで入金を確認してから会計を記録してください。"},
-  {question:"値札を作らないと使えませんか？",answer:"いいえ。市販商品のJAN・EAN・UPCを登録すれば、パッケージのバーコードで会計できます。独自の商品には、ぽすで発行した会計用QRを画面に表示したり、値札に印刷したりできます。"},
+  {question:"PayPayやクレジットカードの決済もできますか？",answer:"PayPayなど事業者から提供された決済QR画像を登録して会計画面に表示できます。スマホレジ「ぽす」は会計金額や支払い方法、売上を記録するレジです。決済そのものは行いません。外部決済サービスで入金を確認してから会計を記録してください。"},
+  {question:"値札を作らないと使えませんか？",answer:"いいえ。市販商品のJAN・EAN・UPCを登録すれば、パッケージのバーコードで会計できます。独自の商品には、「ぽす」で発行した会計用QRを画面に表示したり、値札に印刷したりできます。"},
   {question:"端末を変更するときはどうすればよいですか？",answer:"端末内店舗のデータはブラウザ内に保存されます。端末変更・データ消去の前に、設定からバックアップを保存してください。共有店舗ではログイン・同期状態と未同期会計の有無を確認してから移行してください。"},
 ];
 
@@ -77,7 +77,7 @@ export default function LandingPage() {
           <p className="lp-hero-sub">フリマ、学園祭、キッチンカー、小さなお店に。<br/>あなたの「売る」を、もっと身近に。</p>
           <Start />
           <ul className="lp-checks"><li><Check size={17} aria-hidden="true"/>ひとりなら登録不要</li><li><Check size={17} aria-hidden="true"/>専用レジ端末不要</li><li><Check size={17} aria-hidden="true"/>無料</li></ul>
-          <a className="lp-scroll" href="#features"><ArrowDown size={15} aria-hidden="true"/> ぽすでできること</a>
+          <a className="lp-scroll" href="#features"><ArrowDown size={15} aria-hidden="true"/> 「ぽす」でできること</a>
         </div>
         <div className="lp-hero-visual">
           <Image className="lp-hero-photo" src="/lp/market.webp" width={1440} height={960} alt="小さなフリーマーケットでスマホを使って会計する様子" unoptimized priority />
@@ -92,7 +92,7 @@ export default function LandingPage() {
         <div><Users aria-hidden="true"/><span><strong>店舗を共有</strong><small>複数人でお店番</small></span></div>
       </div>
       <section className="lp-section lp-pain" aria-label="売りたい値段で売る">
-        <div className="lp-pain-panel"><p className="lp-kicker">YOUR PRICE, YOUR SHOP</p><p className="lp-pain-question">会計が面倒で、全部100円にしたり、本当はもっと高く売りたいものまで値段をそろえていませんか？</p><h2><span>売りたい値段で</span><span>売れる。</span></h2><p className="lp-pain-answer">読み取るだけ、会計はぽすにおまかせ。</p></div>
+        <div className="lp-pain-panel"><p className="lp-kicker">YOUR PRICE, YOUR SHOP</p><p className="lp-pain-question">会計が面倒で、全部100円にしたり、本当はもっと高く売りたいものまで値段をそろえていませんか？</p><h2><span>売りたい値段で</span><span>売れる。</span></h2><p className="lp-pain-answer">読み取るだけ、会計はスマホレジ「ぽす」におまかせ。</p></div>
       </section>
       <section className="lp-section lp-features" id="features">
         <div className="lp-section-heading"><p className="lp-kicker">FEATURES</p><h2>売ることに、<br className="lp-mobile-break"/>もっと集中できる。</h2><p>お店の準備から会計、売上の記録まで。<br/>難しい設定は必要ありません。</p></div>
@@ -105,12 +105,12 @@ export default function LandingPage() {
           </div>
           <div className={"lp-feature-visual lp-feature-visual-"+feature.screen}>
             {feature.screen==="print"&&<div className="lp-label-art">
-              <figure className="lp-label-horizontal"><Image src="/lp/horizontal.webp" alt="ぽすで出力した横長のQR付き値札シール" width={720} height={360} unoptimized loading="lazy"/><figcaption>横長シール</figcaption></figure>
-              <figure className="lp-label-vertical"><Image src="/lp/vertical.webp" alt="ぽすで出力した縦長のQR付き値札タグ" width={360} height={720} unoptimized loading="lazy"/><figcaption>縦長タグ</figcaption></figure>
+              <figure className="lp-label-horizontal"><Image src="/lp/horizontal.webp" alt="「ぽす」で出力した横長のQR付き値札シール" width={720} height={360} unoptimized loading="lazy"/><figcaption>横長シール</figcaption></figure>
+              <figure className="lp-label-vertical"><Image src="/lp/vertical.webp" alt="「ぽす」で出力した縦長のQR付き値札タグ" width={360} height={720} unoptimized loading="lazy"/><figcaption>縦長タグ</figcaption></figure>
               <p>実際の印刷データ（サンプル）</p>
             </div>}
             {feature.screen==="register"?<><div className="lp-register-pair"><Phone name="camera" alt="実際のカメラで商品QRを読み取る画面（サンプル）" caption="① カメラで読み取り"/><Phone name="scan-result" alt="QR認識後に商品名・価格・カート追加を表示する実際の画面（サンプル）" caption="② 商品と価格を確認"/></div><figure className="lp-payment-snippet"><div><Image src="/lp/payment.webp" alt="お会計金額とお客さま向け表示の実際の画面" width={780} height={1688} unoptimized loading="lazy"/></div><figcaption>③ お支払い画面（抜粋）</figcaption></figure></>:<Phone name={feature.screen==="products"?"product-search":feature.screen} alt={feature.alt}/> }
-            {feature.screen==="print"&&<figure className="lp-tag-example"><div className="lp-tag-photo"><Image className="lp-tag-scene" src="/lp/kraft-tag.webp" alt="布小物に糸で結んだクラフト荷札" width={1000} height={750} unoptimized loading="lazy"/><Image className="lp-tag-label" src="/lp/horizontal.webp" width={720} height={360} alt="実際にぽすから出力したQR付き横長値札" unoptimized loading="lazy"/></div><figcaption>荷札に貼り付けたイメージ（実際の値札デザイン）</figcaption></figure>}
+            {feature.screen==="print"&&<figure className="lp-tag-example"><div className="lp-tag-photo"><Image className="lp-tag-scene" src="/lp/kraft-tag.webp" alt="布小物に糸で結んだクラフト荷札" width={1000} height={750} unoptimized loading="lazy"/><Image className="lp-tag-label" src="/lp/horizontal.webp" width={720} height={360} alt="実際に「ぽす」から出力したQR付き横長値札" unoptimized loading="lazy"/></div><figcaption>荷札に貼り付けたイメージ（実際の値札デザイン）</figcaption></figure>}
             {feature.screen!=="print"&&<div className="lp-screen-notes" aria-label="画面のポイント">{(feature.screen==="register"?["カメラでQR・バーコード読取","合計金額・値引きを確認"]:["商品をすぐ登録","在庫と価格を一覧で確認"]).map(note=><span key={note}><Check size={15} aria-hidden="true"/>{note}</span>)}</div>}
           </div>
         </article>)}
@@ -132,7 +132,7 @@ export default function LandingPage() {
         </div>
       </section>
       <section className="lp-section lp-uses">
-        <div className="lp-section-heading"><p className="lp-kicker">FOR YOUR SHOP</p><h2>こんな販売に、ぴったり。</h2><p>売る場所も、スタイルも。<br/>ぽすなら、あなたのお店に合わせられます。</p></div>
+        <div className="lp-section-heading"><p className="lp-kicker">FOR YOUR SHOP</p><h2>こんな販売に、ぴったり。</h2><p>売る場所も、スタイルも。<br/>「ぽす」なら、あなたのお店に合わせられます。</p></div>
         <div className="lp-use-grid">
           <article>
             <Image src="/lp/market-groundsheet.webp" width={1536} height={512} alt="公園のブルーシートに雑貨を並べて座る出店者" unoptimized loading="lazy"/>
@@ -153,8 +153,8 @@ export default function LandingPage() {
       </section>
       <section className="lp-section lp-free" id="free">
         <div className="lp-free-panel">
-          <div className="lp-free-price"><p className="lp-kicker">FREE TO START</p><span>¥0</span><strong>ぽすの基本機能は無料</strong></div>
-          <div className="lp-free-content"><h2>まずは、無料で。</h2><p>ひとりで使うならアカウント登録不要。専用レジ端末の購入も必要ありません。共有店舗は管理者ログインとスタッフ招待で始められます。</p><Start/><small>通信料、用紙・印刷費や外部決済サービスの利用料などは別途かかる場合があります。ぽすは決済処理を行いません。</small></div>
+          <div className="lp-free-price"><p className="lp-kicker">FREE TO START</p><span>¥0</span><strong>「ぽす」の基本機能は無料</strong></div>
+          <div className="lp-free-content"><h2>まずは、無料で。</h2><p>ひとりで使うならアカウント登録不要。専用レジ端末の購入も必要ありません。共有店舗は管理者ログインとスタッフ招待で始められます。</p><Start/><small>通信料、用紙・印刷費や外部決済サービスの利用料などは別途かかる場合があります。「ぽす」は決済処理を行いません。</small></div>
         </div>
       </section>
       <section className="lp-section lp-how" id="usage">
@@ -162,7 +162,7 @@ export default function LandingPage() {
         <ol className="lp-steps">
           <li>
             <Image src="/lp/register.webp" width={390} height={844} alt="QR・バーコードの読み取りを開始できるレジ画面" unoptimized loading="lazy"/>
-            <div><span>STEP 01</span><h3>ぽすを開く</h3><p>登録不要。ブラウザで無料スタート。ホーム画面に追加すると、アプリ感覚で使えます。</p><small>実際の操作画面</small></div>
+            <div><span>STEP 01</span><h3>「ぽす」を開く</h3><p>登録不要。ブラウザで無料スタート。ホーム画面に追加すると、アプリ感覚で使えます。</p><small>実際の操作画面</small></div>
           </li>
           <li>
             <Image src="/manual-shots/new-product.webp" width={390} height={844} alt="商品名や価格を入力する新規商品登録画面" unoptimized loading="lazy"/>
@@ -192,7 +192,7 @@ export default function LandingPage() {
           <article><Users size={28} aria-hidden="true"/><h3>スタッフ権限</h3><p>共有店舗の操作範囲を設定。</p></article>
           <article className="lp-security-encryption"><LockKeyhole size={28} aria-hidden="true"/><div><h3>暗号化された通信</h3><p>サービスとの通信をHTTPSで保護します。</p></div></article>
         </div>
-        <article className="lp-security-payment"><ShieldCheck size={32} aria-hidden="true"/><div><h3>決済はいつものサービスで。</h3><p>ぽすは決済資金やクレジットカード情報を預からず、会計と売上の管理をお手伝いします。</p></div></article>
+        <article className="lp-security-payment"><ShieldCheck size={32} aria-hidden="true"/><div><h3>決済はいつものサービスで。</h3><p>スマホレジ「ぽす」は決済資金やクレジットカード情報を預からず、会計と売上の管理をお手伝いします。</p></div></article>
         <p className="lp-security-note">端末内のデータは定期的なバックアップをおすすめします。</p>
       </section>
       <section className="lp-section lp-faq" id="questions">
