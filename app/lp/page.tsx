@@ -97,7 +97,11 @@ export default function LandingPage() {
             <ul className="lp-feature-points">{feature.points.map(point=><li key={point}><Check size={18} aria-hidden="true"/>{point}</li>)}</ul>
           </div>
           <div className={"lp-feature-visual lp-feature-visual-"+feature.screen}>
-            {feature.screen==="print"&&<Image src="/lp/labels.webp" alt="紙に印刷した値札タグと小物" width={1000} height={750} className="lp-feature-photo" unoptimized loading="lazy"/>}
+            {feature.screen==="print"&&<div className="lp-label-art">
+              <figure className="lp-label-horizontal"><Image src="/lp/horizontal.webp" alt="ぽすで出力した横長のQR付き値札シール" width={720} height={360} unoptimized loading="lazy"/><figcaption>横長シール</figcaption></figure>
+              <figure className="lp-label-vertical"><Image src="/lp/vertical.webp" alt="ぽすで出力した縦長のQR付き値札タグ" width={360} height={720} unoptimized loading="lazy"/><figcaption>縦長タグ</figcaption></figure>
+              <p>実際の印刷データ（サンプル）</p>
+            </div>}
             <Phone name={feature.screen} alt={feature.alt}/>
           </div>
         </article>)}

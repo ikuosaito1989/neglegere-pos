@@ -79,9 +79,15 @@ html[data-ios-standalone] body:has(.pos-lp)::before{display:none;}
 .pos-lp .lp-feature-visual-register{background:#e9ecdf;}
 .pos-lp .lp-feature-visual-register::before,.pos-lp .lp-feature-visual-products::before{content:"";width:320px;height:320px;border:1px solid #c0caba;border-radius:50%;position:absolute;inset:auto;z-index:-1;}
 .pos-lp .lp-feature-visual-products{background:#eee6da;}
-.pos-lp .lp-feature-visual-print{justify-content:flex-end;background:#dedbd0;}
-.pos-lp .lp-feature-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
-.pos-lp .lp-feature-visual-print>.lp-phone{margin:0 0 0 auto;}
+.pos-lp .lp-feature-visual-print{background:#e5e9df;display:grid;grid-template-columns:1fr .82fr;gap:19px;}
+.pos-lp .lp-label-art{position:relative;display:grid;justify-items:center;gap:12px;align-items:center;min-width:0;}
+.pos-lp .lp-label-art figure{display:grid;justify-items:center;gap:5px;width:100%;}
+.pos-lp .lp-label-art img{height:auto;display:block;background:white;box-shadow:0 5px 18px #20312520;}
+.pos-lp .lp-label-horizontal img{width:min(100%,270px);}
+.pos-lp .lp-label-vertical img{width:min(63%,148px);}
+.pos-lp .lp-label-art figcaption,.pos-lp .lp-label-art p{font-size:11px;line-height:1.3;color:var(--lp-muted);font-weight:650;text-align:center;}
+.pos-lp .lp-feature-visual-print>.lp-phone{width:100%;max-width:215px;margin:0;justify-self:end;}
+
 .pos-lp .lp-feature-visual-print .lp-phone figcaption{background:#fffdf3;padding:5px 8px;border-radius:20px;}
 .pos-lp .lp-team-photo{padding:0;min-height:380px;background:#d9e0d0;}
 .pos-lp .lp-team-photo img{width:100%;height:100%;min-height:380px;object-fit:cover;position:absolute;inset:0;}
@@ -167,6 +173,10 @@ html[data-ios-standalone] body:has(.pos-lp)::before{display:none;}
   .pos-lp .lp-feature-points{margin-top:15px;font-size:13px;gap:8px;}
   .pos-lp .lp-feature-visual{min-height:350px;padding:17px;border-radius:20px;}
   .pos-lp .lp-feature-visual>.lp-phone{width:min(61%,205px);}
+  .pos-lp .lp-feature-visual-print{gap:10px;padding:12px;min-height:315px;}
+  .pos-lp .lp-feature-visual-print>.lp-phone{width:100%;}
+  .pos-lp .lp-label-art{gap:9px;}
+  .pos-lp .lp-label-art figcaption,.pos-lp .lp-label-art p{font-size:10px;}
   .pos-lp .lp-team-photo,.pos-lp .lp-team-photo img{min-height:265px;}
   .pos-lp .lp-use-grid,.pos-lp .lp-steps,.pos-lp .lp-assurance{grid-template-columns:1fr;gap:12px;}
   .pos-lp .lp-use-grid article{padding:19px;}
