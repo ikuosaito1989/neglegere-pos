@@ -11,9 +11,10 @@ import { getPageScrollPosition, scrollToPagePosition, scrollToPageTop } from "..
 import { emojiPhoto, resizePhoto } from "../lib/photo";
 import { draftImageBlob, type BackgroundEditorSession } from "../lib/background-editor";
 import { ProductBackgroundEditor } from "./product-background-editor";
+import { ProductImagePicker } from "./product-image-picker";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Package, Plus, Copy, Trash2, ChevronRight, ArrowDownUp, ExternalLink, Search } from "lucide-react";
+import { Package, Plus, Copy, Trash2, ChevronRight, ArrowDownUp, ExternalLink, Search, ImagePlus, X } from "lucide-react";
 import QR from "qrcode";
 import {
   blank,
@@ -257,16 +258,17 @@ export function Products({
       setBackground({ session: crypto.randomUUID(), image: draftImageBlob(src), productId: draft.id, scope, original: src });
     } catch (error) { fail(error); }
   }
-  const [emoji, setEmoji] = useState("");
-  const [showEmoji, setShowEmoji] = useState(false);
+  const [imagePicker, setImagePicker] = useState(false);
   function chooseEmoji(value: string) {
+    if (!draft || busy || draftScope.current !== listScope()) return false;
     try {
+      photoRequest.current++;
       image(emojiPhoto(value));
       setPhotoKind("emoji");
-      setEmoji("");
-      setShowEmoji(false);
+      return true;
     } catch (error) {
       fail(error);
+      return false;
     }
   }
   const photoInput = useRef<HTMLInputElement>(null);
@@ -290,8 +292,7 @@ export function Products({
     code(qrImage);
     set(p);
     editing(existing);
-    setEmoji("");
-    setShowEmoji(false);
+    setImagePicker(false);
     setAddingCategory(false);
     return true;
   }, [setPhotoKind, setBackground]);
@@ -673,10 +674,8 @@ export function Products({
           />{" "}
           在庫を管理しない
         </label>
-        <div className="stack">
-          <p>
-            <b>商品画像</b>（任意）
-          </p>
+        <div className="stack product-image-field">
+          <p className="product-image-label"><b>商品画像</b> <small>（任意）</small></p>
           <input
             ref={photoInput}
             aria-label="商品写真"
@@ -688,11 +687,12 @@ export function Products({
               e.target.value = "";
               if (!file) return;
               const request = ++photoRequest.current;
+              const scope = draftScope.current;
               wait(true);
               const stop = startLoading("商品画像を読み込み中…");
               try {
                 const photo = await resizePhoto(file);
-                if (request === photoRequest.current) { image(photo); setPhotoKind("photo"); }
+                if (request === photoRequest.current && scope === draftScope.current && scope === listScope()) { image(photo); setPhotoKind("photo"); }
               } catch {
                 if (request === photoRequest.current)
                   notify("写真を読み込めません。JPEGまたはPNGを選んでください");
@@ -702,43 +702,34 @@ export function Products({
               }
             }}
           />
-          {src && (
-            <div className="row product-image-actions">
-              <img className="thumb" src={src} alt="商品画像プレビュー" />
-              {photoKind !== "emoji" && <Button type="button" variant="outline" disabled={busy || !canEditBackground}
-                onClick={openBackground}>背景を変更</Button>}
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={busy}
-                onClick={() => image("")}
-              >
-                画像を外す
-              </Button>
+          {src ? (
+            <div className="product-image-card">
+              <div className="product-image-preview">
+                <img src={src} alt="商品画像プレビュー" />
+                <Button type="button" variant="ghost" size="icon" className="product-image-remove"
+                  aria-label="画像を外す" disabled={busy}
+                  onClick={() => {
+                    photoRequest.current++;
+                    image("");
+                    setPhotoKind("photo");
+                  }}><span><X size={18} aria-hidden="true" /></span></Button>
+              </div>
+              <div className="product-image-actions" data-single={photoKind === "emoji" ? "" : undefined}>
+                <Button type="button" variant="outline" disabled={busy} aria-haspopup="dialog"
+                  onClick={() => setImagePicker(true)}>画像を変更</Button>
+                {photoKind !== "emoji" && <Button type="button" variant="outline" disabled={busy || !canEditBackground}
+                  onClick={openBackground}>背景を変更</Button>}
+              </div>
             </div>
-          )}
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => {
-                setShowEmoji(false);
-                photoInput.current?.click();
-              }}
-            >
-              写真を使う
-            </Button>
-            <Button
-              type="button"
-              variant={showEmoji ? "default" : "outline"}
-              disabled={busy}
-              aria-expanded={showEmoji}
-              onClick={() => setShowEmoji(!showEmoji)}
-            >
-              絵文字を使う
-            </Button>
-          </div>
+          ) : <Button type="button" variant="outline" className="product-image-empty" disabled={busy} aria-haspopup="dialog"
+            onClick={() => setImagePicker(true)}><ImagePlus size={23} aria-hidden="true" />画像を追加</Button>}
+          {imagePicker && <ProductImagePicker existing={Boolean(src)}
+            onClose={() => setImagePicker(false)}
+            onPhoto={() => {
+              setImagePicker(false);
+              if (!busy && draftScope.current === listScope()) photoInput.current?.click();
+            }}
+            onEmoji={chooseEmoji} />}
           {background && <ProductBackgroundEditor key={background.session} value={background}
             isCurrent={backgroundCurrent}
             onCancel={() => setBackground(undefined)}
@@ -748,45 +739,6 @@ export function Products({
               setPhotoKind("photo");
               setBackground(undefined);
             }} />}
-          {showEmoji && (
-            <>
-              <div className="grid grid-cols-5 gap-1">
-                {Array.from("🍪🍰🍞🍙🍎☕🥤🧸👕🎁🌷📚🎨💍👜").map((symbol) => (
-                  <button
-                    key={symbol}
-                    className="min-h-11 text-2xl"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => chooseEmoji(symbol)}
-                  >
-                    {symbol}
-                  </button>
-                ))}
-              </div>
-              <div className="row">
-                <ClearableInput
-                  aria-label="好きな絵文字"
-                  placeholder="好きな絵文字を入力"
-                  value={emoji}
-                  onValueChange={setEmoji}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      if (!busy) chooseEmoji(emoji);
-                    }
-                  }}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy || !emoji.trim()}
-                  onClick={() => chooseEmoji(emoji)}
-                >
-                  適用
-                </Button>
-              </div>
-            </>
-          )}
         </div>
         <label>
           税率（内税）
