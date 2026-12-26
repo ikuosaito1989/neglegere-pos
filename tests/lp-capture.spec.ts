@@ -1,0 +1,52 @@
+import {expect,test} from "@playwright/test";
+import {mkdirSync} from "node:fs";
+test.use({viewport:{width:390,height:844},deviceScaleFactor:2,colorScheme:"light",reducedMotion:"reduce"});
+test("LP synthetic payment screenshot",async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
+  await page.goto("/");
+  const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  await button("商品").click();await button("商品を登録").click();
+  await page.getByLabel("商品名").fill("手づくりクッキー");
+  await page.getByLabel("価格（円）").fill("300");
+  await page.getByLabel("在庫数").fill("12");
+  await button("保存する").click();
+  await button("レジ").click();await button("商品一覧から追加").click();
+  await page.getByText("手づくりクッキー",{exact:true}).click();
+  await button("会計へ進む").click();
+  await page.getByLabel("お預かり").fill("500");
+  await expect(page.getByText("¥200",{exact:true})).toBeVisible();
+  await page.getByLabel("お預かり").blur();
+  await expect(page.locator(".notification-toast")).toHaveCount(0,{timeout:15000});
+  await page.evaluate(async()=>{await document.fonts.ready;document.querySelector("main")?.scrollTo(0,0)});
+  mkdirSync("lp-captures",{recursive:true});
+  await page.screenshot({path:"lp-captures/payment.png",animations:"disabled"});
+});
+test("LP synthetic sharing screenshot, all network mocked",async({page})=>{
+  const store={id:crypto.randomUUID(),name:"学園祭カフェ",role:"owner"};
+  const members=[{staff:crypto.randomUUID(),store:store.id,role:"staff",name:"販売スタッフ"},{staff:crypto.randomUUID(),store:store.id,role:"cashier",name:"会計スタッフ"}];
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,"standalone",{value:true});
+    localStorage.setItem("pos.session","a".repeat(64));
+  });
+  await page.route("https://neglegere.com/**",async route=>{
+    const {action}=route.request().postDataJSON();
+    if(action==="account")await route.fulfill({json:{owner:true,stores:[store],members,invitations:[]},headers:{"access-control-allow-origin":"*"}});
+    else if(action==="read")await route.fulfill({json:{role:"owner",version:1,data:{products:[],productImages:[],categories:[],sales:[],saleItems:[],paymentQrs:[]}},headers:{"access-control-allow-origin":"*"}});
+    else await route.abort();
+  });
+  const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  await page.goto("/");
+  await button("設定").click();
+  await expect(button("共有店舗に切り替える")).toBeVisible();
+  await page.locator(".shop-select").click();
+  await button("学園祭カフェ ・ 管理者").click();
+  await expect(page.locator(".shop-select")).toContainText("学園祭カフェ");
+  await button("設定").click();
+  const management=page.locator("section").filter({has:page.getByRole("heading",{name:"スタッフ・招待",exact:true})});
+  await expect(management.getByRole("button",{name:/販売スタッフ/})).toBeVisible();
+  await expect(management.getByRole("button",{name:/会計スタッフ/})).toBeVisible();
+  await management.evaluate(el=>el.scrollIntoView({block:"start"}));
+  await page.evaluate(()=>document.fonts.ready);
+  mkdirSync("lp-captures",{recursive:true});
+  await page.screenshot({path:"lp-captures/sharing.png",animations:"disabled"});
+});
