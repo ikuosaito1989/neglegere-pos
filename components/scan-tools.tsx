@@ -1,5 +1,5 @@
 import { useLiveQuery } from "dexie-react-hooks";
-import { Image as Photo, Zap, ZapOff, TriangleAlert } from "lucide-react";
+import { Image as Photo, Zap, ZapOff, TriangleAlert, ChevronRight } from "lucide-react";
 import { db, type Product } from "../lib/db";
 import type { ScannedCode } from "../lib/product-code";
 import { productPrice } from "../lib/store";
@@ -77,11 +77,13 @@ export function ScanTools({
 export function ScanSheet({
   detail,
   editOutOfStock,
+  createUnregistered,
   confirm,
   close,
 }: {
   detail: string | Product;
   editOutOfStock?: (p: Product) => void;
+  createUnregistered?: () => void;
   confirm: (product: Product) => void;
   close: () => void;
 }) {
@@ -128,6 +130,11 @@ export function ScanSheet({
         <button data-back onClick={close}>
           {typeof detail === "string" ? "閉じる" : "キャンセル"}
         </button>
+        {detail === "未登録の商品コードです" && createUnregistered && (
+          <button type="button" className="scanRegisterHelp" onClick={createUnregistered}>
+            商品を登録し忘れていませんか？ <ChevronRight size={16} aria-hidden="true" />
+          </button>
+        )}
       </div>
     </div>
   );

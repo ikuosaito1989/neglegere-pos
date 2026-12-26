@@ -2054,6 +2054,175 @@ test("商品登録のJANスキャンで候補を入力し、同じコードを�
   await expect(button("カートを見る")).toBeVisible();
 });
 
+test("未登録の商品バーコードから新規登録へ移動し、カート・閉じる・店舗コードを保持する", async ({ page, context }) => {
+  const globalCode = "4902102072618", localCode = "2910082603601";
+  const fixture = async (code: string) => {
+    const { image } = await writeBarcode(code, { format: "EAN13", scale: 5, addQuietZones: true });
+    if (!image) throw Error("barcode fixture failed");
+    return Buffer.from(await image.arrayBuffer());
+  };
+  const globalImage = await fixture(globalCode), localImage = await fixture(localCode);
+  let requests = 0, masterStarts = 0;
+  await page.route("https://opendata.neglegere.com/v1/**", route => {
+    requests++;
+    if (route.request().url().includes("/open-facts-jan/by-key/" + globalCode)) masterStarts++;
+    return route.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" } });
+  });
+  await page.addInitScript(async (src) => {
+    const image = new Image(); image.src = src;
+    navigator.mediaDevices.getUserMedia = async () => {
+      await image.decode();
+      const c = document.createElement("canvas"); c.width = 960; c.height = 720;
+      const ctx = c.getContext("2d")!;
+      const draw = () => {
+        ctx.fillStyle = "white"; ctx.fillRect(0, 0, 960, 720);
+        if (document.body.dataset.unregisteredLive === "yes") ctx.drawImage(image, 360, 246, 240, 84);
+      };
+      draw();
+      const stream = c.captureStream(15);
+      const timer = setInterval(() => { if (stream.active) draw(); else clearInterval(timer); }, 60);
+      return stream;
+    };
+  }, "data:image/png;base64," + localImage.toString("base64"));
+  await page.goto("/");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名", { exact: true }).fill("既存商品");
+  await page.getByLabel("価格（円）").fill("150");
+  const knownQr = (await page.getByAltText("商品QR").getAttribute("src"))!;
+  await button("保存する").click();
+  await button("レジ").click();
+  await button("QR・バーコードをスキャン").click();
+  const camera = page.locator(".scanner[data-full=true]"), photo = camera.locator("input[type=file]");
+  const result = page.getByRole("dialog", { name: "スキャン結果" });
+  const registerHelp = result.getByRole("button", { name: "商品を登録し忘れていませんか？" });
+  await photo.setInputFiles({ name: "known.png", mimeType: "image/png", buffer: Buffer.from(knownQr.split(",")[1], "base64") });
+  await expect(result).toContainText("既存商品");
+  await expect(registerHelp).toHaveCount(0);
+  await button("カートに入れる").click();
+  await expect(button("カートを見る")).toBeVisible();
+  await photo.setInputFiles({ name: "url.png", mimeType: "image/png", buffer: await QR.toBuffer("https://example.com/") });
+  await expect(result).toContainText("未登録の商品コードです");
+  await expect(registerHelp).toHaveCount(0);
+  await button("閉じる").click();
+  await expect(camera).toBeVisible();
+  await photo.setInputFiles({ name: "new.png", mimeType: "image/png", buffer: globalImage });
+  await expect(result).toContainText("別のコードで再度お試しください");
+  await expect(registerHelp).toBeVisible();
+  expect((await registerHelp.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(registerHelp).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  expect(requests).toBe(0);
+  await button("閉じる").click();
+  await expect(camera).toBeVisible();
+  await photo.setInputFiles({ name: "new2.png", mimeType: "image/png", buffer: globalImage });
+  await expect(registerHelp).toBeVisible();
+  await registerHelp.click();
+  await expect(camera).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "新規商品" })).toBeVisible();
+  await expect(page.locator(".registrationScanner")).toContainText(globalCode);
+  await expect(page.getByRole("link", { name: globalCode + " で検索" })).toBeVisible();
+  expect(masterStarts).toBe(1);
+  const normalRequests = requests;
+  await button("戻る").click();
+  await expect(page.getByRole("heading", { name: "新規商品" })).toHaveCount(0);
+  await button("レジ").click();
+  await expect(page.getByRole("region", { name: "カート" })).toContainText("既存商品");
+  await page.evaluate(() => { document.body.dataset.unregisteredLive = "yes"; });
+  await button("QR・バーコードをスキャン").click();
+  await expect(registerHelp).toBeVisible();
+  await page.evaluate(() => { delete document.body.dataset.unregisteredLive; });
+  await registerHelp.click();
+  await expect(page.locator(".registrationScanner")).toContainText(localCode);
+  await expect(page.getByText("店舗独自のバーコード等は商品名を手入力してください。")).toBeVisible();
+  expect(requests).toBe(normalRequests);
+  await expect(page.getByLabel("商品名", { exact: true })).toHaveValue("");
+  await button("戻る").click();
+  // A local store can still register manually while disconnected. If the
+  // selected store changes after the warning, the old scan cannot open a draft.
+  await button("レジ").click();
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await context.setOffline(true);
+  await button("QR・バーコードをスキャン").click();
+  await photo.setInputFiles({ name: "rcn.png", mimeType: "image/png", buffer: localImage });
+  await expect(registerHelp).toBeVisible();
+  await page.evaluate(() => localStorage.setItem("pos.remote", "another-store"));
+  await registerHelp.click();
+  await expect(registerHelp).toHaveCount(0);
+  await expect(camera).toBeVisible();
+  await expect(page.getByRole("heading", { name: "新規商品" })).toHaveCount(0);
+});
+
+test("共有店舗の未登録コード導線は管理権限と接続中の対応APIを要求する", async ({ page, context }) => {
+  const id = crypto.randomUUID();
+  let role: "owner" | "cashier" = "owner", supports = true;
+  const code = "4902102072618";
+  const { image } = await writeBarcode(code, { format: "EAN13", scale: 5, addQuietZones: true });
+  if (!image) throw Error("barcode fixture failed");
+  const buffer = Buffer.from(await image.arrayBuffer());
+  await page.addInitScript(id => {
+    localStorage.setItem("pos.remote", id);
+    localStorage.setItem("pos.session", "a".repeat(64));
+    navigator.mediaDevices.getUserMedia = async () => {
+      const c = document.createElement("canvas"); c.width = 480; c.height = 360;
+      c.getContext("2d")!.fillRect(0, 0, 480, 360);
+      return c.captureStream(15);
+    };
+  }, id);
+  await page.route("https://neglegere.com/api/pos", async route => {
+    const { action } = route.request().postDataJSON();
+    const store = { id, name: "商品登録権限テスト", role };
+    let json: unknown;
+    if (action === "account") json = { owner: role === "owner", productScanCodes: supports, offlineCheckout: true, stores: [store], members: [], invitations: [] };
+    else if (action === "read") json = {
+      role, version: 1,
+      offlineGrant: { actor: "test", issuedAt: Date.now(), expiresAt: Date.now() + 600000, proofs: {} },
+      data: { products: [], sales: [], saleItems: [], categories: [], productImages: [], paymentQrs: [], cashSessions: [], cashMovements: [] },
+    };
+    else throw Error("Unexpected mutation: " + action);
+    await route.fulfill({ json, headers: { "Access-Control-Allow-Origin": "*" } });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const scanner = page.locator(".scanner[data-full=true]");
+  const result = page.getByRole("dialog", { name: "スキャン結果" });
+  const link = result.getByRole("button", { name: "商品を登録し忘れていませんか？" });
+  async function scan() {
+    await expect(page.locator(".shop-select")).toContainText("商品登録権限テスト");
+    await button("レジ").click();
+    await button("QR・バーコードをスキャン").click();
+    await scanner.locator("input[type=file]").setInputFiles({ name: "jan.png", mimeType: "image/png", buffer });
+    await expect(result).toContainText("未登録の商品コードです");
+  }
+  async function close() {
+    await button("閉じる").click();
+    await scanner.getByRole("button", { name: "戻る" }).click();
+    await expect(scanner).toHaveCount(0);
+  }
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await scan();
+  await expect(link).toBeVisible();
+  await close();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByText("オフライン（会計のみ）")).toBeVisible();
+  await scan();
+  await expect(link).toHaveCount(0);
+  await close();
+  await context.setOffline(false);
+  role = "cashier";
+  await page.reload();
+  await expect(button("商品")).toBeDisabled();
+  await scan();
+  await expect(link).toHaveCount(0);
+  await close();
+  role = "owner"; supports = false;
+  await page.reload();
+  await scan();
+  await expect(link).toHaveCount(0);
+  await close();
+});
+
 function instrumentScanAudio() {
   const events: { frequency?: number; at: number; closed?: boolean }[] = [];
   Object.assign(window, { scanAudioEvents: events });

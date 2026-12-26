@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Button } from "./button";
 import { Scanner } from "./scanner";
+import type { ProductRegistrationHandoff } from "../lib/product-registration";
 import { List } from "./products";
 import { insufficientStock, usePOS, notify, fail, productPrice, yen } from "../lib/store";
 import { db, type Product } from "../lib/db";
@@ -31,10 +32,12 @@ export function Register({
   products,
   preview,
   editOutOfStock,
+  onCreateProduct,
 }: {
   products: Product[];
   preview: boolean;
   editOutOfStock?: (p: Product) => void;
+  onCreateProduct?: (handoff: ProductRegistrationHandoff) => void;
 }) {
   useRegisterWakeLock(!preview);
   const { filtered, controls, filterKey } = useProductFilter(products);
@@ -232,6 +235,7 @@ export function Register({
               cartSection.current?.scrollIntoView({ block: "start" });
             }}
             editOutOfStock={editOutOfStock}
+            onCreateProduct={onCreateProduct}
             checkout={valid && cart.length ? beginPayment : undefined}
           />
           {!manual ? (
