@@ -4,7 +4,7 @@ import screens from "./startup.json";
 import { themeInitialization } from "../lib/theme";
 import type { Metadata } from "next";
 
-const title = "neglegere POS｜スマホレジ";
+const title = "neglegere ぽす | スマホレジ";
 const description =
   "QRコードで商品登録・会計・売上管理ができる、オフライン対応のスマホレジ。";
 const imageAlt = "neglegere POSのロゴ";
