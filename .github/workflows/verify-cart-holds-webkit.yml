@@ -1,0 +1,26 @@
+name: Verify cart holds WebKit
+on:
+  push:
+    branches: [verify/cart-holds-webkit-de11202]
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: de11202a7e30b7bedbc68d268b5725b12e660715
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps webkit
+      - run: npx playwright test --browser=webkit --grep '保留中の会計|保留から再開した共有会計|共有店舗はAPI通信切断中' --workers=2 --reporter=line
+      - if: failure()
+        run: find test-results -name error-context.md -exec sh -c 'echo "$1"; sed -n "/^# Error details/,/^# Test source/p" "$1"' _ {} \;
