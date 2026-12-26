@@ -1,5 +1,5 @@
 import { Paginated } from "./paginated";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Item, Refund, Sale } from "../lib/db";
 import { withLoading } from "../lib/loading";
 import {
@@ -11,6 +11,10 @@ import {
 } from "../lib/refunds";
 import { returnProducts } from "../lib/sales";
 import { fail, notify, yen } from "../lib/store";
+import { RefundSignEditor } from "./refund-sign-editor";
+import { canUseRefundSignature, captureRefundScope, assertRefundScope, refundScopeCurrent, type RefundScope } from "../lib/refund-scope";
+import { SharedNetworkError, useShared } from "../lib/shared";
+import { PenLine } from "lucide-react";
 import { Button } from "./button";
 
 export function SaleReturn({
@@ -26,9 +30,32 @@ export function SaleReturn({
   const [request, setRequest] = useState<Refund>();
   const [restock, setRestock] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [submitted, setSubmitted] = useState<Refund>();
+  const [submitted, setSubmitted] = useState<{refund:Refund;signature?:string}>();
+  const [signature,setSignature] = useState<string>();
+  const [editor,setEditor] = useState<string>();
+  const [baseSaleVersion,setBaseSaleVersion] = useState<number>();
+  const [scope,setScope] = useState<RefundScope>();
+  const [online,setOnline] = useState(()=>typeof navigator!== "undefined" && navigator.onLine);
+  const submitting = useRef(false);
+  useShared(state=>state.active);
+  useShared(state=>state.offline);
+  useShared(state=>state.pendingCount);
+  useShared(state=>state.error);
+  useShared(state=>state.account?.refundSignatures);
+  useEffect(()=>{
+    const changed=()=>setOnline(navigator.onLine);
+    const invalidate=()=>{if(scope && !refundScopeCurrent(scope)){setSignature(undefined);setEditor(undefined);}};
+    window.addEventListener("online",changed);window.addEventListener("offline",changed);
+    window.addEventListener("offline",invalidate);window.addEventListener("storage",invalidate);
+    const unsub=useShared.subscribe(invalidate);
+    return()=>{window.removeEventListener("online",changed);window.removeEventListener("offline",changed);window.removeEventListener("offline",invalidate);window.removeEventListener("storage",invalidate);unsub();};
+  },[scope]);
+  const current = scope && refundScopeCurrent(scope);
+  const stale = Boolean(request && !submitted && baseSaleVersion !== sale.updatedAt);
+  function clearSign(){setSignature(undefined);setEditor(undefined);}
   const earliest = returnDay(sale.createdAt);
   const today = request ? returnDay(request.createdAt) : earliest;
+  const visibleSignature = current && !stale ? (submitted?.signature ?? signature) : undefined;
   const selected = items.flatMap((item) => {
     const returned = returnedQuantity(sale, item.id);
     const quantity = Math.min(
@@ -44,15 +71,23 @@ export function SaleReturn({
   );
 
   async function submit(refund: Refund) {
-    setSubmitted(refund);
+    if(submitting.current || !scope || stale) return;
+    const pending = submitted ?? {refund,signature};
+    submitting.current = true;
+    setSubmitted(pending);
     setBusy(true);
     try {
-      await withLoading("返品を登録中…", () => returnProducts(sale.id, refund));
+      assertRefundScope(scope);
+      await withLoading("返品を登録中…", () => returnProducts(sale.id, pending.refund, pending.signature,scope));
       notify("返品を登録しました");
       close();
     } catch (error) {
+      // Once a response was lost, a later rejection need not prove the first
+      // request did not commit. Keep the original ID and signature immutable.
+      if(!submitted && !(error instanceof SharedNetworkError)) setSubmitted(undefined);
       fail(error);
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -83,7 +118,7 @@ export function SaleReturn({
             value={request.returnDate ?? ""}
             disabled={busy || !!submitted}
             onChange={(e) =>
-              setRequest({ ...request, returnDate: e.target.value })
+              {clearSign();setRequest({ ...request, returnDate: e.target.value });}
             }
           />
         </label>
@@ -94,21 +129,33 @@ export function SaleReturn({
               type="checkbox"
               checked={restock}
               disabled={busy || !!submitted}
-              onChange={(e) => setRestock(e.target.checked)}
+              onChange={(e) => {clearSign();setRestock(e.target.checked);}}
             />
           </label>
         )}
         <p>返金は元のお支払い方法に応じて別途行ってください。</p>
+        {stale && <p role="alert">返品内容が更新されました。商品選択に戻って確認し直してください。</p>}
+        <div className="refund-sign-field">
+          <div className="between"><b>受領サイン（任意）</b><small>{visibleSignature ? "署名済み" : "未署名"}</small></div>
+          {visibleSignature && <img src={visibleSignature} alt="受領サインの確認画像" className="refund-sign-preview"/>}
+          {current && !stale && online && canUseRefundSignature() && <Button type="button" variant="outline" disabled={busy || !!submitted}
+            onClick={()=>setEditor(crypto.randomUUID())}><PenLine aria-hidden="true" size={18}/>{signature ? "サインを書き直す" : "受領サインを追加"}</Button>}
+          {!signature && (!online || !canUseRefundSignature()) && <small>{online ? "署名保存はこの店舗では利用できません。" : "署名画面は通信接続時に利用できます。"}署名なしで返品を登録できます。</small>}
+          {visibleSignature && <Button variant="ghost" disabled={busy || !!submitted} onClick={clearSign}>サインを削除</Button>}
+          {editor && current && !stale && <RefundSignEditor session={editor} isCurrent={()=>!!scope && refundScopeCurrent(scope) && !!request && !submitted}
+            onCancel={()=>setEditor(undefined)} onResult={image=>{setSignature(image);setEditor(undefined);}}/>}
+        </div>
+        {submitted && <p role="status">返品結果を確認中です。同じ内容で再試行してください。</p>}
         <Button
           disabled={
-            busy ||
+            busy || !current || stale ||
             !request.returnDate ||
             request.returnDate < earliest ||
             request.returnDate > today
           }
           onClick={() =>
             void submit(
-              submitted ?? { ...request, restock: canRestock && restock },
+              submitted?.refund ?? { ...request, restock: canRestock && restock },
             )
           }
         >
@@ -116,9 +163,9 @@ export function SaleReturn({
         </Button>
         <Button
           variant="ghost"
-          disabled={busy}
+          disabled={busy || !!submitted}
           onClick={() => {
-            setSubmitted(undefined);
+            clearSign();setSubmitted(undefined);
             setRequest(undefined);
           }}
         >
@@ -179,15 +226,17 @@ export function SaleReturn({
       </div>
       <Button
         disabled={!selected.length}
-        onClick={() =>
+        onClick={() => {
+          try {setScope(captureRefundScope());setBaseSaleVersion(sale.updatedAt);} catch(error){fail(error);return;}
+          clearSign();
           setRequest({
             id: crypto.randomUUID(),
             createdAt: Date.now(),
             returnDate: returnDay(Date.now()),
             restock,
             lines: selected,
-          })
-        }
+          });
+        }}
       >
         返品内容を確認
       </Button>

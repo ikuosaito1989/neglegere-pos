@@ -871,7 +871,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   await button("全データを保存").click();
   const buffer = await readFile(await (await download).path());
   const data = JSON.parse(buffer.toString());
-  expect(data.version).toBe(6);
+  expect(data.version).toBe(8);
   expect(data.stores.map((store: { name: string }) => store.name)).toEqual([
     "本店",
     "支店",
@@ -4776,6 +4776,222 @@ test("保留中の会計は店舗の共有・削除・復元で失わない", as
   await expect(page.getByText("会計中・保留中のカートを完了するか削除してください",{exact:true})).toBeVisible();
   await btn("レジ").click();
   await expect(page.getByRole("button",{name:/保留中の会計/})).toContainText("1");
+});
+
+});
+
+test("返品の受領サインは既存署名フレームを任意で開き、返品確定と履歴・バックアップに保存する",async({page,context})=>{
+  await page.setViewportSize({width:375,height:667});
+  let frames = 0;
+  await page.route("https://neglegere.com/pos-refund-sign",async route=>{
+    frames++;
+    await route.fulfill({contentType:"text/html; charset=utf-8",body:`<!doctype html><meta charset="utf-8"><button id="save">サインを使用する</button><button id="cancel">キャンセル</button><script>
+      const session=new URLSearchParams(location.hash.slice(1)).get('session');
+      const message=(type,image,s=session)=>parent.postMessage({type:'pos-refund-sign:'+type,session:s,version:1,image},location.ancestorOrigins?.[0]||'*');
+      addEventListener('message',e=>{if(e.source===parent && e.data.type==='pos-refund-sign:init' && e.data.session===session) document.body.dataset.initialized=Object.keys(e.data).sort().join(',');});message('ready',null,'wrong-session');message('ready');
+      document.querySelector('#cancel').onclick=()=>message('cancel');
+      document.querySelector('#save').onclick=()=>{const c=document.createElement('canvas');c.width=512;c.height=256;const x=c.getContext('2d');x.lineWidth=6;x.beginPath();x.moveTo(15,25);x.lineTo(200,90);x.lineTo(300,15);x.stroke();c.toBlob(b=>message('result',b),'image/png');};
+    </script>`});
+  });
+  await page.goto("/");
+  const btn=(name:string)=>page.getByRole("button",{name,exact:true});
+  await btn("商品").click();await btn("商品を登録").click();
+  await page.getByLabel("商品名",{exact:true}).fill("署名確認商品");
+  await page.getByLabel("価格（円）").fill("100");await page.getByLabel("在庫数").fill("3");
+  await btn("保存する").click();await btn("レジ").click();
+  await btn("商品一覧から追加").click();await page.getByRole("button",{name:/署名確認商品/}).click();
+  await btn("増やす").click();await btn("会計へ進む").click();await btn("丁度").click();await btn("会計を完了").click();
+  await expect(page.getByText(/会計完了/)).toBeVisible();
+  await btn("売上").click();await page.locator("summary").filter({hasText:"¥200"}).click();
+  await btn("商品を返品").click();await btn("署名確認商品の返品数量を増やす").click();await btn("返品内容を確認").click();
+  expect(frames).toBe(0);
+  async function openSign(){
+    await btn("受領サインを追加").click();
+    const dialog=page.getByRole("dialog",{name:"受領サイン"});
+    await expect(dialog).toBeVisible();
+    const frame=page.frameLocator('iframe[title="Neglegere 署名エディター"]');
+    await expect(frame.locator("body")).toHaveAttribute("data-initialized","session,type,version",{timeout:10000});
+    await expect(frame.locator("#save")).toBeVisible();
+    return frame;
+  }
+  let frame=await openSign();
+  await frame.locator("#cancel").click();
+  await expect(page.getByRole("dialog",{name:"受領サイン"})).toHaveCount(0);
+  frame=await openSign();
+  await frame.locator("#save").click();
+  await expect(page.getByAltText("受領サインの確認画像")).toBeVisible();
+  await page.getByRole("checkbox",{name:"在庫に戻す"}).uncheck();
+  await expect(page.getByAltText("受領サインの確認画像")).toHaveCount(0);
+  frame=await openSign();await frame.locator("#save").click();
+  await expect(page.getByAltText("受領サインの確認画像")).toBeVisible();
+  await btn("¥100の返品を確定").click();
+  await expect(btn("署名済み・受領サインを見る")).toBeVisible();
+  await btn("署名済み・受領サインを見る").click();
+  await expect(page.getByAltText("記録された受領サイン")).toBeVisible();
+  await page.getByRole("dialog",{name:"受領サイン"}).getByRole("button",{name:"閉じる",exact:true}).last().click();
+  await btn("返品を取り消す").click();await page.getByRole("dialog",{name:"確認"}).getByRole("button",{name:"続ける"}).click();
+  await expect(btn("署名済み・受領サインを見る")).toBeVisible();
+  const beforeOffline=frames;await context.setOffline(true);
+  await btn("商品を返品").click();await btn("署名確認商品の返品数量を増やす").click();await btn("返品内容を確認").click();
+  await expect(btn("受領サインを追加")).toHaveCount(0);await btn("¥100の返品を確定").click();
+  await expect(page.getByText("返品を登録しました")).toBeVisible();expect(frames).toBe(beforeOffline);
+  await btn("設定").click();const download=page.waitForEvent("download");await btn("全データを保存").click();
+  const data=JSON.parse((await readFile(await (await download).path())).toString());
+  const store=data.stores[0].data;
+  expect(store.refundSignatures).toHaveLength(1);
+  expect(store.refundSignatures[0].signature).toMatch(/^data:image\/png;base64,/);
+  expect(store.sales[0].refunds[0]).toMatchObject({signed:true,cancelledAt:expect.any(Number)});
+});
+
+test.describe("共有返品API契約（ネットワークをfixtureで分離）",()=>{
+  test.use({serviceWorkers:"block"});
+test("共有店舗の受領サインは管理者が履歴を開いた時だけ取得し、スタッフには表示しない",async({page,context})=>{
+  const store={id:crypto.randomUUID(),name:"署名履歴共有店",role:"owner"};
+  const now=Date.now(), sale={id:"sale-signed",createdAt:now,updatedAt:now,method:"現金",paid:100,total:100,discount:0,void:false,refunds:[{id:"receipt",createdAt:now,restock:false,returnDate:new Date(now+9*3600000).toISOString().slice(0,10),lines:[{itemId:"line",quantity:1,net:100}],signed:true}]};
+  const product={id:"P0123456789ABCDE0",name:"署名履歴",price:100,taxRate:0,stock:2,category:"",createdAt:now,updatedAt:now};
+  const item={id:"line",saleId:sale.id,productId:product.id,name:product.name,taxRate:0,price:100,quantity:1,net:100,tracked:true,createdAt:now,updatedAt:now};
+  const png=await page.evaluate(()=>{
+    const canvas=document.createElement("canvas");canvas.width=64;canvas.height=32;
+    const ctx=canvas.getContext("2d")!;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(1,1);ctx.lineTo(50,20);ctx.stroke();
+    return canvas.toDataURL("image/png");
+  });
+  let signatureCalls=0;
+  await page.addInitScript(id=>{
+    localStorage.setItem("pos.remote",id);
+    if(!localStorage.getItem("pos.session"))localStorage.setItem("pos.session","a".repeat(64));
+  },store.id);
+  await context.route("https://neglegere.com/api/pos",async route=>{
+    if(route.request().method()==="OPTIONS"){await route.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"Authorization, Content-Type"}});return;}
+    const {action,payload}=route.request().postDataJSON();
+    const owner=route.request().headers().authorization==="Bearer "+"a".repeat(64);
+    const role=owner?"owner":"staff";
+    let json:unknown={};
+    if(action==="account")json={owner,refundSignatures:owner,stores:[{...store,role}],members:[],invitations:[]};
+    if(action==="read")json={role,version:1,data:{products:[product],sales:[sale],saleItems:[item],categories:[],productImages:[],paymentQrs:[],cashSessions:[],cashMovements:[]}};
+    if(action==="refundSignature"){
+      signatureCalls++;expect(owner).toBe(true);expect(payload).toEqual({saleId:sale.id,refundId:"receipt"});json={signature:png};
+    }
+    await route.fulfill({json,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"Authorization, Content-Type"}});
+  });
+  async function report(){
+    await page.goto("/");
+    await expect(page.getByRole("button",{name:"売上",exact:true})).toBeEnabled();
+    await page.getByRole("button",{name:"売上",exact:true}).click();
+    await page.locator("summary").filter({hasText:"¥100"}).click();
+  }
+  await report();
+  expect(signatureCalls).toBe(0);
+  await page.getByRole("button",{name:"署名済み・受領サインを見る"}).click();
+  await expect(page.getByAltText("記録された受領サイン")).toBeVisible();
+  expect(signatureCalls).toBe(1);
+  await page.evaluate(()=>localStorage.setItem("pos.session","b".repeat(64)));
+  await report();
+  await expect(page.getByText("返金 ¥100")).toBeVisible();
+  await expect(page.getByRole("button",{name:"署名済み・受領サインを見る"})).toHaveCount(0);
+  expect(signatureCalls).toBe(1);
+});
+
+test("共有店舗の署名付き返品は通信応答欠落後も同じIDと署名で再送する",async({page,context})=>{
+  const store={id:crypto.randomUUID(),name:"署名返品共有店",role:"owner"};
+  const now=Date.now();
+  const product={id:"P0123456789ABCDEF",name:"署名返品商品",price:100,taxRate:0,stock:2,category:"",createdAt:now,updatedAt:now};
+  const sale={id:"sale-sign-retry",createdAt:now,updatedAt:now,method:"現金",paid:200,total:200,discount:0,void:false,refunds:[] as Record<string,unknown>[]};
+  const item={id:"retry-line",saleId:sale.id,productId:product.id,name:product.name,taxRate:0,price:100,quantity:2,net:200,tracked:true,createdAt:now,updatedAt:now};
+  const attempts:unknown[]=[];
+  await page.addInitScript(id=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","a".repeat(64));},store.id);
+  await context.route("https://neglegere.com/api/pos", async route=>{
+    if(route.request().method()==="OPTIONS"){await route.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"Authorization, Content-Type"}});return;}
+    const {action,payload}=route.request().postDataJSON();
+    let json:unknown={};
+    if(action==="account")json={owner:true,refundSignatures:true,stores:[store],members:[],invitations:[]};
+    if(action==="read")json={role:"owner",version:1,data:{products:[product],sales:[sale],saleItems:[item],categories:[],productImages:[],paymentQrs:[],cashSessions:[],cashMovements:[]}};
+    if(action==="returnProducts"){
+      attempts.push(payload);
+      if(attempts.length<=4)expect(payload.signature).toMatch(/^data:image\/png;base64,/);
+      else expect(payload.signature).toBeUndefined();
+      if(attempts.length===1) {await route.fulfill({status:503,json:{error:"timeout"},headers:{"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"Authorization, Content-Type"}});return;}
+      if(attempts.length===2){await route.fulfill({status:400,json:{error:"返品結果を確認してください"},headers:{"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"Authorization, Content-Type"}});return;}
+      if(attempts.length===4){await route.fulfill({status:400,json:{error:"受領サインを保存できませんでした"},headers:{"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"Authorization, Content-Type"}});return;}
+      sale.updatedAt=now+attempts.length;
+      sale.refunds.push({...payload.request,createdAt:sale.updatedAt,...(payload.signature?{signed:true}:{})});
+    }
+    await route.fulfill({json,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"Authorization, Content-Type"}});
+  });
+  await context.route("https://neglegere.com/pos-refund-sign",route=>route.fulfill({contentType:"text/html; charset=utf-8",body:`<meta charset="utf-8"><button id="sign">サインを使用する</button><script>
+    const session=new URLSearchParams(location.hash.slice(1)).get("session");window.parent.postMessage({type:"pos-refund-sign:ready",version:1,session},"*");
+    addEventListener("message",event=>{if(event.data.type==="pos-refund-sign:init"){if(Object.keys(event.data).sort().join(",")!=="session,type,version")throw Error("unexpected data");}});
+    document.getElementById("sign").onclick=()=>{const c=document.createElement("canvas");c.width=64;c.height=32;const x=c.getContext("2d");x.fillRect(5,5,15,4);c.toBlob(image=>window.parent.postMessage({type:"pos-refund-sign:result",version:1,session,image},"*"),"image/png");};
+  </script>`}));
+  await page.goto("/");
+  const btn=(name:string)=>page.getByRole("button",{name,exact:true});
+  await expect(btn("売上")).toBeEnabled();await btn("売上").click();await page.locator("summary").filter({hasText:"¥200"}).click();
+  await btn("商品を返品").click();await btn("署名返品商品の返品数量を増やす").click();await btn("返品内容を確認").click();
+  await btn("受領サインを追加").click();
+  await page.frameLocator('iframe[title="Neglegere 署名エディター"]').locator("#sign").click();
+  await expect(page.getByAltText("受領サインの確認画像")).toBeVisible();
+  await btn("¥100の返品を確定").click();await expect(page.getByText(/同じ内容で再試行してください/)).toBeVisible();
+  await expect(btn("商品選択に戻る")).toBeDisabled();await expect(btn("サインを削除")).toBeDisabled();
+  await btn("¥100の返品を確定").click();await expect(page.getByText("返品結果を確認してください")).toBeVisible();
+  await expect(btn("サインを削除")).toBeDisabled();
+  await btn("¥100の返品を確定").click();await expect(page.getByText("返品を登録しました")).toBeVisible();
+  expect(attempts).toHaveLength(3);expect(attempts[0]).toEqual(attempts[1]);expect(attempts[1]).toEqual(attempts[2]);
+  await btn("商品を返品").click();await btn("署名返品商品の返品数量を増やす").click();await btn("返品内容を確認").click();
+  await btn("受領サインを追加").click();await page.frameLocator('iframe[title="Neglegere 署名エディター"]').locator("#sign").click();
+  await expect(page.getByAltText("受領サインの確認画像")).toBeVisible();
+  await btn("¥100の返品を確定").click();await expect(page.getByText("受領サインを保存できませんでした")).toBeVisible();
+  await expect(btn("サインを削除")).toBeEnabled();await btn("サインを削除").click();
+  await btn("¥100の返品を確定").click();await expect.poll(()=>attempts.length).toBe(5);
+  expect((attempts[3] as {request:unknown}).request).toEqual((attempts[4] as {request:unknown}).request);
+});
+
+test("署名付き端末店舗の共有移行は別途明示同意し、キャンセルでは署名を送信しない",async({page,context})=>{
+  const now=Date.now(),signature="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AAAAAP8BBAEAeX5eMQAAAABJRU5ErkJggg==";
+  const product={id:"P0123456789ABCDEF",createdAt:now,updatedAt:now,name:"署名移行商品",price:100,stock:2,taxRate:0,category:""};
+  const line={id:"line-transfer",saleId:"sale-transfer",productId:product.id,createdAt:now,updatedAt:now,name:product.name,price:100,quantity:1,taxRate:0,net:100,tracked:true};
+  const refund={id:"refund-transfer",createdAt:now+1,restock:false,lines:[{itemId:line.id,quantity:1,net:100}],signed:true};
+  const sale={id:line.saleId,createdAt:now,updatedAt:now+1,total:100,paid:100,discount:0,method:"現金",void:false,refunds:[refund]};
+  const signatures=[{saleId:sale.id,refundId:refund.id,signature}];
+  const data={format:"neglegere-pos",version:7,products:[product],sales:[sale],saleItems:[line],categories:[],productImages:[],settings:[],paymentQrs:[],cashSessions:[],cashMovements:[],refundSignatures:signatures};
+  const store={id:crypto.randomUUID(),name:"店舗1",role:"owner"};
+  let shared=false;const payloads:Record<string,unknown>[]=[];
+  await context.route("https://neglegere.com/api/pos",async route=>{
+    const headers={"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"Authorization, Content-Type"};
+    if(route.request().method()==="OPTIONS"){await route.fulfill({status:204,headers});return;}
+    const {action,payload}=route.request().postDataJSON();
+    let json:unknown={};
+    if(action==="account")json={owner:true,refundSignatures:true,stores:shared?[store]:[],members:[],invitations:[],canManageStores:true};
+    if(action==="share"){payloads.push(payload);shared=true;json={id:store.id};}
+    if(action==="read")json={role:"owner",version:1,data:{products:[product],sales:[sale],saleItems:[line],categories:[],productImages:[],paymentQrs:[],cashSessions:[],cashMovements:[]}};
+    await route.fulfill({json,headers});
+  });
+  await page.addInitScript(()=>localStorage.setItem("pos.session","a".repeat(64)));
+  await page.goto("/");
+  const btn=(name:string)=>page.getByRole("button",{name,exact:true});
+  await btn("設定").click();
+  await page.getByLabel("ファイルから復元").setInputFiles({name:"signed.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(data))});
+  const confirm=page.getByRole("dialog",{name:"確認"});
+  await confirm.getByRole("button",{name:"続ける"}).click();
+  await expect(page.getByText("復元しました")).toBeVisible();
+  await expect(btn("共有店舗に切り替える")).toBeVisible();
+  async function first(){
+    await btn("共有店舗に切り替える").click();
+    await confirm.getByRole("button",{name:"続ける"}).click();
+    await expect(confirm).toContainText("受領サイン");
+  }
+  await first();await confirm.getByRole("button",{name:"キャンセル"}).click();
+  expect(payloads).toHaveLength(0);
+  await first();
+  await page.evaluate(()=>localStorage.setItem("pos.session","b".repeat(64)));
+  await confirm.getByRole("button",{name:"続ける"}).click();
+  await expect(page.getByText(/署名またはログイン状態が変更されました/)).toBeVisible();
+  expect(payloads).toHaveLength(0);
+  await page.evaluate(()=>localStorage.setItem("pos.session","a".repeat(64)));
+  await first();await confirm.getByRole("button",{name:"続ける"}).click();
+  await expect.poll(()=>payloads.length).toBe(1);
+  expect(payloads[0].refundSignaturesConfirmed).toBe(true);
+  expect(payloads[0].refundSignatures).toEqual(signatures);
+  expect(payloads[0].data).not.toHaveProperty("refundSignatures");
+  await expect(page.locator(".shop-select")).toContainText("管理者");
 });
 
 });

@@ -3,6 +3,7 @@ import { Paginated } from "./paginated";
 import { startLoading, withLoading } from "../lib/loading";
 import { UpdateSettings } from "./app-update";
 import { Sharing } from "./sharing";
+import { RefundSignPreview } from "./refund-sign-preview";
 import { SaleReturn } from "./sale-return";
 import { sharedDestination, currentShopId } from "../lib/shops";
 import {
@@ -225,6 +226,7 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
                         {line.quantity}
                       </div>
                     ))} />
+                    {refund.signed && canReturn && <RefundSignPreview saleId={s.id} refundId={refund.id}/>}
                     {refund.cancelledAt !== undefined ? (
                       <p>
                         返品取消済み　
@@ -321,7 +323,7 @@ export function Preferences({ preview = false }: { preview?: boolean }) {
       {!remoteId && (
         <section>
           <h2>バックアップ</h2>
-          <p>端末内の全店舗が対象です。共有店舗は含みません。</p>
+          <p>端末内の全店舗が対象です。共有店舗は含みません。受領サイン画像も含まれます。保存ファイルの取り扱いにご注意ください。</p>
           <Button
             disabled={backupBusy}
             onClick={() => {

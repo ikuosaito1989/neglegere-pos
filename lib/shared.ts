@@ -42,6 +42,7 @@ export type Account = {
   offlineCheckout?: boolean;
   deltaSync?: boolean;
   productBulkImport?: boolean;
+  refundSignatures?: boolean;
   storageUsage?: boolean;
   owner: boolean;
   name: string;
@@ -121,12 +122,14 @@ export async function api<T = void>(
   store = remoteId,
   timeout = 20000,
   authorization?: CheckoutAuthorization,
+  expectedToken?: string,
 ): Promise<T> {
   if (["logout", "leave", "deleteStore", "renameStore", "access", "invite", "revoke", "share", "product", "importProductsCsv", "payment", "cashClosing", "cancel", "returnProducts", "cancelRefund"].includes(action))
     await assertOnlineMutation();
   if (!navigator.onLine) throw new SharedNetworkError("共有店舗に接続できませんでした");
+  if(expectedToken !== undefined && localStorage.getItem("pos.session") !== expectedToken) throw new SharedNetworkError("ログイン状態が変更されました");
   if (authorization) assertCheckoutAuthorization(authorization);
-  const token = authorization?.token ?? localStorage.getItem("pos.session");
+  const token = authorization?.token ?? expectedToken ?? localStorage.getItem("pos.session");
   const res = await fetch("https://neglegere.com/api/pos", {
     method: "POST",
     credentials: "omit",
@@ -170,7 +173,7 @@ function sameImage(photo: ProductImageRef | undefined, reference: ProductImageRe
 }
 
 const dataTables = (db: typeof shopDatabase) => db.tables.filter((table) =>
-  !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports", "cartDrafts"].includes(table.name),
+  !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports", "cartDrafts", "refundSignatures"].includes(table.name),
 );
 
 async function forgetSnapshot(db: typeof shopDatabase) {
@@ -178,6 +181,7 @@ async function forgetSnapshot(db: typeof shopDatabase) {
   usePOS.setState({ cart: [], discount: "", id: "" });
   await db.transaction("rw", db.tables, async () => {
     for (const table of dataTables(db)) await table.clear();
+    await db.refundSignatures.clear();
     await db.sharedSync.clear();
     await db.sharedCache.clear();
   });
@@ -317,6 +321,8 @@ async function applyRead(
     const same = sameScope(previous, shop, tokenHash);
     const imageRefs = result.productImageRefs ??
       (result.delta && previous?.imageRefs ? [] : undefined);
+    // Shared signatures are never stored in the synchronized IndexedDB cache.
+    await db.refundSignatures.clear();
     for (const table of dataTables(db)) {
       if (table.name === "productImages" && imageRefs !== undefined) continue;
       if (!result.delta) await table.clear();

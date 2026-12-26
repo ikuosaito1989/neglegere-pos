@@ -2111,3 +2111,26 @@ body[data-swiping="settle"] .back-preview {
 :root[data-theme="dark"] .storage-usage-fill { background: #8ba8d0; }
 :root[data-theme="dark"] .storage-usage-row[data-warning] .storage-usage-fill { background: #f6ac51; }
 :root[data-theme="dark"] .storage-usage-row[data-warning] .storage-usage-message { color: #f6ac51; }
+
+/* Receipt signatures reuse the existing full-screen editor boundary. */
+.refund-sign-editor {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  height: 100dvh;
+  max-height: none;
+  background: var(--paper);
+  color: var(--ink);
+}
+.refund-sign-editor[open] { display:flex; flex-direction:column; }
+.refund-sign-editor .background-editor-body { flex:1; min-height:0; }
+.refund-sign-editor::backdrop {background:var(--paper);}
+.refund-sign-field {display:grid; gap:.5rem; padding:.75rem 0; border-top:1px solid var(--line);}
+.refund-sign-preview {display:block; width:100%; max-height:12rem; object-fit:contain; background:#fff; border:1px solid var(--line); border-radius:12px;}
+.refund-sign-view {width:min(calc(100% - 2rem),480px); max-height:calc(100dvh - 2rem); padding:1rem; border:1px solid var(--line); border-radius:16px; background:var(--paper); color:var(--ink);}
+.refund-sign-view[open] {display:grid; gap:.75rem;}
