@@ -103,3 +103,51 @@ test("LPのカメラから商品認識まで実画面で順に表示",async({pag
    if(width===375||width===1440){const screenshot=testInfo.outputPath("lp-camera-"+width+".jpg");await visual.screenshot({path:screenshot,type:"jpeg",quality:78,animations:"disabled"});await testInfo.attach("actual-camera-"+width,{path:screenshot,contentType:"image/jpeg"});}
  }
 });
+
+
+test("LPは上部の重複CTAを除き、栗色・生成りと実画面で機能・利用条件を伝える",async({page},testInfo)=>{
+ await page.goto("/lp/");
+ await expect(page.locator(".lp-header").getByRole("link",{name:"無料ではじめる",exact:true})).toHaveCount(0);
+ await expect(page.locator(".lp-hero").getByRole("link",{name:"無料ではじめる",exact:true})).toHaveCount(1);
+ await expect(page.locator(".lp-hero .lp-cta")).toHaveCSS("background-color","rgb(91, 67, 45)");
+ await expect(page.locator(".lp-final")).toHaveCSS("background-color","rgb(91, 67, 45)");
+ await expect(page.locator(".lp-pain")).toContainText("会計が面倒で、全部100円にしたり、本当はもっと高く売りたいものまで値段をそろえていませんか？");
+ await expect(page.locator(".lp-pain")).toContainText("売りたい値段で売れる。");
+ await expect(page.locator(".lp-features")).toContainText("新しい値札を印刷する必要はありません。");
+ await expect(page.locator(".lp-features")).toContainText("JAN・EAN・UPC");
+ await expect(page.locator(".lp-extras")).toContainText("事業者"); // FAQ also explains merchant QR provenance; card itself must name the external service condition.
+ await expect(page.locator(".lp-extras")).toContainText("手書き");
+ await expect(page.locator(".lp-extras")).toContainText("自動発行・決済処理は行いません。");
+ await expect(page.locator(".lp-assurance")).toContainText("認証期限内");
+ const extra=page.locator(".lp-extras"), cards=extra.locator(".lp-extra");
+ await expect(cards).toHaveCount(3);
+ for(const width of [320,375,390,768,1024,1440]){
+  await page.setViewportSize({width,height:960});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
+  for(const img of await extra.locator("img").all()){
+   await img.scrollIntoViewIfNeeded();await expect.poll(()=>img.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth===780)).toBe(true);
+   const box=await img.boundingBox();expect(box!.width).toBeGreaterThan(75);
+  }
+  if(width===375||width===1440){for(const [name,loc] of [["hero",page.locator(".lp-hero")],["pain",page.locator(".lp-pain")],["extras",extra]] as const){
+   const path=testInfo.outputPath("lp-revised-"+name+"-"+width+".jpg");await loc.screenshot({path,type:"jpeg",quality:75,animations:"disabled"});await testInfo.attach("actual-"+name+"-"+width,{path,contentType:"image/jpeg"});
+  }}
+ }
+});
+
+
+test("A4の正確な枚数と実際の値札を無変形で荷札に重ねる",async({page},testInfo)=>{
+ await page.goto("/lp/");
+ await expect(page.locator(".lp-label-cost")).toContainText("70枚");await expect(page.locator(".lp-label-cost")).toContainText("40×20mm");await expect(page.locator(".lp-label-cost")).toContainText("50×30mm以上");await expect(page.locator(".lp-label-cost")).toContainText("50円÷70枚");
+ const figure=page.locator(".lp-tag-example"),scene=figure.locator(".lp-tag-scene"),label=figure.locator(".lp-tag-label");
+ await expect(label).toHaveAttribute("src","/lp/horizontal.webp");
+ for(const width of [320,375,390,768,1440]){
+  await page.setViewportSize({width,height:960});await figure.scrollIntoViewIfNeeded();
+  await expect.poll(()=>scene.evaluate((img:HTMLImageElement)=>img.complete&&img.naturalWidth===1000)).toBe(true);
+  await expect.poll(()=>label.evaluate((img:HTMLImageElement)=>img.complete&&img.naturalWidth===720)).toBe(true);
+  const a=(await scene.boundingBox())!,b=(await label.boundingBox())!;
+  expect(Math.abs(a.width/a.height-4/3)).toBeLessThan(.01);expect(Math.abs(b.width/b.height-2)).toBeLessThan(.02);
+  expect(Math.abs((b.x-a.x)/a.width-.32)).toBeLessThan(.01);expect(Math.abs((b.y-a.y)/a.height-.46)).toBeLessThan(.01);
+  expect(b.x+b.width).toBeLessThan(a.x+a.width*.85);expect(b.y+b.height).toBeLessThan(a.y+a.height*.82);
+  if(width===375||width===1440){const path=testInfo.outputPath("lp-revised-kraft-"+width+".jpg");await figure.screenshot({path,type:"jpeg",quality:82,animations:"disabled"});await testInfo.attach("kraft-"+width,{path,contentType:"image/jpeg"});}
+ }
+});
