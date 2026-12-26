@@ -325,19 +325,20 @@ export function Products({
   const launchSequence = useRef(0);
   useEffect(() => {
     if (!initialRegistration) return;
+    const handoff: ProductRegistrationHandoff = initialRegistration;
     const launch = ++launchSequence.current;
     let cancelled = false;
-    const guard = () => !cancelled && currentRegistrationHandoff(initialRegistration);
+    const guard = () => !cancelled && currentRegistrationHandoff(handoff);
     void (async () => {
       if (!guard()) return;
-      if (await registeredScanCode(initialRegistration.value.code)) {
+      if (await registeredScanCode(handoff.value.code)) {
         notify("この商品コードは登録済みです");
         return;
       }
       if (!guard()) return;
-      const product = { ...blank(), scanCode: initialRegistration.value.code };
+      const product = { ...blank(), scanCode: handoff.value.code };
       if (!await open(product, false, "", guard) || !guard()) return;
-      if (!scanLatest.current(initialRegistration.value, product)) set(undefined);
+      if (!scanLatest.current(handoff.value, product)) set(undefined);
     })().catch(fail).finally(() => {
       if (launch === launchSequence.current) onRegistrationOpened?.(undefined);
     });

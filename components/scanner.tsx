@@ -145,12 +145,13 @@ export function Scanner({
     openingRegistration.current = true;
     const shown = version.current;
     try {
-      if (!currentRegistrationHandoff(handoff) || await registeredScanCode(handoff.value.code)) {
+      const exists = currentRegistrationHandoff(handoff) && await registeredScanCode(handoff.value.code);
+      if (shown !== version.current) return;
+      if (exists || !currentRegistrationHandoff(handoff)) {
         setUnregistered(undefined);
         notify("店舗の状態または商品登録を確認してください");
         return;
       }
-      if (shown !== version.current || !currentRegistrationHandoff(handoff)) return;
       await stopCamera();
       if (currentRegistrationHandoff(handoff)) onCreateProduct(handoff);
     } catch (error) { fail(error); }
