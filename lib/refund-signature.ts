@@ -154,7 +154,8 @@ async function imageDimensions(src:string) {
       window.clearTimeout(timeout);img.onload=null;img.onerror=null;
       if(error)reject(error);else resolve();
     }
-    img.onload=()=>done();img.onerror=()=>done(Error("image load failed"));img.src=src;
+    img.onload=()=>done();img.onerror=()=>done(Error("image load failed"));
+    try {img.src=src;} catch {done(Error("image load failed"));}
   });
   return {width:img.naturalWidth,height:img.naturalHeight};
 }
@@ -181,8 +182,8 @@ async function verifyPixels(expected:ReturnType<typeof inspectSignature>) {
   check(max<=2*1024*1024+512,"S03");
   const reader=new Blob(parts).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
   const pixels=new Uint8Array(max);
-  let count=0;
-  const timeout=setTimeout(()=>{void reader.cancel().catch(()=>undefined);},5000);
+  let count=0,expired=false;
+  const timeout=setTimeout(()=>{expired=true;void reader.cancel().catch(()=>undefined);},5000);
   try {
     for(;;){
       const {done,value}=await reader.read();
@@ -191,6 +192,7 @@ async function verifyPixels(expected:ReturnType<typeof inspectSignature>) {
       pixels.set(value,count);count+=value.length;
     }
   } finally {clearTimeout(timeout);await reader.cancel().catch(()=>undefined);}
+  check(!expired,"S05");
   check(count===max,"S04");
   const previous=new Uint8Array(stride);
   let visible=false;
