@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { Logo } from "../../components/logo";
 import "./landing.css";
+import { PromoVideo } from "./promo-video";
 
 const title = "neglegere ぽす | 無料のスマホレジ";
 const description = "フリマ、学園祭、小さなお店に。スマホだけでQR・バーコード会計、商品・在庫管理、値札印刷、売上集計。ひとりなら登録不要。複数人でも使える無料のスマホレジです。";
@@ -91,6 +92,7 @@ export default function LandingPage() {
         <div><Printer aria-hidden="true"/><span><strong>値札を印刷</strong><small>家庭・コンビニでも</small></span></div>
         <div><Users aria-hidden="true"/><span><strong>店舗を共有</strong><small>複数人でお店番</small></span></div>
       </div>
+      <PromoVideo />
       <section className="lp-section lp-pain" aria-label="売りたい値段で売る">
         <div className="lp-pain-panel"><p className="lp-kicker">YOUR PRICE, YOUR SHOP</p><p className="lp-pain-question">会計が面倒で、全部100円にしたり、本当はもっと高く売りたいものまで値段をそろえていませんか？</p><h2><span>売りたい値段で</span><span>売れる。</span></h2><p className="lp-pain-answer">読み取るだけ、会計はスマホレジ「ぽす」におまかせ。</p></div>
       </section>

@@ -20,7 +20,7 @@ test("LPの5つの価値、画像、リンク、SEOとレスポンシブ表示",
     const box=await cta.boundingBox();
     expect(box?.height).toBeGreaterThanOrEqual(44);
   }
-  for(const img of await page.locator(".pos-lp img").all()){
+  for(const img of await page.locator(".pos-lp img:not(.lp-promo-frame img)").all()){
     await img.scrollIntoViewIfNeeded();
     await expect(img).toBeVisible();
     await expect.poll(()=>img.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth>0)).toBe(true);
@@ -189,4 +189,45 @@ test("LPのQR決済は実画面とぽすの支払い不可の見本を表示す�
       await testInfo.attach("QR-payment-"+width,{path:screenshot,contentType:"image/jpeg"});
     }
   }
+});
+
+test("LP紹介動画はスマホ縦版、自動再生は表示中のみ、音声は初期ミュート", async ({page}) => {
+  const requests:string[]=[];
+  page.on("request",r=>{if(r.url().includes("/lp/video/")&&r.url().endsWith(".mp4"))requests.push(r.url());});
+  await page.setViewportSize({width:375,height:844});
+  await page.goto("/lp/");
+  const frame=page.locator(".lp-promo-frame");
+  await expect(frame.locator("picture img")).toBeAttached();
+  expect(requests).toHaveLength(0);
+  await frame.scrollIntoViewIfNeeded();
+  const video=frame.locator("video");
+  await expect(video).toHaveAttribute("src","/lp/video/cm-9x16.mp4");
+  await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>el.readyState>=2)).toBe(true);
+  await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>!el.paused&&el.currentTime>0)).toBe(true);
+  expect(await video.evaluate((el:HTMLVideoElement)=>el.muted&&el.playsInline&&el.controls)).toBe(true);
+  expect(requests.every(url=>url.endsWith("cm-9x16.mp4"))).toBe(true);
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>el.paused)).toBe(true);
+  await frame.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  expect(await video.evaluate((el:HTMLVideoElement)=>el.paused)).toBe(true);
+});
+
+test("動きを減らす設定では手動再生、PCでは横版だけを取得", async ({page}) => {
+  await page.setViewportSize({width:1440,height:960});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  const requests:string[]=[];
+  page.on("request",r=>{if(r.url().includes("/lp/video/")&&r.url().endsWith(".mp4"))requests.push(r.url());});
+  await page.goto("/lp/");
+  const frame=page.locator(".lp-promo-frame");
+  await frame.scrollIntoViewIfNeeded();
+  await expect(frame.locator("picture img")).toBeVisible();
+  await expect.poll(()=>frame.locator("img").evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth===1280)).toBe(true);
+  expect(requests).toHaveLength(0);
+  await frame.getByRole("button",{name:"紹介動画を再生"}).click();
+  const video=frame.locator("video");
+  await expect(video).toHaveAttribute("src","/lp/video/cm-16x9.mp4");
+  await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>!el.paused&&el.currentTime>0)).toBe(true);
+  expect(requests.every(url=>url.endsWith("cm-16x9.mp4"))).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(1441);
 });
