@@ -5130,6 +5130,13 @@ test("v2署名バイト転送はBlob構造化転送と両ブラウザ画像デ�
   await expect(image).toHaveAttribute("src","data:image/png;base64,"+maximum);
   await expect.poll(()=>image.evaluate(el=>(el as HTMLImageElement).naturalWidth)).toBe(1024);
   await expect.poll(()=>image.evaluate(el=>(el as HTMLImageElement).naturalHeight)).toBe(512);
+  await image.evaluate(el=>el.dispatchEvent(new Event("error")));
+  await expect(page.locator(".refund-sign-field").getByRole("alert")).toContainText("V03");await btn("再表示").click();
+  await expect(image).toHaveAttribute("src","data:image/png;base64,"+maximum);
   await btn("¥100の返品を確定").click();
-  await expect(btn("署名済み・受領サインを見る")).toBeVisible();
+  await expect(btn("署名済み・受領サインを見る")).toBeVisible();await btn("署名済み・受領サインを見る").click();
+  const recorded=page.getByAltText("記録された受領サイン");await expect(recorded).toBeVisible();
+  await recorded.evaluate(el=>el.dispatchEvent(new Event("error")));
+  await expect(page.getByRole("dialog",{name:"受領サイン"}).getByRole("alert")).toContainText("署名の記録は保持されています");
+  await btn("再表示").click();await expect(recorded).toHaveAttribute("src","data:image/png;base64,"+maximum);
 });
