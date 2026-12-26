@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Image from "next/image";
 import {
   ArrowDown, ArrowRight, Barcode, Check, ChevronDown, Wallet,
-  ClipboardList, PackageCheck, Printer, ScanLine, Smartphone, Users, WifiOff,
+  ClipboardList, PackageCheck, Printer, ScanLine, Smartphone, Users, WifiOff, ImageIcon, ReceiptText, Percent,
 } from "lucide-react";
 import { Logo } from "../../components/logo";
 import "./landing.css";
@@ -32,9 +32,9 @@ function Start({light = false, children = "無料ではじめる"}:{light?:boole
 }
 
 const features = [
-  {index:"01",icon:ScanLine,title:"読み取って、すぐ会計。",description:"スマホのカメラでQRコードやバーコードを読み取るだけ。商品をカートに入れて、金額を確認すれば会計できます。登録済み商品を探す手間を減らせます。",points:["スマホのカメラでスキャン","商品登録・値引き・在庫管理"],screen:"register",alt:"QR・バーコードをスキャンするレジ画面"},
-  {index:"02",icon:Printer,title:"値札まで、つくれる。",description:"商品ごとのQRコードや価格を入れた値札を、自分で作成できます。シール・縦長タグ・商品一覧など、用途に合わせて印刷用データを保存。家庭やコンビニのプリンターでも使えます。",points:["A4・A3のPDF、L・2L判JPEG","ラベルやタグ、商品一覧を作成"],screen:"print",alt:"商品名・価格・QRコードの印刷プレビュー"},
-  {index:"03",icon:Smartphone,title:"誰でも迷わず使える。",description:"商品、バーコード、レジ、売上、設定。必要な操作をすぐに見つけられるシンプルな画面です。商品名と価格を登録して、お店を始めましょう。",points:["写真・絵文字付きの商品管理","売上集計とCSV・PDF保存"],screen:"products",alt:"写真や絵文字付きの商品管理画面"},
+  {index:"01",icon:ScanLine,title:"読み取って、すぐ会計。",description:"スマホのカメラでQRコードやバーコードを読み取るだけ。商品をカートに入れて、金額を確認すれば会計できます。市販品は商品登録時にパッケージのJAN・EAN・UPCを紐づければ、そのまま読み取れます。新しい値札を印刷する必要はありません。",points:["登録済みの商品QR・JAN・EAN・UPCに対応","商品登録・値引き・在庫管理"],screen:"register",alt:"QR・バーコードをスキャンするレジ画面"},
+  {index:"02",icon:Printer,title:"値札まで、つくれる。",description:"商品ごとの会計用QRコードは画面で表示でき、必要なら価格入りの値札も自分で作成できます。シール・縦長タグ・商品一覧など、用途に合わせて印刷用データを保存。家庭やコンビニのプリンターでも使えます。",points:["A4・A3のPDF、L・2L判JPEG","ラベルやタグ、商品一覧を作成"],screen:"print",alt:"商品名・価格・QRコードの印刷プレビュー"},
+  {index:"03",icon:Smartphone,title:"誰でも迷わず使える。",description:"商品が増えても、商品名・カテゴリー・コードで検索し、カテゴリーで絞り込めます。登録日・更新日・名前・価格順など、見たい順番に並べ替えられます。",points:["商品を検索・絞り込み・並べ替え","在庫管理と売上集計、CSV・PDF保存"],screen:"products",alt:"検索・カテゴリー絞り込み・並べ替えができる実際の商品一覧"},
 ] as const;
 
 const faq = [
@@ -42,7 +42,8 @@ const faq = [
   {question:"アカウント登録は必要ですか？",answer:"ひとりで端末内の店舗を使う場合は、アカウント登録不要です。複数の端末で店舗を共有する場合は、管理者がログインして共有店舗を作成し、スタッフを招待します。"},
   {question:"インターネットがなくても使えますか？",answer:"端末内の店舗は、利用前に一度オンラインで読み込んでおけばオフラインでも会計できます。共有店舗は同期済み・認証期限内の端末で一時的に会計を続け、復旧後に同期します。共有店舗の初回同期や一部の操作はオンラインが必要です。"},
   {question:"専用機器やアプリは必要ですか？",answer:"スマホのカメラとブラウザで利用できるので、専用のレジ端末は不要です。ホーム画面に追加するとアプリのように開けます。値札を紙に印刷するにはプリンター等が必要です。"},
-  {question:"PayPayやクレジットカードの決済もできますか？",answer:"ぽすは会計金額や支払い方法、売上を記録するレジです。決済そのものは行いません。外部決済サービスを利用する場合は、そのサービスで入金を確認してください。"},
+  {question:"PayPayやクレジットカードの決済もできますか？",answer:"PayPayなど事業者から提供された決済QR画像を登録して会計画面に表示できます。ぽすは会計金額や支払い方法、売上を記録するレジです。決済そのものは行いません。外部決済サービスで入金を確認してから会計を記録してください。"},
+  {question:"値札を作らないと使えませんか？",answer:"いいえ。市販商品のJAN・EAN・UPCを登録すれば、パッケージのバーコードで会計できます。独自の商品には、ぽすで発行した会計用QRを画面に表示したり、値札に印刷したりできます。"},
   {question:"端末を変更するときはどうすればよいですか？",answer:"端末内店舗のデータはブラウザ内に保存されます。端末変更・データ消去の前に、設定からバックアップを保存してください。共有店舗ではログイン・同期状態と未同期会計の有無を確認してから移行してください。"},
 ];
 
@@ -64,7 +65,6 @@ export default function LandingPage() {
         <nav aria-label="紹介ページのメニュー" className="lp-header-nav">
           <a href="#features">できること</a><a href="#usage">使い方</a><a href="#questions">よくある質問</a>
         </nav>
-        <Start />
       </div>
     </header>
     <main id="lp-main" className="lp-main">
@@ -90,6 +90,9 @@ export default function LandingPage() {
         <div><Printer aria-hidden="true"/><span><strong>値札を印刷</strong><small>家庭・コンビニでも</small></span></div>
         <div><Users aria-hidden="true"/><span><strong>店舗を共有</strong><small>複数人でお店番</small></span></div>
       </div>
+      <section className="lp-section lp-pain" aria-label="売りたい値段で売る">
+        <div className="lp-pain-panel"><p className="lp-kicker">YOUR PRICE, YOUR SHOP</p><p className="lp-pain-question">会計が面倒で、全部100円にしたり、本当はもっと高く売りたいものまで値段をそろえていませんか？</p><h2>売りたい値段で売れる。</h2><p className="lp-pain-answer">読み取るだけ、会計はぽすにおまかせ。</p></div>
+      </section>
       <section className="lp-section lp-features" id="features">
         <div className="lp-section-heading"><p className="lp-kicker">FEATURES</p><h2>売ることに、<br className="lp-mobile-break"/>もっと集中できる。</h2><p>お店の準備から会計、売上の記録まで。<br/>難しい設定は必要ありません。</p></div>
         {features.map((feature,i)=><article key={feature.index} className={"lp-feature"+(i%2?" lp-feature-reverse":"")}>
@@ -97,6 +100,7 @@ export default function LandingPage() {
             <div className="lp-feature-index"><span>{feature.index}</span><feature.icon size={25} aria-hidden="true"/></div>
             <h3>{feature.title}</h3><p>{feature.description}</p>
             <ul className="lp-feature-points">{feature.points.map(point=><li key={point}><Check size={18} aria-hidden="true"/>{point}</li>)}</ul>
+            {feature.screen==="print"&&<div className="lp-label-cost"><strong>A4に小サイズの値札70枚</strong><p>40×20mmの値札を、50×30mm以上の市販の荷札などに貼って使えます。A4用紙・インク代を50円とすると、印刷ラベル1枚あたり約0.7円（50円÷70枚）です。</p><small>余白5mm・小サイズの場合。荷札本体・糸は別途。費用や印刷枚数は用紙・設定により変わります。</small></div>}
           </div>
           <div className={"lp-feature-visual lp-feature-visual-"+feature.screen}>
             {feature.screen==="print"&&<div className="lp-label-art">
@@ -104,7 +108,8 @@ export default function LandingPage() {
               <figure className="lp-label-vertical"><Image src="/lp/vertical.webp" alt="ぽすで出力した縦長のQR付き値札タグ" width={360} height={720} unoptimized loading="lazy"/><figcaption>縦長タグ</figcaption></figure>
               <p>実際の印刷データ（サンプル）</p>
             </div>}
-            {feature.screen==="register"?<><div className="lp-register-pair"><Phone name="camera" alt="実際のカメラで商品QRを読み取る画面（サンプル）" caption="① カメラで読み取り"/><Phone name="scan-result" alt="QR認識後に商品名・価格・カート追加を表示する実際の画面（サンプル）" caption="② 商品と価格を確認"/></div><figure className="lp-payment-snippet"><div><Image src="/lp/payment.webp" alt="お会計金額とお客さま向け表示の実際の画面" width={780} height={1688} unoptimized loading="lazy"/></div><figcaption>③ お支払い画面（抜粋）</figcaption></figure></>:<Phone name={feature.screen} alt={feature.alt}/>}
+            {feature.screen==="register"?<><div className="lp-register-pair"><Phone name="camera" alt="実際のカメラで商品QRを読み取る画面（サンプル）" caption="① カメラで読み取り"/><Phone name="scan-result" alt="QR認識後に商品名・価格・カート追加を表示する実際の画面（サンプル）" caption="② 商品と価格を確認"/></div><figure className="lp-payment-snippet"><div><Image src="/lp/payment.webp" alt="お会計金額とお客さま向け表示の実際の画面" width={780} height={1688} unoptimized loading="lazy"/></div><figcaption>③ お支払い画面（抜粋）</figcaption></figure></>:<Phone name={feature.screen==="products"?"product-search":feature.screen} alt={feature.alt}/> }
+            {feature.screen==="print"&&<figure className="lp-tag-example"><div className="lp-tag-photo"><Image className="lp-tag-scene" src="/lp/kraft-tag.webp" alt="布小物に糸で結んだクラフト荷札" width={1000} height={750} unoptimized loading="lazy"/><Image className="lp-tag-label" src="/lp/horizontal.webp" width={720} height={360} alt="実際にぽすから出力したQR付き横長値札" unoptimized loading="lazy"/></div><figcaption>荷札に貼り付けたイメージ（実際の値札デザイン）</figcaption></figure>}
             {feature.screen!=="print"&&<div className="lp-screen-notes" aria-label="画面のポイント">{(feature.screen==="register"?["カメラでQR・バーコード読取","合計金額・値引きを確認"]:["商品をすぐ登録","在庫と価格を一覧で確認"]).map(note=><span key={note}><Check size={15} aria-hidden="true"/>{note}</span>)}</div>}
           </div>
         </article>)}
@@ -116,6 +121,14 @@ export default function LandingPage() {
           </div>
           <div className="lp-feature-visual lp-team-photo"><Image className="lp-team-scene" src="/lp/team.webp" width={1000} height={750} alt="イベントの屋台で協力して販売する成人スタッフ" unoptimized loading="lazy"/><figure className="lp-sharing-snippet"><div><Image src="/lp/sharing.webp" width={780} height={1688} alt="スタッフ・レジのみの権限編集と招待発行を表示する実際の画面" unoptimized loading="lazy"/></div><figcaption>共有店舗のスタッフ・招待画面（サンプル・抜粋）</figcaption></figure></div>
         </article>
+      </section>
+      <section className="lp-section lp-extras" aria-labelledby="lp-extras-title">
+        <div className="lp-section-heading"><p className="lp-kicker">LITTLE DETAILS</p><h2 id="lp-extras-title">小さなお店に、あるとうれしい機能。</h2><p>準備からお支払いまで、使いやすく。実際の操作画面（サンプル店舗）</p></div>
+        <div className="lp-extras-grid">
+          <article className="lp-extra"><div className="lp-extra-copy"><ImageIcon size={26} aria-hidden="true"/><h3>商品画像も、自分らしく。</h3><p>商品写真を登録し、背景を単色や木目・大理石などのテンプレートに変更できます。写真がなくても、絵文字でわかりやすく。背景変更には通信が必要です。</p></div><div className="lp-extra-screens"><Phone name="product-photo" alt="背景を変更できる実際の商品画像設定" caption="写真・背景変更"/><Phone name="product-emoji" alt="商品画像として絵文字を選ぶ実際の画面" caption="絵文字の選択"/></div></article>
+          <article className="lp-extra"><div className="lp-extra-copy"><Percent size={26} aria-hidden="true"/><h3>商品ごとの税率。</h3><p>税込価格で登録し、税率は設定なし・10％・8％から選択。税率別の売上や内税額を確認できます。</p></div><div className="lp-extra-screens lp-extra-single"><Phone name="product-tax" alt="税率（内税）を設定する実際の商品登録画面" caption="商品登録（サンプル）"/></div><div className="lp-tax-tags" aria-label="税率の例"><span>設定なし</span><span>10％</span><span>8％</span></div></article>
+          <article className="lp-extra"><div className="lp-extra-copy"><ReceiptText size={26} aria-hidden="true"/><h3>お支払いと領収書も。</h3><p>PayPayなどの事業者から提供された決済QR画像を会計画面に表示。外部サービスで入金を確認して、支払い方法を記録できます。領収書の見本は、手書きするときの参考に。自動発行・決済処理は行いません。</p></div><div className="lp-extra-screens"><Phone name="payment-qr-demo" alt="サンプルの決済QR画像を表示した実際のお支払い画面" caption="決済QR表示（見本・支払い不可）"/><Phone name="receipt-demo" alt="手書き領収書の参考になる実際の見本画面" caption="領収書の見本"/></div></article>
+        </div>
       </section>
       <section className="lp-section lp-uses">
         <div className="lp-section-heading"><p className="lp-kicker">FOR YOUR SHOP</p><h2>こんな販売に、ぴったり。</h2></div>
@@ -141,7 +154,7 @@ export default function LandingPage() {
         <div className="lp-how-actions"><Start/><p>専用レジ端末の購入は不要です。</p></div>
       </section>
       <section className="lp-section lp-assurance">
-        <article><WifiOff size={26} aria-hidden="true"/><h3>通信が途切れても。</h3><p>端末内店舗は事前に読み込んであればオフライン利用が可能。共有店舗も同期済み端末で一時的に会計を続けられます。</p></article>
+        <article><WifiOff size={26} aria-hidden="true"/><h3>通信が途切れても。</h3><p>端末内店舗は事前に読み込んであればオフライン利用が可能。共有店舗も初回同期済み・認証期限内なら一時的に会計を続け、通信復旧後に同期。初回同期など一部操作はオンラインが必要です。</p></article>
         <article><ClipboardList size={26} aria-hidden="true"/><h3>売上も、きちんと記録。</h3><p>売上や在庫、レジ締め、帳票を管理。端末内店舗のデータはバックアップも忘れずに。</p></article>
       </section>
       <section className="lp-section lp-faq" id="questions">
@@ -149,7 +162,7 @@ export default function LandingPage() {
         <div className="lp-questions">{faq.map(({question,answer})=><details key={question}><summary><span>{question}</span><ChevronDown size={20} aria-hidden="true"/></summary><p>{answer}</p></details>)}</div>
       </section>
       <section className="lp-final">
-        <Logo width={124} height={84} alt="neglegere ぽす"/>
+        <div className="lp-final-logo"><Logo width={124} height={84} alt="neglegere ぽす"/></div>
         <p className="lp-kicker">YOUR LITTLE SHOP</p><h2>さあ、あなたのお店を<br/>はじめましょう。</h2><p>スマホひとつで、新しい「売る」を。</p><Start light/>
       </section>
     </main>
