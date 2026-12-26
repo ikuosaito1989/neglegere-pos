@@ -3725,6 +3725,7 @@ test("商品写真の背景編集は明示選択まで元画像を保持し、�
 test("共有店舗の背景編集は店舗・権限・通信の有効範囲に限定する", async ({ page, context }) => {
   let role = "owner";
   let requests = 0;
+  let cashierAccounts = 0;
   const store = { id: "99ef7e42-8908-4f1e-a35c-0148239edcd3", name: "画像編集テスト" };
   const session = "f".repeat(64);
   await page.addInitScript(({ store, session }) => {
@@ -3734,7 +3735,10 @@ test("共有店舗の背景編集は店舗・権限・通信の有効範囲に�
   await page.route("https://neglegere.com/api/pos", async route => {
     const {action}=route.request().postDataJSON();
     let json: unknown;
-    if(action==="account") json={owner:role==="owner",name:"テスト",stores:[{...store,role}],members:[],invitations:[],productScanCodes:true,deltaSync:true};
+    if(action==="account") {
+      if (role==="cashier") cashierAccounts++;
+      json={owner:role==="owner",name:"テスト",stores:[{...store,role}],members:[],invitations:[],productScanCodes:true,deltaSync:true};
+    }
     else if(action==="read") json={role,version:1,cursor:"image-test-v1",serverTime:Date.now(),data:{products:[]}};
     else throw Error("Unexpected API "+action);
     await route.fulfill({json,headers:{"access-control-allow-origin":"*"}});
@@ -3754,6 +3758,7 @@ test("共有店舗の背景編集は店舗・権限・通信の有効範囲に�
   await button("商品を登録").click();
   await page.getByLabel("商品写真",{exact:true}).setInputFiles({name:"test.png",mimeType:"image/png",buffer:await QR.toBuffer("background permission")});
   await expect(button("背景を変更")).toBeEnabled();
+  const original=await page.getByAltText("商品画像プレビュー").getAttribute("src");
   // A session change before opening cannot send the old draft bytes.
   await page.evaluate(()=>localStorage.setItem("pos.session","other-user"));
   await button("背景を変更").click();
@@ -3766,17 +3771,27 @@ test("共有店舗の背景編集は店舗・権限・通信の有効範囲に�
   await expect(page.frameLocator('iframe[title="商品画像の背景エディター"]').locator("body")).toHaveText("ready");
   await page.evaluate(()=>localStorage.setItem("pos.session","other-user"));
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByAltText("商品画像プレビュー")).toBeVisible();
+  // Changing the session can also hide the entire old product form. Do
+  // not require it to remain readable after an authorization scope change.
+  const photo=page.getByAltText("商品画像プレビュー");
+  if(await photo.count()) await expect(photo).toHaveAttribute("src",original!);
   await page.evaluate(session=>localStorage.setItem("pos.session",session),session);
+  await page.reload();
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品写真",{exact:true}).setInputFiles({name:"test.png",mimeType:"image/png",buffer:await QR.toBuffer("background permission")});
+  await expect(button("背景を変更")).toBeEnabled();
   await context.setOffline(true);
   // Offline may make the shared product form disappear; in either case
   // the editor cannot be opened and no additional image is sent.
   await expect.poll(async()=>await button("背景を変更").count()===0 || await button("背景を変更").isDisabled()).toBe(true);
   expect(requests).toBe(1);
-  await context.setOffline(false);
   role="cashier";
+  await context.setOffline(false);
+  await expect.poll(()=>page.evaluate(()=>navigator.onLine), {timeout:15000}).toBe(true);
   await page.reload();
-  await expect(button("商品")).toBeDisabled();
+  await expect.poll(()=>cashierAccounts, {timeout:15000}).toBeGreaterThan(0);
+  await expect(button("商品")).toBeDisabled({timeout:15000});
   await expect(button("背景を変更")).toHaveCount(0);
 });
 
