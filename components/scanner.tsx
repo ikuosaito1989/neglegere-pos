@@ -383,7 +383,9 @@ export function Scanner({
           : startupStage === "playback"
             ? "カメラ映像を開始できませんでした。もう一度スキャンしてください"
             : denied
-              ? "カメラの使用が許可されていません。端末の設定を確認してください"
+              ? document.documentElement.hasAttribute("data-ios-standalone")
+                ? "カメラを使用できません。アプリを完全に閉じて開き直し、端末のカメラ使用許可を確認してください（データ削除不要）"
+                : "カメラの使用が許可されていません。端末の設定を確認してください"
               : "カメラを起動できませんでした。もう一度スキャンしてください",
         cause,
       );

@@ -289,6 +289,7 @@ test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る
 test("registration and checkout camera is visible before playback and only decodes ready frames", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await page.addInitScript(() => {
+    Object.defineProperty(navigator, "standalone", { value: true, configurable: true });
     Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15", configurable: true });
     Object.defineProperty(HTMLElement.prototype, "requestFullscreen", {
       value: () => { document.body.dataset.fullscreenCalled = "yes"; return Promise.resolve(); },
@@ -340,6 +341,7 @@ test("registration and checkout camera is visible before playback and only decod
     Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia }, configurable: true });
   });
   await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-ios-standalone", "");
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   await button("商品").click();
@@ -392,6 +394,7 @@ test("registration and checkout camera is visible before playback and only decod
 
 test("camera permission is requested first, late streams are stopped, refusal allows explicit retry", async ({ page }) => {
   await page.addInitScript(() => {
+    Object.defineProperty(navigator, "standalone", { value: true, configurable: true });
     const events: string[] = [];
     const state: { events: string[]; late?: MediaStream; release?: () => void } = { events };
     Object.assign(window, { cameraLaunchTest: state });
@@ -426,6 +429,7 @@ test("camera permission is requested first, late streams are stopped, refusal al
     return { events: test.events, late: test.late?.getTracks()[0]?.readyState };
   });
   await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-ios-standalone", "");
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button("レジ").click();
   const start = button("QR・バーコードをスキャン");
@@ -438,7 +442,7 @@ test("camera permission is requested first, late streams are stopped, refusal al
   await page.evaluate(() => (window as unknown as { cameraLaunchTest: {release:()=>void} }).cameraLaunchTest.release());
   await expect.poll(async () => (await state()).late).toBe("ended");
   await start.click();
-  await expect(page.getByText("カメラの使用が許可されていません。端末の設定を確認してください")).toBeVisible();
+  await expect(page.getByText("カメラを使用できません。アプリを完全に閉じて開き直し、端末のカメラ使用許可を確認してください（データ削除不要）")).toBeVisible();
   await expect(panel).toHaveCount(0);
   await start.click();
   await expect(panel.locator("video")).toHaveAttribute("data-camera-ready", "");
