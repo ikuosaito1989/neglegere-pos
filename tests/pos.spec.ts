@@ -2068,22 +2068,29 @@ test("未登録の商品バーコードから新規登録へ移動し、カー�
     if (route.request().url().includes("/open-facts-jan/by-key/" + globalCode)) masterStarts++;
     return route.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" } });
   });
-  await page.addInitScript(async (src) => {
-    const image = new Image(); image.src = src;
+  await page.addInitScript(localCode => {
     navigator.mediaDevices.getUserMedia = async () => {
-      await image.decode();
       const c = document.createElement("canvas"); c.width = 960; c.height = 720;
-      const ctx = c.getContext("2d")!;
-      const draw = () => {
-        ctx.fillStyle = "white"; ctx.fillRect(0, 0, 960, 720);
-        if (document.body.dataset.unregisteredLive === "yes") ctx.drawImage(image, 360, 246, 240, 84);
-      };
-      draw();
+      const ctx = c.getContext("2d")!; ctx.fillStyle = "white"; ctx.fillRect(0, 0, 960, 720);
       const stream = c.captureStream(15);
-      const timer = setInterval(() => { if (stream.active) draw(); else clearInterval(timer); }, 60);
+      const timer = setInterval(() => { if (stream.active) ctx.fillRect(0, 0, 960, 720); else clearInterval(timer); }, 60);
       return stream;
     };
-  }, "data:image/png;base64," + localImage.toString("base64"));
+    // The real reader decodes the photo fixtures; inject only the live
+    // reader's result to precisely cover the camera handoff branch.
+    const NativeWorker = window.Worker;
+    window.Worker = new Proxy(NativeWorker, {
+      construct(target, args) {
+        if (String(args[0]) !== "/reader.js" || document.body.dataset.unregisteredLive !== "yes")
+          return Reflect.construct(target, args);
+        return new class {
+          onmessage?: (event: { data: { code: string; format: string; ms: number } }) => void;
+          postMessage() { queueMicrotask(() => this.onmessage?.({ data: { code: localCode, format: "EAN13", ms: 0 } })); }
+          terminate() {}
+        }();
+      },
+    });
+  }, localCode);
   await page.goto("/");
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button("商品").click();
