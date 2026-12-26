@@ -143,7 +143,7 @@ export default function Help() {
       <header>
         <Link
           href="/"
-          aria-label="ぽすへ戻る"
+          aria-label="「ぽす」へ戻る"
           onClick={(e) => {
             if (
               document.referrer.startsWith(location.origin + "/") &&
@@ -179,10 +179,10 @@ export default function Help() {
           <span className="star" aria-hidden="true">
             ✦
           </span>
-          ぽす AIヘルプ
+          「ぽす」AIヘルプ
         </strong>
         <div className="reply">
-          こんにちは。ぽすの使い方について、気軽に聞いてください。
+          こんにちは。スマホレジ「ぽす」の使い方について、気軽に聞いてください。
           <br />
           質問は1日10回まで（日本時間）です。
         </div>
