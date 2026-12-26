@@ -1,0 +1,43 @@
+name: POS LP review preview
+on:
+  push:
+    branches: [wip/pos-lp-preview]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk
+      - run: npm run check
+      - run: npm run lint
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run e2e -- tests/landing.spec.ts --browser=webkit
+      - run: npm run e2e -- tests/lp-preview.spec.ts --browser=chromium
+      - name: Encode preview
+        run: |
+          node --input-type=module - <<'JS'
+          import sharp from 'sharp';
+          import {writeFileSync} from 'node:fs';
+          for(const name of ["desktop-top","desktop-full","mobile-top","mobile-full"]) {
+            const maxWidth = name==="desktop-full"?860:name==="desktop-top"?1200:390;
+            const data = await sharp("lp-preview/"+name+".png").resize({width:maxWidth,withoutEnlargement:true}).webp({quality:78}).toBuffer();
+            writeFileSync("lp-preview/"+name+".webp",data);
+            const encoded = data.toString("base64");
+            for(let i=0;i<encoded.length;i+=3000) console.log("LP_PREVIEW:"+name+":"+i+":"+encoded.slice(i,i+3000));
+            console.log("LP_PREVIEW_LENGTH:"+name+":"+encoded.length);
+          }
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: POS-LP-preview
+          path: lp-preview/*
+          retention-days: 7
