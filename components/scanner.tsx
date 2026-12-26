@@ -171,12 +171,15 @@ export function Scanner({
     const v = video.current!,
       canvas = document.createElement("canvas"),
       ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-    function error() {
+    function error(message: string, cause?: unknown) {
       if (!closed) {
-        notify("カメラ権限またはオフライン準備を確認してください");
+        console.warn("Scanner startup/read failure", cause);
+        notify(message);
         stopCamera();
       }
     }
+    const readerError = "コード読み取りの準備に失敗しました。通信状況を確認して再度お試しください";
+    let startupStage: "reader" | "camera" | "playback" = "reader";
     function frame() {
       if (closed) return;
       const ready =
@@ -223,10 +226,10 @@ export function Scanner({
     }
     async function run() {
       worker = new Worker("/reader.js");
-      worker.onerror = error;
+      worker.onerror = (event) => error(readerError, event);
       worker.onmessage = async ({ data }) => {
         if (closed) return;
-        if (data.error) return error();
+        if (data.error) return error(readerError, data.error);
         if (paused.current) {
           timer = window.setTimeout(frame, 80);
           return;
@@ -288,6 +291,7 @@ export function Scanner({
           Math.max(0, 33 - (performance.now() - captured)),
         );
       };
+      startupStage = "camera";
       stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: { ideal: "environment" },
@@ -302,20 +306,42 @@ export function Scanner({
       }
       v.srcObject = stream;
       const track = stream.getVideoTracks()[0];
-      const caps = track.getCapabilities?.() as
-        (MediaTrackCapabilities & { focusMode?: string[] }) | undefined;
-      if (caps?.focusMode?.includes("continuous")) {
-        void track
-          .applyConstraints({
-            advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet],
-          })
-          .catch(() => {});
+      // Focus adjustment is optional; some WebKit media tracks expose
+      // getCapabilities but throw when it is queried.
+      try {
+        const caps = track.getCapabilities?.() as
+          (MediaTrackCapabilities & { focusMode?: string[] }) | undefined;
+        if (caps?.focusMode?.includes("continuous")) {
+          void track
+            .applyConstraints({
+              advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet],
+            })
+            .catch(() => {});
+        }
+      } catch (cause) {
+        console.warn("Scanner autofocus unavailable", cause);
       }
+      startupStage = "playback";
+      // Keep the live video visible for WebKit's inline playback policy.
+      // Intrinsic dimensions only gate the decoder, never video visibility.
       await v.play();
+      if (closed) return;
       camera = Math.round(performance.now() - start);
       frame();
     }
-    run().catch(error);
+    run().catch((cause: unknown) => {
+      const denied = cause instanceof DOMException && cause.name === "NotAllowedError";
+      error(
+        startupStage === "reader"
+          ? readerError
+          : startupStage === "playback"
+            ? "カメラ映像を開始できませんでした。もう一度スキャンしてください"
+            : denied
+              ? "カメラの使用が許可されていません。端末の設定を確認してください"
+              : "カメラを起動できませんでした。もう一度スキャンしてください",
+        cause,
+      );
+    });
     return () => {
       closed = true;
       clearTimeout(timer);
