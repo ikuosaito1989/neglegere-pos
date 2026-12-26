@@ -287,3 +287,18 @@ body .pos-lp,body .pos-lp *{-webkit-user-select:text;user-select:text;-webkit-to
   .pos-lp .lp-security-payment p{font-size:13px;}
   .pos-lp .lp-security-note{font-size:11px;}
 }
+
+/* The LP-only movie does not download either MP4 until it enters view or is played. */
+.pos-lp .lp-promo{padding-top:22px;padding-bottom:clamp(40px,6vw,75px);}
+.pos-lp .lp-promo .lp-section-heading{margin-bottom:26px;}
+.pos-lp .lp-promo-frame{position:relative;isolation:isolate;margin:auto;width:min(100%,1000px);aspect-ratio:16/9;overflow:hidden;border:1px solid var(--lp-line);border-radius:24px;background:#2e241c;box-shadow:0 18px 45px #5b432d1a;}
+.pos-lp .lp-promo-frame picture,.pos-lp .lp-promo-frame img,.pos-lp .lp-promo-frame video{display:block;width:100%;height:100%;object-fit:contain;}
+.pos-lp .lp-promo-play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:auto;min-height:52px;display:flex;white-space:nowrap;gap:10px;align-items:center;justify-content:center;border-radius:999px;background:#fffdf6;color:var(--lp-chestnut);padding:12px 20px;box-shadow:0 6px 24px #2e241c55;font-weight:750;border:0;}
+.pos-lp .lp-promo-play:focus-visible{outline:3px solid #aa692f;outline-offset:4px;}
+.pos-lp .lp-promo-caption{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 20px;color:var(--lp-muted);font-size:12px;text-align:center;margin-top:14px;}
+.pos-lp .lp-promo-caption a{text-decoration:underline;text-underline-offset:3px;font-weight:650;}
+@media(max-width:767px){
+  .pos-lp .lp-promo{padding-top:12px;padding-bottom:42px;}
+  .pos-lp .lp-promo-frame{width:min(100%,360px);aspect-ratio:9/16;border-radius:20px;}
+  .pos-lp .lp-promo-caption{flex-direction:column;}
+}
