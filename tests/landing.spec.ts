@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import QR from "qrcode";
+import { writeBarcode } from "zxing-wasm/writer";
 
 test("LPの5つの価値、画像、リンク、SEOとレスポンシブ表示",async ({page})=>{
   await page.goto("/lp/");
@@ -232,4 +234,109 @@ test("動きを減らす設定では手動再生、PCでは横版だけを取得
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>!el.paused&&el.currentTime>0)).toBe(true);
   expect(requests.every(url=>url.endsWith("cm-16x9.mp4"))).toBe(true);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(1441);
+});
+
+test("LPのカメラ体験は実WASMでQRとJANを読み、結果以外を保存しない", async ({page}) => {
+  const { image } = await writeBarcode("4902102072618", { format: "EAN13", scale: 5, addQuietZones: true });
+  if (!image) throw Error("missing barcode fixture");
+  const qrText = "https://example.invalid/private-demo";
+  const qr = await QR.toDataURL(qrText);
+  const bar = "data:image/png;base64," + Buffer.from(await image.arrayBuffer()).toString("base64");
+  const outgoing: string[] = [];
+  page.on("request", request => outgoing.push(request.method()+" "+request.url()));
+  await page.addInitScript(({qr,bar})=>{
+    const streams:MediaStream[]=[];
+    const getUserMedia=async()=>{
+      const img=new Image();
+      const isQR=streams.length===0; img.src=isQR?qr:bar; await img.decode();
+      const canvas=document.createElement("canvas");canvas.width=960;canvas.height=540;
+      const ctx=canvas.getContext("2d")!;
+      function draw(){
+        ctx.fillStyle="white";ctx.fillRect(0,0,960,540);
+        if(isQR)ctx.drawImage(img,405,195,150,150);
+        else ctx.drawImage(img,330,215,300,110);
+      }
+      draw();const stream=canvas.captureStream(15);streams.push(stream);
+      const timer=setInterval(()=>{if(stream.getTracks().some(t=>t.readyState==="live"))draw();else clearInterval(timer)},50);
+      return stream;
+    };
+    Object.defineProperty(navigator,"mediaDevices",{value:{getUserMedia},configurable:true});
+    Object.defineProperty(window,"scanDemoStreams",{value:streams});
+  },{qr,bar});
+  await page.goto("/lp/");
+  const section=page.getByRole("region",{name:"スマホで、ピッ。"});
+  const states=()=>page.evaluate(()=>((window as unknown as {scanDemoStreams:MediaStream[]}).scanDemoStreams).map(s=>s.getTracks().map(t=>t.readyState)));
+  await section.scrollIntoViewIfNeeded();
+  expect(await states()).toEqual([]);
+  await section.getByRole("button",{name:"カメラを起動する"}).click();
+  await expect(section.getByRole("status")).toContainText("読み取り成功！");
+  await expect(section.locator(".lp-scan-result bdi")).toHaveText(qrText);
+  await expect(section.locator(".lp-scan-result a")).toHaveCount(0);
+  expect(await states()).toEqual([["ended"]]);
+  await section.getByRole("button",{name:"もう一度試す"}).click();
+  await expect(section.locator(".lp-scan-result bdi")).toHaveText("4902102072618");
+  expect(await states()).toEqual([["ended"],["ended"]]);
+  expect(outgoing.some(url=>url.includes("private-demo")||url.includes("4902102072618")||url.startsWith("POST "))).toBe(false);
+  await expect(section).toContainText("商品や売上には保存されません");
+  expect(await page.evaluate(async()=>await indexedDB.databases())).toEqual([]);
+  for (const width of [320,375,390,768,1440]) {
+    await page.setViewportSize({width,height:900});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
+  }
+});
+
+test("LPのカメラ体験は権限待ち中でも停止し、遅れて取得したトラックも開放する", async ({page}) => {
+  await page.addInitScript(()=>{
+    let resolveCamera:(stream:MediaStream)=>void;
+    const canvas=document.createElement("canvas");canvas.width=960;canvas.height=540;
+    const ctx=canvas.getContext("2d")!;ctx.fillRect(0,0,960,540);
+    Object.defineProperty(navigator,"mediaDevices",{value:{getUserMedia:()=>new Promise<MediaStream>(resolve=>{resolveCamera=resolve})},configurable:true});
+    Object.defineProperty(window,"lateCamera",{value:()=>{
+      const stream=canvas.captureStream(10);resolveCamera(stream);return stream;
+    }});
+  });
+  await page.goto("/lp/");
+  const section=page.getByRole("region",{name:"スマホで、ピッ。"});
+  await section.getByRole("button",{name:"カメラを起動する"}).click();
+  await expect(section.getByRole("button",{name:"カメラを停止"})).toBeVisible();
+  await section.getByRole("button",{name:"カメラを停止"}).click();
+  await expect(section.getByRole("button",{name:"カメラを起動する"})).toBeVisible();
+  expect(await page.evaluate(async()=>{
+    const stream=(window as unknown as {lateCamera:()=>MediaStream}).lateCamera();
+    await new Promise(resolve=>setTimeout(resolve,50));
+    return stream.getTracks().map(t=>t.readyState);
+  })).toEqual(["ended"]);
+  await expect(section.locator("video")).toBeHidden();
+});
+
+test("LPのカメラ拒否は再試行可能で勝手に成功表示しない",async({page})=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,"mediaDevices",{value:{getUserMedia:()=>Promise.reject(new DOMException("denied","NotAllowedError"))},configurable:true});
+  });
+  await page.goto("/lp/");
+  const section=page.getByRole("region",{name:"スマホで、ピッ。"});
+  await section.getByRole("button",{name:"カメラを起動する"}).click();
+  await expect(section.getByRole("alert")).toContainText("カメラの使用が許可されていません");
+  await expect(section.getByRole("button",{name:"カメラを起動する"})).toBeEnabled();
+  await expect(section.locator(".lp-scan-result")).toHaveCount(0);
+});
+
+test("LPの体験カメラは画面の外にスクロールすると停止する",async({page})=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,"mediaDevices",{value:{getUserMedia:async()=>{
+      const canvas=document.createElement("canvas");canvas.width=960;canvas.height=540;
+      const ctx=canvas.getContext("2d")!;ctx.fillStyle="white";ctx.fillRect(0,0,960,540);
+      const stream=canvas.captureStream(10);
+      Object.defineProperty(window,"activeDemoStream",{value:stream,configurable:true});
+      return stream;
+    }},configurable:true});
+  });
+  await page.goto("/lp/");
+  const section=page.getByRole("region",{name:"スマホで、ピッ。"});
+  await section.getByRole("button",{name:"カメラを起動する"}).click();
+  await expect(section.locator("video")).toHaveAttribute("data-camera-ready","");
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await expect(section.getByRole("button",{name:"カメラを起動する"})).toBeVisible();
+  expect(await page.evaluate(()=>(window as unknown as {activeDemoStream:MediaStream}).activeDemoStream.getTracks().map(t=>t.readyState))).toEqual(["ended"]);
+  await expect(section.locator(".lp-scan-result")).toHaveCount(0);
 });
