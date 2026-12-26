@@ -2,6 +2,25 @@ import release from "../version.json";
 import QR from "qrcode";
 import { writeBarcode } from "zxing-wasm/writer";
 import { test, expect } from "@playwright/test";
+test.beforeEach(async ({ page }) => {
+  page.on("console", msg => console.log("BROWSER", msg.type(), msg.text()));
+  page.on("pageerror", err => console.log("PAGEERROR", err.message));
+  await page.addInitScript(() => {
+    console.log("WEBKIT_PROPERTIES", typeof navigator.mediaDevices, typeof HTMLCanvasElement.prototype.captureStream, typeof navigator.userActivation);
+    const capture = HTMLCanvasElement.prototype.captureStream;
+    if (capture) HTMLCanvasElement.prototype.captureStream = function (frameRate) {
+      try { const result = capture.call(this, frameRate); console.log("CANVAS_STREAM_OK", result.getTracks().length); return result; }
+      catch (error) { console.log("CANVAS_STREAM_FAILED", String(error)); throw error; }
+    };
+    window.addEventListener("error", e => console.log("INIT_ERROR", e.message));
+  });
+});
+test.afterEach(async ({ page }, info) => {
+  if (info.status !== info.expectedStatus) {
+    console.log("PAGE_TEXT", (await page.locator("body").innerText()).slice(0, 1800));
+    console.log("STATE", await page.evaluate(() => ({ activation: navigator.userActivation?.isActive, media: typeof navigator.mediaDevices, capture: typeof HTMLCanvasElement.prototype.captureStream, fullscreen: !!document.fullscreenElement, scanner: document.querySelector(".scanner")?.className })));
+  }
+});
 import { PDFDocument } from "pdf-lib";
 import { readFile } from "node:fs/promises";
 import Papa from "papaparse";
@@ -235,7 +254,7 @@ test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る
     // Test stationary crop inside CSS fullscreen, independent of native
     // fullscreen viewport transition which is covered separately.
     Object.defineProperty(HTMLElement.prototype, "requestFullscreen", { value: undefined });
-    const getUserMedia = async () => {
+    const getUserMedia = async () => { console.log("MOCK_CAMERA", navigator.userActivation?.isActive);
       const images = await Promise.all([qr, bar].map(async src => {
         const img = new Image(); img.src = src; await img.decode(); return img;
       }));
@@ -320,7 +339,7 @@ test("registration and checkout camera is visible before playback and only decod
         },
       });
     }
-    const getUserMedia = async () => {
+    const getUserMedia = async () => { console.log("MOCK_CAMERA", navigator.userActivation?.isActive);
       const c = document.createElement("canvas");
       if (document.querySelector(".scanner.active") || navigator.userActivation?.isActive === false) throw new DOMException("Missing user gesture", "NotAllowedError");
       const portrait = !!document.querySelector(".registrationScanner");
@@ -406,7 +425,7 @@ test("camera permission is requested first, late streams are stopped, refusal al
       const timer = setInterval(() => { if (stream.active) ctx.fillRect(0, 0, 480, 360); else clearInterval(timer); }, 100);
       return stream;
     }
-    const getUserMedia = () => {
+    const getUserMedia = () => { console.log("MOCK_CAMERA", navigator.userActivation?.isActive);
       if (document.querySelector(".scanner.active") || navigator.userActivation?.isActive === false) {
         return Promise.reject(new DOMException("Not in click gesture", "NotAllowedError"));
       }
