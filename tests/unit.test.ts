@@ -10,7 +10,7 @@ import { findProductName, isJapanJan, isJanBarcode, isRegistrationBarcode, regis
 import { lookupProductMaster, lookupMasterSource, productMasterSources } from "../lib/jan-product-master";
 import { blank, db, lookup, save, remove } from "../lib/db";
 import { amount, includedTax, cancel, cancelRefund, checkout, returnProducts, summarize } from "../lib/sales";
-import { signatureData, signatureDimensions, signatureMessage } from "../lib/refund-signature";
+import { signatureData, signatureDimensions, signatureMessage, chooseSignatureTransport, readSignatureResult, signatureRejectCode, validateSignatureResult, type SignatureMessage } from "../lib/refund-signature";
 import { refundLine } from "../lib/refunds";
 import { backup, restore, validate } from "../lib/backup";
 import { checkoutCartDraft, holdActiveCart, initializeCartDrafts, mutateCartDraft, previewHeldCart, resumeHeldCart, deleteHeldCart, useCartDrafts } from "../lib/cart-drafts";
@@ -972,4 +972,33 @@ it("署名付き返品は画像と売上明細を原子的に保持、取消と�
     expect(await db.refundSignatures.count()).toBe(0);
     expect((await db.sales.get("a"))?.refunds).toHaveLength(1);
   } finally {vi.unstubAllGlobals();}
+});
+it("negotiated signature bytes avoid cross-realm Blob assumptions and reject invalid transport/encoding",async()=>{
+  const base64="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AAAAAP8BBAEAeX5eMQAAAABJRU5ErkJggg==";
+  const bytes=Uint8Array.from(Buffer.from(base64,"base64"));
+  const message={type:"pos-refund-sign:result",version:2,session:"abc",attempt:"abc",transport:"base64-v2",imageBase64:base64} as const;
+  expect(chooseSignatureTransport(["arraybuffer-v2","base64-v2"])).toBe("base64-v2");
+  expect(chooseSignatureTransport(["arraybuffer-v2"])).toBe("arraybuffer-v2");
+  expect(chooseSignatureTransport(["unknown"])).toBeUndefined();
+  expect(await readSignatureResult(message,"base64-v2")).toEqual(bytes);
+  const bufferMessage={type:"pos-refund-sign:result",version:2,session:"abc",transport:"arraybuffer-v2",imageBytes:bytes.buffer} as const;
+  expect(await readSignatureResult(bufferMessage,"arraybuffer-v2")).toEqual(bytes);
+  const legacy={type:"pos-refund-sign:result",version:1,session:"abc",image:new Blob([bytes],{type:"image/png"})} as const;
+  expect(await readSignatureResult(legacy)).toEqual(bytes);
+  async function code(promise:Promise<unknown>){return promise.then(()=>"",error=>signatureRejectCode(error));}
+  expect(await code(readSignatureResult(message))).toBe("S01");
+  expect(await code(readSignatureResult(legacy,"base64-v2"))).toBe("S01");
+  expect(await code(readSignatureResult({...message,imageBase64:"a".repeat(180000)},"base64-v2"))).toBe("S02");
+  expect(await code(readSignatureResult({...message,imageBase64:base64+"="},"base64-v2"))).toBe("S02");
+  expect(await code(validateSignatureResult({...message,imageBase64:Buffer.from("not PNG").toString("base64")},"base64-v2"))).toBe("S03");
+  const broken=bytes.slice();broken[25]=3;
+  expect(await code(validateSignatureResult({...message,imageBase64:Buffer.from(broken).toString("base64")},"base64-v2"))).toBe("S04");
+  const source={} as Window;
+  const event={origin:"https://neglegere.com",source,data:message} as MessageEvent;
+  expect(signatureMessage(event,source,"abc")).toEqual(message);
+  expect(signatureMessage({...event,data:{...message,type:"pos-refund-sign:ready"}} as MessageEvent,source,"abc")).toBeUndefined();
+  expect(signatureMessage(event,source,"other")).toBeUndefined();
+  expect(signatureMessage({...event,source:{} as Window} as MessageEvent,source,"abc")).toBeUndefined();
+  const wrong={...message,transport:"arraybuffer-v2",imageBase64:base64} as SignatureMessage;
+  expect(await code(readSignatureResult(wrong,"arraybuffer-v2"))).toBe("S01");
 });

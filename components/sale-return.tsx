@@ -32,6 +32,7 @@ export function SaleReturn({
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState<{refund:Refund;signature?:string}>();
   const [signature,setSignature] = useState<string>();
+  const [previewFailed,setPreviewFailed] = useState(false);
   const [editor,setEditor] = useState<string>();
   const [baseSaleVersion,setBaseSaleVersion] = useState<number>();
   const [scope,setScope] = useState<RefundScope>();
@@ -52,7 +53,7 @@ export function SaleReturn({
   },[scope]);
   const current = scope && refundScopeCurrent(scope);
   const stale = Boolean(request && !submitted && baseSaleVersion !== sale.updatedAt);
-  function clearSign(){setSignature(undefined);setEditor(undefined);}
+  function clearSign(){setSignature(undefined);setEditor(undefined);setPreviewFailed(false);}
   const earliest = returnDay(sale.createdAt);
   const today = request ? returnDay(request.createdAt) : earliest;
   const visibleSignature = current && !stale ? (submitted?.signature ?? signature) : undefined;
@@ -137,13 +138,16 @@ export function SaleReturn({
         {stale && <p role="alert">返品内容が更新されました。商品選択に戻って確認し直してください。</p>}
         <div className="refund-sign-field">
           <div className="between"><b>受領サイン（任意）</b><small>{visibleSignature ? "署名済み" : "未署名"}</small></div>
-          {visibleSignature && <img src={visibleSignature} alt="受領サインの確認画像" className="refund-sign-preview"/>}
+          {visibleSignature && (previewFailed ? <>
+            <small role="alert">署名画像をこの端末で表示できません（V03）。署名は受領済みです。必要に応じて書き直すか削除してください。</small>
+            <Button variant="outline" onClick={()=>setPreviewFailed(false)}>再表示</Button>
+          </> : <img src={visibleSignature} alt="受領サインの確認画像" className="refund-sign-preview" onError={()=>setPreviewFailed(true)}/>)}
           {current && !stale && online && canUseRefundSignature() && <Button type="button" variant="outline" disabled={busy || !!submitted}
             onClick={()=>setEditor(crypto.randomUUID())}><PenLine aria-hidden="true" size={18}/>{signature ? "サインを書き直す" : "受領サインを追加"}</Button>}
           {!signature && (!online || !canUseRefundSignature()) && <small>{online ? "署名保存はこの店舗では利用できません。" : "署名画面は通信接続時に利用できます。"}署名なしで返品を登録できます。</small>}
           {visibleSignature && <Button variant="ghost" disabled={busy || !!submitted} onClick={clearSign}>サインを削除</Button>}
           {editor && current && !stale && <RefundSignEditor session={editor} isCurrent={()=>!!scope && refundScopeCurrent(scope) && !!request && !submitted}
-            onCancel={()=>setEditor(undefined)} onResult={image=>{setSignature(image);setEditor(undefined);}}/>}
+            onCancel={()=>setEditor(undefined)} onResult={image=>{setPreviewFailed(false);setSignature(image);setEditor(undefined);}}/>}
         </div>
         {submitted && <p role="status">返品結果を確認中です。同じ内容で再試行してください。</p>}
         <Button

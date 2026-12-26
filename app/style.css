@@ -2137,3 +2137,5 @@ body[data-swiping="settle"] .back-preview {
 
 .refund-sign-editor[data-child-toolbar] {box-sizing:border-box;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);}
 .refund-sign-editor .refund-sign-check-cancel {position:absolute; z-index:2; top:8px; right:12px; background:var(--paper); min-width:44px;min-height:44px;}
+
+.refund-sign-retry-code {position:absolute;z-index:2;bottom:8px;left:8px;padding:4px 8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px;pointer-events:none;}

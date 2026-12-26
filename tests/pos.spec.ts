@@ -4,6 +4,7 @@ import { writeBarcode } from "zxing-wasm/writer";
 import { test, expect } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import { readFile } from "node:fs/promises";
+import { deflateSync } from "node:zlib";
 import Papa from "papaparse";
 test("レジのスキャン枠にQRとバーコードを横並びに表示する", async ({ page }) => {
   await page.goto("/");
@@ -5049,4 +5050,93 @@ test("署名画像はiPhoneのBlob URLデコード障害を回避し、拒否後
   // Signature receipt is only a draft; no refund is recorded before explicit confirm.
   await expect(page.getByText("返金 ¥100")).toHaveCount(0);
   await btn("¥100の返品を確定").click();await expect(btn("署名済み・受領サインを見る")).toBeVisible();
+});
+
+test("v2署名バイト転送はBlob構造化転送と両ブラウザ画像デコーダ障害から復旧し、拒否理由を区別する",async({page,context})=>{
+  const canonical="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AAAAAP8BBAEAeX5eMQAAAABJRU5ErkJggg==";
+  function u32(value:number){const out=Buffer.alloc(4);out.writeUInt32BE(value>>>0);return out;}
+  function chunk(type:string,payload:Buffer){
+    const content=Buffer.concat([Buffer.from(type),payload]);let crc=-1;
+    for(const byte of content){crc^=byte;for(let bit=0;bit<8;bit++)crc=(crc>>>1)^(0xedb88320&-(crc&1));}
+    return Buffer.concat([u32(payload.length),content,u32(crc^-1)]);
+  }
+  function png(width:number,height:number,change:(compressed:Buffer)=>Buffer=bytes=>bytes){
+    const raw=Buffer.alloc((width*4+1)*height);raw[4]=255;
+    const compressed=change(deflateSync(raw));
+    return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk("IHDR",Buffer.concat([u32(width),u32(height),Buffer.from([8,6,0,0,0])])),chunk("IDAT",compressed),chunk("IEND",Buffer.alloc(0))]).toString("base64");
+  }
+  const badAdler=png(1,1,bytes=>{bytes[bytes.length-1]^=1;return bytes;});
+  // Additional compressed bytes after a valid zlib stream, with repeated
+  // matching Adler trailer: native deflate must reject the trailing stream.
+  const trailing=png(1,1,bytes=>Buffer.concat([bytes,bytes.subarray(bytes.length-4)]));
+  const maximum=png(1024,512);
+  await page.setViewportSize({width:375,height:667});
+  await context.route("https://neglegere.com/pos-refund-sign",route=>route.fulfill({contentType:"text/html; charset=utf-8",body:`<!doctype html><meta charset="utf-8">
+    <button id="wrong">wrong transport</button><button id="size">bad size</button><button id="magic">bad png</button><button id="crc">bad crc</button><button id="adler">bad adler</button><button id="trailing">trailing zlib</button><button id="maximum">max pixels</button><button id="valid">valid attempt</button><p id="stroke">drawing preserved</p><script>
+    const session=new URLSearchParams(location.hash.slice(1)).get("session"),raw="${canonical}",badAdler="${badAdler}",trailing="${trailing}",maximum="${maximum}";
+    function post(type,more={},version=1){parent.postMessage({type:"pos-refund-sign:"+type,version,session,...more},"*")}
+    function attempt(){const id=crypto.randomUUID();document.body.dataset.current=id;delete document.body.dataset.code;return id;}
+    function result(imageBase64){post("result",{attempt:attempt(),transport:"base64-v2",imageBase64},2);}
+    window.addEventListener("message",e=>{
+      if(e.source!==parent||e.data.session!==session)return;
+      if(e.data.type==="pos-refund-sign:init")document.body.dataset.transport=e.data.transport;
+      if(e.data.type==="pos-refund-sign:rejected"&&e.data.version===2&&e.data.attempt===document.body.dataset.current)document.body.dataset.code=e.data.code;
+    });
+    post("ready",{retry:true,transports:["base64-v2","arraybuffer-v2"]});
+    document.getElementById("wrong").onclick=()=>post("result",{attempt:attempt(),image:new Blob(["wrong"],{type:"image/png"})});
+    document.getElementById("size").onclick=()=>result("A".repeat(180000));
+    document.getElementById("magic").onclick=()=>result("AAAA");
+    document.getElementById("crc").onclick=()=>{const bytes=Uint8Array.from(atob(raw),c=>c.charCodeAt(0));bytes[40]^=1;result(btoa(String.fromCharCode(...bytes)));};
+    document.getElementById("adler").onclick=()=>result(badAdler);document.getElementById("trailing").onclick=()=>result(trailing);document.getElementById("maximum").onclick=()=>result(maximum);
+    document.getElementById("valid").onclick=()=>result(raw);
+    </script>`}));
+  await page.goto("/");
+  const btn=(name:string)=>page.getByRole("button",{name,exact:true});
+  await btn("商品").click();await btn("商品を登録").click();await page.getByLabel("商品名",{exact:true}).fill("署名v2試行");
+  await page.getByLabel("価格（円）").fill("100");await page.getByLabel("在庫数").fill("2");await btn("保存する").click();
+  await btn("レジ").click();await btn("商品一覧から追加").click();await page.getByRole("button",{name:/署名v2試行/}).click();
+  await btn("会計へ進む").click();await btn("丁度").click();await btn("会計を完了").click();await expect(page.getByText(/会計完了/)).toBeVisible();
+  await btn("売上").click();await page.locator("summary").filter({hasText:"¥100"}).click();await btn("商品を返品").click();
+  await btn("署名v2試行の返品数量を増やす").click();await btn("返品内容を確認").click();
+  await page.evaluate(()=>{
+    Blob.prototype.arrayBuffer=()=>Promise.reject(new Error("iOS transferred Blob unreadable"));
+    const NativeImage=Image,descriptor=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,"src")!;
+    window.Image=(function(width?:number,height?:number){
+      const img=new NativeImage(width,height);
+      Object.defineProperty(img,"src",{get:descriptor.get,set(){setTimeout(()=>img.dispatchEvent(new Event("error")),0);}});
+      return img;
+    }) as unknown as typeof Image;
+    window.createImageBitmap=(()=>Promise.reject(new Error("iOS bitmap decode failed"))) as typeof createImageBitmap;
+    const NativeDeflate=DecompressionStream;
+    let first=true;
+    window.DecompressionStream=(function(format:CompressionFormat){
+      if(first){first=false;throw Error("decoder first failure");}
+      return new NativeDeflate(format);
+    }) as unknown as typeof DecompressionStream;
+  });
+  await btn("受領サインを追加").click();
+  const dlg=page.getByRole("dialog",{name:"受領サイン",exact:true}),child=page.frameLocator('iframe[title="Neglegere 署名エディター"]');
+  await expect(dlg).toHaveAttribute("data-signature-transport","base64-v2");
+  await expect(child.locator("body")).toHaveAttribute("data-transport","base64-v2");
+  for(const [selector,code] of [["wrong","S01"],["size","S02"],["magic","S03"],["crc","S04"],["valid","S05"],["adler","S04"],["trailing","S04"]]){
+    await child.locator("#"+selector).click();
+    await expect(child.locator("body")).toHaveAttribute("data-code",code,{timeout:20000});
+    await expect(child.locator("#stroke")).toHaveText("drawing preserved");
+    await expect(dlg).toBeVisible();
+  }
+  await child.locator("#maximum").click();
+  await expect(dlg).toHaveCount(0,{timeout:20000});
+  const image=page.getByAltText("受領サインの確認画像");
+  await expect(image).toHaveAttribute("src","data:image/png;base64,"+maximum);
+  await expect.poll(()=>image.evaluate(el=>(el as HTMLImageElement).naturalWidth)).toBe(1024);
+  await expect.poll(()=>image.evaluate(el=>(el as HTMLImageElement).naturalHeight)).toBe(512);
+  await image.evaluate(el=>el.dispatchEvent(new Event("error")));
+  await expect(page.locator(".refund-sign-field").getByRole("alert")).toContainText("V03");await btn("再表示").click();
+  await expect(image).toHaveAttribute("src","data:image/png;base64,"+maximum);
+  await btn("¥100の返品を確定").click();
+  await expect(btn("署名済み・受領サインを見る")).toBeVisible();await btn("署名済み・受領サインを見る").click();
+  const recorded=page.getByAltText("記録された受領サイン");await expect(recorded).toBeVisible();
+  await recorded.evaluate(el=>el.dispatchEvent(new Event("error")));
+  await expect(page.getByRole("dialog",{name:"受領サイン"}).getByRole("alert")).toContainText("署名の記録は保持されています");
+  await btn("再表示").click();await expect(recorded).toHaveAttribute("src","data:image/png;base64,"+maximum);
 });
