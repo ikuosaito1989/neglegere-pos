@@ -55,7 +55,7 @@ export const refundSignatureRecord = z.object({
   saleId:z.string().min(1), refundId:z.string().min(1), signature:signatureData
 });
 export type RefundSignatureRecord = z.infer<typeof refundSignatureRecord>;
-export type SignatureMessage = { type: "pos-refund-sign:ready" | "pos-refund-sign:result" | "pos-refund-sign:cancel" | "pos-refund-sign:error"; session:string; version:1; image?:Blob };
+export type SignatureMessage = { type: "pos-refund-sign:ready" | "pos-refund-sign:result" | "pos-refund-sign:cancel" | "pos-refund-sign:error"; session:string; version:1; image?:Blob; retry?:true; attempt?:string };
 export function signatureMessage(event: MessageEvent, source: Window | null, session: string): SignatureMessage | undefined {
   if (!source || event.source !== source || event.origin !== signatureOrigin) return;
   const data = event.data;
@@ -68,14 +68,24 @@ export async function validateSignatureBlob(blob: unknown) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const expected = signatureDimensions(bytes);
   if (!expected) throw Error("署名画像のサイズ・形式を確認してください");
-  const url = URL.createObjectURL(blob);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    if (img.naturalWidth !== expected.width || img.naturalHeight !== expected.height) throw Error("署名画像のサイズを確認してください");
-    let encoded = "";
-    for(let i=0;i<bytes.length;i+=8192) encoded += String.fromCharCode(...bytes.subarray(i,i+8192));
-    return prefix+btoa(encoded);
-  } finally { URL.revokeObjectURL(url); }
+  // iOS WebKit can reject Blob-URL decoding of a valid PNG received from
+  // an embedded origin (even after re-wrapping its bytes in a local Blob).
+  // The strictly bounded, CRC-checked data URL decodes without that URL path.
+  let encoded = "";
+  for(let i=0;i<bytes.length;i+=8192) encoded += String.fromCharCode(...bytes.subarray(i,i+8192));
+  const src = prefix+btoa(encoded);
+  const img = new Image();
+  await new Promise<void>((resolve,reject)=>{
+    const timeout = window.setTimeout(()=>done(Error("署名画像の確認に時間がかかっています")),10000);
+    function done(error?:Error) {
+      window.clearTimeout(timeout);
+      img.onload=null;img.onerror=null;
+      if(error) reject(error);else resolve();
+    }
+    img.onload=()=>done();
+    img.onerror=()=>done(Error("署名画像を読み取れませんでした"));
+    img.src=src;
+  });
+  if (img.naturalWidth !== expected.width || img.naturalHeight !== expected.height) throw Error("署名画像のサイズを確認してください");
+  return src;
 }
