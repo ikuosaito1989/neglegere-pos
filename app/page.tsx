@@ -29,7 +29,7 @@ import { Register } from "../components/register";
 import { Scanner } from "../components/scanner";
 import { Reports, Preferences } from "../components/reports";
 import { usePOS, fail } from "../lib/store";
-import { initializeCartDrafts, invalidateCartDrafts } from "../lib/cart-drafts";
+import { initializeCartDrafts, invalidateCartDrafts, useCartDrafts } from "../lib/cart-drafts";
 import { canRegisterScannedProduct, currentRegistrationHandoff, type ProductRegistrationHandoff } from "../lib/product-registration";
 const tabs = ["商品", "バーコード", "レジ", "売上", "設定"];
 const icons = [Package, Barcode, ScanLine, ChartNoAxesColumn, Settings];
@@ -55,10 +55,14 @@ export default function App() {
     () => remoteId,
     () => undefined,
   );
+  const draftsReady = useCartDrafts(state => state.ready);
   useEffect(() => {
-    if (external || (!sharedId && archived) || (sharedId && !active?.id)) { invalidateCartDrafts(); return; }
-    void initializeCartDrafts().catch(fail);
-  }, [external, sharedId, active?.id, active?.role, archived]);
+    if (external || (!sharedId && archived) || (sharedId && !active?.id)) {
+      if (draftsReady) invalidateCartDrafts();
+      return;
+    }
+    if (!draftsReady) void initializeCartDrafts().catch(fail);
+  }, [external, sharedId, active?.id, active?.role, archived, draftsReady]);
   const shopLoading = Boolean(sharedId && !active && !error);
   const canRefresh = Boolean(sharedId && !external && !shopLoading);
   usePullToRefresh(gestures.ref, canRefresh, tab);

@@ -48,10 +48,10 @@ const heldKey = (checkoutId: string) => "held:" + checkoutId;
 let serial: Promise<unknown> = Promise.resolve();
 let queued = 0;
 
-export function withCartWriteLock<T>(databaseName: string, operation: () => Promise<T>) {
+export async function withCartWriteLock<T>(databaseName: string, operation: () => Promise<T>): Promise<T> {
   if (typeof navigator !== "undefined" && navigator.locks)
-    return navigator.locks.request("pos-cart-write:" + databaseName, operation);
-  return operation();
+    return await navigator.locks.request("pos-cart-write:" + databaseName, operation);
+  return await operation();
 }
 export async function assertNoCartDrafts(database = db) {
   if (await database.cartDrafts.count())
@@ -275,10 +275,12 @@ export async function checkoutCartDraft(payment: CartPayment, execute: (draft: C
     const authorization = scope.store && scope.token && scope.role ? {store:scope.store, token:scope.token, role:scope.role, actor:scope.actor} : undefined;
     const hasLocks = typeof navigator !== "undefined" && Boolean(navigator.locks);
     const attempt = async () => {
+    let retrying = false;
     const draft = await db.transaction("rw", db.cartDrafts, db.products, async () => {
       const active = await currentActive(scope);
       if (!active?.cart.length) throw Error("カートを確認してください");
       if (active.status === "committing" && active.payment) {
+        retrying = true;
         if (!hasLocks && (active.leaseUntil ?? 0) > Date.now())
           throw Error("別の画面で会計を確認中です。しばらく待って読み込み直してください");
         const retried = { ...active, revision: crypto.randomUUID(), leaseUntil: Date.now() + 180000 };
@@ -317,7 +319,7 @@ export async function checkoutCartDraft(payment: CartPayment, execute: (draft: C
         install(scope);
         return;
       }
-      if (!(error instanceof SharedNetworkError)) {
+      if (!retrying && !(error instanceof SharedNetworkError)) {
         const restored: CartDraft = { ...draft, status: "active", payment: undefined, leaseUntil: undefined, revision: crypto.randomUUID() };
         await db.transaction("rw", db.cartDrafts, async () => {
           const current = await db.cartDrafts.get(draft.id);

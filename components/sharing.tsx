@@ -627,16 +627,19 @@ export function Sharing() {
                   key={s.id}
                   variant="outline"
                   onClick={async () => {
-                    if (remoteId === s.id) {
-                      try { const { db } = await import("../lib/db"); await assertNoCartDrafts(db); }
-                      catch (error) { fail(error); return; }
-                    }
-                    if (await confirmAction(s.name + " から退出しますか？"))
-                      api("leave", undefined, s.id)
-                        .then(() =>
-                          remoteId === s.id ? selectShared() : refresh(),
-                        )
-                        .catch(fail);
+                    const database = openShopDatabase(s.id, "remote");
+                    try {
+                      await assertNoCartDrafts(database);
+                      if (await confirmAction(s.name + " から退出しますか？")) {
+                        await withCartWriteLock(database.name, async () => {
+                          await assertNoCartDrafts(database);
+                          await api("leave", undefined, s.id);
+                          if (remoteId === s.id) await selectShared(undefined, true);
+                          else await refresh();
+                        });
+                      }
+                    } catch (error) { fail(error); }
+                    finally { database.close(); }
                   }}
                 >
                   {s.name} から退出
@@ -647,20 +650,19 @@ export function Sharing() {
               onClick={async () => {
                 if (usePOS.getState().cart.length)
                   return notify("カートを空にしてください");
-                try { const { db } = await import("../lib/db"); await assertNoCartDrafts(db); }
-                catch (error) { fail(error); return; }
-                if (
-                  await confirmAction(
-                    "ログアウトしますか？スタッフの再参加には再招待が必要です。",
-                  )
-                )
-                  api("logout")
-                    .then(() => {
+                const { db } = await import("../lib/db");
+                try {
+                  if (remoteId) await assertNoCartDrafts(db);
+                  if (await confirmAction("ログアウトしますか？スタッフの再参加には再招待が必要です。")) {
+                    await withCartWriteLock(db.name, async () => {
+                      if (remoteId) await assertNoCartDrafts(db);
+                      await api("logout");
                       localStorage.removeItem("pos.session");
                       clearSharedSelection();
                       location.reload();
-                    })
-                    .catch(fail);
+                    });
+                  }
+                } catch (error) { fail(error); }
               }}
             >
               ログアウト

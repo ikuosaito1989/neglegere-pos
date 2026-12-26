@@ -76,11 +76,12 @@ export function ShopSwitcher() {
       await assertNoCartDrafts(db);
       if (shared) {
         await withSharedOperation(async () => {
+          await assertNoCartDrafts(db);
           await api("deleteStore", { name: active.name, confirmed: true }, shared.id);
           // If a different tab staged a sale on a browser without Web Locks,
           // retain its outbox even though the remote store was deleted.
-          if (await db.pendingSales.count())
-            throw Error("店舗は削除済みですが未同期の会計は端末に保存されています");
+          if (await db.pendingSales.count() || await db.cartDrafts.count())
+            throw Error("店舗は削除済みですが未完了の会計は端末に保存されています");
           try {
             await db.delete();
             for (const item of shops().filter((item) => sharedDestination(item.id) === shared.id)) {

@@ -4624,3 +4624,43 @@ test("保留から再開した共有会計を別の利用者の資格で送信�
   expect(sent).toEqual([]);
   expect(await sharedRows(page,store.id,"pendingSales")).toHaveLength(0);
 });
+
+test("保留中の会計は店舗の共有・削除・復元で失わない", async ({ page }) => {
+  let shares = 0;
+  await page.route("https://neglegere.com/api/pos", async route => {
+    const {action} = route.request().postDataJSON();
+    if (action === "share") shares++;
+    await route.fulfill({json:{owner:true,canManageStores:true,offlineCheckout:true,cashClosing:true,stores:[],members:[],invitations:[]},headers:{"access-control-allow-origin":"*"}});
+  });
+  await page.goto("/");
+  await page.evaluate(()=>localStorage.setItem("pos.session","a".repeat(64)));
+  const btn=(name:string)=>page.getByRole("button",{name,exact:true});
+  await btn("商品").click();
+  await btn("商品を登録").click();
+  await page.getByLabel("商品名",{exact:true}).fill("保留保護商品");
+  await page.getByLabel("価格（円）").fill("100");
+  await btn("保存する").click();
+  await btn("レジ").click();
+  await btn("商品一覧から追加").click();
+  await page.getByText("保留保護商品",{exact:true}).click();
+  await btn("保留").click();
+  await btn("設定").click();
+  await page.reload();
+  const share=btn("共有店舗に切り替える");
+  await share.click();
+  await expect(page.getByText("会計中・保留中のカートを完了するか削除してください",{exact:true})).toBeVisible();
+  expect(shares).toBe(0);
+  const download=page.waitForEvent("download");
+  await btn("全データを保存").click();
+  const buffer=await readFile(await (await download).path());
+  expect(buffer.toString()).not.toContain("cartDrafts");
+  await page.getByLabel("ファイルから復元").setInputFiles({name:"backup.json",mimeType:"application/json",buffer});
+  await page.getByRole("dialog",{name:"確認"}).getByRole("button",{name:"続ける",exact:true}).click();
+  await expect(page.getByText("会計中・保留中のカートを完了するか削除してください",{exact:true})).toBeVisible();
+  await page.locator(".shop-select").click();
+  await btn("店舗管理").click();
+  await btn("店舗を削除").click();
+  await expect(page.getByText("会計中・保留中のカートを完了するか削除してください",{exact:true})).toBeVisible();
+  await btn("レジ").click();
+  await expect(page.getByRole("button",{name:/保留中の会計/})).toContainText("1");
+});
