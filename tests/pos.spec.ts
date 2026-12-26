@@ -3605,7 +3605,7 @@ test.describe("冷起動の選択テーマ", () => {
   }
 });
 
-test("商品写真の背景編集は明示確認まで元画像を保持し、隔離された画像のみ受け渡す", async ({ page, context }) => {
+test("商品写真の背景編集は明示選択まで元画像を保持し、結果を未保存の下書きだけに反映する", async ({ page, context }) => {
   let requests = 0;
   const editor = "https://neglegere.com/pos-background-editor";
   // The bridge stands in for the separately deployed editor. The origin,
@@ -3649,7 +3649,7 @@ test("商品写真の背景編集は明示確認まで元画像を保持し、�
   await expect(photo).toBeVisible();
   const original = await photo.getAttribute("src");
   expect(requests).toBe(0);
-  const dialog=page.getByRole("dialog",{name:"背景を変更"});
+  const dialog=page.getByRole("dialog",{name:"背景を編集"});
   const inner=page.frameLocator('iframe[title="商品画像の背景エディター"]');
   const open = async () => {
     await button("背景を変更").click();
@@ -3669,28 +3669,40 @@ test("商品写真の背景編集は明示確認まで元画像を保持し、�
   });
   await expect(dialog).toBeVisible();
   await expect(button("この画像を使う")).toHaveCount(0);
-  await inner.getByRole("button",{name:"result",exact:true}).click();
-  await expect(dialog.getByAltText("背景変更後の画像")).toBeVisible();
-  await expect(photo).toHaveAttribute("src",original!);
-  await dialog.getByRole("button",{name:"キャンセル",exact:true}).click();
+  // Header close cancels while editing, without changing the draft.
+  await expect(photo).toHaveAttribute("src", original!);
+  await dialog.getByRole("button",{name:"背景変更を閉じる",exact:true}).click();
+  await expect(dialog).toHaveCount(0);
   await expect(photo).toHaveAttribute("src",original!);
   await open();
   await inner.getByRole("button",{name:"bad",exact:true}).click();
   await expect(dialog.getByRole("alert")).toContainText("元の画像は保持");
-  await dialog.getByRole("button",{name:"キャンセル",exact:true}).click();
+  await dialog.getByRole("button",{name:"背景変更を閉じる",exact:true}).click();
   await expect(photo).toHaveAttribute("src",original!);
   await open();
   await inner.getByRole("button",{name:"oversize",exact:true}).click();
   await expect(dialog.getByRole("alert")).toContainText("元の画像は保持");
-  await dialog.getByRole("button",{name:"キャンセル",exact:true}).click();
+  await dialog.getByRole("button",{name:"背景変更を閉じる",exact:true}).click();
   await expect(photo).toHaveAttribute("src",original!);
   await open();
+  // Child result is the user's explicit use-this-image action. One tap
+  // applies a validated JPEG to the draft and closes the editor, not the DB.
   await inner.getByRole("button",{name:"result",exact:true}).click();
-  await expect(dialog.getByAltText("背景変更後の画像")).toBeVisible();
-  const changed=await dialog.getByAltText("背景変更後の画像").getAttribute("src");
-  await dialog.getByRole("button",{name:"この画像を使う"}).click();
-  expect(changed).not.toBe(original);
-  await expect(photo).toHaveAttribute("src",changed!);
+  await expect(dialog).toHaveCount(0);
+  await expect(photo).not.toHaveAttribute("src",original!);
+  const changed=await photo.getAttribute("src");
+  expect(changed).toMatch(/^data:image\/jpeg;base64,/);
+  expect(await page.evaluate(() => new Promise<number>((resolve,reject)=>{
+    const open=indexedDB.open("neglegere-pos");
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{
+      const db=open.result;
+      const tx=db.transaction(["products","productImages"]);
+      const count=tx.objectStore("products").count();
+      tx.oncomplete=()=>{resolve(count.result);db.close();};
+      tx.onerror=()=>{reject(tx.error);db.close();};
+    };
+  }))).toBe(0);
   await expect(page.getByLabel("商品名")).toHaveValue("背景テスト");
   await expect(page.getByLabel("価格（円）")).toHaveValue("123");
   await expect(page.getByLabel("在庫数")).toHaveValue("7");
@@ -3749,7 +3761,7 @@ test("共有店舗の背景編集は店舗・権限・通信の有効範囲に�
   expect(requests).toBe(0);
   await page.evaluate(session=>localStorage.setItem("pos.session",session),session);
   await button("背景を変更").click();
-  const dialog=page.getByRole("dialog",{name:"背景を変更"});
+  const dialog=page.getByRole("dialog",{name:"背景を編集"});
   await expect(dialog).toBeVisible();
   await expect(page.frameLocator('iframe[title="商品画像の背景エディター"]').locator("body")).toHaveText("ready");
   await page.evaluate(()=>localStorage.setItem("pos.session","other-user"));
@@ -3878,6 +3890,80 @@ test("100ページの実ラベルPDFを一枚ずつ生成し、101ページを�
   console.log("100-page A4 PDF (bytes/ms)", bytes.length, Date.now() - start);
   await expect(page.locator("#sheets img")).toHaveCount(1);
   await expect(page.getByText("PDF作成済み（100ページ）")).toBeVisible();
+});
+
+test("iOS PWAの背景編集は見出しと44px閉じるボタンを保ちiframe全高を確保する", async ({ page, context }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  let opened = 0;
+  await context.route("https://neglegere.com/pos-background-editor", async route => {
+    opened++;
+    await route.fulfill({ contentType: "text/html", body: `<!DOCTYPE html><meta name="viewport" content="width=device-width"><body style="margin:0;font-family:system-ui"><p id="ready"></p><script>
+      const session=new URLSearchParams(location.hash.slice(1)).get("session");
+      addEventListener("message", e=>{if(e.source===parent&&e.data.type==="pos-background:init"&&e.data.session===session)document.getElementById("ready").textContent="ready"});
+      parent.postMessage({type:"pos-background:ready",version:1,session},"*");
+      </script></body>` });
+  });
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-ios-standalone", "");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品写真", { exact: true }).setInputFiles({ name:"test.png", mimeType:"image/png", buffer:await QR.toBuffer("layout test") });
+  const photo = page.getByAltText("商品画像プレビュー");
+  await expect(photo).toBeVisible();
+  const original = await photo.getAttribute("src");
+  await expect(page.getByLabel("商品名")).toHaveCSS("-webkit-tap-highlight-color", "rgba(0, 0, 0, 0)");
+  const dialog = page.getByRole("dialog", { name: "背景を編集", exact: true });
+  const close = dialog.getByRole("button", { name: "背景変更を閉じる", exact: true });
+  for (const [width, height] of [[375,667],[390,844]]) {
+    await page.setViewportSize({ width, height });
+    await button("背景を変更").click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "背景を編集" })).toBeVisible();
+    await expect(close).toBeVisible();
+    await expect(dialog.locator("iframe")).toBeVisible();
+    await expect(page.frameLocator('iframe[title="商品画像の背景エディター"]').locator("#ready")).toHaveText("ready");
+    await expect(dialog.getByRole("button", { name:"この画像を使う" })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name:"キャンセル" })).toHaveCount(0);
+    await expect(close).toHaveCSS("-webkit-tap-highlight-color", "rgba(0, 0, 0, 0)");
+    const boxes = await dialog.evaluate((node) => {
+      const bounds = node.getBoundingClientRect();
+      const heading = node.querySelector(".background-editor-heading")!.getBoundingClientRect();
+      const title = node.querySelector("h2")!.getBoundingClientRect();
+      const button = node.querySelector(".background-editor-heading button")!;
+      const close = button.getBoundingClientRect();
+      const frame = node.querySelector("iframe")!.getBoundingClientRect();
+      const hit = document.elementFromPoint(close.x + close.width/2, close.y + close.height/2);
+      return { width:bounds.width,height:bounds.height, headingHeight:heading.height, headingBottom:heading.bottom,
+        titleCenter: title.x+title.width/2, dialogCenter: bounds.x+bounds.width/2,
+        closeWidth:close.width,closeHeight:close.height, frameWidth:frame.width, frameHeight:frame.height,frameTop:frame.top,
+        frameBottom:frame.bottom,dialogBottom:bounds.bottom,hit:hit===button||button.contains(hit),scrollWidth:node.scrollWidth };
+    });
+    expect(boxes.width).toBeCloseTo(width,0);
+    expect(boxes.height).toBeCloseTo(height,0);
+    expect(boxes.headingHeight).toBeGreaterThanOrEqual(44);
+    expect(boxes.headingHeight).toBeLessThanOrEqual(100);
+    expect(boxes.titleCenter).toBeCloseTo(boxes.dialogCenter,0);
+    expect(boxes.closeWidth).toBeCloseTo(44,0);
+    expect(boxes.closeHeight).toBeCloseTo(44,0);
+    expect(boxes.frameWidth).toBeCloseTo(width,0);
+    expect(boxes.frameHeight).toBeGreaterThan(height-101);
+    expect(boxes.frameTop).toBeCloseTo(boxes.headingBottom,0);
+    expect(boxes.frameBottom).toBeCloseTo(boxes.dialogBottom,0);
+    expect(boxes.scrollWidth).toBeLessThanOrEqual(width);
+    expect(boxes.hit).toBe(true);
+    // Keyboard mode still exposes a focus indication; no blanket outline
+    // suppression is introduced by disabling the native tap highlight.
+    await page.keyboard.press("Tab");
+    await close.focus();
+    expect(await close.evaluate(node => node.matches(":focus-visible"))).toBe(true);
+    await close.tap();
+    await expect(dialog).toHaveCount(0);
+    await expect(photo).toHaveAttribute("src", original!);
+  }
+  expect(opened).toBe(2);
 });
 
 test("招待・スタッフ編集の権限比較が正確で選択を変えない", async ({ page, context }) => {
