@@ -112,7 +112,7 @@ test("送信直後に入力欄を空にし、回答待ちを3点で表示する"
   await expect(typing).toHaveCount(0);
   await expect(input).toHaveValue("次の質問");
   await input.press("Enter");
-  await expect(page.getByRole("alert")).toContainText("10問");
+  await expect(page.getByRole("log").getByRole("alert")).toContainText("10問");
   await expect(input).toHaveValue("");
   await expect(page.locator(".mine")).toHaveCount(2);
   await expect(page.locator(".mine").last()).toHaveText("次の質問");
