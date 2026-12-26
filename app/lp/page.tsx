@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Image from "next/image";
 import {
-  ArrowDown, ArrowRight, Barcode, Check, ChevronDown, CircleJapaneseYen,
+  ArrowDown, ArrowRight, Barcode, Check, ChevronDown, Wallet,
   ClipboardList, PackageCheck, Printer, ScanLine, Smartphone, Users, WifiOff,
 } from "lucide-react";
 import { Logo } from "../../components/logo";
@@ -83,7 +83,7 @@ export default function LandingPage() {
         </div>
       </section>
       <div className="lp-proof">
-        <div><CircleJapaneseYen aria-hidden="true"/><span><strong>無料で使える</strong><small>はじめての販売にも</small></span></div>
+        <div><Wallet aria-hidden="true"/><span><strong>無料で使える</strong><small>はじめての販売にも</small></span></div>
         <div><Barcode aria-hidden="true"/><span><strong>QR・JAN対応</strong><small>カメラで読み取り</small></span></div>
         <div><Printer aria-hidden="true"/><span><strong>値札を印刷</strong><small>家庭・コンビニでも</small></span></div>
         <div><Users aria-hidden="true"/><span><strong>店舗を共有</strong><small>複数人でお店番</small></span></div>
