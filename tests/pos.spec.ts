@@ -3349,10 +3349,12 @@ test.describe("冷起動の選択テーマ", () => {
           const shopStyle = shop && getComputedStyle(shop);
           const rowStyle = row && getComputedStyle(row);
           const tabStyle = tab && getComputedStyle(tab);
-          if (shopStyle && tabStyle && shopStyle.backgroundColor !== "rgba(0, 0, 0, 0)") {
+          // The shop selector is intentionally mounted only after the
+          // local store is opened in IndexedDB; SSR contains the bottom nav.
+          if (tabStyle && document.body && getComputedStyle(document.body).backgroundColor !== "rgba(0, 0, 0, 0)") {
             frames.push({
-              shop: shopStyle.backgroundColor,
-              shopText: shopStyle.color,
+              shop: shopStyle?.backgroundColor ?? "",
+              shopText: shopStyle?.color ?? "",
               row: rowStyle?.backgroundColor ?? "",
               rowText: rowStyle?.color ?? "",
               nav: tabStyle.color,
@@ -3386,11 +3388,12 @@ test.describe("冷起動の選択テーマ", () => {
         await page.reload({ waitUntil: "commit" });
         await expect(page.locator("html")).toHaveAttribute("data-theme", mode);
         await expect(page.locator("html")).toHaveCSS("color-scheme", mode);
-        await expect(shop).toHaveCSS("background-color", paper);
-        await expect(shop).toHaveCSS("color", ink);
+        // SSR has the main nav but not the asynchronously opened shop.
         await expect(page.locator('nav button[aria-current="false"]').first()).toHaveCSS("color", muted);
         await expect(page.locator("html")).not.toHaveAttribute("data-pos-control-interacted");
       } finally { hydration.resolve(); }
+      await expect(shop).toHaveCSS("background-color", paper);
+      await expect(shop).toHaveCSS("color", ink);
       const row = page.locator(".product-swipe-content");
       await expect(row).toContainText("冷起動商品");
       await expect(row).toHaveCSS("background-color", paper);
@@ -3405,8 +3408,10 @@ test.describe("冷起動の選択テーマ", () => {
       }).__startupColors);
       expect(frames.length).toBeGreaterThan(10);
       for (const frame of frames) {
-        expect(frame.shop).toBe(paper);
-        expect(frame.shopText).toBe(ink);
+        if (frame.shop) {
+          expect(frame.shop).toBe(paper);
+          expect(frame.shopText).toBe(ink);
+        }
         expect(frame.nav).toBe(muted);
         expect(frame.colorDuration).toBe("0ms");
         if (frame.row) {
