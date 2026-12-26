@@ -1,0 +1,40 @@
+name: Capture LP product and receipt features
+on:
+  push:
+    branches: [verify/lp-feature-capture]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test tests/lp-feature-capture.spec.ts
+      - if: always()
+        run: |
+          python -m pip install pillow
+          python - <<'PY'
+          import base64,glob,os
+          from PIL import Image
+          for path in glob.glob('test-results/**/*.jpg',recursive=True):
+            name=os.path.basename(path).replace('.jpg','.webp')
+            out='/tmp/'+name
+            Image.open(path).convert('RGB').resize((780,1688),Image.Resampling.LANCZOS).save(out,'WEBP',quality=82,method=6)
+            s=base64.b64encode(open(out,'rb').read()).decode()
+            print('FEATURE_IMAGE_BEGIN '+name)
+            for i in range(0,len(s),3000): print(s[i:i+3000])
+            print('FEATURE_IMAGE_END')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-lp-feature-screens
+          path: test-results
