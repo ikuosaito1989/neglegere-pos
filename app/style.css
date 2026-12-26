@@ -442,7 +442,9 @@ header .brand img {
 }
 .scanner video {
   position: absolute;
-  inset: 0;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
   max-width: none;
   max-height: none;
   width: 100%;
@@ -504,9 +506,21 @@ main:has(.cart) .scanner.active[data-full="true"],
   border-radius: 0;
   background: #020617;
   isolation: isolate;
+  /* The oversized intrinsic video must not create a scrollable scanner. */
+  overflow: clip;
 }
 .scanner[data-full="true"] video {
   z-index: -1;
+}
+/* A separate cover masks only the unready frame. Do not hide the video
+   itself: WebKit must allow its inline playback before metadata is ready. */
+.scanner.active:has(video:not([data-camera-ready]))::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: #020617;
+  z-index: 0;
 }
 .scanner.active .target {
   position: absolute;
