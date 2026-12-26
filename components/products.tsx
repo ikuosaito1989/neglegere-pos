@@ -150,6 +150,8 @@ export type ProductListView = {
 
 function backgroundWriteAllowed(state: ReturnType<typeof useShared.getState>) {
   if (!remoteId) return !state.archived;
+  if (typeof window === "undefined" || !localStorage.getItem("pos.session") ||
+    (localStorage.getItem("pos.remote") ?? sessionStorage.getItem("pos.remote")) !== remoteId) return false;
   const shop = state.active;
   return Boolean(shop?.id === remoteId && (shop.role === "owner" || shop.role === "staff") &&
     state.account?.stores.some(item => item.id === shop.id && item.role === shop.role) &&
@@ -235,19 +237,24 @@ export function Products({
       ].filter(Boolean),
     ),
   ).sort((a, b) => a.localeCompare(b, "ja"));
+  const draftScope = useRef("");
   const [photoKind, setPhotoKind] = useState<"photo" | "emoji">("photo");
   const [background, setBackground] = useState<(BackgroundEditorSession & { productId: string; scope: string; original: string })>();
   const canEditBackground = useShared(backgroundWriteAllowed);
   function backgroundCurrent() {
     return Boolean(background && draft?.id === background.productId &&
-      background.scope === listScope() && src === background.original && photoKind !== "emoji" &&
+      background.scope === draftScope.current && background.scope === listScope() && src === background.original && photoKind !== "emoji" &&
       backgroundWriteAllowed(useShared.getState()) && navigator.onLine);
   }
   function openBackground() {
     if (!draft || !src || busy || photoKind === "emoji" || !canEditBackground) return;
+    const scope = listScope();
+    if (scope !== draftScope.current || !backgroundWriteAllowed(useShared.getState())) {
+      notify("店舗または権限を確認し、開き直してください"); return;
+    }
     if (!navigator.onLine) { notify("オフラインです。接続が復旧してから背景を変更してください。"); return; }
     try {
-      setBackground({ session: crypto.randomUUID(), image: draftImageBlob(src), productId: draft.id, scope: listScope(), original: src });
+      setBackground({ session: crypto.randomUUID(), image: draftImageBlob(src), productId: draft.id, scope, original: src });
     } catch (error) { fail(error); }
   }
   const [emoji, setEmoji] = useState("");
@@ -266,6 +273,7 @@ export function Products({
   const photoRequest = useRef(0);
 
   const open = useCallback(async (p: Product, existing = false, photo = "", guard?: () => boolean) => {
+    const scope = listScope();
     photoRequest.current++;
     masterRequest.current++;
     nameEdited.current = false;
@@ -274,7 +282,8 @@ export function Products({
     setMasterSource(undefined);
     const productImage = existing ? ((await db.productImages.get(p.id))?.src ?? "") : photo;
     const qrImage = await QR.toDataURL(p.id, { margin: 4, scale: 6 });
-    if (guard && !guard()) return false;
+    if (scope !== listScope() || (guard && !guard())) return false;
+    draftScope.current = scope;
     image(productImage);
     setPhotoKind("photo");
     setBackground(undefined);
