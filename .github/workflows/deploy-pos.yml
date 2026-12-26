@@ -43,3 +43,5 @@ jobs:
             exit 1
           fi
           npx --no-install wrangler deploy --config wrangler.jsonc --name neglegere-pos
+      - name: Verify public POS release
+        run: node verify-deploy.mjs

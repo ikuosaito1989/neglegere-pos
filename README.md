@@ -48,7 +48,7 @@ npx wrangler deploy
 
 開発は npm run dev、オフライン検証はビルド後に npm start を使用します。リリースには Cloudflare の Workers Scripts 編集権限を持つ CLOUDFLARE_API_TOKEN が必要です。複数アカウント環境では CLOUDFLARE_ACCOUNT_ID も設定します。公開後に POS_URL を指定して npm run e2e で再確認できます。
 
-本番の自動デプロイは GitHub Actions の `Deploy POS` を使用します。main への push（または main を指定した手動実行）のみ、通常の CI（型チェック・Lint・単体テスト・E2E・Worker ビルド）成功後に既存 Worker `neglegere-pos` をデプロイします。PR・fork からは本番デプロイしません。リポジトリの Actions secret `CLOUDFLARE_API_TOKEN` に既存 Worker のみに限定した Individual Workers Editor 権限のトークン、Actions variable `CLOUDFLARE_ACCOUNT_ID` に対象アカウント ID を設定してください。既存のカスタムドメイン設定は変更せず、トークンはデプロイ手順にだけ渡します。Cloudflare Workers Builds 等の別の自動デプロイを重複して有効化しないでください。
+本番の自動デプロイは GitHub Actions の `Deploy POS` を使用します。main への push（または main を指定した手動実行）のみ、通常の CI（型チェック・Lint・単体テスト・E2E・Worker ビルド）成功後に既存 Worker `neglegere-pos` をデプロイします。PR・fork からは本番デプロイしません。リポジトリの Actions secret `CLOUDFLARE_API_TOKEN` に既存 Worker のみに限定した Individual Workers Editor 権限のトークン、Actions variable `CLOUDFLARE_ACCOUNT_ID` に対象アカウント ID を設定してください。既存のカスタムドメイン設定は変更せず、トークンはデプロイ手順にだけ渡します。Cloudflare Workers Builds 等の別の自動デプロイを重複して有効化しないでください。デプロイ直後は公開トップページ・BUILD_ID・Service Worker・全ビルド済みJS/CSSのSHA-256を照合し、反映の遅延時は最大5回まで再確認します。照合失敗時はデプロイ済みでも公開確認未完了として実行結果に表示します。
 
 ## 構成と選定
 

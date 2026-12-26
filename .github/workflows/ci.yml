@@ -15,6 +15,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: node --check verify-deploy.mjs
       - run: npm run check
       - run: npm run lint
       - run: npm test
