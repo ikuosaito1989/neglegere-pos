@@ -4995,3 +4995,58 @@ test("署名付き端末店舗の共有移行は別途明示同意し、キャ�
 });
 
 });
+
+test("署名画像はiPhoneのBlob URLデコード障害を回避し、拒否後も同じ入力画面で再試行できる",async({page,context})=>{
+  await page.setViewportSize({width:320,height:667});
+  await context.route("https://neglegere.com/pos-refund-sign",route=>route.fulfill({
+    contentType:"text/html; charset=utf-8",body:`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+      <button id="bad">不正画像</button><button id="duplicate">古い試行</button><button id="valid">有効画像</button>
+      <p id="state">original strokes</p><script>
+      const session=new URLSearchParams(location.hash.slice(1)).get("session");
+      const attempt="11111111-1111-4111-8111-111111111111";
+      const next="22222222-2222-4222-8222-222222222222";
+      const post=(type,more={})=>parent.postMessage({type:"pos-refund-sign:"+type,version:1,session,...more},"*");
+      addEventListener("message",e=>{
+        if(e.source!==parent || e.data.session!==session || e.data.version!==1)return;
+        if(e.data.type==="pos-refund-sign:init")document.body.dataset.init=Object.keys(e.data).sort().join(",");
+        if(e.data.type==="pos-refund-sign:rejected"&&e.data.attempt===attempt)document.body.dataset.rejected="true";
+      });
+      post("ready",{retry:true});
+      const send=(id)=>{const canvas=document.createElement("canvas");canvas.width=64;canvas.height=32;const ctx=canvas.getContext("2d");ctx.fillRect(5,5,20,4);canvas.toBlob(image=>post("result",{attempt:id,image}),"image/png");};
+      document.querySelector("#bad").onclick=()=>post("result",{attempt,image:new Blob(["invalid png"],{type:"image/png"})});
+      document.querySelector("#duplicate").onclick=()=>send(attempt);
+      document.querySelector("#valid").onclick=()=>send(next);
+      </script>`
+  }));
+  await page.goto("/");
+  const btn=(name:string)=>page.getByRole("button",{name,exact:true});
+  await btn("商品").click();await btn("商品を登録").click();await page.getByLabel("商品名",{exact:true}).fill("署名復旧テスト");
+  await page.getByLabel("価格（円）").fill("100");await page.getByLabel("在庫数").fill("2");await btn("保存する").click();
+  await btn("レジ").click();await btn("商品一覧から追加").click();await page.getByRole("button",{name:/署名復旧テスト/}).click();
+  await btn("会計へ進む").click();await btn("丁度").click();await btn("会計を完了").click();await expect(page.getByText(/会計完了/)).toBeVisible();
+  await btn("売上").click();await page.locator("summary").filter({hasText:"¥100"}).click();await btn("商品を返品").click();
+  await btn("署名復旧テストの返品数量を増やす").click();await btn("返品内容を確認").click();
+  await page.evaluate(()=>{
+    const create=URL.createObjectURL.bind(URL);
+    URL.createObjectURL=value=>{if(value instanceof Blob&&value.type==="image/png")throw Error("iOS PNG Blob URL failure");return create(value);};
+    Image.prototype.decode=()=>Promise.reject(new DOMException("Loading error","EncodingError"));
+  });
+  await btn("受領サインを追加").click();
+  const dlg=page.getByRole("dialog",{name:"受領サイン",exact:true}), iframe=dlg.locator("iframe"), child=page.frameLocator('iframe[title="Neglegere 署名エディター"]');
+  await expect(child.locator("body")).toHaveAttribute("data-init","retry,session,type,version");
+  await expect(dlg.locator(".background-editor-heading")).toHaveCount(0);
+  await dlg.evaluate(el=>Promise.all(el.getAnimations().map(animation=>animation.finished)));
+  const before=await iframe.boundingBox();expect(before).toBeTruthy();expect(before!.height).toBeGreaterThanOrEqual(660);
+  await child.locator("#bad").click();await expect(child.locator("body")).toHaveAttribute("data-rejected","true");
+  await expect(child.locator("#state")).toHaveText("original strokes");
+  await expect(dlg.getByRole("alert")).toHaveCount(0);
+  const after=await iframe.boundingBox();expect(after).toBeTruthy();
+  expect(after!.width).toBeCloseTo(before!.width,0);expect(after!.height).toBeCloseTo(before!.height,0);
+  await child.locator("#duplicate").click();await expect(dlg).toBeVisible();
+  await expect(page.getByAltText("受領サインの確認画像")).toHaveCount(0);
+  await child.locator("#valid").click();await expect(dlg).toHaveCount(0);
+  await expect(page.getByAltText("受領サインの確認画像")).toBeVisible();
+  // Signature receipt is only a draft; no refund is recorded before explicit confirm.
+  await expect(page.getByText("返金 ¥100")).toHaveCount(0);
+  await btn("¥100の返品を確定").click();await expect(btn("署名済み・受領サインを見る")).toBeVisible();
+});

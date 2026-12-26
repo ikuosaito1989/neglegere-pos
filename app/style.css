@@ -2134,3 +2134,6 @@ body[data-swiping="settle"] .back-preview {
 .refund-sign-preview {display:block; width:100%; max-height:12rem; object-fit:contain; background:#fff; border:1px solid var(--line); border-radius:12px;}
 .refund-sign-view {width:min(calc(100% - 2rem),480px); max-height:calc(100dvh - 2rem); padding:1rem; border:1px solid var(--line); border-radius:16px; background:var(--paper); color:var(--ink);}
 .refund-sign-view[open] {display:grid; gap:.75rem;}
+
+.refund-sign-editor[data-child-toolbar] {box-sizing:border-box;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);}
+.refund-sign-editor .refund-sign-check-cancel {position:absolute; z-index:2; top:8px; right:12px; background:var(--paper); min-width:44px;min-height:44px;}
