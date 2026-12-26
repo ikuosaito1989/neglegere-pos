@@ -3879,3 +3879,102 @@ test("100ページの実ラベルPDFを一枚ずつ生成し、101ページを�
   await expect(page.locator("#sheets img")).toHaveCount(1);
   await expect(page.getByText("PDF作成済み（100ページ）")).toBeVisible();
 });
+
+test("招待・スタッフ編集の権限比較が正確で選択を変えない", async ({ page, context }) => {
+  const store = { id: crypto.randomUUID(), name: "権限説明店舗", role: "owner" };
+  const member = { staff: crypto.randomUUID(), store: store.id, role: "staff", name: "テストスタッフ" };
+  let writes = 0;
+  await page.addInitScript((id) => {
+    localStorage.setItem("pos.remote", id);
+    localStorage.setItem("pos.session", "a".repeat(64));
+  }, store.id);
+  await page.route("https://neglegere.com/api/pos", async route => {
+    const { action } = route.request().postDataJSON();
+    let json: unknown;
+    if (action === "account") json = { owner: true, stores: [store], members: [member], invitations: [] };
+    else if (action === "read") json = { role: "owner", version: 1, data: {
+      products: [], productImages: [], categories: [], sales: [], saleItems: [], paymentQrs: [],
+    } };
+    else { writes++; throw Error("unexpected mutation " + action); }
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto("/");
+  await expect(page.locator(".shop-select")).toContainText(store.name);
+  await button("設定").click();
+  await page.getByText("招待を発行", { exact: true }).click();
+  const select = page.getByLabel(store.name, { exact: true });
+  await expect(select).toHaveValue("");
+  await select.selectOption("cashier");
+  const help = button("権限について");
+  const dialog = page.getByRole("dialog", { name: "権限について" });
+  await help.click();
+  await expect(dialog).toBeVisible();
+  const table = dialog.getByRole("table", { name: "スタッフとレジのみの権限比較" });
+  await expect(table.getByRole("columnheader")).toHaveText(["操作", "スタッフ", "レジのみ"]);
+  const expected = [
+    ["スキャン・会計", "可能", "可能"],
+    ["商品登録・編集・削除", "可能", "不可"],
+    ["バーコード印刷", "可能", "不可"],
+    ["売上確認・出力", "可能", "不可"],
+    ["返品・返金・会計取消", "不可", "不可"],
+    ["レジ締め", "不可", "不可"],
+    ["決済QR設定", "不可", "不可"],
+    ["店舗・スタッフ管理", "不可", "不可"],
+  ];
+  for (const [label, staff, cashier] of expected) {
+    const row = table.getByRole("row").filter({ has: page.getByRole("rowheader", { name: label, exact: true }) });
+    await expect(row.getByRole("cell")).toHaveText([staff, cashier]);
+  }
+  await expect(dialog).toContainText("権限編集で保存すると、この店舗から退出");
+  await expect(dialog).toContainText("管理者は表のすべての操作が可能");
+  const bounds = await dialog.boundingBox();
+  expect(bounds).not.toBeNull();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);
+  expect(bounds!.height).toBeLessThanOrEqual(680);
+  expect(await table.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator("button:focus")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(select).toHaveValue("cashier");
+  await expect(help).toBeFocused();
+  await help.click();
+  await dialog.getByRole("button",{name:"権限の説明を閉じる",exact:true}).click();
+  await expect(select).toHaveValue("cashier");
+  await help.click();
+  await dialog.getByRole("button",{name:"閉じる",exact:true}).click();
+  await expect(select).toHaveValue("cashier");
+  // Use the actual physical gesture from the modal's left edge.
+  await help.click();
+  await expect(dialog).toBeVisible();
+  const box = (await dialog.boundingBox())!;
+  const x = box.x + 5, y = box.y + 25;
+  const client = await context.newCDPSession(page);
+  await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  for (const distance of [35, 80, 130])
+    await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + distance, y }] });
+  await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await client.detach();
+  await expect(dialog).toHaveCount(0);
+  await expect(select).toHaveValue("cashier");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await help.click();
+  await expect(dialog).toHaveCSS("background-color", "rgb(15, 23, 42)");
+  await expect(dialog.locator(".role-guide-allowed").first()).toHaveCSS("color", "rgb(110, 231, 183)");
+  await dialog.getByRole("button",{name:"閉じる",exact:true}).click();
+  await page.getByRole("button",{name:/テストスタッフ.*権限を編集/}).click();
+  await expect(select).toHaveValue("staff");
+  await select.selectOption("");
+  await help.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("対象外");
+  await dialog.getByRole("button",{name:"閉じる",exact:true}).click();
+  await expect(select).toHaveValue("");
+  await button("戻る").click();
+  await page.getByText("招待を発行", { exact: true }).click();
+  await expect(select).toHaveValue("cashier");
+  expect(writes).toBe(0);
+});
