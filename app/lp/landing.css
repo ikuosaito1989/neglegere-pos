@@ -263,3 +263,27 @@ body .pos-lp,body .pos-lp *{-webkit-user-select:text;user-select:text;-webkit-to
   .pos-lp .lp-steps h3{margin:7px 0;}
   .pos-lp .lp-steps small{margin-top:10px;}
 }
+
+/* 安心・プライバシー：承認済みカード型のセクション。 */
+.pos-lp .lp-security{max-width:1010px;padding-top:clamp(42px,6vw,75px);padding-bottom:clamp(42px,6vw,75px);}
+.pos-lp .lp-security-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;}
+.pos-lp .lp-security-grid article{display:flex;flex-direction:column;gap:8px;min-width:0;background:#fffdf8;border:1px solid var(--lp-line);border-radius:18px;padding:20px;}
+.pos-lp .lp-security-grid svg,.pos-lp .lp-security-payment svg{flex:none;color:var(--lp-chestnut);}
+.pos-lp .lp-security-grid h3{font-size:18px;line-height:1.5;letter-spacing:-.035em;margin-top:6px;}
+.pos-lp .lp-security-grid p{font-size:14px;color:var(--lp-muted);line-height:1.8;}
+.pos-lp .lp-security-grid .lp-security-encryption{grid-column:1/-1;flex-direction:row;align-items:center;gap:15px;}
+.pos-lp .lp-security-encryption h3{margin:0 0 3px;}
+.pos-lp .lp-security-payment{display:flex;align-items:flex-start;gap:16px;background:var(--lp-tan);border:1px solid var(--lp-line);border-radius:18px;margin-top:14px;padding:24px;}
+.pos-lp .lp-security-payment h3{font-size:clamp(17px,2.1vw,23px);line-height:1.5;margin-bottom:7px;}
+.pos-lp .lp-security-payment p{font-size:14px;color:var(--lp-muted);line-height:1.8;}
+.pos-lp .lp-security-note{text-align:center;color:var(--lp-muted);font-size:12px;margin-top:16px;line-height:1.6;}
+@media(max-width:670px){
+  .pos-lp .lp-security-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+  .pos-lp .lp-security-grid article{padding:14px 12px;gap:6px;border-radius:17px;}
+  .pos-lp .lp-security-grid h3{font-size:clamp(13px,3.9vw,17px);margin-top:5px;}
+  .pos-lp .lp-security-grid p{font-size:12px;line-height:1.6;}
+  .pos-lp .lp-security-grid .lp-security-encryption{padding:15px 14px;}
+  .pos-lp .lp-security-payment{margin-top:12px;padding:17px 14px;gap:12px;}
+  .pos-lp .lp-security-payment p{font-size:13px;}
+  .pos-lp .lp-security-note{font-size:11px;}
+}
