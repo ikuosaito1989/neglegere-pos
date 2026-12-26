@@ -87,3 +87,19 @@ test("LPのヒーローは人物写真を切らず小さな実画面だけ左下
     }
   }
 });
+
+
+test("LPのカメラから商品認識まで実画面で順に表示",async({page},testInfo)=>{
+ await page.goto("/lp/");
+ const visual=page.locator(".lp-feature-visual-register");
+ const camera=visual.locator('img[src="/lp/camera.webp"]'), result=visual.locator('img[src="/lp/scan-result.webp"]'), payment=visual.locator('img[src="/lp/payment.webp"]');
+ for(const width of [320,375,390,768,1024,1440]){
+   await page.setViewportSize({width,height:960});
+   for(const img of [camera,result,payment]){await img.scrollIntoViewIfNeeded();await expect.poll(()=>img.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth===780)).toBe(true);}
+   const [a,b,c]=await Promise.all([camera.boundingBox(),result.boundingBox(),payment.boundingBox()]);
+   if(!a||!b||!c)throw Error("camera feature geometry missing");
+   expect(a.x+a.width).toBeLessThan(b.x);expect(Math.abs(a.y-b.y)).toBeLessThan(2);expect(Math.abs(a.width-b.width)).toBeLessThan(2);
+   expect(c.y).toBeGreaterThan(a.y+a.height);expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
+   if(width===375||width===1440){const screenshot=testInfo.outputPath("lp-camera-"+width+".jpg");await visual.screenshot({path:screenshot,type:"jpeg",quality:78,animations:"disabled"});await testInfo.attach("actual-camera-"+width,{path:screenshot,contentType:"image/jpeg"});}
+ }
+});
