@@ -18,6 +18,7 @@ if (process.argv.includes("--sw")) {
   const manual = JSON.parse(readFileSync("public/manual-content/ja.json", "utf8"));
   const urls = [
     "/manual",
+    "/help",
     "/manual-content/ja.json",
     ...new Set(manual.articles.map(article => article.figure.src)),
     "/",
