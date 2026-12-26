@@ -2,6 +2,20 @@ import release from "../version.json";
 import QR from "qrcode";
 import { writeBarcode } from "zxing-wasm/writer";
 import { test, expect } from "@playwright/test";
+test.beforeEach(async ({ page }) => {
+  page.on("console", msg => console.log("BROWSER", msg.type(), msg.text()));
+  page.on("pageerror", err => console.log("PAGEERROR", err.message));
+  await page.addInitScript(() => {
+    console.log("WEBKIT_PROPERTIES", typeof navigator.mediaDevices, typeof HTMLCanvasElement.prototype.captureStream, typeof navigator.userActivation);
+    window.addEventListener("error", e => console.log("INIT_ERROR", e.message));
+  });
+});
+test.afterEach(async ({ page }, info) => {
+  if (info.status !== info.expectedStatus) {
+    console.log("PAGE_TEXT", (await page.locator("body").innerText()).slice(0, 1800));
+    console.log("STATE", await page.evaluate(() => ({ activation: navigator.userActivation?.isActive, media: typeof navigator.mediaDevices, capture: typeof HTMLCanvasElement.prototype.captureStream, fullscreen: !!document.fullscreenElement, scanner: document.querySelector(".scanner")?.className })));
+  }
+});
 import { PDFDocument } from "pdf-lib";
 import { readFile } from "node:fs/promises";
 import Papa from "papaparse";
