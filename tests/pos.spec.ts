@@ -3602,3 +3602,166 @@ test.describe("冷起動の選択テーマ", () => {
     });
   }
 });
+
+test("商品写真の背景編集は明示確認まで元画像を保持し、隔離された画像のみ受け渡す", async ({ page, context }) => {
+  let requests = 0;
+  const editor = "https://neglegere.com/pos-background-editor";
+  // The bridge stands in for the separately deployed editor. The origin,
+  // postMessage Blob transfer, sandbox, and parent UI are real browser paths.
+  await context.route(editor, async route => {
+    requests++;
+    await route.fulfill({ contentType: "text/html", body: `<!DOCTYPE html><meta name="viewport" content="width=device-width"><script>
+      const session=new URLSearchParams(location.hash.slice(1)).get("session");
+      const post=(type,more={},token=session)=>parent.postMessage({type:"pos-background:"+type,version:1,session:token,...more},"*");
+      let calls=0;
+      addEventListener("message",e=>{
+        if(e.source!==parent||e.data.type!=="pos-background:init"||e.data.session!==session) return;
+        calls++;
+        document.getElementById("received").textContent=[calls,e.data.image instanceof Blob,e.data.image.type,Object.keys(e.data).sort().join(",")].join("|");
+      });
+      async function finish(kind){
+        const canvas=document.createElement("canvas");
+        canvas.width=kind==="oversize"?961:60; canvas.height=40;
+        const ctx=canvas.getContext("2d");ctx.fillStyle="red";ctx.fillRect(0,0,canvas.width,canvas.height);
+        const blob=await new Promise(r=>canvas.toBlob(r,"image/jpeg"));
+        post("result",{image:kind==="bad"?new Blob(["not a jpeg"],{type:"image/jpeg"}):blob},kind==="stale"?"stale":session);
+      }
+      addEventListener("DOMContentLoaded",()=>{post("ready");post("ready");});
+      </script><p id="received"></p><button onclick="finish('ok')">result</button><button onclick="finish('bad')">bad</button>
+      <button onclick="finish('oversize')">oversize</button><button onclick="finish('stale')">stale</button><button onclick="post('cancel')">cancel</button>` });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/");
+  await button("商品").click();
+  await button("商品を登録").click();
+  await expect(button("背景を変更")).toHaveCount(0);
+  await button("絵文字を使う").click();
+  await page.getByRole("button", {name:"🍪",exact:true}).click();
+  await expect(button("背景を変更")).toHaveCount(0);
+  await page.getByLabel("商品名").fill("背景テスト");
+  await page.getByLabel("価格（円）").fill("123");
+  await page.getByLabel("在庫数").fill("7");
+  await page.getByLabel("商品写真",{exact:true}).setInputFiles({name:"product.png",mimeType:"image/png",buffer:await QR.toBuffer("background test")});
+  const photo = page.getByAltText("商品画像プレビュー");
+  await expect(photo).toBeVisible();
+  const original = await photo.getAttribute("src");
+  expect(requests).toBe(0);
+  const dialog=page.getByRole("dialog",{name:"背景を変更"});
+  const inner=page.frameLocator('iframe[title="商品画像の背景エディター"]');
+  const open = async () => {
+    await button("背景を変更").click();
+    await expect(dialog).toBeVisible();
+    await expect(inner.locator("#received")).toHaveText("1|true|image/jpeg|image,session,type,version");
+    await expect(dialog.locator("iframe")).toHaveAttribute("sandbox","allow-scripts allow-same-origin");
+    await expect(dialog.locator("iframe")).toHaveAttribute("referrerpolicy","no-referrer");
+  };
+  await open();
+  await inner.getByRole("button",{name:"stale",exact:true}).click();
+  await page.evaluate(() => {
+    const frame = document.querySelector<HTMLIFrameElement>('iframe[title="商品画像の背景エディター"]')!;
+    const session = new URLSearchParams(new URL(frame.src).hash.slice(1)).get("session");
+    const data = {type:"pos-background:cancel",version:1,session};
+    window.dispatchEvent(new MessageEvent("message",{origin:"https://evil.invalid",source:frame.contentWindow,data}));
+    window.dispatchEvent(new MessageEvent("message",{origin:"https://neglegere.com",source:window,data}));
+  });
+  await expect(dialog).toBeVisible();
+  await expect(button("この画像を使う")).toHaveCount(0);
+  await inner.getByRole("button",{name:"result",exact:true}).click();
+  await expect(dialog.getByAltText("背景変更後の画像")).toBeVisible();
+  await expect(photo).toHaveAttribute("src",original!);
+  await dialog.getByRole("button",{name:"キャンセル",exact:true}).click();
+  await expect(photo).toHaveAttribute("src",original!);
+  await open();
+  await inner.getByRole("button",{name:"bad",exact:true}).click();
+  await expect(dialog.getByRole("alert")).toContainText("元の画像は保持");
+  await dialog.getByRole("button",{name:"キャンセル",exact:true}).click();
+  await expect(photo).toHaveAttribute("src",original!);
+  await open();
+  await inner.getByRole("button",{name:"oversize",exact:true}).click();
+  await expect(dialog.getByRole("alert")).toContainText("元の画像は保持");
+  await dialog.getByRole("button",{name:"キャンセル",exact:true}).click();
+  await expect(photo).toHaveAttribute("src",original!);
+  await open();
+  await inner.getByRole("button",{name:"result",exact:true}).click();
+  await expect(dialog.getByAltText("背景変更後の画像")).toBeVisible();
+  const changed=await dialog.getByAltText("背景変更後の画像").getAttribute("src");
+  await dialog.getByRole("button",{name:"この画像を使う"}).click();
+  expect(changed).not.toBe(original);
+  await expect(photo).toHaveAttribute("src",changed!);
+  await expect(page.getByLabel("商品名")).toHaveValue("背景テスト");
+  await expect(page.getByLabel("価格（円）")).toHaveValue("123");
+  await expect(page.getByLabel("在庫数")).toHaveValue("7");
+  await open();
+  await inner.getByRole("button",{name:"cancel",exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(photo).toHaveAttribute("src",changed!);
+  const beforeOffline = requests;
+  await context.setOffline(true);
+  await button("背景を変更").click();
+  await expect(page.getByText("オフラインです。接続が復旧してから背景を変更してください。")).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(requests).toBe(beforeOffline);
+  await button("保存する").click();
+  await page.getByRole("button",{name:/背景テスト/}).click();
+  await expect(photo).toHaveAttribute("src",changed!);
+  await expect(page.getByLabel("価格（円）")).toHaveValue("123");
+});
+
+test("共有店舗の背景編集は店舗・権限・通信の有効範囲に限定する", async ({ page, context }) => {
+  let role = "owner";
+  let requests = 0;
+  const store = { id: "99ef7e42-8908-4f1e-a35c-0148239edcd3", name: "画像編集テスト" };
+  const session = "f".repeat(64);
+  await page.addInitScript(({ store, session }) => {
+    localStorage.setItem("pos.remote", store);
+    localStorage.setItem("pos.session", session);
+  }, {store:store.id,session});
+  await page.route("https://neglegere.com/api/pos", async route => {
+    const {action}=route.request().postDataJSON();
+    let json: unknown;
+    if(action==="account") json={owner:role==="owner",name:"テスト",stores:[{...store,role}],members:[],invitations:[],productScanCodes:true,deltaSync:true};
+    else if(action==="read") json={role,version:1,cursor:"image-test-v1",serverTime:Date.now(),data:{products:[]}};
+    else throw Error("Unexpected API "+action);
+    await route.fulfill({json,headers:{"access-control-allow-origin":"*"}});
+  });
+  await context.route("https://neglegere.com/pos-background-editor",async route=>{
+    requests++;
+    await route.fulfill({contentType:"text/html",body:`<!DOCTYPE html><script>
+    const session=new URLSearchParams(location.hash.slice(1)).get("session");
+    addEventListener("message", event=>{if(event.source===parent&&event.data.session===session) document.body.textContent="ready";});
+    addEventListener("DOMContentLoaded",()=>parent.postMessage({type:"pos-background:ready",version:1,session},"*"));
+    </script><body></body>`});
+  });
+  const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  await page.goto("/");
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled();
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品写真",{exact:true}).setInputFiles({name:"test.png",mimeType:"image/png",buffer:await QR.toBuffer("background permission")});
+  await expect(button("背景を変更")).toBeEnabled();
+  // A session change before opening cannot send the old draft bytes.
+  await page.evaluate(()=>localStorage.setItem("pos.session","other-user"));
+  await button("背景を変更").click();
+  await expect(page.getByText("店舗または権限を確認し、開き直してください")).toBeVisible();
+  expect(requests).toBe(0);
+  await page.evaluate(session=>localStorage.setItem("pos.session",session),session);
+  await button("背景を変更").click();
+  const dialog=page.getByRole("dialog",{name:"背景を変更"});
+  await expect(dialog).toBeVisible();
+  await expect(page.frameLocator('iframe[title="商品画像の背景エディター"]').locator("body")).toHaveText("ready");
+  await page.evaluate(()=>localStorage.setItem("pos.session","other-user"));
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByAltText("商品画像プレビュー")).toBeVisible();
+  await page.evaluate(session=>localStorage.setItem("pos.session",session),session);
+  await context.setOffline(true);
+  // Offline may make the shared product form disappear; in either case
+  // the editor cannot be opened and no additional image is sent.
+  await expect.poll(async()=>await button("背景を変更").count()===0 || await button("背景を変更").isDisabled()).toBe(true);
+  expect(requests).toBe(1);
+  await context.setOffline(false);
+  role="cashier";
+  await page.reload();
+  await expect(button("商品")).toBeDisabled();
+  await expect(button("背景を変更")).toHaveCount(0);
+});

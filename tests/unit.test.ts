@@ -777,3 +777,27 @@ it("same product and price but different historical tax rate have separate repor
     expect(contents.trim()).toMatch(/,101,1$/);
   } finally {clock.mockRestore();}
 });
+
+it("背景エディターはJPEGの圧縮ヘッダーで寸法を確認し巨大または破損画像を判別する", async () => {
+  const { jpegDimensions, draftImageBlob, editorMessage, validateEditorImage, backgroundOutputLimit } = await import("../lib/background-editor");
+  const sample = Uint8Array.from([0xff,0xd8,0xff,0xe0,0,4,0,0,0xff,0xc0,0,8,8,0x03,0xc0,0x02,0x80,1]);
+  expect(jpegDimensions(sample)).toEqual({width:640,height:960});
+  sample[13] = 0xff;
+  expect(jpegDimensions(sample)?.height).toBeGreaterThan(960);
+  expect(jpegDimensions(sample.slice(0, -2))).toBeUndefined();
+  expect(jpegDimensions(Uint8Array.from([0x89,0x50,0x4e,0x47]))).toBeUndefined();
+  expect(() => draftImageBlob("https://example.invalid/photo.jpg")).toThrow();
+  expect(() => draftImageBlob("data:image/svg+xml;base64,AAAA")).toThrow();
+  expect(draftImageBlob("data:image/jpeg;base64,/9j/").type).toBe("image/jpeg");
+  await expect(validateEditorImage(new Blob([new Uint8Array(backgroundOutputLimit + 1)], {type:"image/jpeg"}))).rejects.toThrow("容量");
+  await expect(validateEditorImage(new Blob([sample], {type:"image/png"}))).rejects.toThrow("形式");
+  await expect(validateEditorImage(new Blob([sample], {type:"image/jpeg"}))).rejects.toThrow("サイズ");
+
+  const source = {} as Window;
+  const envelope = { type:"pos-background:ready", version:1, session:"test" };
+  const event = {source,origin:"https://neglegere.com",data:envelope} as MessageEvent;
+  expect(editorMessage(event,source,"test")).toEqual(envelope);
+  expect(editorMessage(event,{} as Window,"test")).toBeUndefined();
+  expect(editorMessage(event,source,"stale")).toBeUndefined();
+  expect(editorMessage({...event,origin:"https://evil.invalid"} as MessageEvent,source,"test")).toBeUndefined();
+});
