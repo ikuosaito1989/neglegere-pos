@@ -75,8 +75,8 @@ export async function assertNoCartDrafts(database = db) {
     throw Error("会計中・保留中のカートを完了するか削除してください");
 }
 export async function assertNoActiveCart() {
-  const scope = await resolveScope();
-  if (await db.cartDrafts.get(activeKey(scope.key))) throw Error("会計を完了するか、カートを空にしてください");
+  const key = remoteId ? (await resolveScope()).key : "local:" + db.name;
+  if (await db.cartDrafts.get(activeKey(key))) throw Error("会計を完了するか、カートを空にしてください");
 }
 function serialize<T>(operation: () => Promise<T>, lockWrites = true) {
   queued++;

@@ -51,10 +51,12 @@ export function ShopSwitcher() {
     if (cart.length)
       return notify("会計を完了するか、カートを空にしてください");
     if (!await canSwitchShared()) return;
-    if (!archived) { try { await assertNoActiveCart(); } catch (error) { fail(error); return; } }
-    if (id === "add") return setMode("add");
     try {
-      switchShop(id);
+      await withCartWriteLock(db.name, async () => {
+        if (!archived) await assertNoActiveCart();
+        if (id === "add") { setMode("add"); return; }
+        switchShop(id);
+      });
     } catch (error) {
       fail(error);
     }
@@ -207,12 +209,18 @@ export function ShopSwitcher() {
                   setMode(undefined);
                   return;
                 }
-                const saved = mode === "add" && form.has("duplicate")
-                  ? await duplicateShop(name)
-                  : saveShop(name, mode === "rename" ? active?.id : undefined);
+                if (mode === "add") {
+                  await withCartWriteLock(db.name, async () => {
+                    if (!archived) await assertNoActiveCart();
+                    const saved = form.has("duplicate") ? await duplicateShop(name) : saveShop(name);
+                    if (!archived) await assertNoActiveCart();
+                    switchShop(saved.id);
+                  });
+                  return;
+                }
+                saveShop(name, active?.id);
                 setItems(localShops());
                 setMode(undefined);
-                if (mode === "add") select(saved.id);
               } catch (error) {
                 fail(error);
               } finally {
