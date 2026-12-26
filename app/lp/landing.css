@@ -141,8 +141,10 @@ html[data-ios-standalone] body:has(.pos-lp)::before{display:none;}
 .pos-lp .lp-final h2{color:#fff;}
 .pos-lp .lp-cta-light{color:var(--lp-chestnut);background:#fffdf8;}
 .pos-lp .lp-cta-light:hover{background:#f0e3d1;}
-.pos-lp .lp-footer{max-width:1300px;margin:0 auto;padding:24px clamp(18px,5vw,72px) max(24px,env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:space-between;gap:16px;color:var(--lp-muted);font-size:12px;}
-.pos-lp .lp-footer>a:last-child{text-decoration:underline;text-underline-offset:4px;}
+.pos-lp .lp-footer{flex-wrap:wrap;max-width:1300px;margin:0 auto;padding:24px clamp(18px,5vw,72px) max(24px,env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:space-between;gap:16px;color:var(--lp-muted);font-size:12px;}
+.pos-lp .lp-footer nav{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;}
+.pos-lp .lp-footer nav a{padding:10px 0;}
+.pos-lp .lp-footer nav a{text-decoration:underline;text-underline-offset:4px;}
 @media(max-width:900px){
   .pos-lp .lp-header-nav{gap:13px;}
   .pos-lp .lp-hero{gap:21px;padding-top:20px;}

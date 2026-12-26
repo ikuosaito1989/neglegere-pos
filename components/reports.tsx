@@ -1,3 +1,4 @@
+import { LegalLinks } from "./legal-links";
 import { MessageCircle } from "lucide-react";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
@@ -392,6 +393,7 @@ export function Preferences({ preview = false }: { preview?: boolean }) {
       <section>
         <h2>お問い合わせ・運営</h2>
         <div className="settings-links">
+          <LegalLinks />
           <a
             href="https://neglegere.com/contact"
             target="_blank"

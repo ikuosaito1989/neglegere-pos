@@ -33,9 +33,12 @@ test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを
   });
   await page.goto("/");
   await page.getByRole("button", { name: "設定", exact: true }).click();
+  await expect(page.getByRole("link", {name:"利用規約"})).toHaveAttribute("href", "https://neglegere.com/terms#pos");
+  await expect(page.getByRole("link", {name:"プライバシーポリシー"})).toHaveAttribute("href", "https://neglegere.com/privacy#pos");
   await page.getByRole("link", { name: /AIヘルプ/ }).click();
   const input = page.getByRole("textbox", { name: "質問" }),
     submit = page.getByRole("button", { name: "送信" });
+  await expect(page.getByRole("link", {name:"送信内容の詳細"})).toHaveAttribute("href", "https://neglegere.com/privacy#pos");
   await input.fill("   ");
   await expect(submit).toBeDisabled();
   await input.fill("🧾".repeat(100));
