@@ -111,6 +111,10 @@ export default function Help() {
     const context = [...messages]
       .reverse()
       .find((message) => message.answer)?.article;
+    const recentQuestions = messages
+      .filter((message) => message.answer && message.article)
+      .slice(-3)
+      .map((message) => message.q);
     edit("");
     set((prev) => [...prev, { id, q }]);
     function finish(result: Pick<Message, "answer" | "article" | "error">) {
@@ -126,6 +130,7 @@ export default function Help() {
         id,
         version: await version(),
         ...(context ? { context } : {}),
+        ...(recentQuestions.length ? { history: recentQuestions } : {}),
       });
       if (r.status === 401) {
         auth("login");
@@ -234,7 +239,7 @@ export default function Help() {
                 {answer}
                 {article && (
                   <a href={"/manual#article=" + encodeURIComponent(article)}>
-                    手順をすべて見る →
+                    関連するマニュアル →
                   </a>
                 )}
               </div>
@@ -275,7 +280,7 @@ export default function Help() {
             }}
           >
             <small>
-              個人情報や取引内容は入力しないでください。質問は必要に応じてOpenAIに送信されます。
+              個人情報や取引内容は入力しないでください。質問と直近の質問は必要に応じてOpenAIに送信されます。
             </small>
             <div>
               <textarea

@@ -19,9 +19,12 @@ test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを
     expect(Object.keys(body).sort()).toEqual(
       count === 1
         ? ["id", "question", "version"]
-        : ["context", "id", "question", "version"],
+        : ["context", "history", "id", "question", "version"],
     );
-    if (count > 1) expect(body.context).toBe("return");
+    if (count > 1) {
+      expect(body.context).toBe("return");
+      expect(body.history).toEqual(["返品の方法は？"]);
+    }
     await route.fulfill(
       count === 1
         ? { headers, json: { answer: "合成回答", article: "return" } }
@@ -41,7 +44,7 @@ test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを
   await expect(submit).toBeDisabled();
   await page.getByText("返品の方法は？").click();
   await submit.click();
-  await expect(page.getByText(/手順をすべて見る/)).toHaveAttribute(
+  await expect(page.getByText(/関連するマニュアル/)).toHaveAttribute(
     "href",
     "/manual#article=return",
   );
@@ -89,6 +92,7 @@ test("送信直後に入力欄を空にし、回答待ちを3点で表示する"
       });
     } else {
       expect(body.context).toBe("return");
+      expect(body.history).toEqual(["返品方法"]);
       await route.fulfill({
         headers,
         status: 429,
