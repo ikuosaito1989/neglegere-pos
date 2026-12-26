@@ -1,8 +1,7 @@
 name: POS CI
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -16,6 +15,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: node --check verify-deploy.mjs
       - run: npm run check
       - run: npm run lint
       - run: npm test

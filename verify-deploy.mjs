@@ -1,0 +1,66 @@
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const origin = "https://pos.neglegere.com";
+const assets = ".open-next/assets";
+const release = JSON.parse(readFileSync("version.json", "utf8")).version;
+const buildId = readFileSync(".next/BUILD_ID", "utf8").trim();
+const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const chunks = readdirSync(join(assets, "_next/static"), { recursive: true })
+  .filter((name) => /\.(js|css)$/.test(name))
+  .map((name) => "/_next/static/" + name);
+if (!buildId || chunks.length === 0) throw new Error("Missing Worker build.");
+const paths = ["/BUILD_ID", "/sw.js", ...chunks];
+const expected = new Map(paths.map((path) => [path, hash(readFileSync(assets + path))]));
+if (readFileSync(assets + "/BUILD_ID", "utf8").trim() !== buildId) {
+  throw new Error("Worker and Next build IDs differ.");
+}
+async function get(path) {
+  const url = new URL(path, origin);
+  url.searchParams.set("pos-deploy-check", buildId);
+  const response = await fetch(url, {
+    redirect: "error",
+    cache: "no-store",
+    headers: { "Cache-Control": "no-cache" },
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) throw new Error(path + " HTTP " + response.status);
+  return response;
+}
+async function verify() {
+  const homepage = await get("/");
+  if (!homepage.headers.get("content-type")?.includes("text/html")) {
+    throw new Error("POS home is not HTML.");
+  }
+  const html = await homepage.text();
+  const references = [...new Set(
+    [...html.matchAll(/(?:src|href)="(\/_next\/static\/[^"\s?]+\.(?:js|css))"/g)]
+      .map((match) => match[1]),
+  )];
+  if (!references.length || references.some((path) => !expected.has(path))) {
+    throw new Error("POS home references an unexpected build.");
+  }
+  // Limit concurrent reads; no API calls, account data or authentication.
+  for (let offset = 0; offset < paths.length; offset += 6) {
+    await Promise.all(paths.slice(offset, offset + 6).map(async (path) => {
+      const response = await get(path);
+      const digest = hash(Buffer.from(await response.arrayBuffer()));
+      if (digest !== expected.get(path)) throw new Error(path + " SHA-256 mismatch");
+    }));
+  }
+  console.log("Public POS release " + release + " / BUILD_ID " + buildId +
+    ": HTTP 200, " + paths.length + " matching asset SHA-256 hashes.");
+}
+for (let attempt = 1; attempt <= 5; attempt++) {
+  try {
+    await verify();
+    break;
+  } catch (error) {
+    console.warn("Public verification attempt " + attempt + ": " + error.message);
+    if (attempt === 5) {
+      throw new Error("Wrangler deploy completed but public POS release verification failed.");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10000));
+  }
+}

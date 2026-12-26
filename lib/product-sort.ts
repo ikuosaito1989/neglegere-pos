@@ -1,14 +1,14 @@
 import type { Product } from "./db";
 
 export const productSortOptions = [
-  ["updated-new", "更新日 新→旧"],
-  ["updated-old", "更新日 旧→新"],
-  ["created-new", "登録日 新→旧"],
-  ["created-old", "登録日 旧→新"],
-  ["name-asc", "商品名 昇順"],
-  ["name-desc", "商品名 降順"],
-  ["price-asc", "価格 安い順"],
-  ["price-desc", "価格 高い順"],
+  ["updated-new", "更新日（新）"],
+  ["updated-old", "更新日（旧）"],
+  ["created-new", "登録日（新）"],
+  ["created-old", "登録日（旧）"],
+  ["name-asc", "名前順"],
+  ["name-desc", "名前逆順"],
+  ["price-asc", "安い順"],
+  ["price-desc", "高い順"],
 ] as const;
 
 export type ProductSort = (typeof productSortOptions)[number][0];
