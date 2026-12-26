@@ -46,6 +46,8 @@ async function verify() {
   if (!references.length || references.some((path) => !expected.has(path))) {
     throw new Error("POS home references an unexpected build.");
   }
+  const help = await get("/help");
+  if (!(await help.text()).includes("AIヘルプ")) throw new Error("Missing AI help.");
   const guide = await get("/manual");
   if (!guide.headers.get("content-type")?.includes("text/html") || !(await guide.text()).includes("機能別ガイド")) throw new Error("Missing operation manual homepage.");
   const landing = await get("/lp");
@@ -61,7 +63,7 @@ async function verify() {
     }));
   }
   console.log("Public POS release " + release + " / BUILD_ID " + buildId +
-    ": root, LP and manual HTTP 200, " + paths.length + " matching asset SHA-256 hashes.");
+    ": root, LP, help and manual HTTP 200, " + paths.length + " matching asset SHA-256 hashes.");
 }
 for (let attempt = 1; attempt <= 5; attempt++) {
   try {

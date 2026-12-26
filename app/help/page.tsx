@@ -1,0 +1,265 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Send, BookOpen } from "lucide-react";
+import manual from "../../public/manual-content/ja.json";
+import "./help.css";
+const endpoint = "https://neglegere.com/api/pos/help";
+const login = "https://neglegere.com/login?callbackUrl=%2Fapi%2Fpos%2Fhelp";
+const offline = "オフラインです。接続後にもう一度お試しください。";
+type Message = { q: string; answer: string; article?: string };
+async function request(body: object) {
+  return fetch(endpoint, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(23000),
+    redirect: "error",
+  });
+}
+async function version() {
+  const bytes = new TextEncoder().encode(JSON.stringify(manual));
+  return Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    (n) => n.toString(16).padStart(2, "0"),
+  ).join("");
+}
+export default function Help() {
+  const [messages, set] = useState<Message[]>([]),
+    [draft, edit] = useState(""),
+    [busy, send] = useState(false),
+    [status, auth] = useState("checking"),
+    [error, fail] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null),
+    log = useRef<HTMLDivElement>(null),
+    lock = useRef(false);
+  const length = Array.from(draft).length;
+  useEffect(() => {
+    let generation = 0;
+    async function check() {
+      const current = ++generation;
+      try {
+        const r = await request({ check: true });
+        if (current === generation)
+          auth(r.ok ? "ready" : r.status === 401 ? "login" : "failed");
+      } catch {
+        if (current === generation)
+          auth(navigator.onLine ? "failed" : "offline");
+      }
+    }
+    function disconnected() {
+      generation++;
+      auth("offline");
+    }
+    function resize() {
+      document.documentElement.style.setProperty(
+        "--help-height",
+        (window.visualViewport?.height ?? innerHeight) + "px",
+      );
+    }
+    resize();
+    if (navigator.onLine) void check();
+    else disconnected();
+    window.visualViewport?.addEventListener("resize", resize);
+    window.addEventListener("online", check);
+    window.addEventListener("offline", disconnected);
+    return () => {
+      generation++;
+      window.visualViewport?.removeEventListener("resize", resize);
+      window.removeEventListener("online", check);
+      window.removeEventListener("offline", disconnected);
+    };
+  }, []);
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [messages, busy, error]);
+  async function ask() {
+    if (lock.current || !draft.trim() || length > 100 || status !== "ready")
+      return;
+    lock.current = true;
+    send(true);
+    fail("");
+    const q = draft;
+    try {
+      const r = await request({
+        question: q,
+        id: crypto.randomUUID(),
+        version: await version(),
+      });
+      if (r.status === 401) {
+        auth("login");
+        return;
+      }
+      const data = await r.json();
+      if (!r.ok) {
+        fail(data.error || "送信できませんでした");
+        return;
+      }
+      if (typeof data.answer !== "string") throw Error();
+      set((prev) => [
+        ...prev,
+        { q, answer: data.answer, article: data.article },
+      ]);
+      edit("");
+    } catch {
+      fail(
+        navigator.onLine
+          ? "応答を確認できません。時間をおいてお試しください。"
+          : offline,
+      );
+    } finally {
+      send(false);
+      lock.current = false;
+    }
+  }
+  return (
+    <div className="help-chat">
+      <header>
+        <Link
+          href="/"
+          aria-label="ぽすへ戻る"
+          onClick={(e) => {
+            if (
+              document.referrer.startsWith(location.origin + "/") &&
+              history.length > 1
+            ) {
+              e.preventDefault();
+              history.back();
+            }
+          }}
+        >
+          <ArrowLeft />
+        </Link>
+        <b>AIヘルプ</b>
+        {messages.length > 0 && (
+          <button
+            disabled={busy}
+            onClick={() => {
+              set([]);
+              edit("");
+              fail("");
+            }}
+          >
+            新規
+          </button>
+        )}
+        <a href="/manual">
+          <BookOpen size={17} />
+          操作マニュアル
+        </a>
+      </header>
+      <div ref={log} role="log" className="conversation">
+        <strong>
+          <span className="star" aria-hidden="true">
+            ✦
+          </span>
+          ぽす AIヘルプ
+        </strong>
+        <div className="reply">
+          こんにちは。ぽすの使い方について、気軽に聞いてください。
+          <br />
+          質問は1日10回まで（日本時間）です。
+        </div>
+        {!messages.length && (
+          <div className="examples">
+            <small>よくある質問</small>
+            {[
+              "商品を登録するには？",
+              "返品の方法は？",
+              "レジ締めの手順は？",
+            ].map((q) => (
+              <button
+                key={q}
+                disabled={busy || status !== "ready"}
+                onClick={() => {
+                  edit(q);
+                  input.current?.focus();
+                }}
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
+        {messages.map(({ q, answer, article }, i) => (
+          <div key={i}>
+            <p className="mine">{q}</p>
+            <div className="reply">
+              {answer}
+              {article && (
+                <a href={"/manual#article=" + encodeURIComponent(article)}>
+                  手順をすべて見る →
+                </a>
+              )}
+            </div>
+          </div>
+        ))}
+        {busy && (
+          <>
+            <p className="mine">{draft}</p>
+            <p>マニュアルを確認しています…</p>
+          </>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </div>
+      <footer>
+        {status === "ready" ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void ask();
+            }}
+          >
+            <small>
+              個人情報や取引内容は入力しないでください。質問は必要に応じてOpenAIに送信されます。
+            </small>
+            <div>
+              <textarea
+                ref={input}
+                rows={2}
+                aria-label="質問"
+                value={draft}
+                disabled={busy}
+                placeholder="使い方を質問する"
+                onChange={(e) => edit(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.nativeEvent.isComposing &&
+                    !e.shiftKey
+                  ) {
+                    e.preventDefault();
+                    void ask();
+                  }
+                }}
+              />
+              <button
+                aria-label="送信"
+                disabled={busy || !draft.trim() || length > 100}
+              >
+                <Send size={20} />
+              </button>
+            </div>
+            <small aria-live="polite">
+              {length > 100 ? "100文字以内にしてください　" : ""}
+              {length}/100
+            </small>
+          </form>
+        ) : status === "login" ? (
+          <>
+            <p>メール確認済みの Neglegere アカウントが必要です。</p>
+            <a href={login}>Google でログイン →</a>
+          </>
+        ) : status === "checking" ? (
+          "ログイン状態を確認しています…"
+        ) : (
+          <>
+            {status === "offline" ? offline : "現在利用できません。"}{" "}
+            <button onClick={() => location.reload()}>再読み込み</button>
+          </>
+        )}
+      </footer>
+    </div>
+  );
+}
