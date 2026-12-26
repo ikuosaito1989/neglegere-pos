@@ -27,7 +27,9 @@ import {
   archiveKey,
   sharedDestination,
   clearSharedSelection,
+  localShopSelectionStamp,
 } from "../lib/shops";
+import { signatureBytes } from "../lib/refund-signature";
 import { backup } from "../lib/backup";
 import { openShopDatabase } from "../lib/db";
 type Preview = { stores: SharedShop[]; expires: number; name?: string };
@@ -542,26 +544,40 @@ export function Sharing() {
     if (await db.cashSessions.count() && !(await api<Account>("account")).cashClosing)
       throw Error("共有店舗のレジ締め機能を更新してから共有してください");
     const name = shops().find((s) => s.id === currentShopId)!.name;
+    const transferToken = localStorage.getItem("pos.session");
+    const transferStamp = localShopSelectionStamp();
+    if(!transferToken) throw Error("管理者でログインしてください");
+    const localSignatures = await db.refundSignatures.toArray();
+    if(localSignatures.length && !navigator.locks) throw Error("署名付き店舗の共有移行には新しいブラウザが必要です。店舗は端末内に残ります。");
+    if(localSignatures.length && !(await api<Account>("account")).refundSignatures) throw Error("受領サインの共有移行に対応していません。店舗は端末内に残ります。");
+    if(localSignatures.length>256 || localSignatures.reduce((n,s)=>n+signatureBytes(s.signature).length,0)>4*1024*1024) throw Error("署名の共有移行上限（256件・4MB）を超えています。店舗は端末内に残ります。");
     if (
       !await confirmAction(
         `「${name}」を共有店舗に切り替えますか？\n\n商品・在庫・写真・売上・決済QRはそのまま引き継ぎます。データは消えません。\n\n通信切断時は最後に取得した商品で会計を一時継続でき、復旧時に同期します。商品編集や管理にはインターネット接続が必要です。`,
       )
     )
       return;
-    await withCartWriteLock(db.name, async () => {
-      await assertNoCartDrafts(db);
-      const key = sourceKey(currentShopId);
-      const source = localStorage.getItem(key) || crypto.randomUUID();
-      localStorage.setItem(key, source);
-      const { id } = await api<{ id: string }>("share", {
-        source,
-        name,
-        data: JSON.parse(await backup()),
-      });
-      await assertNoCartDrafts(db);
-      localStorage.setItem(archiveKey(currentShopId), id);
-      useShared.setState({ archived: id });
-      await selectShared(id);
+    if(localSignatures.length && !await confirmAction("受領サイン "+localSignatures.length+"件も共有店舗へ移行しますか？\n署名は共有店舗の管理者のみ閲覧できます。キャンセルした場合、店舗と署名は端末内に残ります。")) return;
+    await withCartWriteLock(db.name,async()=>{
+    await assertNoCartDrafts(db);
+    const snapshot = JSON.parse(await backup());
+    const {refundSignatures, ...data} = snapshot;
+    if(JSON.stringify(refundSignatures) !== JSON.stringify(localSignatures) || localStorage.getItem("pos.session") !== transferToken || localShopSelectionStamp() !== transferStamp) throw Error("署名またはログイン状態が変更されました。確認し直してください。");
+    const key = sourceKey(currentShopId);
+    const source = localStorage.getItem(key) || crypto.randomUUID();
+    localStorage.setItem(key, source);
+    const { id } = await api<{ id: string }>("share", {
+      source,
+      name,
+      data: {...data,version:5},
+      ...(refundSignatures.length ? {refundSignatures,refundSignaturesConfirmed:true} : {}),
+    },undefined,20000,undefined,transferToken);
+    if(localShopSelectionStamp() !== transferStamp) throw Error("店舗の選択状態が変更されました。元の店舗で共有状況を確認してください。");
+    await assertNoCartDrafts(db);
+    if(JSON.stringify(await db.refundSignatures.toArray()) !== JSON.stringify(localSignatures)) throw Error("受領サインが変更されました。店舗は端末内に残ります。元の店舗で共有状況を確認してください。");
+    localStorage.setItem(archiveKey(currentShopId), id);
+    useShared.setState({ archived: id });
+    await selectShared(id);
     });
   }
   async function downloadArchive() {
@@ -593,7 +609,7 @@ export function Sharing() {
           a?.stores.some((s) => s.id === archived && s.role === "owner") && (
             <details>
               <summary>共有前のデータ</summary>
-              <p>共有に切り替えた時点の店舗データを保存できます。</p>
+              <p>共有に切り替えた時点の店舗データ（受領サイン画像を含む）を保存できます。ファイルの取り扱いにご注意ください。</p>
               <Button
                 variant="outline"
                 onClick={() => void withLoading("バックアップを作成中…", downloadArchive).catch(fail)}

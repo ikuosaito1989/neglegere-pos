@@ -10,6 +10,7 @@ import { findProductName, isJapanJan, isJanBarcode, isRegistrationBarcode, regis
 import { lookupProductMaster, lookupMasterSource, productMasterSources } from "../lib/jan-product-master";
 import { blank, db, lookup, save, remove } from "../lib/db";
 import { amount, includedTax, cancel, cancelRefund, checkout, returnProducts, summarize } from "../lib/sales";
+import { signatureData, signatureDimensions, signatureMessage } from "../lib/refund-signature";
 import { refundLine } from "../lib/refunds";
 import { backup, restore, validate } from "../lib/backup";
 import { checkoutCartDraft, holdActiveCart, initializeCartDrafts, mutateCartDraft, previewHeldCart, resumeHeldCart, deleteHeldCart, useCartDrafts } from "../lib/cart-drafts";
@@ -119,7 +120,7 @@ it("backup validation, consent, photos and atomic restore", async () => {
   const text = await backup();
   await remove(p.id);
   await expect(
-    restore(text.replace('"version":5', '"version":999'), () => true),
+    restore(JSON.stringify({...JSON.parse(text),version:999}), () => true),
   ).rejects.toThrow();
   expect(await restore(text, () => false)).toBe(false);
   expect(await lookup(p.id)).toBeUndefined();
@@ -927,4 +928,48 @@ it("held cart resume checks changed price and stock, rejects stale CAS without l
   await expect(mutateCartDraft(current => ({ ...current, discount: "1" }))).rejects.toThrow("別の画面");
   expect(useCartDrafts.getState().ready).toBe(false);
   expect((await db.cartDrafts.get(active.id))?.revision).toBe("another-tab");
+});
+
+it("signature boundary rejects oversized and mismatched messages",()=>{
+  const bytes = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AAAAAP8BBAEAeX5eMQAAAABJRU5ErkJggg==","base64"));
+  expect(signatureDimensions(bytes)).toEqual({width:1,height:1});
+  expect(signatureData.safeParse("data:image/png;base64,"+Buffer.from(bytes).toString("base64")).success).toBe(true);
+  new DataView(bytes.buffer).setUint32(16,1025);
+  expect(signatureDimensions(bytes)).toBeUndefined();
+  const source={} as Window;
+  const message={origin:"https://neglegere.com",source,data:{type:"pos-refund-sign:ready",session:"abc",version:1}} as MessageEvent;
+  expect(signatureMessage(message,source,"abc")).toBeTruthy();
+  expect(signatureMessage(message,source,"stale")).toBeUndefined();
+  expect(signatureMessage({...message,origin:"https://evil.invalid"},source,"abc")).toBeUndefined();
+  expect(signatureMessage(message,{} as Window,"abc")).toBeUndefined();
+});
+
+it("署名付き返品は画像と売上明細を原子的に保持、取消と旧バックアップ復元に対応",async()=>{
+  vi.stubGlobal("localStorage",{getItem:()=>null});
+  try{
+    await buy();
+    const [line]=await db.saleItems.toArray();
+    const request={id:"signed-receipt",createdAt:Date.now(),restock:true,lines:[refundLine(line,0,1)]};
+    const signature="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AAAAAP8BBAEAeX5eMQAAAABJRU5ErkJggg==";
+    const scope={store:null,stamp:"[null,null,null,null]"} as const;
+    await returnProducts("a",request,signature,scope);
+    await returnProducts("a",request,signature,scope);
+    expect((await lookup(p.id))?.stock).toBe(2);
+    expect((await db.sales.get("a"))?.refunds?.[0].signed).toBe(true);
+    expect(await db.refundSignatures.get(["a",request.id])).toMatchObject({signature});
+    await expect(returnProducts("a",request,undefined,scope)).rejects.toThrow();
+    await cancelRefund("a",request.id);
+    const saved=await backup();
+    const parsed=JSON.parse(saved);
+    expect(parsed.version).toBe(7);
+    expect(validate(saved).refundSignatures).toHaveLength(1);
+    await expect(restore(JSON.stringify({...parsed,refundSignatures:[]}),()=>true)).rejects.toThrow();
+    await restore(saved,()=>true);
+    expect(await db.refundSignatures.get(["a",request.id])).toMatchObject({signature});
+    expect((await db.sales.get("a"))?.refunds?.[0].cancelledAt).toBeDefined();
+    const old=JSON.parse(saved);old.version=5;delete old.refundSignatures;delete old.sales[0].refunds[0].signed;
+    await restore(JSON.stringify(old),()=>true);
+    expect(await db.refundSignatures.count()).toBe(0);
+    expect((await db.sales.get("a"))?.refunds).toHaveLength(1);
+  } finally {vi.unstubAllGlobals();}
 });

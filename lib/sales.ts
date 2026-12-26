@@ -1,5 +1,5 @@
 import { currentShopId, sharedDestination } from "./shops";
-import { remoteId, mutate, checkoutShared, type CheckoutAuthorization } from "../lib/shared";
+import { remoteId, mutate, checkoutShared, api, withSharedOperation, refresh, useShared, type CheckoutAuthorization } from "../lib/shared";
 import {
   db,
   stamp,
@@ -19,6 +19,9 @@ import {
   returnedQuantity,
 } from "./refunds";
 import { assertTaxRateAvailable } from "./tax-rate";
+import { withCartWriteLock } from "./cart-drafts";
+import { assertRefundScope, type RefundScope } from "./refund-scope";
+import { signatureData } from "./refund-signature";
 import type { Line } from "./store";
 export function amount(cart: Line[], discount: number, paid: number) {
   const gross = cart.reduce((s, x) => s + x.p.price * x.q, 0),
@@ -120,9 +123,12 @@ export function checkout(
     await db.cartDrafts.where("checkoutId").equals(id).delete();
   });
 }
-export function returnProducts(id: string, request: Refund) {
-  if (remoteId)
-    return mutate("returnProducts", {
+export function returnProducts(id: string, request: Refund, signature?: string, scope?: RefundScope) {
+  if (scope) assertRefundScope(scope);
+  if (signature) signatureData.parse(signature);
+  if (signature && !scope) throw Error("店舗を確認して署名し直してください");
+  if (remoteId) {
+    const payload = {
       saleId: id,
       request: {
         id: request.id,
@@ -130,8 +136,17 @@ export function returnProducts(id: string, request: Refund) {
         restock: request.restock,
         lines: request.lines,
       },
-    });
-  return atomic(async () => {
+      ...(signature ? {signature} : {}),
+    };
+    if (!scope || scope.store === null) return mutate("returnProducts", payload);
+    return withSharedOperation(async () => {
+      assertRefundScope(scope);
+      if(signature && !useShared.getState().account?.refundSignatures) throw Error("署名保存に対応していません");
+      await api("returnProducts",payload,scope.store,20000,scope);
+    }).finally(()=>refresh().catch(()=>undefined));
+  }
+  return withCartWriteLock(db.name,()=>db.transaction("rw",db.products,db.sales,db.saleItems,db.refundSignatures,async () => {
+    if (scope) assertRefundScope(scope);
     if (sharedDestination(currentShopId))
       throw Error("部分返品は端末内の店舗で利用できます");
     const original = await db.sales.get(id);
@@ -139,7 +154,11 @@ export function returnProducts(id: string, request: Refund) {
     const prior = original.refunds?.find((entry) => entry.id === request.id);
     if (prior?.cancelledAt !== undefined || request.cancelledAt !== undefined)
       throw Error("取り消した返品は再登録してください");
-    if (prior) return;
+    if (prior) {
+      const existing = await db.refundSignatures.get([id,request.id]);
+      if ((existing?.signature ?? undefined) !== signature || Boolean(prior.signed) !== Boolean(signature) || prior.returnDate !== request.returnDate || prior.restock !== request.restock || JSON.stringify(prior.lines) !== JSON.stringify(request.lines)) throw Error("同じ返品IDの内容が異なります");
+      return;
+    }
     if (
       request.returnDate !== undefined &&
       (request.returnDate < returnDay(original.createdAt) ||
@@ -192,15 +211,17 @@ export function returnProducts(id: string, request: Refund) {
         updatedAt: Math.max(original.updatedAt + 1, now),
         refunds: [
           ...(original.refunds ?? []),
-          { ...request, createdAt: now, lines: entries },
+          { ...request, signed: signature ? true : undefined, createdAt: now, lines: entries },
         ],
       }),
     );
-  });
+    if (signature) await db.refundSignatures.add({saleId:id,refundId:request.id,signature});
+    if (scope) assertRefundScope(scope);
+  }));
 }
 export function cancelRefund(saleId: string, refundId: string) {
   if (remoteId) return mutate("cancelRefund", { saleId, refundId });
-  return atomic(async () => {
+  return withCartWriteLock(db.name,()=>atomic(async () => {
     if (sharedDestination(currentShopId))
       throw Error("共有店舗で操作してください");
     const original = await db.sales.get(saleId);
@@ -235,12 +256,13 @@ export function cancelRefund(saleId: string, refundId: string) {
     entry.cancelledAt = now;
     original.updatedAt = now;
     await db.sales.put(original);
-  });
+  }));
 }
 
 export function cancel(id: string) {
   if (remoteId) return mutate("cancel", id);
-  return atomic(async () => {
+  return withCartWriteLock(db.name,()=>atomic(async () => {
+    if (sharedDestination(currentShopId)) throw Error("共有店舗で操作してください");
     const s = await db.sales.get(id);
     if (!s || s.void) throw Error("取消済みです");
     if (activeRefunds(s).length)
@@ -260,7 +282,7 @@ export function cancel(id: string) {
       });
     }
     await db.sales.update(id, { void: true, updatedAt: Date.now() });
-  });
+  }));
 }
 export const day = (t: number) => new Date(t).toLocaleDateString("sv-SE");
 export function summarize(sales: Sale[], items: Item[], mode: string) {

@@ -1,3 +1,4 @@
+import { type RefundSignatureRecord } from "./refund-signature";
 import { assertTaxRateAvailable } from "./tax-rate";
 import { remoteId, mutate, useShared } from "../lib/shared";
 import { currentShopId, shopGeneration } from "./shops";
@@ -27,6 +28,7 @@ export const product = meta.extend({
   category: z.string(),
 });
 const refund = meta.pick({ id: true, createdAt: true }).extend({
+  signed: z.literal(true).optional(),
   cancelledAt: integer.optional(),
   returnDate: z.iso.date().optional(),
   restock: z.boolean(),
@@ -97,6 +99,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
     sharedCache: Table<SharedCache, string>;
     sharedSync: Table<SharedSync, string>;
     sharedImports: Table<PendingProductImport, string>;
+    refundSignatures: Table<RefundSignatureRecord, [string, string]>;
     cartDrafts: Table<CartDraft, string>;
   };
   database.version(1).stores({
@@ -136,6 +139,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
   database.version(7).stores({ sharedSync: "id" });
   database.version(8).stores({ sharedImports: "importId,csvHash" });
   database.version(9).stores({ cartDrafts: "id,scope,checkoutId" });
+  database.version(10).stores({ refundSignatures: "[saleId+refundId],saleId" });
   return database;
 }
 export const db = remoteId
