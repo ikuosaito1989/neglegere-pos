@@ -506,6 +506,8 @@ main:has(.cart) .scanner.active[data-full="true"],
   border-radius: 0;
   background: #020617;
   isolation: isolate;
+  /* The oversized intrinsic video must not create a scrollable scanner. */
+  overflow: clip;
 }
 .scanner[data-full="true"] video {
   z-index: -1;
