@@ -1,3 +1,4 @@
+import { MessageCircle } from "lucide-react";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { startLoading, withLoading } from "../lib/loading";
@@ -384,6 +385,7 @@ export function Preferences({ preview = false }: { preview?: boolean }) {
         <a className="settings-manual-entry" href="/manual">
           <BookOpen aria-hidden="true" size={22} /><span><b>操作マニュアル</b><small>ぽすの使い方を調べる</small></span><ChevronRight aria-hidden="true" size={18} />
         </a>
+        <a className="settings-manual-entry" href="/help"><MessageCircle aria-hidden="true" size={22}/><span><b>AIヘルプ</b><small>ぽすの使い方を質問する</small></span><ChevronRight aria-hidden="true" size={18}/></a>
       </section>
       <SharedStorageUsage preview={preview} />
       <Sharing />
