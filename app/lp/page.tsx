@@ -3,6 +3,7 @@ import Image from "next/image";
 import {
   ArrowDown, ArrowRight, Barcode, Check, ChevronDown, Wallet,
   ClipboardList, Printer, ScanLine, Smartphone, Users, WifiOff, ImageIcon, ReceiptText, Percent,
+  UserRoundCheck, KeyRound, LockKeyhole, ShieldCheck,
 } from "lucide-react";
 import { Logo } from "../../components/logo";
 import "./landing.css";
@@ -177,6 +178,22 @@ export default function LandingPage() {
       <section className="lp-section lp-assurance">
         <article><WifiOff size={26} aria-hidden="true"/><h3>通信が途切れても。</h3><p>端末内店舗は事前に読み込んであればオフライン利用が可能。共有店舗も初回同期済み・認証期限内なら一時的に会計を続け、通信復旧後に同期。初回同期など一部操作はオンラインが必要です。</p></article>
         <article><ClipboardList size={26} aria-hidden="true"/><h3>売上も、きちんと記録。</h3><p>売上や在庫、レジ締め、帳票を管理。端末内店舗のデータはバックアップも忘れずに。</p></article>
+      </section>
+      <section className="lp-section lp-security" aria-labelledby="lp-security-title">
+        <div className="lp-section-heading">
+          <p className="lp-kicker">SAFE AND SIMPLE</p>
+          <h2 id="lp-security-title">あなたのお店を、<br className="lp-mobile-break"/>安心して始めよう。</h2>
+          <p>必要なものだけ。大切なデータは、<br className="lp-mobile-break"/>あなたの手元から。</p>
+        </div>
+        <div className="lp-security-grid">
+          <article><UserRoundCheck size={28} aria-hidden="true"/><h3>会員登録不要</h3><p>ひとりなら個人情報の入力なしですぐに使えます。</p></article>
+          <article><Smartphone size={28} aria-hidden="true"/><h3>端末内で管理</h3><p>商品・売上を自分のスマホに保存可能。</p></article>
+          <article><KeyRound size={28} aria-hidden="true"/><h3>Googleログイン</h3><p>専用のパスワードを作らずログイン。</p></article>
+          <article><Users size={28} aria-hidden="true"/><h3>スタッフ権限</h3><p>共有店舗の操作範囲を設定。</p></article>
+          <article className="lp-security-encryption"><LockKeyhole size={28} aria-hidden="true"/><div><h3>暗号化された通信</h3><p>サービスとの通信をHTTPSで保護します。</p></div></article>
+        </div>
+        <article className="lp-security-payment"><ShieldCheck size={32} aria-hidden="true"/><div><h3>決済はいつものサービスで。</h3><p>ぽすは決済資金やクレジットカード情報を預からず、会計と売上の管理をお手伝いします。</p></div></article>
+        <p className="lp-security-note">端末内のデータは定期的なバックアップをおすすめします。</p>
       </section>
       <section className="lp-section lp-faq" id="questions">
         <div className="lp-section-heading"><p className="lp-kicker">FAQ</p><h2>よくある質問</h2></div>

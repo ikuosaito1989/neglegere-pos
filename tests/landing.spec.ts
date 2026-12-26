@@ -119,11 +119,20 @@ test("LPは上部の重複CTAを除き、栗色・生成りと実画面で機能
  await expect(page.locator(".lp-extras")).toContainText("手書き");
  await expect(page.locator(".lp-extras")).toContainText("自動発行・決済処理は行いません。");
  await expect(page.locator(".lp-assurance")).toContainText("認証期限内");
+ const security=page.locator(".lp-security");
+ await expect(security.getByRole("heading",{name:"会員登録不要"})).toBeVisible();
+ await expect(security).toContainText("Googleログイン");
+ await expect(security).toContainText("通信をHTTPSで保護");
+ await expect(security).toContainText("決済資金やクレジットカード情報を預からず");
+ await expect(security).not.toContainText(/Cloudflare/i);
+ await expect(security.locator(".lp-security-grid article")).toHaveCount(5);
  const extra=page.locator(".lp-extras"), cards=extra.locator(".lp-extra");
  await expect(cards).toHaveCount(3);
  for(const width of [320,375,390,768,1024,1440]){
   await page.setViewportSize({width,height:960});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
+  const boxes=await security.locator(".lp-security-grid article").all();
+  for(const card of boxes){const b=await card.boundingBox();expect(b!.x).toBeGreaterThanOrEqual(0);expect(b!.x+b!.width).toBeLessThanOrEqual(width+1);}
   for(const img of await extra.locator("img").all()){
    await img.scrollIntoViewIfNeeded();await expect.poll(()=>img.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth===780)).toBe(true);
    const box=await img.boundingBox();expect(box!.width).toBeGreaterThan(75);
