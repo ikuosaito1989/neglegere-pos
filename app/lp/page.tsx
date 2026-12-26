@@ -8,6 +8,7 @@ import {
 import { Logo } from "../../components/logo";
 import "./landing.css";
 import { PromoVideo } from "./promo-video";
+import { ScanDemo } from "./scan-demo";
 
 const title = "neglegere ぽす | 無料のスマホレジ";
 const description = "フリマ、学園祭、小さなお店に。スマホだけでQR・バーコード会計、商品・在庫管理、値札印刷、売上集計。ひとりなら登録不要。複数人でも使える無料のスマホレジです。";
@@ -115,6 +116,7 @@ export default function LandingPage() {
             {feature.screen==="print"&&<figure className="lp-tag-example"><div className="lp-tag-photo"><Image className="lp-tag-scene" src="/lp/kraft-tag.webp" alt="布小物に糸で結んだクラフト荷札" width={1000} height={750} unoptimized loading="lazy"/><Image className="lp-tag-label" src="/lp/horizontal.webp" width={720} height={360} alt="実際に「ぽす」から出力したQR付き横長値札" unoptimized loading="lazy"/></div><figcaption>荷札に貼り付けたイメージ（実際の値札デザイン）</figcaption></figure>}
             {feature.screen!=="print"&&<div className="lp-screen-notes" aria-label="画面のポイント">{(feature.screen==="register"?["カメラでQR・バーコード読取","合計金額・値引きを確認"]:["商品をすぐ登録","在庫と価格を一覧で確認"]).map(note=><span key={note}><Check size={15} aria-hidden="true"/>{note}</span>)}</div>}
           </div>
+          {feature.screen==="register"&&<ScanDemo />}
         </article>)}
         <article className="lp-feature lp-feature-reverse lp-feature-team">
           <div className="lp-feature-content"><div className="lp-feature-index"><span>04</span><Users size={25} aria-hidden="true"/></div>
