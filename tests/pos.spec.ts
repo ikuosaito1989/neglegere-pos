@@ -4531,6 +4531,111 @@ test("保留中の会計の複数タブ競合は既存会計を上書きせず�
   await other.close();
 });
 
+// WebKit routing does not intercept mock API calls once a real service
+// worker controls the page. Separate API-transport failures from the
+// real offline-PWA test above, which remains mandatory in Chromium.
+test.describe("共有APIのモックを使う保留中の会計", () => {
+  test.use({ serviceWorkers: "block" });
+
+test("共有店舗はAPI通信切断中も保留から会計を再開し再起動後に自動再送する", async ({ page, context }) => {
+  const store = { id: crypto.randomUUID(), name: "通信断テスト店舗", role: "owner" };
+  const product = { id: "P1234567890ABCDEF", name: "通信断テスト商品", price: 100, taxRate: 10, stock: 2, category: "", createdAt: 1, updatedAt: 1 };
+  const saved = new Map<string, { id: string; method: string; discount: number; paid: number; cashPayment: boolean; lines: { id: string; price: number; quantity: number; taxRate: number }[] }>();
+  let reachable = true;
+  let loseFirstResponse = true;
+  let receivedOffline = 0;
+  await page.addInitScript((id) => {
+    localStorage.setItem("pos.remote", id);
+    if (!localStorage.getItem("pos.session")) localStorage.setItem("pos.session", "a".repeat(64));
+  }, store.id);
+  await context.route("https://neglegere.com/api/pos", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({status:204,headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
+    if (!reachable) return route.abort("failed");
+    const { action, payload, store: target } = route.request().postDataJSON();
+    expect(target).toBe(store.id);
+    let json: unknown = {};
+    if (action === "account") json = {
+      owner: true, cashClosing: true, canManageStores: true, offlineCheckout: true,
+      stores: [store], members: [], invitations: [],
+    };
+    if (action === "read") {
+      const issuedAt = Date.now();
+      const sales = [...saved.values()].map((sale) => ({
+        id: sale.id, total: 100 - sale.discount, discount: sale.discount, paid: sale.paid, method: "現金", cashPayment: true, void: false,
+        createdAt: Date.now(), updatedAt: Date.now(),
+      }));
+      json = {
+        role: store.role, version: 1 + saved.size,
+        offlineGrant: { actor: "test-actor", issuedAt, expiresAt: issuedAt + 600000, proofs: { [product.id]: "signed" } },
+        data: { products: [{ ...product, stock: Math.max(0, 2 - saved.size) }], sales, saleItems: [], categories: [], productImages: [], paymentQrs: [], cashSessions: [], cashMovements: [] },
+      };
+    }
+    if (action === "checkout") {
+      expect(payload.taxRateOne).toBe(true);
+      if (payload.offline) {
+        expect(payload.offline.lines[0]).toMatchObject({ name: product.name, tracked: true, proof: "signed" });
+        expect(payload.lines[0]).toMatchObject({ price: 100, taxRate: 10 });
+        receivedOffline++;
+      }
+      const previous = saved.get(payload.id);
+      if (previous) {
+        const { offline: _offline, ...replay } = payload;
+        expect(replay).toEqual(previous);
+      } else saved.set(payload.id, payload);
+      if (loseFirstResponse) {
+        loseFirstResponse = false;
+        reachable = false;
+        return route.abort("failed");
+      }
+    }
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" } });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  async function checkout(adjusted: number) {
+    await button("商品一覧から追加").click();
+    await page.getByText(product.name, { exact: true }).click();
+    if (adjusted === 0) {
+      await button("保留").click();
+      await expect(page.getByText("カートは空です", { exact: true })).toBeVisible();
+      await expect.poll(async () => (await sharedRows<{status:string}>(page, store.id, "cartDrafts")).map(row => row.status)).toEqual(["held"]);
+      await page.reload();
+      await page.getByRole("button", { name: /保留中の会計/ }).click();
+      await page.getByRole("dialog", { name: "保留中の会計" }).getByRole("button", { name: "再開", exact: true }).click();
+      await expect(page.locator(".cart .quantity")).toHaveText("1");
+    }
+    await button("会計へ進む").click();
+    await button("会計金額を変更").click();
+    await page.getByLabel("変更後の会計金額").fill(String(adjusted));
+    await button("変更を反映").click();
+    await page.getByLabel("お預かり（円）").fill(String(adjusted));
+    await button("会計を完了").click();
+  }
+  await page.goto("/");
+  await expect(page.locator(".shop-select")).toContainText(store.name);
+  await checkout(83);
+  await expect(page.getByText("未同期 1 件", { exact: true })).toBeVisible();
+  await expect.poll(() => saved.size).toBe(1);
+  await expect(button("設定")).toBeDisabled();
+  // The app shell remains reachable; only the shared API is disconnected.
+  await page.reload();
+  await expect(page.getByText("未同期 1 件", { exact: true })).toBeVisible();
+  await checkout(0);
+  await expect(page.getByText("未同期 2 件", { exact: true })).toBeVisible();
+  expect(await sharedRows(page, store.id, "cartDrafts")).toHaveLength(0);
+  await expect.poll(() => saved.size).toBe(1);
+  await expect(button("売上")).toBeDisabled();
+  reachable = true;
+  await button("同期を確認").click();
+  await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
+  await expect(page.getByText("未同期 2 件", { exact: true })).toHaveCount(0);
+  await expect(button("売上")).toBeEnabled();
+  await expect.poll(() => saved.size).toBe(2);
+  expect(receivedOffline).toBe(2);
+  expect([...saved.values()].map(sale => [sale.discount, sale.paid]).sort((a,b) => a[0] - b[0])).toEqual([[17,83],[100,0]]);
+  await button("売上").click();
+  await expect(page.getByText("¥83", { exact: true }).first()).toBeVisible();
+});
+
 test("保留中の会計は共有店舗の利用者と権限が同じ時だけ再開できる", async ({ page, context }) => {
   const store = { id: crypto.randomUUID(), name: "保留権限店舗", role: "owner" };
   const product = { id: "P1234567890ABCDEF", name: "権限保留商品", price: 100, taxRate: 10, stock: 5, category: "", createdAt: 1, updatedAt: 1 };
@@ -4667,4 +4772,6 @@ test("保留中の会計は店舗の共有・削除・復元で失わない", as
   await expect(page.getByText("会計中・保留中のカートを完了するか削除してください",{exact:true})).toBeVisible();
   await btn("レジ").click();
   await expect(page.getByRole("button",{name:/保留中の会計/})).toContainText("1");
+});
+
 });
