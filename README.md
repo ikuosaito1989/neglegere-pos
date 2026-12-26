@@ -4,7 +4,7 @@
 
 ## 利用先の変更
 
-本番は [pos.neglegere.com](https://pos.neglegere.com) です。旧URLのデータは旧URL側のブラウザに保存されています。移行する場合は、[旧URL](https://neglegere-pos.ikuosaito1989.workers.dev) の設定から全店舗のバックアップを保存し、新URLの設定で復元してください。全店舗の名前とデータが置き換わります。ホーム画面から使う場合は新URLを追加してください。
+本番は [pos.neglegere.com](https://pos.neglegere.com) です。機能紹介は [ぽすの紹介ページ](https://pos.neglegere.com/lp/) から確認できます。紹介ページの操作画面とラベルは架空の店舗・商品を使い、実際のぽすから出力したものです。旧URLのデータは旧URL側のブラウザに保存されています。移行する場合は、[旧URL](https://neglegere-pos.ikuosaito1989.workers.dev) の設定から全店舗のバックアップを保存し、新URLの設定で復元してください。全店舗の名前とデータが置き換わります。ホーム画面から使う場合は新URLを追加してください。
 
 ## 販売前の準備
 

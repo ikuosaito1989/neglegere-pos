@@ -11,7 +11,9 @@ const chunks = readdirSync(join(assets, "_next/static"), { recursive: true })
   .filter((name) => /\.(js|css)$/.test(name))
   .map((name) => "/_next/static/" + name);
 if (!buildId || chunks.length === 0) throw new Error("Missing Worker build.");
-const paths = ["/BUILD_ID", "/sw.js", ...chunks];
+const landingImages = readdirSync(join(assets, "lp")).filter((name) => name.endsWith(".webp")).map((name) => "/lp/" + name);
+if (landingImages.length < 8) throw new Error("Missing POS landing page artwork.");
+const paths = ["/BUILD_ID", "/sw.js", ...chunks, ...landingImages];
 const expected = new Map(paths.map((path) => [path, hash(readFileSync(assets + path))]));
 if (readFileSync(assets + "/BUILD_ID", "utf8").trim() !== buildId) {
   throw new Error("Worker and Next build IDs differ.");
@@ -41,6 +43,10 @@ async function verify() {
   if (!references.length || references.some((path) => !expected.has(path))) {
     throw new Error("POS home references an unexpected build.");
   }
+  const landing = await get("/lp");
+  if (!landing.headers.get("content-type")?.includes("text/html") || !(await landing.text()).includes("スマホひとつで、")) {
+    throw new Error("POS introduction page is not the expected HTML.");
+  }
   // Limit concurrent reads; no API calls, account data or authentication.
   for (let offset = 0; offset < paths.length; offset += 6) {
     await Promise.all(paths.slice(offset, offset + 6).map(async (path) => {
@@ -50,7 +56,7 @@ async function verify() {
     }));
   }
   console.log("Public POS release " + release + " / BUILD_ID " + buildId +
-    ": HTTP 200, " + paths.length + " matching asset SHA-256 hashes.");
+    ": root and LP HTTP 200, " + paths.length + " matching asset SHA-256 hashes.");
 }
 for (let attempt = 1; attempt <= 5; attempt++) {
   try {
