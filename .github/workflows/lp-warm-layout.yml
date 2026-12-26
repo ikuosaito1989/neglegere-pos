@@ -1,0 +1,43 @@
+name: Verify warm LP layout
+on:
+  push:
+    branches: [verify/lp-warm-layout]
+permissions:
+  contents: read
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a24a66e2a75d1920c6580af93df6d0ffd1f953c4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npx playwright test tests/landing.spec.ts --browser=${{ matrix.browser }} --reporter=line
+      - if: always()
+        run: |
+          node <<'JS'
+          const fs=require('node:fs'),path=require('node:path');
+          for(const f of fs.readdirSync('test-results',{recursive:true,withFileTypes:true})){
+            if(/^lp-revised-(hero|pain|extras|kraft)-(375|1440)\.jpg$/.test(f.name)){
+              const s=fs.readFileSync(path.join(f.parentPath||f.path,f.name)).toString('base64');
+              console.log('WARM_IMAGE_BEGIN '+f.name);
+              for(let i=0;i<s.length;i+=3000)console.log(s.slice(i,i+3000));
+              console.log('WARM_IMAGE_END');
+            }
+          }
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lp-warm-${{ matrix.browser }}
+          path: test-results
