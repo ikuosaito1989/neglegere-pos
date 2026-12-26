@@ -48,7 +48,7 @@ export function saleLines(cart: Line[], gross: number, total: number) {
 }
 
 const atomic = (run: () => Promise<void>) =>
-  db.transaction("rw", db.products, db.sales, db.saleItems, run);
+  db.transaction("rw", db.products, db.sales, db.saleItems, db.cartDrafts, run);
 export function checkout(
   id: string,
   cart: Line[],
@@ -116,6 +116,7 @@ export function checkout(
         }),
       );
     }
+    await db.cartDrafts.where("checkoutId").equals(id).delete();
   });
 }
 export function returnProducts(id: string, request: Refund) {

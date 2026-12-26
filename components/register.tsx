@@ -24,11 +24,12 @@ import { Button } from "./button";
 import { Scanner } from "./scanner";
 import type { ProductRegistrationHandoff } from "../lib/product-registration";
 import { List } from "./products";
-import { insufficientStock, usePOS, notify, fail, productPrice, yen } from "../lib/store";
+import { usePOS, notify, fail, productPrice, yen } from "../lib/store";
+import { checkoutCartDraft, discardActiveCart, initializeCartDrafts, mutateCartDraft, useCartDrafts, type CartPayment } from "../lib/cart-drafts";
+import { HeldCarts, HoldCartButton } from "./cart-holds";
 import { db, type Product } from "../lib/db";
 import { checkout } from "../lib/sales";
 import { remoteId, useShared } from "../lib/shared";
-const reset = { cart: [], discount: "", id: "" };
 export function Register({
   products,
   preview,
@@ -69,26 +70,33 @@ export function Register({
       "その他",
     ]),
   ];
-  const add = useCallback((p: Product) => {
-    const { cart, id } = usePOS.getState();
-    const old = cart.find((x) => x.p.id === p.id);
-    if (insufficientStock(p)) {
-      if (sound?.enabled && sound.volume) {
+  const { ready: draftReady, busy: draftBusy, payment: uncertainPayment } = useCartDrafts();
+  const sharedRole = useShared(state => state.active?.role);
+  useEffect(() => {
+    if (!preview) void initializeCartDrafts().catch(fail);
+  }, [preview, sharedRole]);
+  const cartLocked = !draftReady || draftBusy || Boolean(uncertainPayment);
+  const add = useCallback(async (p: Product) => {
+    try {
+      await mutateCartDraft(current => {
+        const old = current.cart.find(x => x.p.id === p.id);
+        if (p.stock !== null && (old?.q ?? 0) >= p.stock) throw Error("在庫が不足しています");
+        return {
+          id: current.id || crypto.randomUUID(), discount: "",
+          cart: old ? current.cart.map(line => line.p.id === p.id ? { ...line, q: line.q + 1 } : line)
+            : [{ p, q: 1 }, ...current.cart],
+        };
+      });
+      notify(p.name + " を追加しました");
+      return true;
+    } catch (error) {
+      if (sound?.enabled && sound.volume && error instanceof Error && error.message.includes("在庫")) {
         audio.current = prepareAudio(audio.current);
         playSound(audio.current, sound, true);
       }
-      notify("在庫が不足しています");
+      fail(error);
       return false;
     }
-    usePOS.setState({
-      id: id || crypto.randomUUID(),
-      discount: "", // A changed cart requires a newly confirmed discount.
-      cart: old
-        ? cart.map((line) => (line === old ? { ...line, q: line.q + 1 } : line))
-        : [{ p, q: 1 }, ...cart],
-    });
-    notify(p.name + " を追加しました");
-    return true;
   }, [sound]);
   const units = cart.reduce((sum, line) => sum + line.q, 0);
   const subtotal = cart.reduce((sum, x) => sum + x.p.price * x.q, 0),
@@ -98,25 +106,21 @@ export function Register({
     Number.isSafeInteger(Number(discount)) && Number(discount) >= 0 &&
     Number.isSafeInteger(total) && total >= 0;
   function beginPayment() {
+    if (cartLocked) return;
     set(true);
     scrollToPageTop();
   }
-  async function finish() {
-    if (busy || !valid || !cart.length) return;
+  async function finish(retry?: CartPayment) {
+    if (busy || draftBusy || !draftReady || !valid || !cart.length || (!retry && uncertainPayment)) return;
     lock(true);
     const stop = startLoading("会計を確定中…");
     try {
       if (sound?.enabled && sound.volume)
         audio.current = prepareAudio(audio.current);
-      const state = usePOS.getState();
-      await checkout(
-        state.id,
-        state.cart,
-        Number(state.discount),
-        received,
-        qrPayment?.name ?? method,
-        method === "現金" && !qrPayment,
-      );
+      const payment = retry ?? { paid: received, method: qrPayment?.name ?? method, cashPayment: method === "現金" && !qrPayment };
+      await checkoutCartDraft(payment, (draft, confirmed) => checkout(
+        draft.checkoutId, draft.cart, Number(draft.discount), confirmed.paid, confirmed.method, confirmed.cashPayment,
+      ));
       if (sound) {
         try {
           playSound(audio.current, { ...sound, tone: "チャリン" });
@@ -124,12 +128,11 @@ export function Register({
           console.warn(error);
         }
       }
-      usePOS.setState(reset);
       cash("");
       choose("現金");
       set(false);
       toggle(false);
-      notify("会計完了 ・ お釣り " + yen(received - total) +
+      notify("会計完了 ・ お釣り " + yen((retry?.paid ?? received) - total) +
         (remoteId && useShared.getState().pendingCount ? "（未同期）" : ""));
       scrollToPageTop();
     } catch (e) {
@@ -141,7 +144,15 @@ export function Register({
   }
   return (
     <>
-      {pay && (
+      {uncertainPayment && (
+        <section role="status" className="stack">
+          <h2>会計結果の確認が必要です</h2>
+          <p>前回の会計結果が未確定です。同じ会計ID・支払内容で結果を確認します。</p>
+          <Button disabled={busy || draftBusy || !draftReady} onClick={() => void finish(uncertainPayment)}>会計結果を確認</Button>
+        </section>
+      )}
+      {!draftReady && !preview && <section><p>カートを確認中…</p><Button variant="outline" disabled={draftBusy} onClick={() => void initializeCartDrafts().catch(fail)}>読み込み直す</Button></section>}
+      {pay && !uncertainPayment && (
         <section>
           <BackHeading
             title="お支払い"
@@ -149,7 +160,7 @@ export function Register({
             onBack={() => set(false)}
           />
           <PaymentAmountEditor cart={cart} discount={discount} subtotal={subtotal} total={total}
-            disabled={busy || !valid || !cart.length} />
+            disabled={busy || cartLocked || !valid || !cart.length} />
           <Button
             type="button"
             variant="outline"
@@ -221,26 +232,27 @@ export function Register({
               </small>
             </>
           )}
-          <Button disabled={busy || !valid || !cart.length || received < total} onClick={finish}>
+          <Button disabled={busy || cartLocked || !valid || !cart.length || received < total} onClick={() => void finish()}>
             会計を完了
           </Button>
         </section>
       )}
-      <div className="split" style={pay ? { display: "none" } : undefined}>
+      <div className="split" style={pay && !uncertainPayment ? { display: "none" } : undefined}>
         <div className="stack">
           <Scanner
             total={valid ? yen(total) : "値引き超過"}
             add={add}
+            disabled={cartLocked}
             onViewCart={() => {
               cartSection.current?.focus({ preventScroll: true });
               cartSection.current?.scrollIntoView({ block: "start" });
             }}
             editOutOfStock={editOutOfStock}
             onCreateProduct={onCreateProduct}
-            checkout={valid && cart.length ? beginPayment : undefined}
+            checkout={!cartLocked && valid && cart.length ? beginPayment : undefined}
           />
           {!manual ? (
-            <Button variant="outline" onClick={() => toggle(true)}>
+            <Button variant="outline" disabled={cartLocked} onClick={() => toggle(true)}>
               <LayoutGrid size={20} />
               商品一覧から追加
             </Button>
@@ -253,8 +265,8 @@ export function Register({
                   key={filterKey}
                   hideSearch
                   products={filtered}
-                  select={(p) => {
-                    if (add(p)) {
+                  select={async (p) => {
+                    if (!cartLocked && await add(p)) {
                       toggle(false);
                       scrollToPageTop();
                     }
@@ -269,6 +281,7 @@ export function Register({
               )}
             </section>
           )}
+          <HeldCarts disabled={cartLocked} onResume={() => { cash(""); choose("現金"); set(false); toggle(false); scrollToPageTop(); }} />
         </div>
         <section ref={cartSection} tabIndex={-1} aria-label="カート">
           <div className="between">
@@ -280,15 +293,14 @@ export function Register({
               </span>
             </h2>
             {!!cart.length && (
-              <Button
-                variant="ghost"
-                className="danger"
-                onClick={async () => {
-                  if (await confirmAction("カートを空にしますか？")) usePOS.setState(reset);
-                }}
-              >
-                クリア
-              </Button>
+              <div className="cart-header-actions">
+                <HoldCartButton disabled={cartLocked} />
+                <Button variant="ghost" className="danger" disabled={cartLocked}
+                  onClick={async () => {
+                    if (!await confirmAction("カートを空にしますか？")) return;
+                    try { await discardActiveCart(); } catch (error) { fail(error); }
+                  }}>クリア</Button>
+              </div>
             )}
           </div>
           {!cart.length ? (
@@ -308,14 +320,11 @@ export function Register({
                     <Button
                       aria-label="減らす"
                       variant="ghost"
-                      onClick={() =>
-                        usePOS.setState({
-                          discount: "",
-                          cart: cart
-                            .map((t) => (t === x ? { ...t, q: t.q - 1 } : t))
-                            .filter((t) => t.q),
-                        })
-                      }
+                      disabled={cartLocked}
+                      onClick={() => void mutateCartDraft(current => ({
+                        ...current, discount: "",
+                        cart: current.cart.map(t => t.p.id === x.p.id ? { ...t, q: t.q - 1 } : t).filter(t => t.q),
+                      })).catch(fail)}
                     >
                       <Minus />
                     </Button>
@@ -325,16 +334,18 @@ export function Register({
                     <Button
                       aria-label="増やす"
                       variant="ghost"
-                      onClick={() => add(x.p)}
+                      disabled={cartLocked}
+                      onClick={() => void add(x.p)}
                     >
                       <Plus />
                     </Button>
                     <Button
                       aria-label="取り消す"
                       variant="ghost"
-                      onClick={() =>
-                        usePOS.setState({ cart: cart.filter((t) => t !== x), discount: "" })
-                      }
+                      disabled={cartLocked}
+                      onClick={() => void mutateCartDraft(current => ({
+                        ...current, cart: current.cart.filter(t => t.p.id !== x.p.id), discount: "",
+                      })).catch(fail)}
                     >
                       <Trash2 size={18} />
                     </Button>
@@ -348,12 +359,10 @@ export function Register({
                     inputMode="numeric"
                     placeholder="0"
                     value={discount}
-                    onChange={(e) =>
-                      usePOS.setState({
-                        discount: e.target.value
-                          .replace(/\D/g, "")
-                          .slice(0, 12),
-                      })
+                    disabled={cartLocked}
+                    onChange={event => {
+                      const discount = event.target.value.replace(/\D/g, "").slice(0, 12);
+                      void mutateCartDraft(current => ({ ...current, discount })).catch(fail);
                     }
                   />
                 </span>
@@ -367,21 +376,23 @@ export function Register({
                 <input
                   aria-label="合計金額（円）"
                   className="total-input"
+                  disabled={cartLocked}
                   inputMode="numeric"
                   value={valid ? total : ""}
                   placeholder={valid ? "0" : "値引き超過"}
                   onChange={(event) => {
                     const amount = Number(event.target.value.replace(/\D/g, "").slice(0, 12));
-                    usePOS.setState({
-                      discount: String(Math.max(0, subtotal - amount)),
-                    });
+                    void mutateCartDraft(current => ({
+                      ...current,
+                      discount: String(Math.max(0, current.cart.reduce((sum, {p,q}) => sum + p.price * q, 0) - amount)),
+                    })).catch(fail);
                   }}
                 />
               ) : (
                 <strong className="total">{yen(0)}</strong>
               )}
             </div>
-            <Button disabled={!cart.length || !valid} onClick={beginPayment}>
+            <Button disabled={cartLocked || !cart.length || !valid} onClick={beginPayment}>
               会計へ進む
               <ChevronRight size={20} />
             </Button>

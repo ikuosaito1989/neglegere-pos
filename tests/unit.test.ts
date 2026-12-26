@@ -12,6 +12,8 @@ import { blank, db, lookup, save, remove } from "../lib/db";
 import { amount, includedTax, cancel, cancelRefund, checkout, returnProducts, summarize } from "../lib/sales";
 import { refundLine } from "../lib/refunds";
 import { backup, restore, validate } from "../lib/backup";
+import { checkoutCartDraft, holdActiveCart, initializeCartDrafts, mutateCartDraft, previewHeldCart, resumeHeldCart, deleteHeldCart, useCartDrafts } from "../lib/cart-drafts";
+import { usePOS } from "../lib/store";
 import { csv, importRows, productRows, previewImport } from "../lib/csv";
 import QR from "qrcode";
 import { sortProducts } from "../lib/product-sort";
@@ -868,4 +870,61 @@ it("payment total editing accepts only safe whole yen within the original total"
   expect(parseAdjustedAmount("1,000", 1000)).toBe(1000);
   expect(parseAdjustedAmount("９９９", 1000)).toBe(999);
   expect(parseAdjustedAmount("1", Infinity)).toBeUndefined();
+});
+
+
+it("held carts atomically survive reload, swap current cart, and checkout the original UUID once", async () => {
+  await initializeCartDrafts();
+  const product = (await db.products.get(p.id))!;
+  await mutateCartDraft(current => ({ ...current, cart: [{ p: product, q: 2 }], discount: "10" }));
+  const first = usePOS.getState().id;
+  await holdActiveCart();
+  expect(usePOS.getState().cart).toHaveLength(0);
+  expect((await db.products.get(p.id))!.stock).toBe(product.stock);
+  expect(await db.sales.count()).toBe(0);
+  await mutateCartDraft(current => ({ ...current, cart: [{ p: product, q: 1 }] }));
+  const second = usePOS.getState().id;
+  await initializeCartDrafts();
+  expect(usePOS.getState().id).toBe(second);
+  const plan = await previewHeldCart("held:" + first);
+  await expect(resumeHeldCart(plan, "empty")).rejects.toThrow("現在のカート");
+  await resumeHeldCart(plan, "hold");
+  expect(usePOS.getState().id).toBe(first);
+  expect(usePOS.getState().discount).toBe("10");
+  expect(usePOS.getState().cart[0].q).toBe(2);
+  expect(await db.cartDrafts.get("held:" + second)).toBeDefined();
+  await checkoutCartDraft({ paid: 300, method: "現金", cashPayment: true },
+    (draft, payment) => checkout(draft.checkoutId, draft.cart, Number(draft.discount), payment.paid, payment.method, payment.cashPayment));
+  expect(await db.sales.get(first)).toMatchObject({ total: 290, discount: 10 });
+  expect(await db.sales.count()).toBe(1);
+  expect(await db.cartDrafts.where("checkoutId").equals(first).count()).toBe(0);
+  await initializeCartDrafts();
+  expect(usePOS.getState().cart).toHaveLength(0);
+  await deleteHeldCart("held:" + second);
+  expect(await db.cartDrafts.count()).toBe(0);
+  expect(await backup()).not.toContain("cartDrafts");
+});
+
+it("held cart resume checks changed price and stock, rejects stale CAS without losing the hold", async () => {
+  await initializeCartDrafts();
+  const product = (await db.products.get(p.id))!;
+  await mutateCartDraft(current => ({ ...current, cart: [{ p: product, q: 2 }], discount: "10" }));
+  const id = usePOS.getState().id;
+  await holdActiveCart();
+  await db.products.update(p.id, { stock: 1 });
+  await expect(previewHeldCart("held:" + id)).rejects.toThrow("在庫が不足");
+  expect(await db.cartDrafts.get("held:" + id)).toBeDefined();
+  await db.products.update(p.id, { stock: 3, price: 200 });
+  const preview = await previewHeldCart("held:" + id);
+  expect(preview.changes).toHaveLength(1);
+  await db.products.update(p.id, { price: 210 });
+  await expect(resumeHeldCart(preview, "empty")).rejects.toThrow("商品が更新");
+  await resumeHeldCart(await previewHeldCart("held:" + id), "empty");
+  expect(usePOS.getState().cart[0].p.price).toBe(210);
+  expect(usePOS.getState().discount).toBe("");
+  const active = (await db.cartDrafts.where("checkoutId").equals(id).first())!;
+  await db.cartDrafts.update(active.id, { revision: "another-tab" });
+  await expect(mutateCartDraft(current => ({ ...current, discount: "1" }))).rejects.toThrow("別の画面");
+  expect(useCartDrafts.getState().ready).toBe(false);
+  expect((await db.cartDrafts.get(active.id))?.revision).toBe("another-tab");
 });

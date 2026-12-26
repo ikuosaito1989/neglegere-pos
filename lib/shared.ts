@@ -163,12 +163,12 @@ function sameImage(photo: ProductImageRef | undefined, reference: ProductImageRe
 }
 
 const dataTables = (db: typeof shopDatabase) => db.tables.filter((table) =>
-  !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports"].includes(table.name),
+  !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports", "cartDrafts"].includes(table.name),
 );
 
 async function forgetSnapshot(db: typeof shopDatabase) {
   useShared.setState({ active: null });
-  usePOS.setState({ cart: [] });
+  usePOS.setState({ cart: [], discount: "", id: "" });
   await db.transaction("rw", db.tables, async () => {
     for (const table of dataTables(db)) await table.clear();
     await db.sharedSync.clear();
@@ -205,6 +205,15 @@ async function syncProductImages(db: typeof shopDatabase, snapshot: SharedSync, 
 }
 
 let serial: Promise<unknown> = Promise.resolve();
+
+// Remove the active checkout draft atomically with the acknowledged outbox
+// entry, including cashier sessions that cannot read the sales collection.
+async function settleCheckout(db: typeof shopDatabase, checkoutId: string) {
+  await db.transaction("rw", db.pendingSales, db.cartDrafts, async () => {
+    await db.pendingSales.delete(checkoutId);
+    await db.cartDrafts.where("checkoutId").equals(checkoutId).delete();
+  });
+}
 
 export function withSharedOperation<T>(operation: () => Promise<T>) {
   const task = serial.then(async () => {
@@ -622,7 +631,7 @@ export function refresh() {
               Date.now() - entry.startedAt < 30000) break;
           try {
             await api("checkout", checkoutReplayPayload(entry), remoteId);
-            await db.pendingSales.delete(entry.id);
+            await settleCheckout(db, entry.id);
           } catch (error) {
             if (error instanceof SharedNetworkError) throw error;
             syncError = error instanceof Error ? error.message : "会計を同期できません";
@@ -717,7 +726,7 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
       // First request is strict, preserving the original online behavior.
       // The exact same UUID/payload is retained across a missing response.
       await api("checkout", payload, remoteId, 5000);
-      await db.pendingSales.delete(entry.id);
+      await settleCheckout(db, entry.id);
     } catch (error) {
       if (error instanceof SharedNetworkError) {
         await db.transaction("rw", db.pendingSales, db.sharedSync, async () => {

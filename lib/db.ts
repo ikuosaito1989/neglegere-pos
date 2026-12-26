@@ -4,6 +4,7 @@ import { currentShopId, shopGeneration } from "./shops";
 import { type CashSession, type CashMovement } from "./cash-model";
 import Dexie, { type Table } from "dexie";
 import type { PendingCheckout, SharedCache, SharedSync, PendingProductImport } from "./shared-offline";
+import type { CartDraft } from "./cart-drafts";
 import { z } from "zod";
 import { isInternalCode, scanCodeSchema } from "./product-code";
 export const taxRate = z
@@ -96,6 +97,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
     sharedCache: Table<SharedCache, string>;
     sharedSync: Table<SharedSync, string>;
     sharedImports: Table<PendingProductImport, string>;
+    cartDrafts: Table<CartDraft, string>;
   };
   database.version(1).stores({
     products: "id,jan,updatedAt",
@@ -133,6 +135,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
   database.version(6).stores({ pendingSales: "id,startedAt", sharedCache: "id" });
   database.version(7).stores({ sharedSync: "id" });
   database.version(8).stores({ sharedImports: "importId,csvHash" });
+  database.version(9).stores({ cartDrafts: "id,scope,checkoutId" });
   return database;
 }
 export const db = remoteId

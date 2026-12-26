@@ -88,7 +88,7 @@ export default function App() {
               <button
                 onClick={async () => {
                   if (await confirmAction("カートを空にして共有店舗へ移動しますか？")) {
-                    usePOS.setState({ cart: [] });
+                    usePOS.setState({ cart: [], id: "", discount: "" });
                     selectShared(archived);
                   }
                 }}
@@ -126,7 +126,7 @@ export default function App() {
                 !usePOS.getState().cart.length ||
                 await confirmAction("カートを破棄して戻りますか？")
               ) {
-                usePOS.setState({ cart: [] });
+                usePOS.setState({ cart: [], id: "", discount: "" });
                 void selectShared(undefined, true);
               }
             }}

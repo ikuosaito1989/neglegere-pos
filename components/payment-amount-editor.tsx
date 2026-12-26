@@ -1,6 +1,7 @@
 import { Pencil, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { type Line, notify, usePOS, yen } from "../lib/store";
+import { type Line, fail, notify, usePOS, yen } from "../lib/store";
+import { mutateCartDraft } from "../lib/cart-drafts";
 import { Button } from "./button";
 
 import { parseAdjustedAmount } from "../lib/payment-amount";
@@ -31,7 +32,7 @@ export function PaymentAmountEditor({
     dialog.current?.querySelector<HTMLElement>(".payment-amount-content")?.focus({ preventScroll: true });
   }
   function close() { dialog.current?.close(); }
-  function apply() {
+  async function apply() {
     const original = snapshot.current;
     const current = usePOS.getState();
     if (disabled || !original || current.cart !== original.cart ||
@@ -42,8 +43,14 @@ export function PaymentAmountEditor({
     }
     if (parsed === undefined) return;
     const next = original.subtotal - parsed;
-    usePOS.setState({ discount: next ? String(next) : "" });
-    close();
+    try {
+      await mutateCartDraft(value => {
+        if (JSON.stringify(value.cart) !== JSON.stringify(original.cart) || value.discount !== original.discount)
+          throw Error("会計内容が変わりました。金額を確認し直してください");
+        return { ...value, discount: next ? String(next) : "" };
+      });
+      close();
+    } catch (error) { fail(error); }
   }
   useEffect(() => {
     const current = snapshot.current;

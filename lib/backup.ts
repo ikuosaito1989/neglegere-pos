@@ -26,7 +26,7 @@ const schema = z.object({
   cashMovements: cashMovement.array().default([]),
 });
 const backupTables = (database: typeof db) => database.tables.filter(
-  (table) => !["sharedCache", "pendingSales", "sharedSync", "sharedImports"].includes(table.name),
+  (table) => !["sharedCache", "pendingSales", "sharedSync", "sharedImports", "cartDrafts"].includes(table.name),
 );
 export function backup(database = db) {
   const tables = backupTables(database);
@@ -134,7 +134,10 @@ export async function restore(text: string, confirmRestore: () => boolean | Prom
 
 async function writeStore(database: typeof db, data: z.infer<typeof schema>) {
   const tables = backupTables(database);
-  await database.transaction("rw", tables, async () => {
+  await database.transaction("rw", [...tables, database.cartDrafts], async () => {
+    // A confirmed restore replaces the active cart, but unrelated held carts
+    // remain private and must pass the latest product check before resuming.
+    await database.cartDrafts.filter(row => row.status !== "held").delete();
     for (const table of tables) {
       await table.clear();
       await table.bulkAdd(
