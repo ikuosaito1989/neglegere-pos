@@ -20,6 +20,7 @@ test("LP用の実画面を架空店舗データで撮影", async ({ page }) => {
   }
   mkdirSync("lp-captures",{recursive:true});
   const take = async (name:string) => {
+    await expect(page.locator('.notification-toast')).toHaveCount(0,{timeout:15000});
     await page.evaluate(async()=>{ window.scrollTo(0,0); await document.fonts.ready; await Promise.all(document.querySelector("main")!.getAnimations().map(a=>a.finished)); });
     await page.screenshot({ path: "lp-captures/"+name+".png", animations:"disabled" });
   };
@@ -32,6 +33,7 @@ test("LP用の実画面を架空店舗データで撮影", async ({ page }) => {
   await button("バーコード").click();
   await button("変更").click();
   await button("表示対象をすべて選択（4件）").click();
+  for(const name of ["手づくりクッキー","焼き菓子セット","ドリップコーヒー","ミニトート"]) await page.getByLabel(name+"の枚数").fill("4");
   await button("完了").click();
   await page.getByText(/プレビューを作成/).click();
   await expect(page.getByRole("heading",{name:"印刷プレビュー"})).toBeVisible();
