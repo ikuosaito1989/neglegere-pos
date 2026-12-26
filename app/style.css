@@ -2139,3 +2139,6 @@ body[data-swiping="settle"] .back-preview {
 .refund-sign-editor .refund-sign-check-cancel {position:absolute; z-index:2; top:8px; right:12px; background:var(--paper); min-width:44px;min-height:44px;}
 
 .refund-sign-retry-code {position:absolute;z-index:2;bottom:8px;left:8px;padding:4px 8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px;pointer-events:none;}
+
+.settings-manual-entry{display:flex;align-items:center;gap:12px;min-height:52px;color:var(--ink);text-decoration:none;-webkit-tap-highlight-color:transparent}
+.settings-manual-entry span{flex:1}.settings-manual-entry small{display:block;color:var(--sub)}

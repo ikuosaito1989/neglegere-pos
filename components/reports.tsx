@@ -38,7 +38,7 @@ import {
   productPrice,
   yen,
 } from "../lib/store";
-import { ChevronRight, Wallet } from "lucide-react";
+import { BookOpen, ChevronRight, Wallet } from "lucide-react";
 import { CashClosing } from "./cash-closing";
 import { SalesExport } from "./sales-export";
 import { SharedStorageUsage } from "./shared-storage-usage";
@@ -379,6 +379,12 @@ export function Preferences({ preview = false }: { preview?: boolean }) {
           </label>
         </section>
       )}
+      <section aria-label="サポート">
+        <h2>サポート</h2>
+        <a className="settings-manual-entry" href="/manual">
+          <BookOpen aria-hidden="true" size={22} /><span><b>操作マニュアル</b><small>ぽすの使い方を調べる</small></span><ChevronRight aria-hidden="true" size={18} />
+        </a>
+      </section>
       <SharedStorageUsage preview={preview} />
       <Sharing />
       <section>

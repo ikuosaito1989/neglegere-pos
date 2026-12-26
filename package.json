@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "vitest run tests/unit.test.ts",
+    "test": "vitest run tests/unit.test.ts tests/manual.test.ts",
     "dev": "node build.mjs && next dev",
     "build": "node build.mjs && next build && node build.mjs --sw",
     "start": "next start",
