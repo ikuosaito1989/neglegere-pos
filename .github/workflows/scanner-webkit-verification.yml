@@ -1,0 +1,21 @@
+name: Scanner WebKit verification
+on:
+  push:
+    branches:
+      - wip/scanner-webkit-final
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps webkit
+      - run: npx playwright test --browser=webkit --grep 'registration and checkout camera is visible|camera permission is requested first|レジ4:3の枠'
