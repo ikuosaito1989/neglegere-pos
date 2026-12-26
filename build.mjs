@@ -15,7 +15,11 @@ copyFileSync(
 await bundle("lib/reader.ts", "reader");
 if (process.argv.includes("--sw")) {
   const revision = readFileSync(".next/BUILD_ID", "utf8").trim();
+  const manual = JSON.parse(readFileSync("public/manual-content/ja.json", "utf8"));
   const urls = [
+    "/manual",
+    "/manual-content/ja.json",
+    ...new Set(manual.articles.map(article => article.figure.src)),
     "/",
     "/reader.js",
     "/reader.wasm",
