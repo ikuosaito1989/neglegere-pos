@@ -23,6 +23,7 @@ export type CartDraft = {
 type CartValues = { cart: Line[]; discount: string; id: string };
 type Scope = { key: string; role?: string; token?: string; actor?: string; store: string | null; selectionStamp?: string };
 const empty: CartValues = { cart: [], discount: "", id: "" };
+const localSelection = () => typeof window === "undefined" ? "" : localShopSelectionStamp();
 export const useCartDrafts = create(() => ({
   ready: false,
   busy: false,
@@ -72,7 +73,7 @@ function serialize<T>(operation: () => Promise<T>) {
 }
 function verifyScope(scope: Scope) {
   if (!scope.store) {
-    if (remoteId || sharedDestination(currentShopId) || scope.key !== "local:" + db.name || scope.selectionStamp !== localShopSelectionStamp()) throw Error("店舗を確認してください");
+    if (remoteId || sharedDestination(currentShopId) || scope.key !== "local:" + db.name || scope.selectionStamp !== localSelection()) throw Error("店舗を確認してください");
     return;
   }
   const state = useShared.getState();
@@ -83,7 +84,7 @@ function verifyScope(scope: Scope) {
 }
 async function resolveScope(): Promise<Scope> {
   if (!remoteId) {
-    const scope = { key: "local:" + db.name, store: null, selectionStamp: localShopSelectionStamp() };
+    const scope = { key: "local:" + db.name, store: null, selectionStamp: localSelection() };
     verifyScope(scope);
     return scope;
   }
