@@ -2060,3 +2060,9 @@ body[data-swiping="settle"] .back-preview {
 .payment-amount-editor form > small { color: var(--sub); }
 .payment-amount-editor form > small.payment-amount-error { color: var(--red); }
 .payment-amount-editor form > button { min-height: 44px; width: 100%; }
+
+/* Product rows retain the tactile scale and keyboard focus, but not a dark
+   overlay across the entire catalog card while touched. */
+.product-swipe-content:not(:disabled, [aria-disabled="true"]):is(:active, [data-pressed]) {
+  filter: none;
+}
