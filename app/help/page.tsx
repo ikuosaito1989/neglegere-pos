@@ -33,6 +33,7 @@ export default function Help() {
     [error, fail] = useState("");
   const input = useRef<HTMLTextAreaElement>(null),
     log = useRef<HTMLDivElement>(null),
+    chat = useRef<HTMLDivElement>(null),
     lock = useRef(false);
   const length = Array.from(draft).length;
   useEffect(() => {
@@ -52,21 +53,42 @@ export default function Help() {
       generation++;
       auth("offline");
     }
+    // Safari/PWA moves the visual viewport when the keyboard opens. Anchor
+    // the entire chat to the visible viewport, not the hidden layout viewport.
+    let frame = 0;
+    const viewport = window.visualViewport;
     function resize() {
-      document.documentElement.style.setProperty(
-        "--help-height",
-        (window.visualViewport?.height ?? innerHeight) + "px",
-      );
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const el = chat.current;
+        if (!el) return;
+        const height = viewport?.height ?? innerHeight;
+        const top = viewport?.offsetTop ?? 0;
+        const list = log.current;
+        const atBottom =
+          list && list.scrollHeight - list.clientHeight - list.scrollTop < 40;
+        el.style.setProperty("--help-height", height + "px");
+        el.style.setProperty("--help-top", top + "px");
+        el.toggleAttribute("data-compact", height < 460);
+        if (atBottom && list) list.scrollTop = list.scrollHeight;
+      });
     }
     resize();
     if (navigator.onLine) void check();
     else disconnected();
-    window.visualViewport?.addEventListener("resize", resize);
+    viewport?.addEventListener("resize", resize);
+    viewport?.addEventListener("scroll", resize);
+    window.addEventListener("resize", resize);
+    window.addEventListener("scroll", resize, { passive: true });
     window.addEventListener("online", check);
     window.addEventListener("offline", disconnected);
     return () => {
       generation++;
-      window.visualViewport?.removeEventListener("resize", resize);
+      cancelAnimationFrame(frame);
+      viewport?.removeEventListener("resize", resize);
+      viewport?.removeEventListener("scroll", resize);
+      window.removeEventListener("resize", resize);
+      window.removeEventListener("scroll", resize);
       window.removeEventListener("online", check);
       window.removeEventListener("offline", disconnected);
     };
@@ -86,6 +108,9 @@ export default function Help() {
         question: q,
         id: crypto.randomUUID(),
         version: await version(),
+        ...(messages.at(-1)?.article
+          ? { context: messages.at(-1)!.article }
+          : {}),
       });
       if (r.status === 401) {
         auth("login");
@@ -114,7 +139,7 @@ export default function Help() {
     }
   }
   return (
-    <div className="help-chat">
+    <div className="help-chat" ref={chat}>
       <header>
         <Link
           href="/"
@@ -174,7 +199,7 @@ export default function Help() {
                 disabled={busy || status !== "ready"}
                 onClick={() => {
                   edit(q);
-                  input.current?.focus();
+                  input.current?.focus({ preventScroll: true });
                 }}
               >
                 {q}
