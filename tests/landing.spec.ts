@@ -4,7 +4,7 @@ test("LPの5つの価値、画像、リンク、SEOとレスポンシブ表示",
   await page.goto("/lp/");
   await expect(page.getByRole("heading",{level:1})).toContainText("スマホひとつで、今日からお店。");
   await expect(page).toHaveTitle("neglegere ぽす | 無料のスマホレジ");
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href","https://pos.neglegere.com/lp/");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href","https://pos.neglegere.com/lp");
   await expect(page.locator('meta[name="viewport"]')).toHaveAttribute("content",/maximum-scale=5/);
   for(const heading of ["読み取って、すぐ会計。","値札まで、つくれる。","誰でも迷わず使える。","ひとりでも、みんなでも。"]){
     await expect(page.getByRole("heading",{name:heading})).toBeVisible();

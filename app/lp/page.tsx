@@ -13,9 +13,9 @@ const description = "フリマ、学園祭、小さなお店に。スマホだ�
 export const metadata: Metadata = {
   title,
   description,
-  alternates: { canonical: "/lp/" },
+  alternates: { canonical: "/lp" },
   openGraph: {
-    title, description, url: "/lp/", siteName: "neglegere POS", locale: "ja_JP", type: "website",
+    title, description, url: "/lp", siteName: "neglegere POS", locale: "ja_JP", type: "website",
     images: [{url:"/pos-social.jpg",width:1200,height:630,alt:"neglegere ぽす"}],
   },
   twitter: { card:"summary_large_image", title, description, images:["/pos-social.jpg"] },
@@ -26,6 +26,8 @@ export const viewport: Viewport = {
 };
 
 function Start({light = false, children = "無料ではじめる"}:{light?:boolean;children?:React.ReactNode}) {
+  // Full navigation lets POS initialize its app-specific PWA and input handlers afresh.
+  // eslint-disable-next-line @next/next/no-html-link-for-pages
   return <a href="/" className={"lp-cta"+(light?" lp-cta-light":"")}>{children}<ArrowRight size={21} aria-hidden="true"/></a>;
 }
 
@@ -103,6 +105,7 @@ export default function LandingPage() {
               <p>実際の印刷データ（サンプル）</p>
             </div>}
             <Phone name={feature.screen} alt={feature.alt}/>
+            {feature.screen!=="print"&&<div className="lp-screen-notes" aria-label="画面のポイント">{(feature.screen==="register"?["カメラでQR・バーコード読取","合計金額・値引きを確認"]:["商品をすぐ登録","在庫と価格を一覧で確認"]).map(note=><span key={note}><Check size={15} aria-hidden="true"/>{note}</span>)}</div>}
           </div>
         </article>)}
         <article className="lp-feature lp-feature-reverse lp-feature-team">
