@@ -3097,6 +3097,8 @@ test("商品メイン一覧を絞込後に全件並べ替え、ページを先�
   const count = page.getByText("25件の商品", { exact: true });
   const search = page.getByPlaceholder("商品名・カテゴリー・商品コードで検索");
   await expect(sort).toHaveValue("updated-new");
+  await expect(sort.locator("option")).toHaveText(["更新日（新）","更新日（旧）","登録日（新）","登録日（旧）","名前順","名前逆順","安い順","高い順"]);
+  await expect(page.getByRole("button",{name:"商品を登録",exact:true})).toBeEnabled();
   await expect(count).toBeVisible();
   await expect(rows).toHaveCount(20);
   await expect(nameOf(0)).toHaveText("あめ2");
@@ -4281,4 +4283,68 @@ test("商品画像の中央プレビュー・写真絵文字シート・44px削�
   await page.getByRole("button",{name:/画像カードテスト/}).click();
   await expect(img).toHaveCount(0);
   await expect(page.getByLabel("価格（円）")).toHaveValue("200");
+});
+
+test("商品登録ボタンは一覧カードの外、短いネイティブソートは8通り同じ順序", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator,"standalone",{value:true}));
+  await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
+  await page.setViewportSize({width:375,height:667});
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-ios-standalone","");
+  await page.getByRole("button",{name:"商品",exact:true}).click();
+  const names = ["あめ2","アメ10","さくら","バナナ"];
+  await page.evaluate(names => new Promise<void>((resolve,reject)=>{
+    const open=indexedDB.open("neglegere-pos");
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{
+      const transaction=open.result.transaction("products","readwrite");
+      transaction.oncomplete=()=>{open.result.close();resolve();};
+      transaction.onabort=()=>reject(transaction.error);
+      names.forEach((name,index)=>transaction.objectStore("products").add({
+        id:"P"+String(index+1).padStart(16,"0"),name,
+        updatedAt:[400,100,300,200][index],createdAt:[100,400,200,300][index],
+        price:[300,100,400,200][index],category:"テスト",stock:1,taxRate:0,
+      }));
+    };
+  }), names);
+  const create=page.getByRole("button",{name:"商品を登録",exact:true});
+  const card=page.locator(".product-list-layout > section.product-list-card");
+  const sort=page.getByRole("combobox",{name:"並べ替え", exact:true});
+  const count=page.getByText("4件の商品",{exact:true});
+  const rows=page.locator(".product-swipe-row");
+  await expect(rows).toHaveCount(4);
+  await expect(card).toHaveCSS("background-color","rgb(15, 23, 42)");
+  await expect(create).toHaveCSS("background-color","rgb(15, 23, 42)");
+  await expect(sort.locator("option")).toHaveText(["更新日（新）","更新日（旧）","登録日（新）","登録日（旧）","名前順","名前逆順","安い順","高い順"]);
+  expect(await sort.evaluate(el=>el.tagName)).toBe("SELECT");
+  for(const [width,height] of [[320,667],[375,667],[390,844]]) {
+    await page.setViewportSize({width,height});
+    const a=(await create.boundingBox())!, b=(await card.boundingBox())!, c=(await sort.boundingBox())!, d=(await count.boundingBox())!;
+    expect(a.x).toBeCloseTo(b.x,0);
+    expect(a.width).toBeCloseTo(b.width,0);
+    expect(b.y-(a.y+a.height)).toBeGreaterThanOrEqual(12);
+    expect(b.y-(a.y+a.height)).toBeLessThanOrEqual(16);
+    expect(a.height).toBeGreaterThanOrEqual(44);
+    expect(c.x).toBeGreaterThan(d.x+d.width);
+    expect(c.x+c.width).toBeLessThanOrEqual(width);
+    expect(await create.evaluate(el=>el.parentElement?.classList.contains("product-list-layout") && !el.closest("section"))).toBe(true);
+  }
+  for (const [value, order] of [
+    ["updated-new",[0,2,3,1]],["updated-old",[1,3,2,0]],
+    ["created-new",[1,3,2,0]],["created-old",[0,2,3,1]],
+    ["name-asc",[0,1,2,3]],["name-desc",[3,2,1,0]],
+    ["price-asc",[1,3,0,2]],["price-desc",[2,0,3,1]],
+  ] as const) {
+    await sort.selectOption(value);
+    await expect.poll(()=>rows.evaluateAll(elements=>elements.map(el=>el.querySelector(".product-swipe-content b")?.textContent))).toEqual(order.map(i=>names[i]));
+  }
+  const search=page.getByPlaceholder("商品名・カテゴリー・商品コードで検索");
+  await search.fill("あめ2");
+  await expect(rows).toHaveCount(1);
+  await create.click();
+  await expect(page.getByRole("heading",{name:"新規商品"})).toBeVisible();
+  await page.getByRole("button",{name:"戻る",exact:true}).click();
+  await expect(search).toHaveValue("あめ2");
+  await expect(sort).toHaveValue("price-desc");
+  await expect(rows).toHaveCount(1);
 });

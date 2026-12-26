@@ -412,11 +412,12 @@ export function Products({
   }
   if (!draft)
     return (
-      <section ref={listSection}>
-        <Button onClick={() => openFromList(blank())}>
+      <div className="product-list-layout">
+        <Button className="product-list-create" onClick={() => openFromList(blank())}>
           <Plus />
           商品を登録
         </Button>
+        <section ref={listSection} className="product-list-card">
         <label>
           カテゴリーで絞り込む
           <select
@@ -528,7 +529,8 @@ export function Products({
               <small>同期完了後に商品CSVを保存できます。</small>}
           </details>
         )}
-      </section>
+        </section>
+      </div>
     );
   const p = draft;
   return (
