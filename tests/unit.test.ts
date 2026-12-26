@@ -859,3 +859,13 @@ it("builds actual 100-page A3 PDF sequentially, cancels and preserves exact pape
   }, render)).rejects.toMatchObject({ name: "AbortError" });
   expect(pages).toEqual([0,1,2]);
 });
+
+it("payment total editing accepts only safe whole yen within the original total", async () => {
+  const { parseAdjustedAmount } = await import("../lib/payment-amount");
+  for (const input of ["", "-1", "1.5", "1001", "1,00", "1e2", "9007199254740992", "￥100"])
+    expect(parseAdjustedAmount(input, 1000)).toBeUndefined();
+  expect(parseAdjustedAmount("0", 1000)).toBe(0);
+  expect(parseAdjustedAmount("1,000", 1000)).toBe(1000);
+  expect(parseAdjustedAmount("９９９", 1000)).toBe(999);
+  expect(parseAdjustedAmount("1", Infinity)).toBeUndefined();
+});
