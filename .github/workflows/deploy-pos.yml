@@ -42,6 +42,10 @@ jobs:
             echo "::error::CLOUDFLARE_ACCOUNT_ID repository variable is not configured correctly."
             exit 1
           fi
-          npx --no-install wrangler deploy --config wrangler.jsonc --name neglegere-pos
+          upload_output="$(mktemp)"
+          trap 'rm -f "$upload_output"' EXIT
+          WRANGLER_OUTPUT_FILE_PATH="$upload_output" npx --no-install wrangler versions upload --config wrangler.jsonc --name neglegere-pos --message "main $GITHUB_SHA"
+          version_id="$(node read-wrangler-version.mjs "$upload_output")"
+          npx --no-install wrangler versions deploy "${version_id}@100%" --yes --config wrangler.jsonc --name neglegere-pos
       - name: Verify public POS release
         run: node verify-deploy.mjs
