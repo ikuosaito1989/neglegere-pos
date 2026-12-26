@@ -6,14 +6,18 @@ export function LoadingOverlay({
   label,
   visible = true,
   progress,
+  progressUnit = "件",
+  cancel,
 }: {
   label: string;
   visible?: boolean;
   // undefined = an operation without known progress; null = collecting
   // snapshot size; a value means the real number of records received.
   progress?: LoadingProgress | null;
+  progressUnit?: "件" | "ページ";
+  cancel?: () => void;
 }) {
-  const initialSync = progress !== undefined;
+  const initialSync = progress !== undefined && progressUnit === "件";
   const total = progress?.total;
   const loaded = progress && Math.min(progress.loaded, progress.total);
   const percentage = progress
@@ -22,7 +26,7 @@ export function LoadingOverlay({
       : Math.max(0, Math.min(100, progress.loaded / progress.total * 100))
     : undefined;
   const count = progress
-    ? `${progress.loaded.toLocaleString("ja-JP")} / ${progress.total.toLocaleString("ja-JP")} 件`
+    ? `${progress.loaded.toLocaleString("ja-JP")} / ${progress.total.toLocaleString("ja-JP")} ${progressUnit}`
     : null;
   const status = count ?? (initialSync ? "件数を確認中…" : null);
   return (
@@ -54,6 +58,7 @@ export function LoadingOverlay({
           {status && <p className="loading-count">{status}</p>}
         </div>
         <p className="loading-help">完了するまでお待ちください</p>
+        {cancel && <button type="button" onClick={cancel}>中止</button>}
       </div>
     </div>
   );

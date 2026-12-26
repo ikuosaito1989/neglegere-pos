@@ -67,7 +67,7 @@ export default function App() {
     ) ?? [];
   const pendingCount = useLiveQuery(() => db.pendingSales.count()) ?? 0;
   const message = usePOS((s) => s.message);
-  const operation = useLoading((s) => s.operations.at(-1)?.label);
+  const operation = useLoading((s) => s.operations.at(-1));
   const blocked = shopLoading || Boolean(operation);
   const initialSync = shopLoading && syncingInitial;
   if (external)
@@ -213,8 +213,10 @@ export default function App() {
       </main>
       {blocked && (
         <LoadingOverlay
-          label={initialSync ? "店舗データを同期中" : operation ?? "店舗を確認中…"}
-          progress={initialSync ? syncProgress : undefined}
+          label={initialSync ? "店舗データを同期中" : operation?.label ?? "店舗を確認中…"}
+          progress={initialSync ? syncProgress : operation?.progress}
+          progressUnit={initialSync ? "件" : "ページ"}
+          cancel={initialSync ? undefined : operation?.cancel}
         />
       )}
       {preview !== null && !disabledTabs.includes(preview.tab) && (
