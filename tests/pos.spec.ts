@@ -4307,6 +4307,10 @@ test("商品登録ボタンは一覧カードの外、短いネイティブソ�
       }));
     };
   }), names);
+  // Raw IndexedDB fixture writes are outside Dexie liveQuery; reload the
+  // app to read them through the normal product-list entry point.
+  await page.reload();
+  await page.getByRole("button",{name:"商品",exact:true}).click();
   const create=page.getByRole("button",{name:"商品を登録",exact:true});
   const card=page.locator(".product-list-layout > section.product-list-card");
   const sort=page.getByRole("combobox",{name:"並べ替え", exact:true});
