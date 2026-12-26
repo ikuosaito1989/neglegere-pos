@@ -3406,6 +3406,7 @@ test.describe("冷起動の選択テーマ", () => {
       const frames = await page.evaluate(() => (window as unknown as {
         __startupColors: { shop: string; shopText: string; row: string; rowText: string; nav: string; colorDuration: string; }[];
       }).__startupColors);
+      const milliseconds = (duration: string) => Number.parseFloat(duration) * (duration.endsWith("ms") ? 1 : 1000);
       expect(frames.length).toBeGreaterThan(10);
       for (const frame of frames) {
         if (frame.shop) {
@@ -3413,7 +3414,7 @@ test.describe("冷起動の選択テーマ", () => {
           expect(frame.shopText).toBe(ink);
         }
         expect(frame.nav).toBe(muted);
-        expect(frame.colorDuration).toBe("0ms");
+        expect(milliseconds(frame.colorDuration)).toBe(0);
         if (frame.row) {
           expect(frame.row).toBe(paper);
           expect(frame.rowText).toBe(ink);
@@ -3421,7 +3422,7 @@ test.describe("冷起動の選択テーマ", () => {
       }
       await page.getByRole("button", { name: "設定", exact: true }).click();
       await expect(page.locator("html")).toHaveAttribute("data-pos-control-interacted", "");
-      expect(await page.locator("html").evaluate(root => getComputedStyle(root).getPropertyValue("--control-color-transition").trim())).toBe("140ms");
+      expect(milliseconds(await page.locator("html").evaluate(root => getComputedStyle(root).getPropertyValue("--control-color-transition").trim()))).toBeCloseTo(140);
     });
   }
 });
