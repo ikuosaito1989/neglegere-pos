@@ -91,7 +91,7 @@ export default function LandingPage() {
         <div><Users aria-hidden="true"/><span><strong>店舗を共有</strong><small>複数人でお店番</small></span></div>
       </div>
       <section className="lp-section lp-pain" aria-label="売りたい値段で売る">
-        <div className="lp-pain-panel"><p className="lp-kicker">YOUR PRICE, YOUR SHOP</p><p className="lp-pain-question">会計が面倒で、全部100円にしたり、本当はもっと高く売りたいものまで値段をそろえていませんか？</p><h2>売りたい値段で売れる。</h2><p className="lp-pain-answer">読み取るだけ、会計はぽすにおまかせ。</p></div>
+        <div className="lp-pain-panel"><p className="lp-kicker">YOUR PRICE, YOUR SHOP</p><p className="lp-pain-question">会計が面倒で、全部100円にしたり、本当はもっと高く売りたいものまで値段をそろえていませんか？</p><h2><span>売りたい値段で</span><span>売れる。</span></h2><p className="lp-pain-answer">読み取るだけ、会計はぽすにおまかせ。</p></div>
       </section>
       <section className="lp-section lp-features" id="features">
         <div className="lp-section-heading"><p className="lp-kicker">FEATURES</p><h2>売ることに、<br className="lp-mobile-break"/>もっと集中できる。</h2><p>お店の準備から会計、売上の記録まで。<br/>難しい設定は必要ありません。</p></div>
@@ -123,11 +123,11 @@ export default function LandingPage() {
         </article>
       </section>
       <section className="lp-section lp-extras" aria-labelledby="lp-extras-title">
-        <div className="lp-section-heading"><p className="lp-kicker">LITTLE DETAILS</p><h2 id="lp-extras-title">小さなお店に、あるとうれしい機能。</h2><p>準備からお支払いまで、使いやすく。実際の操作画面（サンプル店舗）</p></div>
+        <div className="lp-section-heading"><p className="lp-kicker">LITTLE DETAILS</p><h2 id="lp-extras-title">小さなお店に、<br className="lp-mobile-break"/>あるとうれしい機能。</h2><p>準備からお支払いまで、使いやすく。実際の操作画面（サンプル店舗）</p></div>
         <div className="lp-extras-grid">
           <article className="lp-extra"><div className="lp-extra-copy"><ImageIcon size={26} aria-hidden="true"/><h3>商品画像も、自分らしく。</h3><p>商品写真を登録し、背景を単色や木目・大理石などのテンプレートに変更できます。写真がなくても、絵文字でわかりやすく。背景変更には通信が必要です。</p></div><div className="lp-extra-screens"><Phone name="product-photo" alt="背景を変更できる実際の商品画像設定" caption="写真・背景変更"/><Phone name="product-emoji" alt="商品画像として絵文字を選ぶ実際の画面" caption="絵文字の選択"/></div></article>
           <article className="lp-extra"><div className="lp-extra-copy"><Percent size={26} aria-hidden="true"/><h3>商品ごとの税率。</h3><p>税込価格で登録し、税率は設定なし・10％・8％から選択。税率別の売上や内税額を確認できます。</p></div><div className="lp-extra-screens lp-extra-single"><Phone name="product-tax" alt="税率（内税）を設定する実際の商品登録画面" caption="商品登録（サンプル）"/></div><div className="lp-tax-tags" aria-label="税率の例"><span>設定なし</span><span>10％</span><span>8％</span></div></article>
-          <article className="lp-extra"><div className="lp-extra-copy"><ReceiptText size={26} aria-hidden="true"/><h3>お支払いと領収書も。</h3><p>PayPayなどの事業者から提供された決済QR画像を会計画面に表示。外部サービスで入金を確認して、支払い方法を記録できます。領収書の見本は、手書きするときの参考に。自動発行・決済処理は行いません。</p></div><div className="lp-extra-screens"><Phone name="payment-qr-demo" alt="サンプルの決済QR画像を表示した実際のお支払い画面" caption="決済QR表示（見本・支払い不可）"/><Phone name="receipt-demo" alt="手書き領収書の参考になる実際の見本画面" caption="領収書の見本"/></div></article>
+          <article className="lp-extra"><div className="lp-extra-copy"><ReceiptText size={26} aria-hidden="true"/><h3>お支払いと領収書も。</h3><p>PayPayなどの事業者から提供された決済QR画像を会計画面に表示。外部サービスで入金を確認して、支払い方法を記録できます。領収書の見本は、手書きするときの参考に。自動発行・決済処理は行いません。</p></div><div className="lp-extra-screens"><Phone name="payment-qr-demo" alt="サンプルの決済QR画像を表示した実際のお支払い画面" caption="決済QR（支払い不可）"/><Phone name="receipt-demo" alt="手書き領収書の参考になる実際の見本画面" caption="領収書の見本"/></div></article>
         </div>
       </section>
       <section className="lp-section lp-uses">

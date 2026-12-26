@@ -251,3 +251,6 @@ html[data-ios-standalone] body:has(.pos-lp)::before{display:none;}
 .pos-lp .lp-label-cost strong{display:block;font-size:16px;color:var(--lp-chestnut);margin-bottom:6px;}
 .pos-lp .lp-label-cost p{font-size:14px;line-height:1.8;}
 .pos-lp .lp-label-cost small{display:block;font-size:11px;margin-top:8px;line-height:1.7;}
+
+.pos-lp .lp-pain-panel h2 span{display:inline-block;}
+@media(max-width:670px){.pos-lp .lp-pain-panel h2{font-size:clamp(22px,6.2vw,29px);line-height:1.45;}.pos-lp .lp-extras .lp-section-heading h2{font-size:clamp(24px,7.2vw,32px);}}
