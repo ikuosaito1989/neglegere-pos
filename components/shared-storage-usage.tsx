@@ -1,10 +1,10 @@
 import { Database, Image as ImageIcon } from "lucide-react";
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
-import { api, remoteId, useShared } from "../lib/shared";
+import { api, useShared } from "../lib/shared";
 
 const response = z.object({
-  store: z.uuid(),
+  stores: z.array(z.uuid()),
   databaseBytes: z.int().nonnegative().nullable(),
   databaseAtLeast: z.boolean(),
   imageBytes: z.int().nonnegative().nullable(),
@@ -16,27 +16,27 @@ const databaseBenchmark = 1_000_000;
 const imageBenchmark = 100_000_000;
 const cacheLifetime = 5 * 60 * 1000;
 
-// Keep one non-persistent cache entry scoped to the selected store and
-// current session. Never reuse another store or signed-out user's estimate.
+// Keep one non-persistent cache entry scoped to the owned-store set and
+// current session. Never reuse a signed-out user's estimate.
 let cached: {
-  store: string;
+  scope: string;
   session: string;
   expires: number;
   result: Promise<Usage | null>;
 } | undefined;
-function requestUsage(store: string) {
+function requestUsage(scope: string) {
   const session = localStorage.getItem("pos.session");
   if (!session) return Promise.resolve(null);
-  if (cached?.store === store && cached.session === session && cached.expires > Date.now())
+  if (cached?.scope === scope && cached.session === session && cached.expires > Date.now())
     return cached.result;
-  const result = api<unknown>("storageUsage", undefined, store, 15000)
+  const result = api<unknown>("accountStorageUsage", undefined, null, 15000)
     .then(value => {
       const parsed = response.parse(value);
-      return parsed.store === store && localStorage.getItem("pos.session") === session
+      return JSON.stringify([...parsed.stores].sort()) === scope && localStorage.getItem("pos.session") === session
         ? parsed : null;
     })
     .catch(() => null);
-  const entry = { store, session, expires: Date.now() + cacheLifetime, result };
+  const entry = { scope, session, expires: Date.now() + cacheLifetime, result };
   cached = entry;
   void result.then(value => {
     // A failed request is not persisted as an apparently empty store.
@@ -83,34 +83,36 @@ function Gauge({ label, icon: Icon, bytes, benchmark, loading }: {
   </div>;
 }
 
-function UsageCard({ store, enabled }: { store: string; enabled: boolean }) {
+function UsageCard({ scope, enabled }: { scope: string; enabled: boolean }) {
   const [result, setResult] = useState<Usage | null | undefined>(undefined);
   const title = useId();
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    void requestUsage(store).then(value => {
+    void requestUsage(scope).then(value => {
       if (active) setResult(value);
     });
     return () => { active = false; };
-  }, [store, enabled]);
+  }, [scope, enabled]);
   const visible = enabled ? result : null;
   const loading = enabled && result === undefined;
   return <section className="shared-storage-usage" aria-labelledby={title}>
     <h2 id={title}>データ使用状況</h2>
     <Gauge label="店舗データ" icon={Database} bytes={visible?.databaseBytes ?? null} benchmark={databaseBenchmark} loading={loading}/>
     <Gauge label="画像データ" icon={ImageIcon} bytes={visible?.imageBytes ?? null} benchmark={imageBenchmark} loading={loading}/>
-    <small>選択中の共有店舗の使用量の目安です。保存や会計を制限するものではありません。</small>
+    <small>所有するすべての共有店舗を合計した使用量の目安です。保存や会計を制限するものではありません。</small>
   </section>;
 }
 
 export function SharedStorageUsage({ preview = false }: { preview?: boolean }) {
-  const { active, account, offline, error } = useShared();
+  const { account, offline, error } = useShared();
   const online = useSyncExternalStore(subscribeOnline, isOnline, serverOnline);
-  if (!remoteId || active?.id !== remoteId || active.role !== "owner" || !account?.owner)
-    return null;
-  const enabled = account.storageUsage === true && online && !offline && !error && !preview;
+  if (!account?.owner) return null;
+  const owned = account.stores.filter(store => store.role === "owner").map(store => store.id).sort();
+  if (!owned.length) return null;
+  const scope = JSON.stringify(owned);
+  const enabled = account.accountStorageUsage === true && online && !offline && !error && !preview;
   // Remount on capability/connectivity/scope changes so stale estimates cannot
   // be shown during an offline or unsupported state.
-  return <UsageCard key={active.id + ":" + enabled} store={active.id} enabled={enabled}/>;
+  return <UsageCard key={scope + ":" + enabled} scope={scope} enabled={enabled}/>;
 }
