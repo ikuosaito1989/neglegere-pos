@@ -235,7 +235,7 @@ test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る
     // Test stationary crop inside CSS fullscreen, independent of native
     // fullscreen viewport transition which is covered separately.
     Object.defineProperty(HTMLElement.prototype, "requestFullscreen", { value: undefined });
-    navigator.mediaDevices.getUserMedia = async () => {
+    const getUserMedia = async () => {
       const images = await Promise.all([qr, bar].map(async src => {
         const img = new Image(); img.src = src; await img.decode(); return img;
       }));
@@ -249,6 +249,7 @@ test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る
       draw(); setInterval(draw, 60);
       return canvas.captureStream(15);
     };
+    Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia }, configurable: true });
   }, { qr: await QR.toDataURL("P0000000000000000"), bar });
   await page.goto("/");
   await page.getByRole("button", { name: "レジ", exact: true }).click();
@@ -319,9 +320,9 @@ test("registration and checkout camera is visible before playback and only decod
         },
       });
     }
-    navigator.mediaDevices.getUserMedia = async () => {
+    const getUserMedia = async () => {
       const c = document.createElement("canvas");
-      if (document.querySelector(".scanner.active") || !navigator.userActivation?.isActive) throw new DOMException("Missing user gesture", "NotAllowedError");
+      if (document.querySelector(".scanner.active") || navigator.userActivation?.isActive === false) throw new DOMException("Missing user gesture", "NotAllowedError");
       const portrait = !!document.querySelector(".registrationScanner");
       document.body.dataset.gestureCamera = "yes";
       c.width = portrait ? 360 : 480;
@@ -336,6 +337,7 @@ test("registration and checkout camera is visible before playback and only decod
       }, 100);
       return stream;
     };
+    Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia }, configurable: true });
   });
   await page.goto("/");
   const button = (name: string) =>
@@ -404,8 +406,8 @@ test("camera permission is requested first, late streams are stopped, refusal al
       const timer = setInterval(() => { if (stream.active) ctx.fillRect(0, 0, 480, 360); else clearInterval(timer); }, 100);
       return stream;
     }
-    navigator.mediaDevices.getUserMedia = () => {
-      if (document.querySelector(".scanner.active") || !navigator.userActivation?.isActive) {
+    const getUserMedia = () => {
+      if (document.querySelector(".scanner.active") || navigator.userActivation?.isActive === false) {
         return Promise.reject(new DOMException("Not in click gesture", "NotAllowedError"));
       }
       events.push("camera");
@@ -417,6 +419,7 @@ test("camera permission is requested first, late streams are stopped, refusal al
       if (attempts === 2) return Promise.reject(new DOMException("Denied", "NotAllowedError"));
       return Promise.resolve(makeStream());
     };
+    Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia }, configurable: true });
   });
   const state = () => page.evaluate(() => {
     const test = (window as unknown as { cameraLaunchTest: {events:string[]; late?: MediaStream} }).cameraLaunchTest;
@@ -429,7 +432,7 @@ test("camera permission is requested first, late streams are stopped, refusal al
   const panel = page.locator(".scanner[data-full=true]");
   await start.click();
   await expect(panel).toBeVisible();
-  expect((await state()).events.slice(0,2)).toEqual(["camera","fullscreen"]);
+  expect((await state()).events).toEqual(["camera"]);
   await panel.getByRole("button", { name: "戻る" }).click();
   await expect(panel).toHaveCount(0);
   await page.evaluate(() => (window as unknown as { cameraLaunchTest: {release:()=>void} }).cameraLaunchTest.release());

@@ -175,28 +175,17 @@ export function Scanner({
     usePOS.setState({ message: "" });
     audio.current = prepareAudio(audio.current);
     set(true);
-    const ios = document.documentElement.hasAttribute("data-ios-standalone") ||
-      /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    if (ios || document.body.clientWidth < document.documentElement.clientWidth) return;
-    try {
-      void panel.current?.requestFullscreen?.()?.catch(() => {});
-    } catch {
-      // CSS fullscreen remains available when native fullscreen is unsupported.
-    }
+    // CSS owns the viewport on every platform; native fullscreen can consume
+    // activation, dismiss a permission prompt, or change guide coordinates.
+
   }
   useEffect(() => {
     if (!active) return;
-    const sync = () => {
-      if (!document.fullscreenElement) stopCamera();
-    };
     const escape = (e: KeyboardEvent) => {
       if (e.key === "Escape") stopCamera();
     };
-    document.addEventListener("fullscreenchange", sync);
     document.addEventListener("keydown", escape);
     return () => {
-      document.removeEventListener("fullscreenchange", sync);
       document.removeEventListener("keydown", escape);
     };
   }, [active, stopCamera]);
@@ -233,7 +222,7 @@ export function Scanner({
     v.addEventListener("resize", fitVideo);
     function error(message: string, cause?: unknown) {
       if (!closed) {
-        console.warn("Scanner startup/read failure", cause);
+        console.warn("Scanner startup/read failure", startupStage, cause);
         notify(message);
         stopCamera();
       }
@@ -411,7 +400,7 @@ export function Scanner({
       cancelRequest(request);
       worker?.terminate();
       v.srcObject = null;
-      audio.current?.close();
+      if (audio.current && audio.current.state !== "closed") void audio.current.close().catch(console.warn);
       audio.current = null;
     };
   }, [active, stopCamera, showUnregistered, showProduct, registration]);
