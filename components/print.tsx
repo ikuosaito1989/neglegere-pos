@@ -5,59 +5,189 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "./button";
 import { BackHeading } from "./back-heading";
 import { scrollToPageTop } from "../lib/scroll";
-import { defaults, pages, pdf, sizes, type Options } from "../lib/print";
+import {
+  copyCount,
+  defaults,
+  snapshotPrint,
+  renderPrintPage,
+  printPDF,
+  sizes,
+  type Options,
+  type PrintSnapshot,
+} from "../lib/print";
+import { startTrackedLoading } from "../lib/loading";
 import { download, fail, notify } from "../lib/store";
 import type { Product } from "../lib/db";
 export function Print({ products }: { products: Product[] }) {
   const [o, set] = useState(defaults),
     [counts, count] = useState<Record<string, number>>({}),
-    [images, show] = useState<string[]>([]),
+    [preview, show] = useState<{
+      snapshot: PrintSnapshot;
+      index: number;
+      blob: Blob;
+      url: string;
+    }>(),
     [busy, wait] = useState(false);
   const [printFile, setPrintFile] = useState<File>();
+  const operation = useRef<AbortController | null>(null);
+  const previewUrl = useRef<string | undefined>(undefined);
+  const sharing = useRef(false);
   const appleStandalone =
     typeof navigator !== "undefined" &&
     (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  useEffect(
+    () => () => {
+      operation.current?.abort();
+      if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    },
+    [],
+  );
 
-  async function print() {
-    if (!appleStandalone) {
-      window.print();
+  function clearPreview() {
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    previewUrl.current = undefined;
+    show(undefined);
+    setPrintFile(undefined);
+  }
+  function setPage(snapshot: PrintSnapshot, index: number, blob: Blob) {
+    const url = URL.createObjectURL(blob);
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    previewUrl.current = url;
+    show({ snapshot, index, blob, url });
+  }
+  async function run(
+    label: string,
+    work: (
+      signal: AbortSignal,
+      progress: (loaded: number, total: number) => void,
+    ) => Promise<void>,
+  ) {
+    if (operation.current) return;
+    const controller = new AbortController();
+    operation.current = controller;
+    wait(true);
+    const loading = startTrackedLoading(label, () => controller.abort());
+    try {
+      await work(controller.signal, loading.progress);
+    } catch (e) {
+      if (!controller.signal.aborted) fail(e);
+    } finally {
+      loading.stop();
+      operation.current = null;
+      wait(false);
+    }
+  }
+  async function prepare(save: boolean) {
+    if (!preview || operation.current) return;
+    if (printFile) {
+      if (save) download(printFile, printFile.name);
       return;
     }
-    if (!printFile) return;
-    const data = { files: [printFile] };
-    if (!navigator.canShare?.(data)) {
-      download(printFile, printFile.name);
-      notify("保存したPDFを開き、共有メニューからプリントしてください");
+    await run("PDFを作成中…", async (signal, progress) => {
+      const blob = await printPDF(preview.snapshot, signal, progress);
+      signal.throwIfAborted();
+      const file = new File([blob], "印刷.pdf", { type: "application/pdf" });
+      setPrintFile(file);
+      if (save) download(file, file.name);
+      else notify("PDFを作成しました。もう一度印刷ボタンを押してください");
+    });
+  }
+  async function share(file: File) {
+    if (sharing.current) return;
+    sharing.current = true;
+    try {
+      const data = { files: [file] };
+      if (navigator.canShare?.(data)) {
+        try {
+          await navigator.share(data);
+          return;
+        } catch (error) {
+          if (error instanceof DOMException && error.name === "AbortError")
+            return;
+        }
+      }
+      download(file, file.name);
+      notify("保存したファイルを開き、共有メニューからプリントしてください");
+    } finally {
+      sharing.current = false;
+    }
+  }
+  function openPDF(file: File) {
+    // Open the generated PDF with its exact physical dimensions. Never mount
+    // a hundred raster pages in the application DOM or print just the preview.
+    const url = URL.createObjectURL(file);
+    const viewer = window.open(url, "_blank");
+    if (!viewer) {
+      URL.revokeObjectURL(url);
+      download(file, file.name);
+      notify("保存したPDFを開き、印刷してください");
       return;
     }
     try {
-      await navigator.share(data);
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return;
-      download(printFile, printFile.name);
-      notify("保存したPDFを開き、共有メニューからプリントしてください");
+      viewer.opener = null;
+    } catch {
+      /* PDF viewer may be isolated */
     }
+    // PDF readers may continue to access the source until the tab closes.
+    const openedAt = Date.now();
+    const timer = window.setInterval(() => {
+      if (Date.now() - openedAt >= 60_000 && viewer.closed) {
+        window.clearInterval(timer);
+        URL.revokeObjectURL(url);
+      }
+    }, 1000);
+  }
+  async function print() {
+    if (!preview || operation.current) return;
+    if (preview.snapshot.options.paper.includes("L")) {
+      if (appleStandalone)
+        await share(
+          new File([preview.blob], "印刷" + (preview.index + 1) + ".jpg", {
+            type: "image/jpeg",
+          }),
+        );
+      else window.print();
+      return;
+    }
+    if (!printFile) {
+      await prepare(false);
+      return;
+    }
+    // A separate explicit tap after async generation preserves Safari's
+    // transient activation for native share and browser PDF popups.
+    if (appleStandalone) await share(printFile);
+    else openPDF(printFile);
   }
   const picker = useRef<HTMLDialogElement>(null);
-  const selectedCount = products.filter((p) => counts[p.id] > 0).length;
+  const selectedCount = products.filter(
+    (p) => copyCount(counts[p.id]) > 0,
+  ).length;
   const catalog = o.kind === "商品一覧";
-  const selected = catalog
-    ? products.filter((p) => counts[p.id] > 0)
-    : products.flatMap((p) =>
-        Array(Math.min(500, Math.max(0, Math.floor(counts[p.id] || 0)))).fill(
-          p,
-        ),
-      );
-  const [w, h] = sizes[o.paper];
-  if (images.length) {
+  const selectedLength = catalog
+    ? selectedCount
+    : products.reduce((total, p) => total + copyCount(counts[p.id]), 0);
+  if (preview) {
+    const { snapshot, index, blob, url } = preview;
+    const paper = snapshot.options.paper;
+    const [w, h] = sizes[paper];
+    const jpeg = paper.includes("L");
+    function changePage(next: number) {
+      if (next < 0 || next >= snapshot.pageCount) return;
+      void run("プレビューを作成中…", async (signal) => {
+        const page = await renderPrintPage(snapshot, next, signal);
+        signal.throwIfAborted();
+        setPage(snapshot, next, page);
+        scrollToPageTop();
+      });
+    }
     return (
       <section id="preview">
         <div className="print-preview-heading">
           <BackHeading
             title="印刷プレビュー"
+            disabled={busy}
             onBack={() => {
-              show([]);
-              setPrintFile(undefined);
+              clearPreview();
               scrollToPageTop();
             }}
           />
@@ -66,49 +196,71 @@ export function Print({ products }: { products: Product[] }) {
           {w} × {h} mm ・ 印刷倍率は100%に設定してください
         </p>
         <div className="row">
-          {o.paper.startsWith("A") && (
-            <Button
-              onClick={() =>
-                pdf(images, o.paper)
-                  .then((b) => download(b, "印刷.pdf"))
-                  .catch(fail)
-              }
-            >
+          {!jpeg && (
+            <Button disabled={busy} onClick={() => void prepare(true)}>
               PDFを保存
             </Button>
           )}
-          <Button variant="outline" onClick={print}>
-            {appleStandalone ? "共有から印刷" : "直接印刷"}
+          <Button
+            disabled={busy}
+            variant="outline"
+            onClick={() => void print()}
+          >
+            {appleStandalone
+              ? "共有から印刷"
+              : jpeg
+                ? "直接印刷"
+                : "PDFを開いて印刷"}
           </Button>
         </div>
-        {appleStandalone && (
-          <p>共有メニューで「プリント」を選んでください。</p>
+        {!jpeg && !printFile && (
+          <p>印刷する場合はPDF作成後にもう一度印刷ボタンを押してください。</p>
         )}
+        {!jpeg && printFile && <p>PDF作成済み（{snapshot.pageCount}ページ）</p>}
+        {appleStandalone && <p>共有メニューで「プリント」を選んでください。</p>}
+        <div className="between" data-print-controls="">
+          <Button
+            variant="outline"
+            disabled={busy || index === 0}
+            onClick={() => changePage(index - 1)}
+          >
+            前へ
+          </Button>
+          <span role="status">
+            {index + 1} / {snapshot.pageCount} ページ
+          </span>
+          <Button
+            variant="outline"
+            disabled={busy || index + 1 === snapshot.pageCount}
+            onClick={() => changePage(index + 1)}
+          >
+            次へ
+          </Button>
+        </div>
         <style>
-          {"@media print{@page{size:" +
-            w +
-            "mm " +
-            h +
-            "mm;margin:0}body *{visibility:hidden}#sheets,#sheets img{visibility:visible}#sheets{position:absolute;inset:0;width:" +
-            w +
-            "mm}#sheets img{break-after:page;width:100%;height:" +
-            h +
-            "mm}#sheets a{display:none}nav,header{display:none}}"}
+          {jpeg
+            ? "@media print{@page{size:" +
+              w +
+              "mm " +
+              h +
+              "mm;margin:0}body *{visibility:hidden}#sheets,#sheets img{visibility:visible}#sheets{position:absolute;inset:0;width:" +
+              w +
+              "mm}#sheets img{width:100%;height:" +
+              h +
+              "mm}nav,header{display:none}}"
+            : ""}
         </style>
         <div id="sheets">
-          {images.map((src, i) => (
-            <div key={i}>
-              <img src={src} alt={"プレビュー " + (i + 1)} />
-              {o.paper.includes("L") && (
-                <Button asChild>
-                  <a href={src} download={"印刷" + (i + 1) + ".jpg"}>
-                    JPEGを保存（{i + 1}）
-                  </a>
-                </Button>
-              )}
-            </div>
-          ))}
+          <img src={url} alt={"プレビュー " + (index + 1)} />
         </div>
+        {jpeg && (
+          <Button
+            disabled={busy}
+            onClick={() => download(blob, "印刷" + (index + 1) + ".jpg")}
+          >
+            JPEGを保存（{index + 1}）
+          </Button>
+        )}
       </section>
     );
   }
@@ -116,7 +268,7 @@ export function Print({ products }: { products: Product[] }) {
     <div className="split">
       <section>
         <h2>印刷設定</h2>
-        <fieldset disabled={busy} className="stack" onChange={() => show([])}>
+        <fieldset disabled={busy} className="stack">
           <div className="row">
             <label>
               種類
@@ -162,7 +314,12 @@ export function Print({ products }: { products: Product[] }) {
             <fieldset className="min-w-0">
               <legend className="mb-2 font-bold">デザイン</legend>
               <div className="design-options">
-                {["シンプル", "スーパー風", "セレクトショップ風", "ナチュラル"].map((design) => (
+                {[
+                  "シンプル",
+                  "スーパー風",
+                  "セレクトショップ風",
+                  "ナチュラル",
+                ].map((design) => (
                   <label key={design}>
                     <span>
                       <input
@@ -174,7 +331,10 @@ export function Print({ products }: { products: Product[] }) {
                       />
                       {design}
                     </span>
-                    <DesignSample design={design} portrait={o.kind === "タグ"} />
+                    <DesignSample
+                      design={design}
+                      portrait={o.kind === "タグ"}
+                    />
                   </label>
                 ))}
               </div>
@@ -264,46 +424,48 @@ export function Print({ products }: { products: Product[] }) {
           )}
           <h2>印刷する商品</h2>
           <div className="between">
-            <p>{products.length ? (
-              selectedCount + "商品を選択中" +
-              (!catalog && selected.length ? "・" + selected.length + "枚" : "")
-            ) : "先に商品を登録してください。"}</p>
-            <Button type="button" variant="outline" disabled={!products.length}
+            <p>
+              {products.length
+                ? selectedCount +
+                  "商品を選択中" +
+                  (!catalog && selectedLength
+                    ? "・" + selectedLength + "枚"
+                    : "")
+                : "先に商品を登録してください。"}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!products.length}
               onClick={() => {
                 const dialog = picker.current;
                 if (!dialog || dialog.open) return;
                 dialog.showModal();
                 // Safari may choose a different autofocus target. Reinforce
                 // the static anchor without focusing a form control.
-                dialog.querySelector<HTMLElement>(".print-picker-controls")?.focus({ preventScroll: true });
-              }}>
+                dialog
+                  .querySelector<HTMLElement>(".print-picker-controls")
+                  ?.focus({ preventScroll: true });
+              }}
+            >
               変更
             </Button>
           </div>
         </fieldset>
         <Button
-          disabled={!selected.length || busy}
-          onClick={async () => {
-            wait(true);
-            try {
-              const preview = await pages(selected, o);
-              setPrintFile(
-                appleStandalone
-                  ? new File([await pdf(preview, o.paper)], "印刷.pdf", {
-                      type: "application/pdf",
-                    })
-                  : undefined,
-              );
-              show(preview);
+          disabled={!selectedLength || busy}
+          onClick={() =>
+            void run("プレビューを作成中…", async (signal) => {
+              const snapshot = await snapshotPrint(products, counts, o, signal);
+              const page = await renderPrintPage(snapshot, 0, signal);
+              signal.throwIfAborted();
+              setPage(snapshot, 0, page);
+              setPrintFile(undefined);
               scrollToPageTop();
-            } catch (e) {
-              fail(e);
-            } finally {
-              wait(false);
-            }
-          }}
+            })
+          }
         >
-          {busy ? "作成中…" : "プレビューを作成（" + selected.length + "点）"}
+          {busy ? "作成中…" : "プレビューを作成（" + selectedLength + "点）"}
         </Button>
       </section>
       <PrintProductPicker
@@ -313,7 +475,6 @@ export function Print({ products }: { products: Product[] }) {
         catalog={catalog}
         update={(change) => {
           count(change);
-          show([]);
         }}
       />
     </div>
@@ -327,7 +488,13 @@ const sample = {
   taxRate: 10,
 } as const;
 
-function DesignSample({ design, portrait }: { design: string; portrait: boolean }) {
+function DesignSample({
+  design,
+  portrait,
+}: {
+  design: string;
+  portrait: boolean;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const width = portrait ? 240 : 480;
   const height = portrait ? 480 : 240;
@@ -343,7 +510,16 @@ function DesignSample({ design, portrait }: { design: string; portrait: boolean 
         ctx.imageSmoothingEnabled = false;
         const pixelsPerMm = 8;
         ctx.scale(pixelsPerMm, pixelsPerMm);
-        drawLabel(ctx, sample, qr, width / pixelsPerMm, height / pixelsPerMm, true, true, design);
+        drawLabel(
+          ctx,
+          sample,
+          qr,
+          width / pixelsPerMm,
+          height / pixelsPerMm,
+          true,
+          true,
+          design,
+        );
         ctx.restore();
       })
       .catch(fail);
@@ -351,5 +527,7 @@ function DesignSample({ design, portrait }: { design: string; portrait: boolean 
       cancelled = true;
     };
   }, [design, width, height]);
-  return <canvas ref={canvas} width={width} height={height} aria-hidden="true" />;
+  return (
+    <canvas ref={canvas} width={width} height={height} aria-hidden="true" />
+  );
 }

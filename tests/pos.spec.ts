@@ -701,6 +701,8 @@ test("Apple Home Screen printing shares a PDF", async ({ page }) => {
   await page.getByRole("button", { name: "完了", exact: true }).click();
   await page.getByRole("button", { name: /プレビューを作成/ }).click();
   await page.getByRole("button", { name: "共有から印刷" }).click();
+  await expect(page.getByText("PDF作成済み（1ページ）")).toBeVisible();
+  await page.getByRole("button", { name: "共有から印刷" }).click();
   await expect(page.locator("html")).toHaveAttribute(
     "data-shared-print",
     "印刷.pdf",
@@ -3764,4 +3766,116 @@ test("共有店舗の背景編集は店舗・権限・通信の有効範囲に�
   await page.reload();
   await expect(button("商品")).toBeDisabled();
   await expect(button("背景を変更")).toHaveCount(0);
+});
+
+test("複数ページ印刷は1ページだけプレビューし、全ページのPDFを保存", async ({ page }) => {
+  await page.goto("/");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名").fill("複数ページ商品");
+  await page.getByLabel("価格（円）").fill("100");
+  await button("保存する").click();
+  await button("バーコード").click();
+  await button("変更").click();
+  // A4 medium label: 3 columns x 9 rows, 28 copies gives two pages.
+  await page.getByLabel("複数ページ商品の枚数").fill("28");
+  await button("完了").click();
+  await page.getByRole("button", { name: /プレビューを作成/ }).click();
+  const image = page.locator("#sheets img");
+  await expect(image).toHaveCount(1);
+  await expect(image).toHaveAttribute("alt", "プレビュー 1");
+  await expect(page.getByText("1 / 2 ページ", { exact: true })).toBeVisible();
+  expect(await image.evaluate(async (el: HTMLImageElement) => {
+    await el.decode();
+    return [el.naturalWidth, el.naturalHeight];
+  })).toEqual([2520, 3564]);
+  await expect(button("前へ")).toBeDisabled();
+  await button("次へ").click();
+  await expect(image).toHaveCount(1);
+  await expect(image).toHaveAttribute("alt", "プレビュー 2");
+  await expect(button("次へ")).toBeDisabled();
+  await expect(page.getByText("2 / 2 ページ", { exact: true })).toBeVisible();
+  await button("前へ").click();
+  await expect(image).toHaveAttribute("alt", "プレビュー 1");
+  // Delay only the next encoding, to exercise the real cancel UI while
+  // PDF generation is in flight and then retry without losing the selection.
+  await page.evaluate(() => {
+    const original = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function(callback, type, quality) {
+      HTMLCanvasElement.prototype.toBlob = original;
+      original.call(this, (blob) => setTimeout(() => callback(blob), 1200), type, quality);
+    };
+  });
+  await button("PDFを保存").click();
+  const overlay = page.locator(".loading-overlay:visible");
+  await expect(overlay.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "2");
+  await expect(overlay.getByText("0 / 2 ページ")).toBeVisible();
+  await overlay.getByRole("button", { name: "中止" }).click();
+  await expect(overlay).toHaveCount(0);
+  await expect(image).toHaveAttribute("alt", "プレビュー 1");
+  await expect(page.getByText("1 / 2 ページ", { exact: true })).toBeVisible();
+  const saving = page.waitForEvent("download");
+  await button("PDFを保存").click();
+  const pdf = await PDFDocument.load(await readFile(await (await saving).path()));
+  expect(pdf.getPageCount()).toBe(2);
+  expect(pdf.getPage(0).getWidth()).toBeCloseTo(210 * 72 / 25.4, 4);
+  expect(pdf.getPage(1).getHeight()).toBeCloseTo(297 * 72 / 25.4, 4);
+  await button("戻る").click();
+  await expect(page.getByText(/1商品を選択中・28枚/)).toBeVisible();
+  await page.getByLabel("用紙").selectOption("L");
+  await page.getByRole("button", { name: /プレビューを作成/ }).click();
+  await expect(image).toHaveCount(1);
+  expect(await image.evaluate(async (el: HTMLImageElement) => {
+    await el.decode();
+    return [el.naturalWidth, el.naturalHeight];
+  })).toEqual([1068, 1524]);
+  await button("次へ").click();
+  await expect(image).toHaveAttribute("alt", "プレビュー 2");
+  const jpeg = page.waitForEvent("download");
+  await button("JPEGを保存（2）").click();
+  const file = await jpeg;
+  expect(file.suggestedFilename()).toBe("印刷2.jpg");
+  expect((await readFile(await file.path())).subarray(0, 2)).toEqual(Buffer.from([255, 216]));
+});
+
+test("100ページの実ラベルPDFを一枚ずつ生成し、101ページを拒否する", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto("/");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名").fill("100ページ実印刷");
+  await page.getByLabel("価格（円）").fill("1234");
+  await button("保存する").click();
+  await button("バーコード").click();
+  await page.getByLabel("ラベルサイズ").selectOption("カスタム");
+  await page.getByLabel("幅（mm）").fill("200");
+  await page.getByLabel("高さ（mm）").fill("150");
+  // A4 standard margins: 200 x 287 mm -> exactly one label per page.
+  await button("変更").click();
+  await page.getByLabel("100ページ実印刷の枚数").fill("101");
+  await button("完了").click();
+  await page.getByRole("button", { name: /プレビューを作成/ }).click();
+  await expect(page.getByText("一度に100ページ以内で作成してください", { exact: true })).toBeVisible();
+  await expect(page.locator("#sheets")).toHaveCount(0);
+  await button("変更").click();
+  await page.getByLabel("100ページ実印刷の枚数").fill("100");
+  await button("完了").click();
+  await page.getByRole("button", { name: /プレビューを作成/ }).click();
+  await expect(page.getByText("1 / 100 ページ")).toBeVisible();
+  await expect(page.locator("#sheets img")).toHaveCount(1);
+  const start = Date.now();
+  const saving = page.waitForEvent("download", { timeout: 150_000 });
+  await button("PDFを保存").click();
+  await expect(page.locator(".loading-overlay:visible").getByRole("progressbar")).toHaveAttribute("aria-valuemax", "100");
+  const bytes = await readFile(await (await saving).path());
+  const pdf = await PDFDocument.load(bytes);
+  expect(pdf.getPageCount()).toBe(100);
+  expect(pdf.getPage(99).getWidth()).toBeCloseTo(210 * 72 / 25.4, 4);
+  expect(pdf.getPage(99).getHeight()).toBeCloseTo(297 * 72 / 25.4, 4);
+  expect(bytes.length).toBeLessThan(96 * 1024 * 1024);
+  console.log("100-page A4 PDF (bytes/ms)", bytes.length, Date.now() - start);
+  await expect(page.locator("#sheets img")).toHaveCount(1);
+  await expect(page.getByText("PDF作成済み（100ページ）")).toBeVisible();
 });

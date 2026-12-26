@@ -1,42 +1,42 @@
-import { useShared } from "./shared";
 import QR from "qrcode";
-import { db, type Product } from "./db";
+import type { Product } from "./db";
 import { drawPrice } from "./label";
-import { currentShopId, shops } from "./shops";
 
-export async function catalogPages(products: Product[], margin: number) {
-  if (products.length > 180) throw Error("商品一覧は一度に180商品までです");
-  const shop =
-    useShared.getState().active ?? shops().find((s) => s.id === currentShopId);
-  const canvas = document.createElement("canvas");
-  canvas.width = 210 * 12;
-  canvas.height = 297 * 12;
-  const ctx = canvas.getContext("2d")!;
+export const CATALOG_PER_PAGE = 9;
+export const MAX_CATALOG_PRODUCTS = 900;
+
+export async function drawCatalogPage(
+  canvas: HTMLCanvasElement,
+  products: readonly Product[],
+  margin: number,
+  shopName: string,
+  photos: ReadonlyMap<string, Blob>,
+  index: number,
+  pageCount: number,
+  signal: AbortSignal,
+) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw Error("印刷画像を作成できません");
   ctx.scale(12, 12);
   ctx.textBaseline = "middle";
-  const pages: string[] = [];
   const gap = 3;
   const width = (210 - 2 * margin - 2 * gap) / 3;
   const height = (297 - 2 * margin - 2 * gap - 37) / 3;
   const ink = "#0f172a";
   const qr = document.createElement("canvas");
-  for (let start = 0; start < products.length; start += 9) {
+  try {
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, 210, 297);
     ctx.fillStyle = ink;
     ctx.font = "bold 9px sans-serif";
-    ctx.fillText(
-      (shop?.name ?? "") + " 商品一覧",
-      margin + 2,
-      margin + 10,
-      138,
-    );
+    ctx.fillText(shopName + " 商品一覧", margin + 2, margin + 10, 138);
     ctx.textAlign = "right";
     ctx.font = "bold 5px sans-serif";
     ctx.fillText("neglegere POS", 208 - margin, margin + 10);
     ctx.textAlign = "left";
-    const group = products.slice(start, start + 9);
+    const group = products;
     for (const [i, p] of group.entries()) {
+      signal.throwIfAborted();
       ctx.save();
       ctx.translate(
         margin + (i % 3) * (width + gap),
@@ -47,20 +47,27 @@ export async function catalogPages(products: Product[], margin: number) {
       ctx.beginPath();
       ctx.roundRect(0, 0, width, height, 3);
       ctx.stroke();
-      const photo = await db.productImages.get(p.id);
+      const photo = photos.get(p.id);
       const side = height - 42;
       if (photo) {
         const img = new Image();
-        img.src = photo.src;
-        await img.decode();
-        const scale = Math.min((width - 8) / img.width, side / img.height);
-        ctx.drawImage(
-          img,
-          (width - img.width * scale) / 2,
-          2 + (side - img.height * scale) / 2,
-          img.width * scale,
-          img.height * scale,
-        );
+        const url = URL.createObjectURL(photo);
+        try {
+          img.src = url;
+          await img.decode();
+          signal.throwIfAborted();
+          const scale = Math.min((width - 8) / img.width, side / img.height);
+          ctx.drawImage(
+            img,
+            (width - img.width * scale) / 2,
+            2 + (side - img.height * scale) / 2,
+            img.width * scale,
+            img.height * scale,
+          );
+        } finally {
+          img.removeAttribute("src");
+          URL.revokeObjectURL(url);
+        }
       }
       ctx.font = "bold 5.4px sans-serif";
       ctx.fillText(p.name, 4, photo ? height - 34 : height / 3, width - 8);
@@ -96,13 +103,9 @@ export async function catalogPages(products: Product[], margin: number) {
       290 - margin,
     );
     ctx.textAlign = "right";
-    ctx.fillText(
-      pages.length + 1 + " / " + Math.ceil(products.length / 9),
-      206 - margin,
-      290 - margin,
-    );
+    ctx.fillText(index + 1 + " / " + pageCount, 206 - margin, 290 - margin);
     ctx.textAlign = "left";
-    pages.push(canvas.toDataURL("image/jpeg", 0.98));
+  } finally {
+    qr.width = qr.height = 0;
   }
-  return pages;
 }

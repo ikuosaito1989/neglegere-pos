@@ -1,4 +1,10 @@
-import { catalogPages } from "./catalog";
+import {
+  drawCatalogPage,
+  CATALOG_PER_PAGE,
+  MAX_CATALOG_PRODUCTS,
+} from "./catalog";
+import { useShared } from "./shared";
+import { currentShopId, shops } from "./shops";
 import { drawLabel, dimensions } from "./label";
 import QR from "qrcode";
 import { PDFDocument } from "pdf-lib";
@@ -24,107 +30,284 @@ export const defaults = {
   photo: true,
 };
 export type Options = typeof defaults;
-export async function pages(products: Product[], o: Options) {
-  if (o.kind === "商品一覧") return catalogPages(products, o.margin);
+export const MAX_PRINT_PAGES = 100;
+// Bound compressed resources, not the page count for ordinary labels.
+export const MAX_PRINT_BYTES = 96 * 1024 * 1024;
+const PIXELS_PER_MM = 12;
+export function printLayout(o: Options) {
   const [w, h] = sizes[o.paper],
     m = o.margin,
+    catalog = o.kind === "商品一覧",
     menu = o.kind === "メニュー",
     q = o.qr;
+  if (catalog) {
+    if (o.paper !== "A4" || ![0, 5, 10].includes(m))
+      throw Error("商品一覧はA4用紙で作成してください");
+    return {
+      w,
+      h,
+      cols: 3,
+      rows: 3,
+      width: 0,
+      height: 0,
+      capacity: CATALOG_PER_PAGE,
+      catalog,
+      menu,
+    };
+  }
   const available = w - 2 * m;
   const menuCols = Math.max(1, Math.floor(available / 80));
   const [width, height] = menu
     ? [available / menuCols, Math.max(34, q + 6)]
     : dimensions(o.kind, o.size, o.long, o.short);
   const cols = menu ? menuCols : Math.floor(available / width);
+  const rows = Math.floor((h - 2 * m) / height);
   if (width > available || height > h - 2 * m)
     throw Error("余白を含めて用紙に収まるサイズを選んでください");
-  const rows = Math.floor((h - 2 * m) / height);
-  if (!cols || !rows || (width < q + 25 && menu) || m < 0)
+  if (
+    !Number.isFinite(m) ||
+    !cols ||
+    !rows ||
+    (width < q + 25 && menu) ||
+    m < 0
+  )
     throw Error("余白を小さくしてください");
-  if (products.length > cols * rows * 20)
-    throw Error("一度に20ページ以内で作成してください");
-  if (menu) products.sort((a, b) => a.category.localeCompare(b.category, "ja"));
-  const result: string[] = [];
+  return {
+    w,
+    h,
+    cols,
+    rows,
+    width,
+    height,
+    capacity: cols * rows,
+    catalog,
+    menu,
+  };
+}
+export function printPageCount(count: number, o: Options) {
+  const { capacity, catalog } = printLayout(o);
+  if (catalog && count > MAX_CATALOG_PRODUCTS)
+    throw Error("商品一覧は一度に900商品までです");
+  const pages = Math.ceil(count / capacity);
+  if (!Number.isSafeInteger(count) || count <= 0 || pages > MAX_PRINT_PAGES)
+    throw Error("一度に100ページ以内で作成してください");
+  return pages;
+}
+export const copyCount = (n: number | undefined) =>
+  Math.min(500, Math.max(0, Math.floor(n || 0)));
+export type PrintSnapshot = {
+  options: Options;
+  products: readonly Product[];
+  shopName: string;
+  photos: ReadonlyMap<string, Blob>;
+  pageCount: number;
+};
+export async function snapshotPrint(
+  products: readonly Product[],
+  counts: Readonly<Record<string, number>>,
+  options: Options,
+  signal: AbortSignal,
+): Promise<PrintSnapshot> {
+  const o = { ...options };
+  const selected = products.filter((p) => copyCount(counts[p.id]) > 0);
+  const catalog = o.kind === "商品一覧";
+  // Validate the total before materializing repeated labels (10,000 x 500
+  // would otherwise allocate a huge array even on the settings screen).
+  const total = catalog
+    ? selected.length
+    : selected.reduce((n, p) => n + copyCount(counts[p.id]), 0);
+  const pageCount = printPageCount(total, o);
+  const copies = selected.flatMap((p) =>
+    Array<Product>(catalog ? 1 : copyCount(counts[p.id])).fill({ ...p }),
+  );
+  if (o.kind === "メニュー")
+    copies.sort((a, b) => a.category.localeCompare(b.category, "ja"));
+  const shop = catalog
+    ? useShared.getState().active ?? shops().find((s) => s.id === currentShopId)
+    : undefined;
+  const photos = new Map<string, Blob>();
+  let bytes = 0;
+  if (catalog || (o.kind === "メニュー" && o.photo)) {
+    // Capture compressed images in one read transaction. No image decode or
+    // external async operation is performed in the IndexedDB transaction.
+    await db.transaction("r", db.productImages, async () => {
+      for (const { id } of selected) {
+        signal.throwIfAborted();
+        const photo = await db.productImages.get(id);
+        if (!photo) continue;
+        const raw = atob(photo.src.split(",")[1]);
+        bytes += raw.length;
+        if (bytes > MAX_PRINT_BYTES)
+          throw Error("商品写真の容量が大きすぎます。商品数を減らしてください");
+        const data = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) data[i] = raw.charCodeAt(i);
+        photos.set(id, new Blob([data], { type: "image/jpeg" }));
+      }
+    });
+  }
+  signal.throwIfAborted();
+  return {
+    options: o,
+    products: copies,
+    shopName: shop?.name ?? "",
+    photos,
+    pageCount,
+  };
+}
+export async function renderPrintPage(
+  snapshot: PrintSnapshot,
+  index: number,
+  signal: AbortSignal,
+): Promise<Blob> {
+  signal.throwIfAborted();
+  if (!Number.isInteger(index) || index < 0 || index >= snapshot.pageCount)
+    throw Error("ページがありません");
+  const o = snapshot.options,
+    { w, h, cols, width, height, capacity, catalog, menu } = printLayout(o),
+    m = o.margin,
+    q = o.qr;
+  const products = snapshot.products.slice(
+    index * capacity,
+    (index + 1) * capacity,
+  );
   const c = document.createElement("canvas");
-  c.width = w * 12;
-  c.height = h * 12;
-  const ctx = c.getContext("2d")!;
-  ctx.scale(12, 12);
-  ctx.imageSmoothingEnabled = false;
-  for (let i = 0; i < products.length; i++) {
-    const n = i % (cols * rows),
-      p = products[i];
-    if (!n) {
+  const qr = document.createElement("canvas");
+  c.width = w * PIXELS_PER_MM;
+  c.height = h * PIXELS_PER_MM;
+  try {
+    if (catalog) {
+      await drawCatalogPage(
+        c,
+        products,
+        m,
+        snapshot.shopName,
+        snapshot.photos,
+        index,
+        snapshot.pageCount,
+        signal,
+      );
+    } else {
+      const ctx = c.getContext("2d");
+      if (!ctx) throw Error("印刷画像を作成できません");
+      ctx.scale(PIXELS_PER_MM, PIXELS_PER_MM);
       ctx.fillStyle = "white";
       ctx.fillRect(0, 0, w, h);
-    }
-    ctx.save();
-    ctx.translate(m + (n % cols) * width, m + Math.floor(n / cols) * height);
-    if (menu) {
-      ctx.strokeStyle = "#949494";
-      ctx.lineWidth = 0.15;
-      ctx.setLineDash([1, 1]);
-      ctx.strokeRect(0, 0, width, height);
-    }
-    const qr = document.createElement("canvas");
-    await QR.toCanvas(qr, p.id, {
-      margin: 4,
-      scale: 12,
-      errorCorrectionLevel: "M",
-    });
-    if (!menu) drawLabel(ctx, p, qr, width, height, o.name, o.price, o.design);
-    else {
-      ctx.drawImage(qr, 1, (height - q) / 2, q, q);
-      let x = q + 2;
-      if (o.photo) {
-        const img = await db.productImages.get(p.id);
-        const side = Math.min(19, width - q - 23);
-        if (img && side > 5) {
-          const el = new Image();
-          el.src = img.src;
-          await el.decode();
-          const a = Math.min(el.width, el.height);
-          ctx.imageSmoothingEnabled = true;
-          ctx.drawImage(
-            el,
-            (el.width - a) / 2,
-            (el.height - a) / 2,
-            a,
-            a,
-            x,
-            (height - side) / 2,
-            side,
-            side,
-          );
-          x += side + 2;
+      for (const [n, p] of products.entries()) {
+        signal.throwIfAborted();
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        ctx.translate(
+          m + (n % cols) * width,
+          m + Math.floor(n / cols) * height,
+        );
+        if (menu) {
+          ctx.strokeStyle = "#949494";
+          ctx.lineWidth = 0.15;
+          ctx.setLineDash([1, 1]);
+          ctx.strokeRect(0, 0, width, height);
         }
+        await QR.toCanvas(qr, p.id, {
+          margin: 4,
+          scale: 12,
+          errorCorrectionLevel: "M",
+        });
+        if (!menu)
+          drawLabel(ctx, p, qr, width, height, o.name, o.price, o.design);
+        else {
+          ctx.drawImage(qr, 1, (height - q) / 2, q, q);
+          let x = q + 2;
+          const img = snapshot.photos.get(p.id);
+          const side = Math.min(19, width - q - 23);
+          if (img && side > 5) {
+            const el = new Image();
+            const url = URL.createObjectURL(img);
+            try {
+              el.src = url;
+              await el.decode();
+              signal.throwIfAborted();
+              const a = Math.min(el.width, el.height);
+              ctx.imageSmoothingEnabled = true;
+              ctx.drawImage(
+                el,
+                (el.width - a) / 2,
+                (el.height - a) / 2,
+                a,
+                a,
+                x,
+                (height - side) / 2,
+                side,
+                side,
+              );
+              x += side + 2;
+            } finally {
+              el.removeAttribute("src");
+              URL.revokeObjectURL(url);
+            }
+          }
+          ctx.textBaseline = "middle";
+          let y = height / 2 - 5;
+          function text(value: string, size: number, color = "#000") {
+            ctx!.font = "bold " + size + "px sans-serif";
+            ctx!.fillStyle = color;
+            ctx!.fillText(value, x, y, width - x - 2);
+            y += 6;
+          }
+          text(p.category || "未分類", 3, "#007665");
+          if (o.name) text(p.name, 3.6);
+          if (o.price) text(productPrice(p.price, p.taxRate), 4.5);
+        }
+        ctx.restore();
       }
-      ctx.textBaseline = "middle";
-      let y = height / 2 - 5;
-      function text(value: string, size: number, color = "#000") {
-        ctx.font = "bold " + size + "px sans-serif";
-        ctx.fillStyle = color;
-        ctx.fillText(value, x, y, width - x - 2);
-        y += 6;
-      }
-      text(p.category || "未分類", 3, "#007665");
-      if (o.name) text(p.name, 3.6);
-      if (o.price) text(productPrice(p.price, p.taxRate), 4.5);
     }
-    ctx.restore();
-    if (n === cols * rows - 1 || i === products.length - 1)
-      result.push(c.toDataURL("image/jpeg", 0.98));
+    signal.throwIfAborted();
+    const blob = await new Promise<Blob>((resolve, reject) =>
+      c.toBlob(
+        (value) =>
+          value ? resolve(value) : reject(Error("印刷画像を作成できません")),
+        "image/jpeg",
+        0.98,
+      ),
+    );
+    signal.throwIfAborted();
+    return blob;
+  } finally {
+    // Safari retains canvas backing stores unless we explicitly reset them.
+    qr.width = qr.height = c.width = c.height = 0;
   }
-  return result;
 }
-export async function pdf(images: string[], paper: keyof typeof sizes) {
+export async function printPDF(
+  snapshot: PrintSnapshot,
+  signal: AbortSignal,
+  progress: (loaded: number, total: number) => void,
+  render = renderPrintPage,
+): Promise<Blob> {
   const doc = await PDFDocument.create();
-  const [width, height] = sizes[paper].map((mm) => (mm * 72) / 25.4);
-  for (const img of images)
+  const [width, height] = sizes[snapshot.options.paper].map(
+    (mm) => (mm * 72) / 25.4,
+  );
+  // pdf-lib retains compressed JPEGs until serialization, but no canvas,
+  // decoded page, base64 or DOM image is retained across iterations.
+  let bytes = 0;
+  progress(0, snapshot.pageCount);
+  for (let i = 0; i < snapshot.pageCount; i++) {
+    signal.throwIfAborted();
+    const image = await render(snapshot, i, signal);
+    bytes += image.size;
+    if (bytes > MAX_PRINT_BYTES)
+      throw Error("PDFの容量が大きすぎます。ページ数を減らしてください");
     doc
       .addPage([width, height])
-      .drawImage(await doc.embedJpg(img), { width, height });
-  return new Blob([new Uint8Array(await doc.save())], {
-    type: "application/pdf",
-  });
+      .drawImage(await doc.embedJpg(await image.arrayBuffer()), {
+        width,
+        height,
+      });
+    progress(i + 1, snapshot.pageCount);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
+  signal.throwIfAborted();
+  const result = new Uint8Array(await doc.save());
+  signal.throwIfAborted();
+  if (result.byteLength > MAX_PRINT_BYTES)
+    throw Error("PDFの容量が大きすぎます。ページ数を減らしてください");
+  return new Blob([result], { type: "application/pdf" });
 }

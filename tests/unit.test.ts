@@ -1,7 +1,9 @@
+import "fake-indexeddb/auto";
+import { defaults, printLayout, printPageCount, snapshotPrint, printPDF, type PrintSnapshot } from "../lib/print";
+import { PDFDocument } from "pdf-lib";
 import { isRateOneActive, rateOneStart, rateOneEnd } from "../lib/tax-rate";
 import { invitationMessage } from "../lib/invite";
 import { centered, ScanGate } from "../lib/scan";
-import "fake-indexeddb/auto";
 import { salesDocuments } from "../lib/sales-documents";
 import { it, expect, beforeEach, vi } from "vitest";
 import { findProductName, isJapanJan, isJanBarcode, isRegistrationBarcode, registrationMasterKey, expandUpce } from "../lib/product-code";
@@ -800,4 +802,60 @@ it("背景エディターはJPEGの圧縮ヘッダーで寸法を確認し巨大
   expect(editorMessage(event,{} as Window,"test")).toBeUndefined();
   expect(editorMessage(event,source,"stale")).toBeUndefined();
   expect(editorMessage({...event,origin:"https://evil.invalid"} as MessageEvent,source,"test")).toBeUndefined();
+});
+
+it("limits labels to exactly 100 pages and catalogs to exactly 900 products", () => {
+  for (const paper of ["A4", "A3", "L", "2L"] as const) {
+    const o = { ...defaults, paper, kind: paper === "A3" ? "メニュー" : "シール" };
+    const capacity = printLayout(o).capacity;
+    expect(printPageCount(capacity * 100, o)).toBe(100);
+    expect(() => printPageCount(capacity * 100 + 1, o)).toThrow("100ページ");
+  }
+  const catalog = { ...defaults, kind: "商品一覧" };
+  expect(printPageCount(900, catalog)).toBe(100);
+  expect(() => printPageCount(901, catalog)).toThrow("900商品");
+});
+it("creates an immutable selection snapshot, keeps input order and copies", async () => {
+  const another = { ...blank(), name: "別商品", category: "A", taxRate: 8 as const };
+  const initial = [p, another];
+  const counts = { [p.id]: 2, [another.id]: 3 };
+  const snapshot = await snapshotPrint(initial, counts, { ...defaults, kind: "メニュー", photo: false }, new AbortController().signal);
+  expect(initial.map((item) => item.id)).toEqual([p.id, another.id]);
+  expect(snapshot.products.map((item) => item.id)).toEqual([another.id, another.id, another.id, p.id, p.id]);
+  expect(snapshot.products[0].taxRate).toBe(8);
+  another.name = "変更後";
+  counts[p.id] = 0;
+  expect(snapshot.products[0].name).toBe("別商品");
+  expect(snapshot.products).toHaveLength(5);
+});
+it("builds actual 100-page A3 PDF sequentially, cancels and preserves exact paper size", async () => {
+  const snapshot = { options: { ...defaults, paper: "A3" as const, kind: "メニュー" }, products: [p], shopName: "", photos: new Map(), pageCount: 100 };
+  const sample = new Blob([Uint8Array.from(atob("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD3+iiigD//2Q=="), (c) => c.charCodeAt(0))], { type: "image/jpeg" });
+  let active = 0;
+  const pages: number[] = [];
+  const render = async (_snapshot: PrintSnapshot, index: number) => {
+    expect(++active).toBe(1);
+    await Promise.resolve();
+    active--;
+    pages.push(index);
+    return sample;
+  };
+  const progress: number[] = [];
+  const blob = await printPDF(snapshot, new AbortController().signal, (loaded, total) => {
+    expect(total).toBe(100);
+    progress.push(loaded);
+  }, render);
+  const doc = await PDFDocument.load(await blob.arrayBuffer());
+  expect(doc.getPageCount()).toBe(100);
+  const size = doc.getPage(99).getSize();
+  expect(size.width).toBeCloseTo(297 * 72 / 25.4, 4);
+  expect(size.height).toBeCloseTo(420 * 72 / 25.4, 4);
+  expect(pages).toEqual(Array.from({ length: 100 }, (_, i) => i));
+  expect(progress).toEqual(Array.from({ length: 101 }, (_, i) => i));
+  const cancel = new AbortController();
+  pages.length = 0;
+  await expect(printPDF(snapshot, cancel.signal, (loaded) => {
+    if (loaded === 3) cancel.abort();
+  }, render)).rejects.toMatchObject({ name: "AbortError" });
+  expect(pages).toEqual([0,1,2]);
 });
