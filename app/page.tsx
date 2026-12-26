@@ -184,7 +184,7 @@ export default function App() {
         ) : index === 3 ? (
           <Reports />
         ) : (
-          <Preferences />
+          <Preferences preview={isPreview} />
         )}
       </>
     );

@@ -40,6 +40,7 @@ import {
 import { ChevronRight, Wallet } from "lucide-react";
 import { CashClosing } from "./cash-closing";
 import { SalesExport } from "./sales-export";
+import { SharedStorageUsage } from "./shared-storage-usage";
 import { Button } from "./button";
 export function Reports() {
   const [showAll, setShowAll] = useState(false);
@@ -309,7 +310,7 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
   );
 }
 
-export function Preferences() {
+export function Preferences({ preview = false }: { preview?: boolean }) {
   const admin = useShared((s) => !remoteId || s.active?.role === "owner");
   const [backupBusy, setBackupBusy] = useState(false);
   return (
@@ -376,6 +377,7 @@ export function Preferences() {
           </label>
         </section>
       )}
+      <SharedStorageUsage preview={preview} />
       <Sharing />
       <section>
         <h2>お問い合わせ・運営</h2>

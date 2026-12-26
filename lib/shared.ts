@@ -42,6 +42,7 @@ export type Account = {
   offlineCheckout?: boolean;
   deltaSync?: boolean;
   productBulkImport?: boolean;
+  storageUsage?: boolean;
   owner: boolean;
   name: string;
   stores: SharedShop[];
