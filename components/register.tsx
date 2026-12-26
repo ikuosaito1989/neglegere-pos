@@ -1,6 +1,7 @@
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { ReceiptPreview } from "./receipt-preview";
+import { PaymentAmountEditor } from "./payment-amount-editor";
 import { startLoading } from "../lib/loading";
 import { useProductFilter } from "./product-filter";
 import { BackHeading } from "./back-heading";
@@ -81,7 +82,7 @@ export function Register({
     }
     usePOS.setState({
       id: id || crypto.randomUUID(),
-      ...(!cart.length ? { discount: "" } : {}),
+      discount: "", // A changed cart requires a newly confirmed discount.
       cart: old
         ? cart.map((line) => (line === old ? { ...line, q: line.q + 1 } : line))
         : [{ p, q: 1 }, ...cart],
@@ -93,13 +94,15 @@ export function Register({
   const subtotal = cart.reduce((sum, x) => sum + x.p.price * x.q, 0),
     total = subtotal - Number(discount),
     received = method === "現金" ? Number(paid) : total;
-  const valid = Number.isSafeInteger(total) && total >= 0;
+  const valid = Number.isSafeInteger(subtotal) && subtotal >= 0 &&
+    Number.isSafeInteger(Number(discount)) && Number(discount) >= 0 &&
+    Number.isSafeInteger(total) && total >= 0;
   function beginPayment() {
     set(true);
     scrollToPageTop();
   }
   async function finish() {
-    if (busy) return;
+    if (busy || !valid || !cart.length) return;
     lock(true);
     const stop = startLoading("会計を確定中…");
     try {
@@ -145,10 +148,8 @@ export function Register({
             disabled={busy}
             onBack={() => set(false)}
           />
-          <div className="text-center py-4">
-            <p>お会計金額</p>
-            <strong className="text-5xl">{yen(total)}</strong>
-          </div>
+          <PaymentAmountEditor cart={cart} discount={discount} subtotal={subtotal} total={total}
+            disabled={busy || !valid || !cart.length} />
           <Button
             type="button"
             variant="outline"
@@ -220,7 +221,7 @@ export function Register({
               </small>
             </>
           )}
-          <Button disabled={busy || received < total} onClick={finish}>
+          <Button disabled={busy || !valid || !cart.length || received < total} onClick={finish}>
             会計を完了
           </Button>
         </section>
@@ -309,6 +310,7 @@ export function Register({
                       variant="ghost"
                       onClick={() =>
                         usePOS.setState({
+                          discount: "",
                           cart: cart
                             .map((t) => (t === x ? { ...t, q: t.q - 1 } : t))
                             .filter((t) => t.q),
@@ -331,7 +333,7 @@ export function Register({
                       aria-label="取り消す"
                       variant="ghost"
                       onClick={() =>
-                        usePOS.setState({ cart: cart.filter((t) => t !== x) })
+                        usePOS.setState({ cart: cart.filter((t) => t !== x), discount: "" })
                       }
                     >
                       <Trash2 size={18} />

@@ -1,0 +1,103 @@
+import { Pencil, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { type Line, notify, usePOS, yen } from "../lib/store";
+import { Button } from "./button";
+
+import { parseAdjustedAmount } from "../lib/payment-amount";
+
+export function PaymentAmountEditor({
+  cart, discount, subtotal, total, disabled,
+}: {
+  cart: Line[];
+  discount: string;
+  subtotal: number;
+  total: number;
+  disabled: boolean;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  const snapshot = useRef<{ cart: Line[]; discount: string; subtotal: number } | null>(null);
+  const [draft, setDraft] = useState("");
+  const parsed = parseAdjustedAmount(draft, subtotal);
+  const changed = Number(discount) > 0;
+
+  function open() {
+    if (disabled || dialog.current?.open) return;
+    const state = usePOS.getState();
+    if (state.cart !== cart || state.discount !== discount) return;
+    snapshot.current = { cart, discount, subtotal };
+    setDraft(String(total));
+    dialog.current?.showModal();
+    dialog.current?.querySelector<HTMLElement>(".payment-amount-content")?.focus({ preventScroll: true });
+  }
+  function close() { dialog.current?.close(); }
+  function apply() {
+    const original = snapshot.current;
+    const current = usePOS.getState();
+    if (disabled || !original || current.cart !== original.cart ||
+      current.discount !== original.discount || original.subtotal !== subtotal) {
+      close();
+      notify("会計内容が変わりました。金額を確認し直してください");
+      return;
+    }
+    if (parsed === undefined) return;
+    const next = original.subtotal - parsed;
+    usePOS.setState({ discount: next ? String(next) : "" });
+    close();
+  }
+  useEffect(() => {
+    const current = snapshot.current;
+    if (dialog.current?.open && (!current || current.cart !== cart ||
+      current.discount !== discount || current.subtotal !== subtotal || disabled)) dialog.current.close();
+  }, [cart, discount, subtotal, disabled]);
+
+  return (
+    <>
+      <div className="payment-amount-summary">
+        <p>お会計金額</p>
+        <div className="payment-amount-line">
+          <span aria-hidden="true" />
+          <strong aria-label="お会計金額">{yen(total)}</strong>
+          <button type="button" className="payment-amount-edit" aria-label="会計金額を変更" aria-haspopup="dialog"
+            disabled={disabled} onClick={open}><Pencil size={20} aria-hidden="true" /></button>
+        </div>
+        {changed && (
+          <p className="payment-amount-discount">
+            <span>商品合計 {yen(subtotal)}</span>
+            <span>会計値引き −{yen(Number(discount))}</span>
+          </p>
+        )}
+      </div>
+      <dialog className="payment-amount-editor" ref={dialog}
+        aria-labelledby={id + "-title"}
+        onClose={() => { if (!dialog.current?.open) snapshot.current = null; }}>
+        <div className="payment-amount-content" tabIndex={-1} ref={node => { node?.setAttribute("autofocus", ""); }}>
+          <div className="payment-amount-handle" aria-hidden="true" />
+          <div className="payment-amount-heading">
+            <h2 id={id + "-title"}>会計金額を変更</h2>
+            <Button type="button" size="icon" variant="ghost" aria-label="金額変更を閉じる" onClick={close}><X aria-hidden="true" /></Button>
+          </div>
+          <div className="between payment-amount-original"><span>商品合計</span><b>{yen(subtotal)}</b></div>
+          <form className="stack" onSubmit={event => { event.preventDefault(); apply(); }}>
+            <label htmlFor={id + "-amount"}>変更後の会計金額</label>
+            <div className="payment-amount-input">
+              <span aria-hidden="true">¥</span>
+              <input id={id + "-amount"} inputMode="numeric" value={draft}
+                autoComplete="off" maxLength={24}
+                aria-describedby={id + "-help"}
+                aria-invalid={parsed === undefined ? true : undefined}
+                onChange={event => setDraft(event.target.value)} />
+            </div>
+            {parsed === undefined && <small role="alert" className="payment-amount-error">0〜{yen(subtotal)}の整数で入力してください。</small>}
+            <div className="between payment-amount-difference" aria-live="polite">
+              <span>会計値引き</span><b>{parsed === undefined ? "—" : (subtotal > parsed ? "−" : "") + yen(subtotal - parsed)}</b>
+            </div>
+            <small id={id + "-help"}>元の商品価格は変更されません。</small>
+            <Button type="submit" disabled={disabled || parsed === undefined}>変更を反映</Button>
+            <Button type="button" variant="ghost" onClick={() => setDraft(String(subtotal))}>元の金額に戻す</Button>
+          </form>
+        </div>
+      </dialog>
+    </>
+  );
+}

@@ -1720,8 +1720,10 @@ test("値引き済みの会計を部分返品し、残りの数量と在庫を�
   await button("商品一覧から追加").click();
   await page.getByRole("button", { name: /ケーブル/ }).click();
   await button("増やす").click();
-  await page.getByLabel("値引き（円）").fill("1");
   await button("会計へ進む").click();
+  await button("会計金額を変更").click();
+  await page.getByLabel("変更後の会計金額").fill("999");
+  await button("変更を反映").click();
   await page.getByLabel("お預かり").fill("1000");
   await button("会計を完了").click();
   await page.clock.setFixedTime(new Date("2026-12-21T03:00:00Z"));
@@ -2584,7 +2586,7 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
     if (action === "read") {
       const issuedAt = Date.now();
       const sales = [...saved.values()].map((sale) => ({
-        id: sale.id, total: 100, discount: 0, paid: 100, method: "現金", cashPayment: true, void: false,
+        id: sale.id, total: 100 - sale.discount, discount: sale.discount, paid: sale.paid, method: "現金", cashPayment: true, void: false,
         createdAt: Date.now(), updatedAt: Date.now(),
       }));
       json = {
@@ -2600,7 +2602,11 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
         expect(payload.lines[0]).toMatchObject({ price: 100, taxRate: 10 });
         receivedOffline++;
       }
-      if (!saved.has(payload.id)) saved.set(payload.id, payload);
+      const previous = saved.get(payload.id);
+      if (previous) {
+        const { offline: _offline, ...replay } = payload;
+        expect(replay).toEqual(previous);
+      } else saved.set(payload.id, payload);
       if (loseFirstResponse) {
         loseFirstResponse = false;
         reachable = false;
@@ -2610,24 +2616,27 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
     await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
   });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  async function checkout() {
+  async function checkout(adjusted: number) {
     await button("商品一覧から追加").click();
     await page.getByText(product.name, { exact: true }).click();
     await button("会計へ進む").click();
-    await page.getByLabel("お預かり（円）").fill("100");
+    await button("会計金額を変更").click();
+    await page.getByLabel("変更後の会計金額").fill(String(adjusted));
+    await button("変更を反映").click();
+    await page.getByLabel("お預かり（円）").fill(String(adjusted));
     await button("会計を完了").click();
   }
   await page.goto("/");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await expect(page.locator(".shop-select")).toContainText(store.name);
-  await checkout();
+  await checkout(83);
   await expect(page.getByText("未同期 1 件", { exact: true })).toBeVisible();
   expect(saved.size).toBe(1);
   await expect(button("設定")).toBeDisabled();
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByText("未同期 1 件", { exact: true })).toBeVisible();
-  await checkout();
+  await checkout(0);
   await expect(page.getByText("未同期 2 件", { exact: true })).toBeVisible();
   expect(saved.size).toBe(1);
   await expect(button("売上")).toBeDisabled();
@@ -2638,8 +2647,9 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
   await expect(button("売上")).toBeEnabled();
   expect(saved.size).toBe(2);
   expect(receivedOffline).toBe(2);
+  expect([...saved.values()].map(sale => [sale.discount, sale.paid]).sort((a,b) => a[0] - b[0])).toEqual([[17,83],[100,0]]);
   await button("売上").click();
-  await expect(page.getByText("¥200", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("¥83", { exact: true }).first()).toBeVisible();
 });
 
 test("オフライン非対応の旧APIではオンライン会計のみ使える", async ({ page, context }) => {
@@ -2660,6 +2670,7 @@ test("オフライン非対応の旧APIではオンライン会計のみ使え�
     };
     if (action === "checkout") {
       expect(payload).not.toHaveProperty("offline");
+      expect(payload).toMatchObject({ discount:20, paid:80, lines:[{ id:product.id, price:100, quantity:1, taxRate:10 }] });
       count++;
     }
     await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
@@ -2669,7 +2680,10 @@ test("オフライン非対応の旧APIではオンライン会計のみ使え�
   await page.getByRole("button", { name: "商品一覧から追加", exact: true }).click();
   await page.getByText(product.name, { exact: true }).click();
   await page.getByRole("button", { name: "会計へ進む", exact: true }).click();
-  await page.getByLabel("お預かり（円）").fill("100");
+  await page.getByRole("button", { name: "会計金額を変更", exact: true }).click();
+  await page.getByLabel("変更後の会計金額").fill("80");
+  await page.getByRole("button",{name:"変更を反映",exact:true}).click();
+  await page.getByLabel("お預かり（円）").fill("80");
   await page.getByRole("button", { name: "会計を完了", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "会計完了" })).toBeVisible();
   expect(count).toBe(1);
@@ -4063,4 +4077,95 @@ test("招待・スタッフ編集の権限比較が正確で選択を変えな�
   await page.getByText("招待を発行", { exact: true }).click();
   await expect(select).toHaveValue("cashier");
   expect(writes).toBe(0);
+});
+
+test("お支払いの鉛筆で金額だけを変更し現金・領収書・反転・カートを保つ", async ({ page, context }) => {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.clock.setFixedTime(new Date("2027-04-01T03:00:00Z"));
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await context.setOffline(true);
+  await button("商品").click();
+  const rates = [0, 1, 8, 10];
+  for (const rate of rates) {
+    await button("商品を登録").click();
+    await page.getByLabel("商品名").fill("商品" + rate);
+    await page.getByLabel("価格（円）").fill("100");
+    await page.getByLabel("税率（内税）").selectOption(String(rate));
+    await page.getByLabel("在庫数").fill("5");
+    await button("保存する").click();
+    await expect(page.getByText("商品" + rate, {exact:true})).toBeVisible();
+  }
+  await button("レジ").click();
+  for (const rate of rates) {
+    await button("商品一覧から追加").click();
+    await page.getByText("商品" + rate, {exact:true}).click();
+  }
+  await button("会計へ進む").click();
+  const summary = page.locator(".payment-amount-summary");
+  await expect(summary).toContainText("¥400");
+  await expect(summary.locator(".payment-amount-discount")).toHaveCount(0);
+  const pencil = button("会計金額を変更");
+  const bounds = (await pencil.boundingBox())!;
+  expect(bounds.width).toBeGreaterThanOrEqual(44);
+  expect(bounds.height).toBeGreaterThanOrEqual(44);
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
+  const dialog = page.getByRole("dialog", { name: "会計金額を変更" });
+  const input = dialog.getByLabel("変更後の会計金額");
+  await page.getByLabel("お預かり（円）").fill("500");
+  await pencil.click();
+  await expect(input).toHaveValue("400");
+  for (const invalid of ["", "-1", "1.5", "401"]) {
+    await input.fill(invalid);
+    await expect(dialog.getByRole("button", {name:"変更を反映"})).toBeDisabled();
+  }
+  await input.fill("299");
+  await expect(dialog).toContainText("−¥101");
+  await dialog.getByRole("button",{name:"金額変更を閉じる"}).click();
+  await expect(summary).toContainText("¥400");
+  await pencil.click();
+  await input.fill("399");
+  await button("変更を反映").click();
+  await expect(summary).toContainText("¥399");
+  await expect(summary).toContainText("商品合計 ¥400");
+  await expect(summary).toContainText("会計値引き −¥1");
+  await expect(page.getByLabel("お預かり（円）")).toHaveValue("500");
+  await expect(page.getByText("¥101",{exact:true})).toBeVisible();
+  await button("領収書の見本を見る").click();
+  const receipt=page.getByRole("dialog",{name:"領収書の見本"});
+  await expect(receipt).toContainText("¥399－");
+  for (const rate of [1,8,10]) await expect(receipt).toContainText(rate+"％対象（税込）");
+  await expect(receipt).toContainText("税設定なし");
+  await receipt.getByRole("button",{name:"閉じる"}).click();
+  await button("お客さま向けに反転").click();
+  const customer=page.getByRole("dialog",{name:"お客さま向け会計表示"});
+  await expect(customer).toContainText("¥399");
+  await customer.getByRole("button",{name:"戻る"}).click();
+  await pencil.click();
+  await button("元の金額に戻す").click();
+  await expect(input).toHaveValue("400");
+  await button("変更を反映").click();
+  await expect(summary.locator(".payment-amount-discount")).toHaveCount(0);
+  await pencil.click();
+  await input.fill("399");
+  await button("変更を反映").click();
+  await button("戻る").click();
+  await expect(page.getByLabel("値引き（円）")).toHaveValue("1");
+  await button("増やす").first().click();
+  await expect(page.getByLabel("値引き（円）")).toHaveValue("");
+  await button("減らす").first().click();
+  await button("会計へ進む").click();
+  await expect(summary).toContainText("¥400");
+  await pencil.click();
+  await input.fill("399");
+  await button("変更を反映").click();
+  await page.getByLabel("支払い方法").selectOption("QR決済");
+  await expect(page.getByLabel("お預かり（円）")).toHaveCount(0);
+  await button("会計を完了").click();
+  await expect(page.getByRole("status").filter({hasText:"会計完了"})).toBeVisible();
+  await button("売上").click();
+  await expect(page.getByText("¥399",{exact:true}).first()).toBeVisible();
+  await button("商品").click();
+  for (const rate of rates) await expect(page.getByRole("button",{name:new RegExp("^商品"+rate+" 在庫 4 ¥100(?: 税込)?$")})).toBeVisible();
 });
