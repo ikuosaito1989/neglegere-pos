@@ -104,7 +104,7 @@ export default function LandingPage() {
               <figure className="lp-label-vertical"><Image src="/lp/vertical.webp" alt="ぽすで出力した縦長のQR付き値札タグ" width={360} height={720} unoptimized loading="lazy"/><figcaption>縦長タグ</figcaption></figure>
               <p>実際の印刷データ（サンプル）</p>
             </div>}
-            {feature.screen==="register"?<div className="lp-register-pair"><Phone name={feature.screen} alt={feature.alt}/><figure className="lp-payment-snippet"><div><Image src="/lp/payment.webp" alt="お会計金額とお客さま向け表示の実際の画面" width={780} height={1688} unoptimized loading="lazy"/></div><figcaption>お支払い画面（抜粋）</figcaption></figure></div>:<Phone name={feature.screen} alt={feature.alt}/>}
+            {feature.screen==="register"?<><div className="lp-register-pair"><Phone name="camera" alt="実際のカメラで商品QRを読み取る画面（サンプル）" caption="① カメラで読み取り"/><Phone name="scan-result" alt="QR認識後に商品名・価格・カート追加を表示する実際の画面（サンプル）" caption="② 商品と価格を確認"/></div><figure className="lp-payment-snippet"><div><Image src="/lp/payment.webp" alt="お会計金額とお客さま向け表示の実際の画面" width={780} height={1688} unoptimized loading="lazy"/></div><figcaption>③ お支払い画面（抜粋）</figcaption></figure></>:<Phone name={feature.screen} alt={feature.alt}/>}
             {feature.screen!=="print"&&<div className="lp-screen-notes" aria-label="画面のポイント">{(feature.screen==="register"?["カメラでQR・バーコード読取","合計金額・値引きを確認"]:["商品をすぐ登録","在庫と価格を一覧で確認"]).map(note=><span key={note}><Check size={15} aria-hidden="true"/>{note}</span>)}</div>}
           </div>
         </article>)}

@@ -83,7 +83,8 @@ html[data-ios-standalone] body:has(.pos-lp)::before{display:none;}
 .pos-lp .lp-feature-visual>.lp-phone{width:min(66%,245px);position:relative;z-index:1;}
 .pos-lp .lp-feature-visual-register{background:#e9ecdf;}
 .pos-lp .lp-feature-visual-register,.pos-lp .lp-feature-visual-products{flex-direction:column;gap:17px;}
-.pos-lp .lp-register-pair{display:grid;grid-template-columns:1fr .72fr;align-items:center;gap:16px;width:100%;max-width:465px;}
+.pos-lp .lp-register-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:16px;width:100%;max-width:465px;}
+.pos-lp .lp-feature-visual-register>.lp-payment-snippet{width:min(62%,225px);margin:0;}
 .pos-lp .lp-register-pair>.lp-phone{width:100%;max-width:235px;}
 .pos-lp .lp-payment-snippet,.pos-lp .lp-sharing-snippet{display:grid;gap:7px;justify-items:center;min-width:0;}
 .pos-lp .lp-payment-snippet>div,.pos-lp .lp-sharing-snippet>div{width:100%;overflow:hidden;background:#f7f5ef;border:1px solid #dce0d4;border-radius:14px;box-shadow:0 9px 22px #25352b20;}
