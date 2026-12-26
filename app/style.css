@@ -760,6 +760,19 @@ main:has(.cart) .scanner.active[data-full="true"],
   background: #eef2f7;
   color: #26374c;
 }
+.scanner.active .scanSheet button.scanRegisterHelp {
+  min-height: 44px;
+  width: 100%;
+  background: transparent;
+  color: var(--sub);
+  font-weight: 500;
+  font-size: 13px;
+  border: 0;
+  padding: 6px 0;
+  justify-content: center;
+}
+:root[data-theme="dark"] .scanner.active .scanSheet button.scanRegisterHelp { background: transparent; color: var(--sub); }
+.scanRegisterHelp:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .sales-export {
   grid-column: 1 / -1;
 }

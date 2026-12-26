@@ -29,6 +29,7 @@ import { Register } from "../components/register";
 import { Scanner } from "../components/scanner";
 import { Reports, Preferences } from "../components/reports";
 import { usePOS } from "../lib/store";
+import { canRegisterScannedProduct, currentRegistrationHandoff, type ProductRegistrationHandoff } from "../lib/product-registration";
 const tabs = ["商品", "バーコード", "レジ", "売上", "設定"];
 const icons = [Package, Barcode, ScanLine, ChartNoAxesColumn, Settings];
 const cashierDisabledTabs = [0, 1, 3];
@@ -37,6 +38,7 @@ const allTabsEnabled: number[] = [];
 const subscribeToShop = () => () => {};
 export default function App() {
   const [scanEdit, setScanEdit] = useState<Product>();
+  const [scanNew, setScanNew] = useState<ProductRegistrationHandoff>();
   const [productReturnView, setProductReturnView] = useState<ProductListView>();
   const { active, error, archived, offline, syncError, syncingInitial, syncProgress } = useShared();
   const disabledTabs = offline && active ? offlineDisabledTabs :
@@ -147,6 +149,7 @@ export default function App() {
         )}
         {index === 0 ? (
           <Products products={products} initialEdit={isPreview ? undefined : scanEdit} onEditOpened={setScanEdit}
+            initialRegistration={isPreview ? undefined : scanNew} onRegistrationOpened={setScanNew}
             previewView={isPreview && tab === 0 ? productReturnView : undefined}
             onReturnView={isPreview ? undefined : setProductReturnView} />
         ) : index === 1 ? (
@@ -155,6 +158,12 @@ export default function App() {
           <Register
             preview={isPreview}
             products={products}
+            onCreateProduct={!isPreview && canRegisterScannedProduct() ? (handoff) => {
+              if (!currentRegistrationHandoff(handoff)) return;
+              setScanEdit(undefined);
+              setScanNew(handoff);
+              visit(0);
+            } : undefined}
             editOutOfStock={!isPreview && !offline && active?.role !== "cashier" ? (product) => {
               setScanEdit(product);
               visit(0);

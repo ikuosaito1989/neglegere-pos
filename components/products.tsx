@@ -29,6 +29,7 @@ import { Scanner } from "./scanner";
 import { productSortOptions, sortProducts, type ProductSort } from "../lib/product-sort";
 import { findProductName, isRegistrationBarcode, registrationBarcodeNotice, registrationMasterKey, type ScannedCode } from "../lib/product-code";
 import { productMasterLabels, productMasterShortLabels, productMasterLink, productMasterOriginalLinks, type ProductMasterSource } from "../lib/jan-product-master";
+import { currentRegistrationHandoff, registeredScanCode, type ProductRegistrationHandoff } from "../lib/product-registration";
 export function Thumb({ id }: { id: string }) {
   const img = useLiveQuery(() => db.productImages.get(id), [id]);
   return img ? (
@@ -154,12 +155,16 @@ export function Products({
   products,
   initialEdit,
   onEditOpened,
+  initialRegistration,
+  onRegistrationOpened,
   previewView,
   onReturnView,
 }: {
   products: Product[];
   initialEdit?: Product;
   onEditOpened?: (value: undefined) => void;
+  initialRegistration?: ProductRegistrationHandoff;
+  onRegistrationOpened?: (value: undefined) => void;
   previewView?: ProductListView;
   onReturnView?: (view?: ProductListView) => void;
 }) {
@@ -234,20 +239,24 @@ export function Products({
   const photoInput = useRef<HTMLInputElement>(null);
   const photoRequest = useRef(0);
 
-  const open = useCallback(async (p: Product, existing = false, photo = "") => {
+  const open = useCallback(async (p: Product, existing = false, photo = "", guard?: () => boolean) => {
     photoRequest.current++;
     masterRequest.current++;
     nameEdited.current = false;
     setMasterStatus("");
     setMasterName("");
     setMasterSource(undefined);
-    image(existing ? ((await db.productImages.get(p.id))?.src ?? "") : photo);
-    code(await QR.toDataURL(p.id, { margin: 4, scale: 6 }));
+    const productImage = existing ? ((await db.productImages.get(p.id))?.src ?? "") : photo;
+    const qrImage = await QR.toDataURL(p.id, { margin: 4, scale: 6 });
+    if (guard && !guard()) return false;
+    image(productImage);
+    code(qrImage);
     set(p);
     editing(existing);
     setEmoji("");
     setShowEmoji(false);
     setAddingCategory(false);
+    return true;
   }, []);
   function openFromList(product: Product, existing = false) {
     const scrollTop = getPageScrollPosition();
@@ -275,15 +284,14 @@ export function Products({
       cancelled = true;
     };
   }, [initialEdit, onEditOpened, open]);
-  const capture = useCallback((value: ScannedCode) => {
-    if (!draft) return false;
+  const applyScanCode = useCallback((value: ScannedCode, product: Product) => {
     if (!isRegistrationBarcode(value)) { notify(registrationBarcodeNotice); return false; }
-    if (products.some((p) => p.id !== draft.id && !p.deleted && p.scanCode === value.code)) {
+    if (products.some((p) => p.id !== product.id && !p.deleted && p.scanCode === value.code)) {
       notify("この商品コードは登録済みです");
       return false;
     }
     const request = ++masterRequest.current;
-    const draftId = draft.id;
+    const draftId = product.id;
     set((p) => p?.id === draftId ? { ...p, scanCode: value.code } : p);
     setMasterStatus("");
     setMasterName("");
@@ -309,7 +317,32 @@ export function Products({
       if (request === masterRequest.current) setMasterStatus(navigator.onLine ? "error" : "offline");
     });
     return true;
-  }, [draft, products]);
+  }, [products]);
+  const capture = useCallback((value: ScannedCode) =>
+    draft ? applyScanCode(value, draft) : false, [draft, applyScanCode]);
+  const scanLatest = useRef(applyScanCode);
+  useEffect(() => { scanLatest.current = applyScanCode; }, [applyScanCode]);
+  const launchSequence = useRef(0);
+  useEffect(() => {
+    if (!initialRegistration) return;
+    const launch = ++launchSequence.current;
+    let cancelled = false;
+    const guard = () => !cancelled && currentRegistrationHandoff(initialRegistration);
+    void (async () => {
+      if (!guard()) return;
+      if (await registeredScanCode(initialRegistration.value.code)) {
+        notify("この商品コードは登録済みです");
+        return;
+      }
+      if (!guard()) return;
+      const product = { ...blank(), scanCode: initialRegistration.value.code };
+      if (!await open(product, false, "", guard) || !guard()) return;
+      if (!scanLatest.current(initialRegistration.value, product)) set(undefined);
+    })().catch(fail).finally(() => {
+      if (launch === launchSequence.current) onRegistrationOpened?.(undefined);
+    });
+    return () => { cancelled = true; };
+  }, [initialRegistration, onRegistrationOpened, open]);
   async function deleteProduct(product: Product) {
     if (busy || !canDelete) return;
     const selectedDb = db;
