@@ -1,0 +1,34 @@
+name: Verify actual published signer against candidate POS
+on:
+  push:
+    branches: ["wip/verify-refund-sign-live-wrapper"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npx playwright test tests/refund-sign-real.spec.ts --browser=${{ matrix.browser }} --workers=1
+        env:
+          DEBUG: pw:api
+      - if: failure()
+        run: find test-results -name error-context.md -print -exec cat {} +
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: actual-signature-${{ matrix.browser }}-results
+          path: test-results
+          retention-days: 1
