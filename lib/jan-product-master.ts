@@ -29,6 +29,17 @@ export const productMasterLabels: Record<ProductMasterSource, string> = {
   "musicbrainz-release-jan": "MusicBrainz 日本JAN音楽ソフト商品情報 API",
 };
 
+export const productMasterShortLabels: Record<ProductMasterSource, string> = {
+  "open-facts-jan": "Open Facts",
+  "madb-game-jan": "メディア芸術DB",
+  "madb-anime-jan": "メディア芸術DB",
+  "gamepres-jan": "ゲーム保存協会",
+  "datakick-jan": "Datakick",
+  "wikidata-jan": "Wikidata",
+  "usda-branded-jan": "USDA",
+  "musicbrainz-release-jan": "MusicBrainz",
+};
+
 const origin = "https://opendata.neglegere.com";
 export function productMasterLink(source: ProductMasterSource) {
   return origin + "/apis/" + source + "/";

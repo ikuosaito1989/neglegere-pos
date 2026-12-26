@@ -450,9 +450,6 @@ header .brand img {
   object-fit: cover;
   object-position: center;
 }
-.scanner.active video:not([data-camera-ready]) {
-  visibility: hidden;
-}
 .empty {
   display: grid;
   place-items: center;
@@ -951,6 +948,19 @@ dialog[open]::backdrop,
 .clearable-input input {
   padding-inline-end: 44px;
 }
+.clearable-input[data-loading] input { padding-inline-end: 44px; }
+.clearable-input[data-loading][data-clearable] input { padding-inline-end: 76px; }
+.clearable-spinner {
+  position: absolute;
+  inset: 50% 14px auto auto;
+  translate: 0 -50%;
+  color: var(--sub);
+  pointer-events: none;
+  animation: product-master-spin .8s linear infinite;
+}
+.clearable-input[data-clearable] .clearable-spinner { inset-inline-end: 46px; }
+@keyframes product-master-spin { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .clearable-spinner { animation: none; } }
 .clearable-input input::-webkit-search-cancel-button {
   display: none;
 }
@@ -1490,6 +1500,29 @@ body[data-swiping="settle"] .back-preview {
 }
 .productMasterStatus small { display: block; font-size: 11px; }
 .productMasterStatus a { text-decoration: underline; }
+.productMasterCandidate { display: grid; gap: 5px; }
+.productMasterCandidate > p { color: var(--sub); margin: 0; font-size: 12px; }
+.productMasterApply {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  color: var(--ink);
+  text-align: start;
+  font-size: 14px;
+  font-weight: 600;
+}
+.productMasterCandidateName { min-width: 0; overflow-wrap: anywhere; }
+.productMasterAction { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; font-size: 13px; }
+.productMasterStatus .productMasterSource { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--sub); margin-top: 4px; }
+.productMasterSource a { color: var(--sub); white-space: nowrap; }
+.productMasterApply:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .productMasterStatus .productMasterSearch {
   display: inline-flex;
   align-items: center;
