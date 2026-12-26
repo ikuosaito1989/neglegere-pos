@@ -50,11 +50,13 @@ export function ShopSwitcher() {
     if (!remoteId && id === currentShopId) return;
     if (cart.length)
       return notify("会計を完了するか、カートを空にしてください");
+    // Opening the form is not a store mutation. Mount it immediately so
+    // a name typed into the old rename form is never lost to a late remount.
+    if (id === "add") { setMode("add"); return; }
     if (!await canSwitchShared()) return;
     try {
       await withCartWriteLock(db.name, async () => {
         if (!archived) await assertNoActiveCart();
-        if (id === "add") { setMode("add"); return; }
         switchShop(id);
       });
     } catch (error) {

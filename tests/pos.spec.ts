@@ -852,6 +852,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   await page.locator(".shop-select").click();
   await button("店舗管理").click();
   await button("店舗を追加").click();
+  await expect(page.getByRole("heading", { name: "店舗を追加", exact: true })).toBeVisible();
   await page.getByLabel("店舗名", { exact: true }).fill("支店");
   await Promise.all([
     page.waitForNavigation(),
@@ -1778,6 +1779,7 @@ test("選択中の店舗を複製して商品と在庫を引き継げる", async
   await page.locator(".shop-select").click();
   await button("店舗管理").click();
   await button("店舗を追加").click();
+  await expect(page.getByRole("heading", { name: "店舗を追加", exact: true })).toBeVisible();
   await page.getByLabel("店舗名", {exact: true}).fill("支店");
   await page.getByLabel("「店舗1」を複製する").check();
   await Promise.all([page.waitForNavigation(), button("追加して切り替え").click()]);
@@ -2009,6 +2011,7 @@ test("レジ締めの営業開始・現金照合・再起動・店舗切替", as
   await page.locator(".shop-select").click();
   await button("店舗管理").click();
   await button("店舗を追加").click();
+  await expect(page.getByRole("heading", { name: "店舗を追加", exact: true })).toBeVisible();
   await page.getByLabel("店舗名", { exact: true }).fill("別店舗");
   await Promise.all([page.waitForNavigation(), button("追加して切り替え").click()]);
   await button("売上").click();
@@ -4454,6 +4457,7 @@ test("保留中の会計は店舗ごとに分離し、再開前に価格変更�
   await page.locator(".shop-select").click();
   await button("店舗管理").click();
   await button("店舗を追加").click();
+  await expect(page.getByRole("heading", { name: "店舗を追加", exact: true })).toBeVisible();
   await page.getByLabel("店舗名", { exact: true }).fill("保留のない店舗");
   await Promise.all([page.waitForNavigation(), button("追加して切り替え").click()]);
   await expect(opener).toContainText("0");
