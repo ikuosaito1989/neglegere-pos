@@ -247,6 +247,7 @@ export function Scanner({
         v.videoHeight > 0 &&
         v.clientWidth > 0 &&
         v.clientHeight > 0;
+      if (ready) fitVideo();
       v.toggleAttribute("data-camera-ready", ready);
       if (
         paused.current ||
@@ -257,7 +258,6 @@ export function Scanner({
         timer = window.setTimeout(frame, 45);
         return;
       }
-      fitVideo();
       captured = performance.now();
       const area = scanArea(
         v.getBoundingClientRect(),

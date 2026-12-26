@@ -278,8 +278,9 @@ test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る
 test("registration and checkout camera is visible before playback and only decodes ready frames", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await page.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15", configurable: true });
     Object.defineProperty(HTMLElement.prototype, "requestFullscreen", {
-      value: undefined,
+      value: () => { document.body.dataset.fullscreenCalled = "yes"; return Promise.resolve(); },
     });
     // Model WebKit's requirement for a visible inline video at play().
     const play = HTMLMediaElement.prototype.play;
@@ -310,7 +311,9 @@ test("registration and checkout camera is visible before playback and only decod
     }
     navigator.mediaDevices.getUserMedia = async () => {
       const c = document.createElement("canvas");
-      const portrait = !!document.querySelector(".registrationScanner.active");
+      if (document.querySelector(".scanner.active") || !navigator.userActivation?.isActive) throw new DOMException("Missing user gesture", "NotAllowedError");
+      const portrait = !!document.querySelector(".registrationScanner");
+      document.body.dataset.gestureCamera = "yes";
       c.width = portrait ? 360 : 480;
       c.height = portrait ? 480 : 360;
       const ctx = c.getContext("2d")!;
@@ -339,14 +342,17 @@ test("registration and checkout camera is visible before playback and only decod
       const b = v.getBoundingClientRect();
       const p = el.getBoundingClientRect();
       return getComputedStyle(v).objectFit === "cover" &&
-        Math.abs(b.x - p.x) < 1 && Math.abs(b.y - p.y) < 1 &&
-        Math.abs(b.width - p.width) < 1 && Math.abs(b.height - p.height) < 1;
+        b.left <= p.left + 1 && b.top <= p.top + 1 &&
+        b.right >= p.right - 1 && b.bottom >= p.bottom - 1 &&
+        Math.abs(b.width / b.height - v.videoWidth / v.videoHeight) < 0.005;
     })).toBe(true);
   }
   async function check() {
     await expect.poll(() => video.evaluate(v => (v as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
     await expect(video).toBeVisible();
     await expect(page.locator("body")).toHaveAttribute("data-visible-camera-play", "yes");
+    await expect(page.locator("body")).toHaveAttribute("data-gesture-camera", "yes");
+    await expect(page.locator("body")).not.toHaveAttribute("data-fullscreen-called", "yes");
     await expect(video).not.toHaveAttribute("data-camera-ready", "");
     await expect(page.locator("body")).not.toHaveAttribute("data-scan-frames", /.+/);
     await page.evaluate(() => { document.body.dataset.cameraReady = "yes"; });
@@ -370,6 +376,62 @@ test("registration and checkout camera is visible before playback and only decod
   await button("レジ").click();
   await button("QR・バーコードをスキャン").click();
   await check();
+});
+
+test("camera permission is requested first, late streams are stopped, refusal allows explicit retry", async ({ page }) => {
+  await page.addInitScript(() => {
+    const events: string[] = [];
+    const state: { events: string[]; late?: MediaStream; release?: () => void } = { events };
+    Object.assign(window, { cameraLaunchTest: state });
+    Object.defineProperty(HTMLElement.prototype, "requestFullscreen", {
+      value: () => { events.push("fullscreen"); return Promise.reject(new DOMException("unsupported", "NotSupportedError")); },
+    });
+    let attempts = 0;
+    function makeStream() {
+      const canvas = document.createElement("canvas"); canvas.width = 480; canvas.height = 360;
+      const ctx = canvas.getContext("2d")!; ctx.fillStyle = "white"; ctx.fillRect(0, 0, 480, 360);
+      const stream = canvas.captureStream(10);
+      const timer = setInterval(() => { if (stream.active) ctx.fillRect(0, 0, 480, 360); else clearInterval(timer); }, 100);
+      return stream;
+    }
+    navigator.mediaDevices.getUserMedia = () => {
+      if (document.querySelector(".scanner.active") || !navigator.userActivation?.isActive) {
+        return Promise.reject(new DOMException("Not in click gesture", "NotAllowedError"));
+      }
+      events.push("camera");
+      attempts++;
+      if (attempts === 1) {
+        state.late = makeStream();
+        return new Promise(resolve => { state.release = () => resolve(state.late!); });
+      }
+      if (attempts === 2) return Promise.reject(new DOMException("Denied", "NotAllowedError"));
+      return Promise.resolve(makeStream());
+    };
+  });
+  const state = () => page.evaluate(() => {
+    const test = (window as unknown as { cameraLaunchTest: {events:string[]; late?: MediaStream} }).cameraLaunchTest;
+    return { events: test.events, late: test.late?.getTracks()[0]?.readyState };
+  });
+  await page.goto("/");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("レジ").click();
+  const start = button("QR・バーコードをスキャン");
+  const panel = page.locator(".scanner[data-full=true]");
+  await start.click();
+  await expect(panel).toBeVisible();
+  expect((await state()).events.slice(0,2)).toEqual(["camera","fullscreen"]);
+  await panel.getByRole("button", { name: "戻る" }).click();
+  await expect(panel).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { cameraLaunchTest: {release:()=>void} }).cameraLaunchTest.release());
+  await expect.poll(async () => (await state()).late).toBe("ended");
+  await start.click();
+  await expect(page.getByText("カメラの使用が許可されていません。端末の設定を確認してください")).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await start.click();
+  await expect(panel.locator("video")).toHaveAttribute("data-camera-ready", "");
+  expect((await state()).events.filter(event => event === "camera")).toHaveLength(3);
+  await panel.getByRole("button", { name: "戻る" }).click();
+  await expect(panel).toHaveCount(0);
 });
 
 test("fullscreen only scanner releases camera on cart, checkout and exit", async ({
@@ -526,10 +588,9 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
             video.readyState >= 2 &&
             video.hasAttribute("data-camera-ready") &&
             getComputedStyle(video).objectFit === "cover" &&
-            Math.abs(bounds.left - view.left) < 1 &&
-            Math.abs(bounds.top - view.top) < 1 &&
-            Math.abs(bounds.right - view.right) < 1 &&
-            Math.abs(bounds.bottom - view.bottom) < 1
+            bounds.left <= view.left + 1 && bounds.top <= view.top + 1 &&
+            bounds.right >= view.right - 1 && bounds.bottom >= view.bottom - 1 &&
+            Math.abs(bounds.width / bounds.height - video.videoWidth / video.videoHeight) < 0.005
           );
         }),
       )

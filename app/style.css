@@ -510,6 +510,16 @@ main:has(.cart) .scanner.active[data-full="true"],
 .scanner[data-full="true"] video {
   z-index: -1;
 }
+/* A separate cover masks only the unready frame. Do not hide the video
+   itself: WebKit must allow its inline playback before metadata is ready. */
+.scanner.active:has(video:not([data-camera-ready]))::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: #020617;
+  z-index: 0;
+}
 .scanner.active .target {
   position: absolute;
   top: 40%;
