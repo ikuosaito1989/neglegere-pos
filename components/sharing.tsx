@@ -2,7 +2,8 @@ import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { withLoading } from "../lib/loading";
 import { invitationMessage } from "../lib/invite";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { RoleGuide } from "./role-guide";
 import QR from "qrcode";
 import { Button } from "./button";
 import { fromPhoto } from "./scan-tools";
@@ -303,12 +304,15 @@ function RolePicker({
   roles: Roles;
   set: (v: Roles) => void;
 }) {
+  const id = useId();
   return (
     <>
-      {stores.map((s) => (
-        <label key={s.id}>
-          {s.name}
+      {stores.map((s, index) => (
+        <div className="role-picker-field" key={s.id}>
+          <label htmlFor={id + "-" + index}>{s.name}</label>
+          <div className="role-picker-heading"><span>権限</span><RoleGuide /></div>
           <select
+            id={id + "-" + index}
             value={roles[s.id] || ""}
             onChange={(e) => {
               const next = { ...roles };
@@ -321,7 +325,7 @@ function RolePicker({
             <option value="staff">スタッフ</option>
             <option value="cashier">レジのみ</option>
           </select>
-        </label>
+        </div>
       ))}
     </>
   );

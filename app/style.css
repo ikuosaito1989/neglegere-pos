@@ -1780,3 +1780,65 @@ body[data-swiping="settle"] .back-preview {
   padding: 10px 14px max(10px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
 }
+
+/* Staff role guide: a compact comparison modal, with scrollable details. */
+.role-picker-field { display: grid; gap: 5px; }
+.role-picker-heading { display: flex; align-items: center; gap: 2px; min-height: 36px; font-weight: 600; }
+.role-guide-trigger {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--sub);
+  border-radius: 8px;
+  background: transparent;
+}
+.role-guide-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(calc(100% - 24px), 460px);
+  max-width: none;
+  max-height: calc(100dvh - max(24px, env(safe-area-inset-top)) - max(24px, env(safe-area-inset-bottom)));
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: var(--paper);
+  color: var(--ink);
+  overflow: hidden;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+.role-guide-dialog::backdrop { background: rgb(15 23 42 / 34%); }
+.role-guide-content {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: inherit;
+  padding: 15px 16px 12px;
+}
+.role-guide-content:focus { outline: none; }
+.role-guide-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.role-guide-heading h2 { font-size: 21px; font-weight: 700; }
+.role-guide-heading button { min-width: 44px; min-height: 44px; color: var(--sub); }
+.role-guide-body { overflow-y: auto; min-height: 0; touch-action: pan-y; overscroll-behavior: contain; }
+.role-guide-body > p { margin: 8px 0 14px; color: var(--sub); font-size: 13px; }
+.role-guide-body table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.role-guide-operation-col { width: 49%; }
+.role-guide-body thead { background: color-mix(in srgb, var(--brand-muted) 45%, var(--paper)); }
+.role-guide-body th, .role-guide-body td { padding: 10px 5px; text-align: center; vertical-align: middle; }
+.role-guide-body th:first-child { text-align: left; padding-left: 8px; }
+.role-guide-body thead th:first-child { border-radius: 9px 0 0 9px; color: var(--sub); }
+.role-guide-body thead th:last-child { border-radius: 0 9px 9px 0; }
+.role-guide-body tbody th, .role-guide-body tbody td { border-bottom: 1px solid var(--line); }
+.role-guide-allowed, .role-guide-denied { display: inline-flex; align-items: center; justify-content: center; }
+.role-guide-allowed { color: #23745d; }
+.role-guide-denied { color: #64748b; }
+:root[data-theme="dark"] .role-guide-allowed { color: #6ee7b7; }
+:root[data-theme="dark"] .role-guide-denied { color: #94a3b8; }
+.role-guide-body p.role-guide-note { margin: 9px 0; font-size: 12px; line-height: 1.5; }
+.role-guide-footer { padding-top: 4px; }
+.role-guide-footer button { width: 100%; min-height: 44px; }
+@media (max-width: 340px) {
+  .role-guide-content { padding-inline: 10px; }
+  .role-guide-body th, .role-guide-body td { padding-inline: 3px; }
+}
