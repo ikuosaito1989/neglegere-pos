@@ -27,6 +27,7 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
         .sort((a,b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))
     : [], [scope]) ?? [];
   const dialog = useRef<HTMLDialogElement>(null);
+  const drag = useRef<{ x: number; y: number } | null>(null);
   const [plan, setPlan] = useState<ResumePlan>();
   const [working, setWorking] = useState(false);
   function close() {
@@ -59,7 +60,15 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
     </button>
     <dialog className="held-carts-dialog" ref={dialog} aria-label="保留中の会計" onClose={() => setPlan(undefined)}>
       <div className="held-carts-content" tabIndex={-1} ref={node => { node?.setAttribute("autofocus", ""); }}>
-        <div className="held-carts-handle" aria-hidden="true" />
+        <div className="held-carts-grip" aria-hidden="true" onPointerDown={event => {
+          if (!event.isPrimary || working) return;
+          drag.current = { x: event.clientX, y: event.clientY };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }} onPointerCancel={() => { drag.current = null; }} onPointerUp={event => {
+          const start = drag.current;
+          drag.current = null;
+          if (start && event.clientY - start.y > 70 && Math.abs(event.clientX - start.x) < (event.clientY - start.y) / 2) close();
+        }}><div className="held-carts-handle" /></div>
         <div className="between">
           <h2>保留中の会計</h2>
           <Button type="button" variant="ghost" size="icon" aria-label="閉じる" onClick={close}><X aria-hidden="true" /></Button>

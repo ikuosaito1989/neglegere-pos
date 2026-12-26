@@ -75,7 +75,8 @@ export function Register({
   useEffect(() => {
     if (!preview) void initializeCartDrafts().catch(fail);
   }, [preview, sharedRole]);
-  const cartLocked = !draftReady || draftBusy || Boolean(uncertainPayment);
+  const cartEditDisabled = !draftReady || Boolean(uncertainPayment);
+  const cartLocked = cartEditDisabled || draftBusy;
   const add = useCallback(async (p: Product) => {
     try {
       await mutateCartDraft(current => {
@@ -359,11 +360,11 @@ export function Register({
                     inputMode="numeric"
                     placeholder="0"
                     value={discount}
-                    disabled={cartLocked}
+                    disabled={cartEditDisabled}
                     onChange={event => {
                       const discount = event.target.value.replace(/\D/g, "").slice(0, 12);
                       void mutateCartDraft(current => ({ ...current, discount })).catch(fail);
-                    }
+                    }}
                   />
                 </span>
               </label>
@@ -376,7 +377,7 @@ export function Register({
                 <input
                   aria-label="合計金額（円）"
                   className="total-input"
-                  disabled={cartLocked}
+                  disabled={cartEditDisabled}
                   inputMode="numeric"
                   value={valid ? total : ""}
                   placeholder={valid ? "0" : "値引き超過"}

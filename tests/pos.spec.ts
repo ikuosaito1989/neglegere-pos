@@ -2621,6 +2621,15 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
   async function checkout(adjusted: number) {
     await button("商品一覧から追加").click();
     await page.getByText(product.name, { exact: true }).click();
+    if (adjusted === 0) {
+      await button("保留").click();
+      await expect(page.getByText("カートは空です", { exact: true })).toBeVisible();
+      await expect.poll(async () => (await sharedRows<{status:string}>(page, store.id, "cartDrafts")).map(row => row.status)).toEqual(["held"]);
+      await page.reload();
+      await page.getByRole("button", { name: /保留中の会計/ }).click();
+      await page.getByRole("dialog", { name: "保留中の会計" }).getByRole("button", { name: "再開", exact: true }).click();
+      await expect(page.locator(".cart .quantity")).toHaveText("1");
+    }
     await button("会計へ進む").click();
     await button("会計金額を変更").click();
     await page.getByLabel("変更後の会計金額").fill(String(adjusted));
@@ -2640,6 +2649,7 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
   await expect(page.getByText("未同期 1 件", { exact: true })).toBeVisible();
   await checkout(0);
   await expect(page.getByText("未同期 2 件", { exact: true })).toBeVisible();
+  expect(await sharedRows(page, store.id, "cartDrafts")).toHaveLength(0);
   expect(saved.size).toBe(1);
   await expect(button("売上")).toBeDisabled();
   reachable = true;

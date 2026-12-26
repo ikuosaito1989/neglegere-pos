@@ -45,7 +45,7 @@ function serialize<T>(operation: () => Promise<T>) {
 }
 function verifyScope(scope: Scope) {
   if (!scope.store) {
-    if (remoteId || sharedDestination(currentShopId)) throw Error("店舗を確認してください");
+    if (remoteId || sharedDestination(currentShopId) || scope.key !== "local:" + db.name) throw Error("店舗を確認してください");
     return;
   }
   const state = useShared.getState();
@@ -269,7 +269,10 @@ export async function checkoutCartDraft(payment: CartPayment, execute: (draft: C
       const pending = await db.pendingSales.get(draft.checkoutId);
       const sale = await db.sales.get(draft.checkoutId);
       if (pending || sale) {
-        await db.cartDrafts.delete(draft.id);
+        await db.transaction("rw", db.cartDrafts, async () => {
+          const current = await db.cartDrafts.get(draft.id);
+          if (current?.checkoutId === draft.checkoutId) await db.cartDrafts.delete(draft.id);
+        });
         install(scope);
         return;
       }
