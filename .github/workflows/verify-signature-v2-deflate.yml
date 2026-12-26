@@ -1,0 +1,28 @@
+name: Verify strict canonical PNG stream fallback
+on:
+  push:
+    branches: ["wip/verify-signature-v2-deflate"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npx playwright test tests/pos.spec.ts --browser=${{ matrix.browser }} --workers=1 -g "v2署名バイト転送"
+        env:
+          DEBUG: pw:api
+      - if: failure()
+        run: find test-results -name error-context.md -print -exec cat {} +
