@@ -450,9 +450,6 @@ header .brand img {
   object-fit: cover;
   object-position: center;
 }
-.scanner.active video:not([data-camera-ready]) {
-  visibility: hidden;
-}
 .empty {
   display: grid;
   place-items: center;
