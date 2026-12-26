@@ -191,9 +191,20 @@ async function verifyPixels(expected:ReturnType<typeof inspectSignature>) {
       check(count+value.length<=max,"S04");
       pixels.set(value,count);count+=value.length;
     }
+  } catch(error) {
+    if(error instanceof SignatureReceiptError)throw error;
+    throw new SignatureReceiptError(expired?"S05":"S04");
   } finally {clearTimeout(timeout);await reader.cancel().catch(()=>undefined);}
   check(!expired,"S05");
   check(count===max,"S04");
+  // The deflate decoder must consume exactly one RFC1950 stream, including
+  // its Adler-32 trailer. Verify the expected trailer again at the raw-byte
+  // boundary; browser CI exercises bad checksum and trailing-stream input.
+  let a=1,b=0;
+  for(const value of pixels){a=(a+value)%65521;b=(b+a)%65521;}
+  const compressed=new Uint8Array(parts.reduce((n,part)=>n+part.length,0));
+  let offset=0;for(const part of parts){compressed.set(part,offset);offset+=part.length;}
+  check(compressed.length>=6 && new DataView(compressed.buffer).getUint32(compressed.length-4)===((b<<16)|a)>>>0,"S04");
   const previous=new Uint8Array(stride);
   let visible=false;
   for(let y=0;y<height;y++){
