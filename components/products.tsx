@@ -285,7 +285,7 @@ export function Products({
     setShowEmoji(false);
     setAddingCategory(false);
     return true;
-  }, []);
+  }, [setPhotoKind, setBackground]);
   function openFromList(product: Product, existing = false) {
     const scrollTop = getPageScrollPosition();
     const main = listSection.current?.closest("main");
