@@ -202,8 +202,9 @@ export function Scanner({
   }, [active, stopCamera]);
   useEffect(() => {
     if (!active) return;
-    const request = cameraRequest.current;
-    if (!request) return;
+    const launch = cameraRequest.current;
+    if (!launch) return;
+    const request: CameraRequest = launch;
     let closed = false,
       stream: MediaStream | undefined,
       worker: Worker | undefined,
