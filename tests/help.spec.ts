@@ -51,7 +51,7 @@ test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを
   await context.setOffline(true);
   await expect(page.getByText(/オフラインです/)).toBeVisible();
   await context.setOffline(false);
-  await page.getByLabel("ぽすへ戻る").click();
+  await page.getByLabel("「ぽす」へ戻る").click();
   await expect(page.getByRole("heading", { name: "サポート" })).toBeVisible();
 });
 test("未ログインからもマニュアルへ移動できる", async ({ page }) => {
