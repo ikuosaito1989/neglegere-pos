@@ -20,6 +20,7 @@ jobs:
       - run: npx playwright test tests/lp-camera-capture.spec.ts
       - if: always()
         run: |
+          python -m pip install pillow
           python - <<'PY'
           import base64,glob
           from PIL import Image

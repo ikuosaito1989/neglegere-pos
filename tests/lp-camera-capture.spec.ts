@@ -10,20 +10,20 @@ test("capture real checkout camera and recognized sample",async({page},testInfo)
  await page.getByLabel("在庫数").fill("10");
  await page.getByAltText("商品QR").evaluate(async el=>{
  const img=el as HTMLImageElement;await img.decode();
- const c=document.createElement("canvas");c.width=480;c.height=720;const ctx=c.getContext("2d")!;
+ const c=document.createElement("canvas");c.width=480;c.height=360;const ctx=c.getContext("2d")!;
  navigator.mediaDevices.getUserMedia=async()=>{
  let stream:MediaStream;
  const draw=()=>{
- ctx.fillStyle="#d7c6ac";ctx.fillRect(0,0,480,720);
- for(let y=0;y<720;y+=100){ctx.strokeStyle="#ad947040";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(480,y);ctx.stroke();}
+ ctx.fillStyle="#d7c6ac";ctx.fillRect(0,0,480,360);
+ for(let y=0;y<360;y+=100){ctx.strokeStyle="#ad947040";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(480,y);ctx.stroke();}
  const found=document.body.dataset.demoCenter==="yes";
- const y=found?247:120;
- ctx.save();ctx.translate(240,y);ctx.rotate(-.03);
- ctx.fillStyle="#a67e48";ctx.shadowColor="#5b473366";ctx.shadowBlur=18;ctx.shadowOffsetY=6;ctx.fillRect(-110,-110,220,250);ctx.shadowBlur=0;ctx.shadowOffsetY=0;
- ctx.strokeStyle="#c5a678";ctx.lineWidth=3;ctx.strokeRect(-104,-104,208,238);
- ctx.fillStyle="#faf6e9";ctx.fillRect(-83,-87,166,184);
- ctx.fillStyle="#4c402b";ctx.font="bold 22px sans-serif";ctx.textAlign="center";ctx.fillText("焼き菓子",0,-58);ctx.font="20px sans-serif";ctx.fillText("¥300",0,-32);
- ctx.drawImage(img,-58,-13,116,116);ctx.restore();
+ const y=found?144:61;
+ ctx.save();ctx.translate(240,y);
+ ctx.fillStyle="#a67e48";ctx.shadowColor="#5b473366";ctx.shadowBlur=18;ctx.shadowOffsetY=6;ctx.fillRect(-73,-82,146,153);ctx.shadowBlur=0;ctx.shadowOffsetY=0;
+ ctx.strokeStyle="#c5a678";ctx.lineWidth=3;ctx.strokeRect(-68,-77,136,143);
+ ctx.fillStyle="#faf6e9";ctx.fillRect(-56,-73,112,135);
+ ctx.fillStyle="#4c402b";ctx.font="bold 14px sans-serif";ctx.textAlign="center";ctx.fillText("焼き菓子",0,-57);ctx.font="13px sans-serif";ctx.fillText("¥300",0,-43);
+ ctx.imageSmoothingEnabled=false;ctx.drawImage(img,-43,-43,86,86);ctx.restore();
  };
  draw();const timer=setInterval(()=>{if(!stream?.active){clearInterval(timer);return;}draw()},60);
  stream=c.captureStream(15);return stream;
@@ -34,9 +34,9 @@ test("capture real checkout camera and recognized sample",async({page},testInfo)
  await expect(panel.locator("video")).toHaveAttribute("data-camera-ready","");
  await expect(panel.locator(".checkoutAim")).toBeVisible();
  await expect(button("カートに入れる")).toHaveCount(0);
- await panel.screenshot({path:testInfo.outputPath("camera.jpg"),type:"jpeg",quality:90,animations:"disabled"});
+ await page.waitForTimeout(400);await panel.screenshot({path:testInfo.outputPath("camera.jpg"),type:"jpeg",quality:90,animations:"disabled"});
  await page.evaluate(()=>document.body.dataset.demoCenter="yes");
- await expect(panel.getByText("¥300",{exact:true})).toBeVisible({timeout:15000});
+ await expect(button("カートに入れる")).toBeVisible({timeout:15000});await expect(panel.getByRole("dialog")).toContainText("¥300");
  await expect(button("カートに入れる")).toBeVisible();
  await panel.screenshot({path:testInfo.outputPath("result.jpg"),type:"jpeg",quality:90,animations:"disabled"});
 });
