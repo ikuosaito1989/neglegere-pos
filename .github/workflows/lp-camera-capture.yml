@@ -1,0 +1,39 @@
+name: Capture LP camera
+on:
+  push:
+    branches: [verify/lp-camera-capture]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test tests/lp-camera-capture.spec.ts
+      - if: always()
+        run: |
+          python - <<'PY'
+          import base64,glob
+          from PIL import Image
+          for path in glob.glob('test-results/**/camera.jpg',recursive=True)+glob.glob('test-results/**/result.jpg',recursive=True):
+            name=path.rsplit('/',1)[1].replace('.jpg','.webp')
+            out='/tmp/'+name
+            Image.open(path).convert('RGB').resize((780,1688),Image.Resampling.LANCZOS).save(out,'WEBP',quality=80,method=6)
+            s=base64.b64encode(open(out,'rb').read()).decode()
+            print('CAMERA_IMAGE_BEGIN '+name)
+            for i in range(0,len(s),3000): print(s[i:i+3000])
+            print('CAMERA_IMAGE_END')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-camera
+          path: test-results
