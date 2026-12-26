@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useLayoutEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft } from "lucide-react";
 import { Button } from "./button";
@@ -18,8 +18,8 @@ export function ProductBackgroundEditor({ value, isCurrent, onCancel, onApply }:
   const [preview, setPreview] = useState("");
   const [error, setError] = useState("");
   const current = useRef({ isCurrent, onCancel });
-  useEffect(() => { current.current = { isCurrent, onCancel }; }, [isCurrent, onCancel]);
-  useEffect(() => {
+  useLayoutEffect(() => { current.current = { isCurrent, onCancel }; }, [isCurrent, onCancel]);
+  useLayoutEffect(() => {
     const modal = dialog.current;
     modal?.showModal();
     let live = true;
@@ -63,6 +63,9 @@ export function ProductBackgroundEditor({ value, isCurrent, onCancel, onApply }:
     const disconnected = () => fail("オフラインです。接続が復旧してから開き直してください。");
     window.addEventListener("message", received);
     window.addEventListener("offline", disconnected);
+    // Register before navigating. Even a cached instant bridge cannot race
+    // its ready message ahead of the listener.
+    if (frame.current) frame.current.src = backgroundEditorUrl + "#session=" + encodeURIComponent(value.session);
     const poll = window.setInterval(() => {
       if (!current.current.isCurrent()) current.current.onCancel();
     }, 500);
@@ -85,7 +88,6 @@ export function ProductBackgroundEditor({ value, isCurrent, onCancel, onApply }:
       <div className="background-editor-body">
         {(phase === "connecting" || phase === "editing" || phase === "checking") && (
           <iframe ref={frame} title="商品画像の背景エディター"
-            src={backgroundEditorUrl + "#session=" + encodeURIComponent(value.session)}
             sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" />
         )}
         {(phase === "connecting" || phase === "checking") && (

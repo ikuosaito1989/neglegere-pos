@@ -148,6 +148,14 @@ export type ProductListView = {
   previewTop: number;
 };
 
+function backgroundWriteAllowed(state: ReturnType<typeof useShared.getState>) {
+  if (!remoteId) return !state.archived;
+  const shop = state.active;
+  return Boolean(shop?.id === remoteId && (shop.role === "owner" || shop.role === "staff") &&
+    state.account?.stores.some(item => item.id === shop.id && item.role === shop.role) &&
+    !state.offline && !state.pendingCount && !state.error && !state.syncError && !state.syncingInitial);
+}
+
 function listScope() {
   const selected = localStorage.getItem("pos.remote") ?? sessionStorage.getItem("pos.remote");
   return JSON.stringify([remoteId, selected, remoteId ? localStorage.getItem("pos.session") : localShopSelectionStamp()]);
@@ -229,14 +237,11 @@ export function Products({
   ).sort((a, b) => a.localeCompare(b, "ja"));
   const [photoKind, setPhotoKind] = useState<"photo" | "emoji">("photo");
   const [background, setBackground] = useState<(BackgroundEditorSession & { productId: string; scope: string; original: string })>();
-  const canEditBackground = useShared(state => !remoteId
-    ? !state.archived
-    : state.active?.id === remoteId && state.active.role !== "cashier" && !state.offline &&
-      !state.pendingCount && !state.error && !state.syncError && !state.syncingInitial);
+  const canEditBackground = useShared(backgroundWriteAllowed);
   function backgroundCurrent() {
     return Boolean(background && draft?.id === background.productId &&
       background.scope === listScope() && src === background.original && photoKind !== "emoji" &&
-      canEditBackground && navigator.onLine);
+      backgroundWriteAllowed(useShared.getState()) && navigator.onLine);
   }
   function openBackground() {
     if (!draft || !src || busy || photoKind === "emoji" || !canEditBackground) return;
