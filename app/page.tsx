@@ -1,6 +1,6 @@
 "use client";
 import { confirmAction } from "../components/confirmation-dialog";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { InstallGuide } from "../components/install-guide";
 import { LoadingOverlay } from "../components/loading-overlay";
 import { useLoading, withLoading } from "../lib/loading";
@@ -55,14 +55,17 @@ export default function App() {
     () => remoteId,
     () => undefined,
   );
-  const draftsReady = useCartDrafts(state => state.ready);
+  const cartEpoch = useCartDrafts(state => state.epoch);
+  const loadedCartEpoch = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (external || (!sharedId && archived) || (sharedId && !active?.id)) {
-      if (draftsReady) invalidateCartDrafts();
+      if (useCartDrafts.getState().ready) invalidateCartDrafts();
       return;
     }
-    if (!draftsReady) void initializeCartDrafts().catch(fail);
-  }, [external, sharedId, active?.id, active?.role, archived, draftsReady]);
+    if (loadedCartEpoch.current === cartEpoch) return;
+    loadedCartEpoch.current = cartEpoch;
+    void initializeCartDrafts().catch(fail);
+  }, [external, sharedId, active?.id, active?.role, archived, cartEpoch]);
   const shopLoading = Boolean(sharedId && !active && !error);
   const canRefresh = Boolean(sharedId && !external && !shopLoading);
   usePullToRefresh(gestures.ref, canRefresh, tab);

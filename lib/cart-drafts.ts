@@ -27,17 +27,19 @@ const localSelection = () => typeof window === "undefined" ? "" : localShopSelec
 export const useCartDrafts = create(() => ({
   ready: false,
   busy: false,
+  epoch: 0,
   scope: "",
   revision: undefined as string | undefined,
   payment: undefined as CartPayment | undefined,
 }));
 export function invalidateCartDrafts() {
   usePOS.setState(empty);
-  useCartDrafts.setState({ ready: false, scope: "", revision: undefined, payment: undefined });
+  useCartDrafts.setState(state => ({ ready: false, scope: "", revision: undefined, payment: undefined, epoch: state.epoch + 1 }));
 }
 if (typeof window !== "undefined") {
   useShared.subscribe((state, previous) => {
-    if (state.active?.id !== previous.active?.id || state.active?.role !== previous.active?.role)
+    if (state.active?.id !== previous.active?.id || state.active?.role !== previous.active?.role ||
+        (!useCartDrafts.getState().ready && state.active && state.account !== previous.account))
       invalidateCartDrafts();
   });
   window.addEventListener("storage", event => {
@@ -50,8 +52,22 @@ let serial: Promise<unknown> = Promise.resolve();
 let queued = 0;
 
 export async function withCartWriteLock<T>(databaseName: string, operation: () => Promise<T>): Promise<T> {
-  if (typeof navigator !== "undefined" && navigator.locks)
-    return await navigator.locks.request("pos-cart-write:" + databaseName, operation);
+  if (typeof navigator !== "undefined" && navigator.locks) {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const message = "別の画面で会計を操作中です。完了してから操作してください";
+    const acquisitionTimeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => { controller.abort(); reject(Error(message)); }, 3000);
+    });
+    try {
+      const locked = navigator.locks.request("pos-cart-write:" + databaseName, { signal: controller.signal }, async lock => {
+        clearTimeout(timer);
+        if (!lock || controller.signal.aborted) throw Error(message);
+        return await operation();
+      });
+      return await Promise.race([locked, acquisitionTimeout]);
+    } finally { clearTimeout(timer); }
+  }
   return await operation();
 }
 export async function assertNoCartDrafts(database = db) {
@@ -62,10 +78,10 @@ export async function assertNoActiveCart() {
   const scope = await resolveScope();
   if (await db.cartDrafts.get(activeKey(scope.key))) throw Error("会計を完了するか、カートを空にしてください");
 }
-function serialize<T>(operation: () => Promise<T>) {
+function serialize<T>(operation: () => Promise<T>, lockWrites = true) {
   queued++;
   useCartDrafts.setState({ busy: true });
-  const task = serial.then(() => withCartWriteLock(db.name, operation));
+  const task = serial.then(() => lockWrites ? withCartWriteLock(db.name, operation) : operation());
   serial = task.catch(() => undefined);
   return task.finally(() => {
     if (--queued === 0) useCartDrafts.setState({ busy: false });
@@ -160,7 +176,7 @@ export function initializeCartDrafts() {
       return row;
     });
     install(scope, draft);
-  });
+  }, false);
 }
 export function mutateCartDraft(update: (current: CartValues) => CartValues) {
   return serialize(async () => {
@@ -339,11 +355,8 @@ export async function checkoutCartDraft(payment: CartPayment, execute: (draft: C
       throw error;
     }
     };
-    if (hasLocks) return navigator.locks.request("pos-cart-checkout:" + db.name + ":" + scope.key,
-      { ifAvailable: true }, lock => {
-        if (!lock) throw Error("別の画面で会計を確認中です");
-        return attempt();
-      });
+    // serialize holds the same store-wide Web Lock for the entire attempt.
+    // Without Web Locks the durable committing lease/revision is the fallback.
     return attempt();
   });
 }

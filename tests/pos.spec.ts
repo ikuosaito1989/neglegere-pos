@@ -2577,7 +2577,8 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
     localStorage.setItem("pos.remote", id);
     if (!localStorage.getItem("pos.session")) localStorage.setItem("pos.session", "a".repeat(64));
   }, store.id);
-  await page.route("https://neglegere.com/api/pos", async (route) => {
+  await context.route("https://neglegere.com/api/pos", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({status:204,headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
     if (!reachable) return route.abort("failed");
     const { action, payload, store: target } = route.request().postDataJSON();
     expect(target).toBe(store.id);
@@ -2616,7 +2617,7 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
         return route.abort("failed");
       }
     }
-    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" } });
   });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   async function checkout(adjusted: number) {
@@ -4530,7 +4531,7 @@ test("保留中の会計の複数タブ競合は既存会計を上書きせず�
   await other.close();
 });
 
-test("保留中の会計は共有店舗の利用者と権限が同じ時だけ再開できる", async ({ page }) => {
+test("保留中の会計は共有店舗の利用者と権限が同じ時だけ再開できる", async ({ page, context }) => {
   const store = { id: crypto.randomUUID(), name: "保留権限店舗", role: "owner" };
   const product = { id: "P1234567890ABCDEF", name: "権限保留商品", price: 100, taxRate: 10, stock: 5, category: "", createdAt: 1, updatedAt: 1 };
   const ownerA = "a".repeat(64), ownerB = "b".repeat(64), ownerAnew = "c".repeat(64), staffA = "d".repeat(64);
@@ -4539,7 +4540,8 @@ test("保留中の会計は共有店舗の利用者と権限が同じ時だけ�
     localStorage.setItem("pos.remote", id);
     if (!localStorage.getItem("pos.session")) localStorage.setItem("pos.session", token);
   }, {id:store.id,token:ownerA});
-  await page.route("https://neglegere.com/api/pos", async route => {
+  await context.route("https://neglegere.com/api/pos", async route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({status:204,headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
     const {action} = route.request().postDataJSON();
     const auth = route.request().headers()["authorization"];
     const actor = auth === "Bearer " + ownerB ? "other-user" : "first-user";
@@ -4553,7 +4555,7 @@ test("保留中の会計は共有店舗の利用者と権限が同じ時だけ�
         data:{products:[product],sales:[],saleItems:[],categories:[],productImages:[],paymentQrs:[],cashSessions:[],cashMovements:[]}};
     }
     if (action === "checkout") checkoutCalls++;
-    await route.fulfill({json,headers:{"access-control-allow-origin":"*"}});
+    await route.fulfill({json,headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
   });
   await page.goto("/");
   await page.getByRole("button",{name:"商品一覧から追加",exact:true}).click();
@@ -4578,7 +4580,7 @@ test("保留中の会計は共有店舗の利用者と権限が同じ時だけ�
   expect(checkoutCalls).toBe(0);
 });
 
-test("保留から再開した共有会計を別の利用者の資格で送信しない", async ({ page }) => {
+test("保留から再開した共有会計を別の利用者の資格で送信しない", async ({ page, context }) => {
   const store = { id: crypto.randomUUID(), name: "会計競合店舗", role: "owner" };
   const product = { id: "P1234567890ABCDEF", name: "資格競合商品", price: 100, taxRate: 10, stock: 5, category: "", createdAt: 1, updatedAt: 1 };
   const sent: string[] = [];
@@ -4586,7 +4588,8 @@ test("保留から再開した共有会計を別の利用者の資格で送信�
     localStorage.setItem("pos.remote", id);
     if (!localStorage.getItem("pos.session")) localStorage.setItem("pos.session", "a".repeat(64));
   }, store.id);
-  await page.route("https://neglegere.com/api/pos", async route => {
+  await context.route("https://neglegere.com/api/pos", async route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({status:204,headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
     const {action} = route.request().postDataJSON();
     const actor = route.request().headers()["authorization"] === "Bearer " + "a".repeat(64) ? "first-user" : "second-user";
     let json: unknown = {};
@@ -4596,7 +4599,7 @@ test("保留から再開した共有会計を別の利用者の資格で送信�
       json={role:store.role,version:1,offlineGrant:{actor,issuedAt,expiresAt:issuedAt+600000,proofs:{[product.id]:"signed"}},data:{products:[product],sales:[],saleItems:[],categories:[],productImages:[],paymentQrs:[],cashSessions:[],cashMovements:[]}};
     }
     if (action === "checkout") sent.push(actor);
-    await route.fulfill({json,headers:{"access-control-allow-origin":"*"}});
+    await route.fulfill({json,headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
   });
   await page.goto("/");
   test.skip(!await page.evaluate(() => Boolean(navigator.locks)), "Web Locks required for the deterministic scheduling race");
@@ -4625,12 +4628,13 @@ test("保留から再開した共有会計を別の利用者の資格で送信�
   expect(await sharedRows(page,store.id,"pendingSales")).toHaveLength(0);
 });
 
-test("保留中の会計は店舗の共有・削除・復元で失わない", async ({ page }) => {
+test("保留中の会計は店舗の共有・削除・復元で失わない", async ({ page, context }) => {
   let shares = 0;
-  await page.route("https://neglegere.com/api/pos", async route => {
+  await context.route("https://neglegere.com/api/pos", async route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({status:204,headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
     const {action} = route.request().postDataJSON();
     if (action === "share") shares++;
-    await route.fulfill({json:{owner:true,canManageStores:true,offlineCheckout:true,cashClosing:true,stores:[],members:[],invitations:[]},headers:{"access-control-allow-origin":"*"}});
+    await route.fulfill({json:{owner:true,canManageStores:true,offlineCheckout:true,cashClosing:true,stores:[],members:[],invitations:[]},headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
   });
   await page.goto("/");
   await page.evaluate(()=>localStorage.setItem("pos.session","a".repeat(64)));
