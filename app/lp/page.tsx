@@ -71,7 +71,7 @@ export default function LandingPage() {
       <section className="lp-hero">
         <div className="lp-hero-content">
           <p className="lp-eyebrow"><span className="lp-dot"/> 小さなお店のための、無料スマホレジ</p>
-          <h1>スマホひとつで、<br/>今日から<span>お店。</span></h1>
+          <h1><span className="lp-title-line">スマホひとつで、</span><span className="lp-title-line">今日から<span className="lp-title-accent">お店。</span></span></h1>
           <p className="lp-hero-lead">商品を登録して、QR・バーコードで会計。<br className="lp-desktop-break"/>値札も、売上管理も、これひとつ。</p>
           <p className="lp-hero-sub">フリマ、学園祭、キッチンカー、小さなお店に。<br/>あなたの「売る」を、もっと身近に。</p>
           <Start />
@@ -104,7 +104,7 @@ export default function LandingPage() {
               <figure className="lp-label-vertical"><Image src="/lp/vertical.webp" alt="ぽすで出力した縦長のQR付き値札タグ" width={360} height={720} unoptimized loading="lazy"/><figcaption>縦長タグ</figcaption></figure>
               <p>実際の印刷データ（サンプル）</p>
             </div>}
-            <Phone name={feature.screen} alt={feature.alt}/>
+            {feature.screen==="register"?<div className="lp-register-pair"><Phone name={feature.screen} alt={feature.alt}/><figure className="lp-payment-snippet"><div><Image src="/lp/payment.webp" alt="お会計金額とお客さま向け表示の実際の画面" width={780} height={1688} unoptimized loading="lazy"/></div><figcaption>お支払い画面（抜粋）</figcaption></figure></div>:<Phone name={feature.screen} alt={feature.alt}/>}
             {feature.screen!=="print"&&<div className="lp-screen-notes" aria-label="画面のポイント">{(feature.screen==="register"?["カメラでQR・バーコード読取","合計金額・値引きを確認"]:["商品をすぐ登録","在庫と価格を一覧で確認"]).map(note=><span key={note}><Check size={15} aria-hidden="true"/>{note}</span>)}</div>}
           </div>
         </article>)}
@@ -114,7 +114,7 @@ export default function LandingPage() {
             <ul className="lp-feature-points"><li><Check size={18} aria-hidden="true"/>管理者・スタッフの権限設定</li><li><Check size={18} aria-hidden="true"/>同期済み端末なら通信断中も一時的に会計可能</li></ul>
             <small>共有店舗の利用には管理者ログインと初回同期が必要です。</small>
           </div>
-          <div className="lp-feature-visual lp-team-photo"><Image src="/lp/team.webp" width={1000} height={750} alt="イベントの屋台で協力して販売する成人スタッフ" unoptimized loading="lazy"/></div>
+          <div className="lp-feature-visual lp-team-photo"><Image className="lp-team-scene" src="/lp/team.webp" width={1000} height={750} alt="イベントの屋台で協力して販売する成人スタッフ" unoptimized loading="lazy"/><figure className="lp-sharing-snippet"><div><Image src="/lp/sharing.webp" width={780} height={1688} alt="スタッフ・レジのみの権限編集と招待発行を表示する実際の画面" unoptimized loading="lazy"/></div><figcaption>共有店舗のスタッフ・招待画面（サンプル・抜粋）</figcaption></figure></div>
         </article>
       </section>
       <section className="lp-section lp-uses">
