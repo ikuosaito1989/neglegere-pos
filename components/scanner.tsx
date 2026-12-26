@@ -9,6 +9,12 @@ import { ScanTools, ScanSheet, toggleLight, readCodePhoto } from "./scan-tools";
 import { useLiveQuery } from "dexie-react-hooks";
 import { readSound, prepareAudio, playSound } from "../lib/scan-sound";
 import { isRegistrationCodeText, isRegistrationBarcode, registrationBarcodeNotice, type ScannedCode } from "../lib/product-code";
+type CameraRequest = { promise: Promise<MediaStream>; cancelled: boolean; stream?: MediaStream };
+function cancelRequest(request: CameraRequest) {
+  if (request.cancelled) return;
+  request.cancelled = true;
+  request.stream?.getTracks().forEach(track => track.stop());
+}
 export function Scanner({
   add,
   total,
@@ -49,6 +55,12 @@ export function Scanner({
   const units = cart.reduce((n, l) => n + l.q, 0);
   const retry = useRef(false);
   const registrationDone = useRef(false);
+  const cameraRequest = useRef<CameraRequest | null>(null);
+  useEffect(() => () => {
+    const request = cameraRequest.current;
+    cameraRequest.current = null;
+    if (request) cancelRequest(request);
+  }, []);
   const paused = useRef(false);
   const version = useRef(0);
   const display = useCallback((detail: string | Product) => {
@@ -101,6 +113,9 @@ export function Scanner({
     }
   }
   const stopCamera = useCallback(() => {
+    const request = cameraRequest.current;
+    cameraRequest.current = null;
+    if (request) cancelRequest(request);
     display("");
     retry.current = false;
     light(false);
@@ -130,16 +145,44 @@ export function Scanner({
     }
     void stopCamera();
   }, [onCapture, stopCamera]);
-  async function startCamera() {
+  const captureLatest = useRef(captureRegistration);
+  useEffect(() => { captureLatest.current = captureRegistration; }, [captureRegistration]);
+  function startCamera() {
+    if (cameraRequest.current) return;
+    // Safari/PWA needs the permission request in the user's click task.
+    // Start before fullscreen, audio activation, React state or an effect.
+    let promise: Promise<MediaStream>;
+    try {
+      promise = navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
+        audio: false,
+      });
+    } catch (error) {
+      promise = Promise.reject(error);
+    }
+    const request = { promise, cancelled: false } as CameraRequest;
+    cameraRequest.current = request;
+    // Handle late permission resolution even if the scanner has closed.
+    void promise.then(stream => {
+      request.stream = stream;
+      if (request.cancelled) stream.getTracks().forEach(track => track.stop());
+    }, () => {});
     registrationDone.current = false;
     usePOS.setState({ message: "" });
+    audio.current = prepareAudio(audio.current);
     set(true);
-    if (document.body.clientWidth < document.documentElement.clientWidth) return;
-    // Keep the viewport layout when embedded browsers or iPhones reject fullscreen.
+    const ios = document.documentElement.hasAttribute("data-ios-standalone") ||
+      /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (ios || document.body.clientWidth < document.documentElement.clientWidth) return;
     try {
-      await panel.current?.requestFullscreen?.();
+      void panel.current?.requestFullscreen?.()?.catch(() => {});
     } catch {
-      return;
+      // CSS fullscreen remains available when native fullscreen is unsupported.
     }
   }
   useEffect(() => {
@@ -159,6 +202,8 @@ export function Scanner({
   }, [active, stopCamera]);
   useEffect(() => {
     if (!active) return;
+    const request = cameraRequest.current;
+    if (!request) return;
     let closed = false,
       stream: MediaStream | undefined,
       worker: Worker | undefined,
@@ -171,6 +216,20 @@ export function Scanner({
     const v = video.current!,
       canvas = document.createElement("canvas"),
       ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    // Preserve the explicitly sized WebKit video layer used by the working
+    // scanner. Keep the viewport center and intrinsic aspect ratio on resize.
+    const container = panel.current!;
+    function fitVideo() {
+      if (!v.videoWidth || !v.videoHeight || !container.clientWidth || !container.clientHeight || closed) return;
+      const scale = Math.max(container.clientWidth / v.videoWidth, container.clientHeight / v.videoHeight);
+      const width = Math.ceil(v.videoWidth * scale) + "px";
+      const height = Math.ceil(v.videoHeight * scale) + "px";
+      if (v.style.width !== width) v.style.width = width;
+      if (v.style.height !== height) v.style.height = height;
+    }
+    const resize = new ResizeObserver(fitVideo);
+    resize.observe(container);
+    v.addEventListener("resize", fitVideo);
     function error(message: string, cause?: unknown) {
       if (!closed) {
         console.warn("Scanner startup/read failure", cause);
@@ -179,7 +238,7 @@ export function Scanner({
       }
     }
     const readerError = "コード読み取りの準備に失敗しました。通信状況を確認して再度お試しください";
-    let startupStage: "reader" | "camera" | "playback" = "reader";
+    let startupStage: "reader" | "camera" | "playback" | "frame" = "reader";
     function frame() {
       if (closed) return;
       const ready =
@@ -198,6 +257,7 @@ export function Scanner({
         timer = window.setTimeout(frame, 45);
         return;
       }
+      fitVideo();
       captured = performance.now();
       const area = scanArea(
         v.getBoundingClientRect(),
@@ -205,6 +265,10 @@ export function Scanner({
         v.videoWidth,
         v.videoHeight,
       );
+      if (!Number.isFinite(area.width) || !Number.isFinite(area.height) || area.width < 1 || area.height < 1) {
+        timer = window.setTimeout(frame, 45);
+        return;
+      }
       const scale = Math.min(1, 960 / Math.max(area.width, area.height));
       const w = Math.round(area.width * scale);
       if (canvas.width !== w) canvas.width = w;
@@ -247,10 +311,10 @@ export function Scanner({
         const code = gate.sample(data.code, captured);
         if (wasLocked !== gate.locked) lock(gate.locked);
         if (code) {
-          if (onCapture) {
+          if (registration) {
             const result = { code, format: data.format ?? "" };
             if (isRegistrationBarcode(result)) {
-              captureRegistration(result);
+              captureLatest.current(result);
               return;
             }
             // The existing gate suppresses repeated notices for the same code
@@ -292,18 +356,8 @@ export function Scanner({
         );
       };
       startupStage = "camera";
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: "environment" },
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-        },
-        audio: false,
-      });
-      if (closed) {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
+      stream = await request.promise;
+      if (closed || request.cancelled) return;
       v.srcObject = stream;
       const track = stream.getVideoTracks()[0];
       // Focus adjustment is optional; some WebKit media tracks expose
@@ -325,14 +379,16 @@ export function Scanner({
       // Keep the live video visible for WebKit's inline playback policy.
       // Intrinsic dimensions only gate the decoder, never video visibility.
       await v.play();
-      if (closed) return;
+      if (closed || request.cancelled) return;
+      startupStage = "frame";
+      fitVideo();
       camera = Math.round(performance.now() - start);
       frame();
     }
     run().catch((cause: unknown) => {
       const denied = cause instanceof DOMException && cause.name === "NotAllowedError";
       error(
-        startupStage === "reader"
+        startupStage === "reader" || startupStage === "frame"
           ? readerError
           : startupStage === "playback"
             ? "カメラ映像を開始できませんでした。もう一度スキャンしてください"
@@ -345,16 +401,19 @@ export function Scanner({
     return () => {
       closed = true;
       clearTimeout(timer);
+      resize.disconnect();
+      v.removeEventListener("resize", fitVideo);
       v.removeAttribute("data-camera-ready");
       v.pause();
 
-      stream?.getTracks().forEach((t) => t.stop());
+      if (cameraRequest.current === request) cameraRequest.current = null;
+      cancelRequest(request);
       worker?.terminate();
       v.srcObject = null;
       audio.current?.close();
       audio.current = null;
     };
-  }, [active, stopCamera, showUnregistered, showProduct, onCapture, captureRegistration, registration]);
+  }, [active, stopCamera, showUnregistered, showProduct, registration]);
   return (
     <div
       ref={panel}
@@ -462,10 +521,7 @@ export function Scanner({
             disabled={disabled}
             variant={registration ? "outline" : "default"}
             className={registration ? "productScanButton" : "startScan"}
-            onClick={() => {
-              audio.current = prepareAudio(audio.current);
-              void startCamera();
-            }}
+            onClick={startCamera}
           >
             {registration ? (
               <>
