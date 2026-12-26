@@ -881,7 +881,7 @@ label:has(input[type="checkbox"]),
 }
 :is(button, a, summary, input:is([type="button"], [type="submit"], [type="reset"]), [role="button"]):not(:disabled, [aria-disabled="true"]):is(:active, [data-pressed]) {
   scale: 0.95;
-  filter: brightness(0.85);
+  filter: var(--control-press-filter, brightness(0.85));
 }
 .scanner.active button,
 .scanTools label {
@@ -1710,6 +1710,8 @@ body[data-swiping="settle"] .back-preview {
   touch-action: pan-y;
 }
 .product-swipe-content {
+  /* Keep normal press scaling without darkening the entire product card. */
+  --control-press-filter: none;
   position: relative;
   z-index: 1;
   width: 100%;
@@ -2060,9 +2062,3 @@ body[data-swiping="settle"] .back-preview {
 .payment-amount-editor form > small { color: var(--sub); }
 .payment-amount-editor form > small.payment-amount-error { color: var(--red); }
 .payment-amount-editor form > button { min-height: 44px; width: 100%; }
-
-/* Product rows retain the tactile scale and keyboard focus, but not a dark
-   overlay across the entire catalog card while touched. */
-.product-swipe-content:not(:disabled, [aria-disabled="true"]):is(:active, [data-pressed]) {
-  filter: none;
-}
