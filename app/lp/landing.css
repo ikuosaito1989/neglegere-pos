@@ -114,6 +114,13 @@ html[data-ios-standalone] body:has(.pos-lp)::before{display:none;}
 .pos-lp .lp-use-grid span{display:block;font-size:12px;font-weight:800;letter-spacing:.12em;color:#6b825f;margin-bottom:16px;}
 .pos-lp .lp-use-grid h3{font-size:21px;letter-spacing:-.035em;}
 .pos-lp .lp-use-grid p{font-size:14px;color:var(--lp-muted);margin-top:12px;line-height:1.8;}
+.pos-lp .lp-free{padding-bottom:0;}
+.pos-lp .lp-free-panel{display:grid;grid-template-columns:.8fr 1fr;align-items:center;gap:clamp(25px,5vw,70px);background:var(--lp-sage);border-radius:24px;padding:clamp(26px,5vw,60px);}
+.pos-lp .lp-free-price{display:flex;flex-direction:column;align-items:center;text-align:center;color:var(--lp-forest);}
+.pos-lp .lp-free-price>span{font-size:clamp(85px,12vw,164px);font-weight:850;letter-spacing:-.08em;line-height:.95;margin:8px 0 19px;}
+.pos-lp .lp-free-price>strong{font-size:17px;font-weight:750;}
+.pos-lp .lp-free-content>p{color:var(--lp-muted);font-size:15px;line-height:1.85;margin:14px 0 20px;}
+.pos-lp .lp-free-content>small{display:block;font-size:11px;color:var(--lp-muted);margin-top:12px;line-height:1.65;}
 .pos-lp .lp-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:35px;list-style:none;padding:0;counter-reset:steps;}
 .pos-lp .lp-steps li{position:relative;padding:31px 22px 22px;background:#fffdf8;border:1px solid var(--lp-line);border-radius:17px;}
 .pos-lp .lp-steps li>span{position:absolute;top:12px;right:17px;color:#7a8e72;font-size:21px;font-weight:800;}
@@ -200,6 +207,9 @@ html[data-ios-standalone] body:has(.pos-lp)::before{display:none;}
   .pos-lp .lp-use-grid,.pos-lp .lp-steps,.pos-lp .lp-assurance{grid-template-columns:1fr;gap:12px;}
   .pos-lp .lp-use-grid article{padding:19px;}
   .pos-lp .lp-use-grid span{margin-bottom:9px;}
+  .pos-lp .lp-free{padding-bottom:0;}
+  .pos-lp .lp-free-panel{grid-template-columns:1fr;gap:22px;padding:24px 20px;}
+  .pos-lp .lp-free-content .lp-cta{width:100%;}
   .pos-lp .lp-steps li{padding:22px;}
   .pos-lp .lp-assurance{padding-top:0;}
   .pos-lp .lp-questions summary{font-size:14px;min-height:62px;}

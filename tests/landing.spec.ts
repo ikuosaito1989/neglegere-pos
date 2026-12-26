@@ -9,6 +9,8 @@ test("LPの5つの価値、画像、リンク、SEOとレスポンシブ表示",
   for(const heading of ["読み取って、すぐ会計。","値札まで、つくれる。","誰でも迷わず使える。","ひとりでも、みんなでも。"]){
     await expect(page.getByRole("heading",{name:heading})).toBeVisible();
   }
+  await expect(page.locator(".lp-free")).toContainText("¥0");
+  await expect(page.locator(".lp-free")).toContainText("ぽすの基本機能は無料");
   for (const width of [320,375,390,768,1440]) {
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);

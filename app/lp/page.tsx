@@ -125,6 +125,12 @@ export default function LandingPage() {
           <article><span>03</span><h3>小さなお店・移動販売</h3><p>日々の在庫、会計、売上をひとつのスマホで管理。</p></article>
         </div>
       </section>
+      <section className="lp-section lp-free" id="free">
+        <div className="lp-free-panel">
+          <div className="lp-free-price"><p className="lp-kicker">FREE TO START</p><span>¥0</span><strong>ぽすの基本機能は無料</strong></div>
+          <div className="lp-free-content"><h2>まずは、無料で。</h2><p>ひとりで使うならアカウント登録不要。専用レジ端末の購入も必要ありません。共有店舗は管理者ログインとスタッフ招待で始められます。</p><Start/><small>通信料、用紙・印刷費や外部決済サービスの利用料などは別途かかる場合があります。ぽすは決済処理を行いません。</small></div>
+        </div>
+      </section>
       <section className="lp-section lp-how" id="usage">
         <div className="lp-section-heading"><p className="lp-kicker">GET STARTED</p><h2>始め方は、3ステップ。</h2><p>まずはお手持ちのスマホでお試しください。</p></div>
         <ol className="lp-steps">
