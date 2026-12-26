@@ -30,26 +30,31 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
   const drag = useRef<{ x: number; y: number } | null>(null);
   const [plan, setPlan] = useState<ResumePlan>();
   const [working, setWorking] = useState(false);
+  const [problem, setProblem] = useState("");
+  const showProblem = (error: unknown) => setProblem(error instanceof Error ? error.message : "保留中の会計を確認できませんでした");
   function close() {
     dialog.current?.close();
     setPlan(undefined);
+    setProblem("");
   }
   async function resume(mode: "empty" | "hold" | "discard") {
     if (!plan || working || changing) return;
     if (mode === "discard" && !await confirmAction("現在のカートを破棄して保留中の会計を再開しますか？")) return;
     setWorking(true);
+    setProblem("");
     try {
       await resumeHeldCart(plan, mode);
       close();
       onResume();
       notify("保留中の会計を再開しました");
-    } catch (error) { fail(error); }
+    } catch (error) { showProblem(error); }
     finally { setWorking(false); }
   }
   return <>
     <button type="button" className="held-carts-open line text-left" disabled={disabled} aria-haspopup="dialog"
       onClick={() => {
         setPlan(undefined);
+        setProblem("");
         dialog.current?.showModal();
         dialog.current?.querySelector<HTMLElement>(".held-carts-content")?.focus({ preventScroll: true });
       }}>
@@ -73,6 +78,7 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
           <h2>保留中の会計</h2>
           <Button type="button" variant="ghost" size="icon" aria-label="閉じる" onClick={close}><X aria-hidden="true" /></Button>
         </div>
+        {problem && <p role="alert" className="danger">{problem}</p>}
         <div className="held-carts-body">
           {plan ? <>
             <h3>会計の再開を確認</h3>
@@ -95,6 +101,7 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
               <div className="row">
                 <Button disabled={working || changing} onClick={async () => {
                   setWorking(true);
+    setProblem("");
                   try {
                     const next = await previewHeldCart(row.id);
                     if (!next.changes.length && !hasCart) {
@@ -103,15 +110,16 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
                       onResume();
                       notify("保留中の会計を再開しました");
                     } else setPlan(next);
-                  } catch (error) { fail(error); }
+                  } catch (error) { showProblem(error); }
                   finally { setWorking(false); }
                 }}>再開</Button>
                 <Button variant="outline" className="danger" disabled={working || changing}
                   onClick={async () => {
                     if (!await confirmAction("この保留中の会計を削除しますか？")) return;
                     setWorking(true);
+    setProblem("");
                     try { await deleteHeldCart(row.id); notify("保留を削除しました"); }
-                    catch (error) { fail(error); }
+                    catch (error) { showProblem(error); }
                     finally { setWorking(false); }
                   }}><Trash2 size={16} aria-hidden="true" />削除</Button>
               </div>
@@ -119,7 +127,7 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
           }) : <p>保留中の会計はありません。</p>}
         </div>
         <Button variant="outline" onClick={close}>閉じる</Button>
-        <small>保留はこの端末だけに保存されます。売上・在庫は会計完了まで変更されません。</small>
+        <small>保留はこの端末だけに保存されます。売上登録まで在庫は変更されません。</small>
       </div>
     </dialog>
   </>;
