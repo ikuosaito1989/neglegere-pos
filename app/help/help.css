@@ -167,3 +167,52 @@ body:has(.help-chat) {
 .help-chat[data-compact] form div {
   margin-block: 4px;
 }
+
+.help-chat .help-typing {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  min-height: 42px;
+  padding-inline: 14px;
+}
+.help-chat .help-typing span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sub);
+  animation: help-typing-dot 1.2s ease-in-out infinite;
+}
+.help-chat .help-typing span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.help-chat .help-typing span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes help-typing-dot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .help-chat .help-typing span {
+    animation: none;
+  }
+}
+.help-chat .help-failed p {
+  margin: 0;
+}
+.help-chat .help-failed button {
+  background: transparent;
+  color: var(--ink);
+  padding: 8px 0 0;
+  font-size: 12px;
+  text-decoration: underline;
+}

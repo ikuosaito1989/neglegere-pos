@@ -19,9 +19,12 @@ test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを
     expect(Object.keys(body).sort()).toEqual(
       count === 1
         ? ["id", "question", "version"]
-        : ["context", "id", "question", "version"],
+        : ["context", "history", "id", "question", "version"],
     );
-    if (count > 1) expect(body.context).toBe("return");
+    if (count > 1) {
+      expect(body.context).toBe("return");
+      expect(body.history).toEqual(["返品の方法は？"]);
+    }
     await route.fulfill(
       count === 1
         ? { headers, json: { answer: "合成回答", article: "return" } }
@@ -41,7 +44,7 @@ test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを
   await expect(submit).toBeDisabled();
   await page.getByText("返品の方法は？").click();
   await submit.click();
-  await expect(page.getByText(/手順をすべて見る/)).toHaveAttribute(
+  await expect(page.getByText(/関連するマニュアル/)).toHaveAttribute(
     "href",
     "/manual#article=return",
   );
@@ -68,4 +71,56 @@ test("未ログインからもマニュアルへ移動できる", async ({ page 
   await expect(
     page.getByRole("heading", { name: "操作マニュアル", exact: true }),
   ).toBeVisible();
+});
+
+test("送信直後に入力欄を空にし、回答待ちを3点で表示する", async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let count = 0;
+  await page.route("https://neglegere.com/api/pos/help", async (route) => {
+    const headers = cors(new URL(page.url()).origin);
+    const body = route.request().postDataJSON();
+    if (body.check) return route.fulfill({ headers, json: {} });
+    count++;
+    if (count === 1) {
+      await gate;
+      await route.fulfill({
+        headers,
+        json: { answer: "最初の回答", article: "return" },
+      });
+    } else {
+      expect(body.context).toBe("return");
+      expect(body.history).toEqual(["返品方法"]);
+      await route.fulfill({
+        headers,
+        status: 429,
+        json: { error: "本日の10問に達しました" },
+      });
+    }
+  });
+  await page.goto("/help");
+  const input = page.getByRole("textbox", { name: "質問" });
+  await input.fill("返品方法");
+  await page.getByRole("button", { name: "送信" }).click();
+  const typing = page.getByRole("status", { name: "AIが回答を入力中" });
+  await expect(input).toHaveValue("");
+  await expect(page.locator(".mine")).toHaveText("返品方法");
+  await expect(typing).toBeVisible();
+  await expect(typing.locator("span")).toHaveCount(3);
+  await input.fill("次の質問");
+  await expect(page.getByRole("button", { name: "送信" })).toBeDisabled();
+  release();
+  await expect(page.getByText("最初の回答")).toBeVisible();
+  await expect(typing).toHaveCount(0);
+  await expect(input).toHaveValue("次の質問");
+  await input.press("Enter");
+  await expect(page.getByRole("log").getByRole("alert")).toContainText("10問");
+  await expect(input).toHaveValue("");
+  await expect(page.locator(".mine")).toHaveCount(2);
+  await expect(page.locator(".mine").last()).toHaveText("次の質問");
+  await expect(typing).toHaveCount(0);
+  await page.getByRole("button", { name: "質問を入力欄に戻す" }).click();
+  await expect(input).toHaveValue("次の質問");
 });

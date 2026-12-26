@@ -44,7 +44,7 @@ const faq = [
   {question:"アカウント登録は必要ですか？",answer:"ひとりで端末内の店舗を使う場合は、アカウント登録不要です。複数の端末で店舗を共有する場合は、管理者がログインして共有店舗を作成し、スタッフを招待します。"},
   {question:"インターネットがなくても使えますか？",answer:"端末内の店舗は、利用前に一度オンラインで読み込んでおけばオフラインでも会計できます。共有店舗は同期済み・認証期限内の端末で一時的に会計を続け、復旧後に同期します。共有店舗の初回同期や一部の操作はオンラインが必要です。"},
   {question:"専用機器やアプリは必要ですか？",answer:"スマホのカメラとブラウザで利用できるので、専用のレジ端末は不要です。ホーム画面に追加するとアプリのように開けます。値札を紙に印刷するにはプリンター等が必要です。"},
-  {question:"PayPayやクレジットカードの決済もできますか？",answer:"PayPayなど事業者から提供された決済QR画像を登録して会計画面に表示できます。スマホレジ「ぽす」は会計金額や支払い方法、売上を記録するレジです。決済そのものは行いません。外部決済サービスで入金を確認してから会計を記録してください。"},
+  {question:"QR決済やクレジットカードの支払いも記録できますか？",answer:"決済事業者から提供された決済QR画像を登録して会計画面に表示できます。スマホレジ「ぽす」は会計金額や支払い方法、売上を記録するレジです。決済そのものは行いません。外部決済サービスで入金を確認してから会計を記録してください。"},
   {question:"値札を作らないと使えませんか？",answer:"いいえ。市販商品のJAN・EAN・UPCを登録すれば、パッケージのバーコードで会計できます。独自の商品には、「ぽす」で発行した会計用QRを画面に表示したり、値札に印刷したりできます。"},
   {question:"端末を変更するときはどうすればよいですか？",answer:"端末内店舗のデータはブラウザ内に保存されます。端末変更・データ消去の前に、設定からバックアップを保存してください。共有店舗ではログイン・同期状態と未同期会計の有無を確認してから移行してください。"},
 ];
@@ -125,12 +125,33 @@ export default function LandingPage() {
           <div className="lp-feature-visual lp-team-photo"><Image className="lp-team-scene" src="/lp/team.webp" width={1000} height={750} alt="イベントの屋台で協力して販売する成人スタッフ" unoptimized loading="lazy"/><figure className="lp-sharing-snippet"><div><Image src="/lp/sharing.webp" width={780} height={1688} alt="スタッフ・レジのみの権限編集と招待発行を表示する実際の画面" unoptimized loading="lazy"/></div><figcaption>共有店舗のスタッフ・招待画面（サンプル・抜粋）</figcaption></figure></div>
         </article>
       </section>
+      <section className="lp-section lp-qr-payment" aria-labelledby="lp-qr-payment-title">
+        <div className="lp-qr-panel">
+          <div className="lp-qr-copy">
+            <p className="lp-kicker">QR PAYMENT</p>
+            <p className="lp-qr-eyebrow">QR決済に対応</p>
+            <h2 id="lp-qr-payment-title">いつものQR決済も、<br/>もっとスムーズに。</h2>
+            <p className="lp-qr-lead">お店の決済QR画像を登録するだけ。お会計時にスマホの画面へ表示して、お客さまに読み取ってもらえます。</p>
+            <ol className="lp-qr-steps">
+              <li><span>1</span>決済QR画像を登録</li>
+              <li><span>2</span>お客さまにQRを表示</li>
+              <li><span>3</span>入金を確認して会計完了</li>
+            </ol>
+            <p className="lp-qr-note">決済・入金確認は、ご利用の決済サービスで行います。<br/>「ぽす」は支払い方法と売上を記録します。</p>
+          </div>
+          <div className="lp-qr-visual">
+            <Phone name="payment-qr-demo" alt="ぽすのサンプル決済QRカードを表示した実際の会計画面" caption="実際の操作画面（サンプル）"/>
+            <figure className="lp-qr-card"><Image src="/lp/qr-payment-sample.webp" alt="ぽすのブラウンとロゴを使用したサンプルQR決済カード（支払い不可）" width={1024} height={1536} unoptimized loading="lazy"/><figcaption>決済QRの見本</figcaption></figure>
+            <p className="lp-qr-sample-note">掲載のQRコードでは決済できません。</p>
+          </div>
+        </div>
+      </section>
       <section className="lp-section lp-extras" aria-labelledby="lp-extras-title">
         <div className="lp-section-heading"><p className="lp-kicker">LITTLE DETAILS</p><h2 id="lp-extras-title">小さなお店に、<br className="lp-mobile-break"/>あるとうれしい機能。</h2><p>準備からお支払いまで、使いやすく。実際の操作画面（サンプル店舗）</p></div>
         <div className="lp-extras-grid">
           <article className="lp-extra"><div className="lp-extra-copy"><ImageIcon size={26} aria-hidden="true"/><h3>商品画像も、自分らしく。</h3><p>商品写真を登録し、背景を単色や木目・大理石などのテンプレートに変更できます。写真がなくても、絵文字でわかりやすく。背景変更には通信が必要です。</p></div><div className="lp-extra-screens"><Phone name="product-photo" alt="背景を変更できる実際の商品画像設定" caption="写真・背景変更"/><Phone name="product-emoji" alt="商品画像として絵文字を選ぶ実際の画面" caption="絵文字の選択"/></div></article>
           <article className="lp-extra"><div className="lp-extra-copy"><Percent size={26} aria-hidden="true"/><h3>商品ごとの税率。</h3><p>税込価格で登録し、税率は設定なし・10％・8％から選択。税率別の売上や内税額を確認できます。</p></div><div className="lp-extra-screens lp-extra-single"><Phone name="product-tax" alt="税率（内税）を設定する実際の商品登録画面" caption="商品登録（サンプル）"/></div><div className="lp-tax-tags" aria-label="税率の例"><span>設定なし</span><span>10％</span><span>8％</span></div></article>
-          <article className="lp-extra"><div className="lp-extra-copy"><ReceiptText size={26} aria-hidden="true"/><h3>お支払いと領収書も。</h3><p>PayPayなどの事業者から提供された決済QR画像を会計画面に表示。外部サービスで入金を確認して、支払い方法を記録できます。領収書の見本は、手書きするときの参考に。自動発行・決済処理は行いません。</p></div><div className="lp-extra-screens"><Phone name="payment-qr-demo" alt="サンプルの決済QR画像を表示した実際のお支払い画面" caption="決済QR（支払い不可）"/><Phone name="receipt-demo" alt="手書き領収書の参考になる実際の見本画面" caption="領収書の見本"/></div></article>
+          <article className="lp-extra"><div className="lp-extra-copy"><ReceiptText size={26} aria-hidden="true"/><h3>領収書の書き方も。</h3><p>決済事業者のサービスで入金を確認したら、会計を記録。領収書の見本は手書きするときの参考にできます。自動発行・決済処理は行いません。</p></div><div className="lp-extra-screens lp-extra-single"><Phone name="receipt-demo" alt="手書き領収書の参考になる実際の見本画面" caption="領収書の見本"/></div></article>
         </div>
       </section>
       <section className="lp-section lp-uses">

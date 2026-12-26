@@ -7,7 +7,13 @@ import "./help.css";
 const endpoint = "https://neglegere.com/api/pos/help";
 const login = "https://neglegere.com/login?callbackUrl=%2Fapi%2Fpos%2Fhelp";
 const offline = "オフラインです。接続後にもう一度お試しください。";
-type Message = { q: string; answer: string; article?: string };
+type Message = {
+  id: string;
+  q: string;
+  answer?: string;
+  article?: string;
+  error?: string;
+};
 async function request(body: object) {
   return fetch(endpoint, {
     method: "POST",
@@ -29,8 +35,7 @@ export default function Help() {
   const [messages, set] = useState<Message[]>([]),
     [draft, edit] = useState(""),
     [busy, send] = useState(false),
-    [status, auth] = useState("checking"),
-    [error, fail] = useState("");
+    [status, auth] = useState("checking");
   const input = useRef<HTMLTextAreaElement>(null),
     log = useRef<HTMLDivElement>(null),
     chat = useRef<HTMLDivElement>(null),
@@ -95,44 +100,64 @@ export default function Help() {
   }, []);
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [messages, busy, error]);
+  }, [messages, busy]);
   async function ask() {
     if (lock.current || !draft.trim() || length > 100 || status !== "ready")
       return;
     lock.current = true;
     send(true);
-    fail("");
-    const q = draft;
+    const q = draft.trim();
+    const id = crypto.randomUUID();
+    const context = [...messages]
+      .reverse()
+      .find((message) => message.answer)?.article;
+    const recentQuestions = messages
+      .filter((message) => message.answer && message.article)
+      .slice(-3)
+      .map((message) => message.q);
+    edit("");
+    set((prev) => [...prev, { id, q }]);
+    function finish(result: Pick<Message, "answer" | "article" | "error">) {
+      set((prev) =>
+        prev.map((message) =>
+          message.id === id ? { ...message, ...result } : message,
+        ),
+      );
+    }
     try {
       const r = await request({
         question: q,
-        id: crypto.randomUUID(),
+        id,
         version: await version(),
-        ...(messages.at(-1)?.article
-          ? { context: messages.at(-1)!.article }
-          : {}),
+        ...(context ? { context } : {}),
+        ...(recentQuestions.length ? { history: recentQuestions } : {}),
       });
       if (r.status === 401) {
         auth("login");
+        finish({ error: "ログインしてから、もう一度お試しください。" });
         return;
       }
       const data = await r.json();
       if (!r.ok) {
-        fail(data.error || "送信できませんでした");
+        finish({
+          error:
+            typeof data.error === "string"
+              ? data.error
+              : "送信できませんでした",
+        });
         return;
       }
-      if (typeof data.answer !== "string") throw Error();
-      set((prev) => [
-        ...prev,
-        { q, answer: data.answer, article: data.article },
-      ]);
-      edit("");
+      if (typeof data.answer !== "string" || !data.answer.trim()) throw Error();
+      finish({
+        answer: data.answer,
+        article: typeof data.article === "string" ? data.article : undefined,
+      });
     } catch {
-      fail(
-        navigator.onLine
+      finish({
+        error: navigator.onLine
           ? "応答を確認できません。時間をおいてお試しください。"
           : offline,
-      );
+      });
     } finally {
       send(false);
       lock.current = false;
@@ -163,7 +188,6 @@ export default function Help() {
             onClick={() => {
               set([]);
               edit("");
-              fail("");
             }}
           >
             新規
@@ -184,7 +208,7 @@ export default function Help() {
         <div className="reply">
           こんにちは。スマホレジ「ぽす」の使い方について、気軽に聞いてください。
           <br />
-          質問は1日10回まで（日本時間）です。
+          質問は通常1日10回まで（日本時間）です。
         </div>
         {!messages.length && (
           <div className="examples">
@@ -207,26 +231,45 @@ export default function Help() {
             ))}
           </div>
         )}
-        {messages.map(({ q, answer, article }, i) => (
-          <div key={i}>
+        {messages.map(({ id, q, answer, article, error }) => (
+          <div key={id}>
             <p className="mine">{q}</p>
-            <div className="reply">
-              {answer}
-              {article && (
-                <a href={"/manual#article=" + encodeURIComponent(article)}>
-                  手順をすべて見る →
-                </a>
-              )}
-            </div>
+            {answer !== undefined ? (
+              <div className="reply">
+                {answer}
+                {article && (
+                  <a href={"/manual#article=" + encodeURIComponent(article)}>
+                    関連するマニュアル →
+                  </a>
+                )}
+              </div>
+            ) : error ? (
+              <div className="reply help-failed">
+                <p role="alert">{error}</p>
+                <button
+                  type="button"
+                  disabled={busy || Boolean(draft.trim()) || status !== "ready"}
+                  onClick={() => {
+                    edit(q);
+                    input.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  質問を入力欄に戻す
+                </button>
+              </div>
+            ) : (
+              <div
+                className="reply help-typing"
+                role="status"
+                aria-label="AIが回答を入力中"
+              >
+                <span aria-hidden="true" />
+                <span aria-hidden="true" />
+                <span aria-hidden="true" />
+              </div>
+            )}
           </div>
         ))}
-        {busy && (
-          <>
-            <p className="mine">{draft}</p>
-            <p>マニュアルを確認しています…</p>
-          </>
-        )}
-        {error && <p role="alert">{error}</p>}
       </div>
       <footer>
         {status === "ready" ? (
@@ -237,7 +280,7 @@ export default function Help() {
             }}
           >
             <small>
-              個人情報や取引内容は入力しないでください。質問は必要に応じてOpenAIに送信されます。
+              個人情報や取引内容は入力しないでください。質問と直近の質問は必要に応じてOpenAIに送信されます。
             </small>
             <div>
               <textarea
@@ -245,7 +288,6 @@ export default function Help() {
                 rows={2}
                 aria-label="質問"
                 value={draft}
-                disabled={busy}
                 placeholder="使い方を質問する"
                 onChange={(e) => edit(e.target.value)}
                 onKeyDown={(e) => {
