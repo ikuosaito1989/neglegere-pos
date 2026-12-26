@@ -1,5 +1,9 @@
 @import "tailwindcss";
 :root {
+  color-scheme: light;
+  /* Never blend stale control colors during the first paint, theme setup or
+     restoration of the saved tab/product list. Press feedback is independent. */
+  --control-color-transition: 0ms;
   --app-width: 510px;
   --bg: #f7f5ef;
   --paper: white;
@@ -17,6 +21,9 @@
   --install-accent: #c52e50;
   --install-icon: #1364c1;
   --shadow: 0 3px 12px #02061708;
+}
+:root[data-pos-control-interacted] {
+  --control-color-transition: 140ms;
 }
 :root[data-theme="dark"] {
     color-scheme: dark;
@@ -840,8 +847,8 @@ label:has(input[type="checkbox"]),
   transition:
     scale 90ms ease-out,
     filter 90ms ease-out,
-    background-color 140ms,
-    color 140ms;
+    background-color var(--control-color-transition),
+    color var(--control-color-transition);
 }
 :is(button, a, summary, input:is([type="button"], [type="submit"], [type="reset"]), [role="button"]):not(:disabled, [aria-disabled="true"]):is(:active, [data-pressed]) {
   scale: 0.95;

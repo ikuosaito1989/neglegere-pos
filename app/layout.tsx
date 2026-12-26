@@ -100,6 +100,17 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   window.dispatchEvent(new Event("posinstallpromptchange"));
                 });
               }
+              // The initial document may restore a saved theme and tab before
+              // hydration, and the catalog arrives asynchronously. Only enable
+              // control color transitions after actual user interaction.
+              const enableControlColorTransitions = event => {
+                if (!event.isTrusted) return;
+                document.documentElement.setAttribute("data-pos-control-interacted", "");
+                window.removeEventListener("pointerdown", enableControlColorTransitions, true);
+                window.removeEventListener("keydown", enableControlColorTransitions, true);
+              };
+              window.addEventListener("pointerdown", enableControlColorTransitions, { capture: true, passive: true });
+              window.addEventListener("keydown", enableControlColorTransitions, { capture: true, passive: true });
               let pressed;
               let pressPointer;
               const clearPress = () => {

@@ -3251,3 +3251,94 @@ test("1％税率選択をJSTの開始・終了時刻で更新し保存する", a
   await page.getByRole("button",{name:"保存する",exact:true}).click();
   await expect(page.getByRole("button",{name:/期間内飲料/})).toBeVisible();
 });
+
+
+test.describe("冷起動の選択テーマ", () => {
+  test.use({ serviceWorkers: "block" });
+  for (const mode of ["light", "dark"] as const) {
+    test(`保存した${mode}テーマをSSRと商品復元の最初から適用する`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: mode === "light" ? "dark" : "light" });
+      await page.addInitScript(({ theme }) => {
+        Object.defineProperty(navigator, "standalone", { configurable: true, value: true });
+        localStorage.setItem("pos.theme", theme);
+        localStorage.setItem("pos.tab", "0");
+        const frames: { shop: string; shopText: string; row: string; rowText: string; nav: string; colorDuration: string; }[] = [];
+        Object.defineProperty(window, "__startupColors", { value: frames });
+        function sample() {
+          const shop = document.querySelector(".shop-select");
+          const row = document.querySelector(".product-swipe-content");
+          const tab = document.querySelector('nav button[aria-current="false"]');
+          const shopStyle = shop && getComputedStyle(shop);
+          const rowStyle = row && getComputedStyle(row);
+          const tabStyle = tab && getComputedStyle(tab);
+          if (shopStyle && tabStyle && shopStyle.backgroundColor !== "rgba(0, 0, 0, 0)") {
+            frames.push({
+              shop: shopStyle.backgroundColor,
+              shopText: shopStyle.color,
+              row: rowStyle?.backgroundColor ?? "",
+              rowText: rowStyle?.color ?? "",
+              nav: tabStyle.color,
+              colorDuration: getComputedStyle(document.documentElement).getPropertyValue("--control-color-transition").trim(),
+            });
+          }
+          if (frames.length < 1200) requestAnimationFrame(sample);
+        }
+        requestAnimationFrame(sample);
+      }, { theme: mode });
+
+      await page.goto("/");
+      await page.getByRole("button", { name: "商品を登録", exact: true }).click();
+      await page.getByLabel("商品名", { exact: true }).fill("冷起動商品");
+      await page.getByLabel("価格（円）", { exact: true }).fill("110");
+      await page.getByRole("button", { name: "保存する", exact: true }).click();
+      await expect(page.locator(".product-swipe-content")).toBeVisible();
+
+      // Hold the JS chunks so SSR's first paint is observed separately
+      // from hydration and IndexedDB product restoration.
+      const hydration = Promise.withResolvers<void>();
+      await page.route("**/_next/static/chunks/*.js", async route => {
+        await hydration.promise;
+        await route.continue();
+      });
+      const paper = mode === "light" ? "rgb(255, 255, 255)" : "rgb(15, 23, 42)";
+      const ink = mode === "light" ? "rgb(15, 23, 42)" : "rgb(248, 250, 252)";
+      const muted = mode === "light" ? "rgb(71, 85, 105)" : "rgb(203, 213, 225)";
+      const shop = page.locator(".shop-select");
+      try {
+        await page.reload({ waitUntil: "commit" });
+        await expect(page.locator("html")).toHaveAttribute("data-theme", mode);
+        await expect(page.locator("html")).toHaveCSS("color-scheme", mode);
+        await expect(shop).toHaveCSS("background-color", paper);
+        await expect(shop).toHaveCSS("color", ink);
+        await expect(page.locator('nav button[aria-current="false"]').first()).toHaveCSS("color", muted);
+        await expect(page.locator("html")).not.toHaveAttribute("data-pos-control-interacted");
+      } finally { hydration.resolve(); }
+      const row = page.locator(".product-swipe-content");
+      await expect(row).toContainText("冷起動商品");
+      await expect(row).toHaveCSS("background-color", paper);
+      // Wait real animation frames to catch a 140ms interpolation if it
+      // appears during hydration or initial IndexedDB paint.
+      await expect.poll(async () => page.evaluate(() => {
+        const frames = (window as unknown as { __startupColors: { row: string }[] }).__startupColors;
+        return frames.filter(frame => frame.row).length;
+      })).toBeGreaterThan(10);
+      const frames = await page.evaluate(() => (window as unknown as {
+        __startupColors: { shop: string; shopText: string; row: string; rowText: string; nav: string; colorDuration: string; }[];
+      }).__startupColors);
+      expect(frames.length).toBeGreaterThan(10);
+      for (const frame of frames) {
+        expect(frame.shop).toBe(paper);
+        expect(frame.shopText).toBe(ink);
+        expect(frame.nav).toBe(muted);
+        expect(frame.colorDuration).toBe("0ms");
+        if (frame.row) {
+          expect(frame.row).toBe(paper);
+          expect(frame.rowText).toBe(ink);
+        }
+      }
+      await page.getByRole("button", { name: "設定", exact: true }).click();
+      await expect(page.locator("html")).toHaveAttribute("data-pos-control-interacted", "");
+      expect(await page.locator("html").evaluate(root => getComputedStyle(root).getPropertyValue("--control-color-transition").trim())).toBe("140ms");
+    });
+  }
+});
