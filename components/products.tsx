@@ -9,6 +9,8 @@ import { BackHeading } from "./back-heading";
 import { ClearableInput } from "./clearable-input";
 import { getPageScrollPosition, scrollToPagePosition, scrollToPageTop } from "../lib/scroll";
 import { emojiPhoto, resizePhoto } from "../lib/photo";
+import { draftImageBlob, type BackgroundEditorSession } from "../lib/background-editor";
+import { ProductBackgroundEditor } from "./product-background-editor";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Package, Plus, Copy, Trash2, ChevronRight, ArrowDownUp, ExternalLink, Search } from "lucide-react";
@@ -225,11 +227,30 @@ export function Products({
       ].filter(Boolean),
     ),
   ).sort((a, b) => a.localeCompare(b, "ja"));
+  const [photoKind, setPhotoKind] = useState<"photo" | "emoji">("photo");
+  const [background, setBackground] = useState<(BackgroundEditorSession & { productId: string; scope: string; original: string })>();
+  const canEditBackground = useShared(state => !remoteId
+    ? !state.archived
+    : state.active?.id === remoteId && state.active.role !== "cashier" && !state.offline &&
+      !state.pendingCount && !state.error && !state.syncError && !state.syncingInitial);
+  function backgroundCurrent() {
+    return Boolean(background && draft?.id === background.productId &&
+      background.scope === listScope() && src === background.original && photoKind !== "emoji" &&
+      canEditBackground && navigator.onLine);
+  }
+  function openBackground() {
+    if (!draft || !src || busy || photoKind === "emoji" || !canEditBackground) return;
+    if (!navigator.onLine) { notify("オフラインです。接続が復旧してから背景を変更してください。"); return; }
+    try {
+      setBackground({ session: crypto.randomUUID(), image: draftImageBlob(src), productId: draft.id, scope: listScope(), original: src });
+    } catch (error) { fail(error); }
+  }
   const [emoji, setEmoji] = useState("");
   const [showEmoji, setShowEmoji] = useState(false);
   function chooseEmoji(value: string) {
     try {
       image(emojiPhoto(value));
+      setPhotoKind("emoji");
       setEmoji("");
       setShowEmoji(false);
     } catch (error) {
@@ -250,6 +271,8 @@ export function Products({
     const qrImage = await QR.toDataURL(p.id, { margin: 4, scale: 6 });
     if (guard && !guard()) return false;
     image(productImage);
+    setPhotoKind("photo");
+    setBackground(undefined);
     code(qrImage);
     set(p);
     editing(existing);
@@ -655,7 +678,7 @@ export function Products({
               const stop = startLoading("商品画像を読み込み中…");
               try {
                 const photo = await resizePhoto(file);
-                if (request === photoRequest.current) image(photo);
+                if (request === photoRequest.current) { image(photo); setPhotoKind("photo"); }
               } catch {
                 if (request === photoRequest.current)
                   notify("写真を読み込めません。JPEGまたはPNGを選んでください");
@@ -666,8 +689,10 @@ export function Products({
             }}
           />
           {src && (
-            <div className="row">
+            <div className="row product-image-actions">
               <img className="thumb" src={src} alt="商品画像プレビュー" />
+              {photoKind !== "emoji" && <Button type="button" variant="outline" disabled={busy || !canEditBackground}
+                onClick={openBackground}>背景を変更</Button>}
               <Button
                 type="button"
                 variant="ghost"
@@ -700,6 +725,15 @@ export function Products({
               絵文字を使う
             </Button>
           </div>
+          {background && <ProductBackgroundEditor key={background.session} value={background}
+            isCurrent={backgroundCurrent}
+            onCancel={() => setBackground(undefined)}
+            onApply={edited => {
+              if (!backgroundCurrent()) { setBackground(undefined); return; }
+              image(edited);
+              setPhotoKind("photo");
+              setBackground(undefined);
+            }} />}
           {showEmoji && (
             <>
               <div className="grid grid-cols-5 gap-1">
@@ -803,7 +837,7 @@ export function Products({
                   name = p.name.slice(0, 100 - suffix.length) + suffix;
                   index++;
                 } while (names.has(productNameKey(name)));
-                void open({ ...p, ...stampCopy(), name, scanCode: null }, false, src);
+                void open({ ...p, ...stampCopy(), name, scanCode: null }, false, src).then(() => setPhotoKind(photoKind));
               }}
             >
               <Copy />
