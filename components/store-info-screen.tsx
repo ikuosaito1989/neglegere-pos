@@ -17,13 +17,13 @@ export function StoreInfoScreen({onBack}:{onBack:()=>void}){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [prefectures,setPrefectures]=useState<PrefectureChoice[]>([]);
-  const [cities,setCities]=useState<MunicipalityChoice[]>([]);
+  const [cityData,setCityData]=useState<{code:string;list:MunicipalityChoice[]}>();
   const [prefManual,setPrefManual]=useState(false);
   const [cityManual,setCityManual]=useState(false);
   const [searching,setSearching]=useState(false);
   const [postalNotice,setPostalNotice]=useState("");
   const [choices,setChoices]=useState<AddressChoice[]>([]);
-  const searchRef=useRef<AbortController>();
+  const searchRef=useRef<AbortController|undefined>(undefined);
   const alive=useRef(true);
   useEffect(()=>{
     alive.current=true;
@@ -35,7 +35,7 @@ export function StoreInfoScreen({onBack}:{onBack:()=>void}){
         if(!live||!storeInfoScopeCurrent(selected))return;
         setScope(selected);setInitial(record);setName(record.name);setFields(record.profile);
       }).catch(e=>{if(live)setError(e instanceof Error?e.message:"店舗情報を取得できません");});
-    }catch(e){setError(e instanceof Error?e.message:"店舗情報を取得できません");}
+    }catch(e){queueMicrotask(()=>{if(live)setError(e instanceof Error?e.message:"店舗情報を取得できません");});}
     const ctl=new AbortController();
     void addressPrefectures(ctl.signal).then(result=>{if(live)setPrefectures(result);}).catch(()=>undefined);
     return()=>{live=false;alive.current=false;ctl.abort();searchRef.current?.abort();};
@@ -43,13 +43,13 @@ export function StoreInfoScreen({onBack}:{onBack:()=>void}){
   const prefCode=prefectures.find(x=>x.name===fields.prefecture)?.code;
   useEffect(()=>{
     const controller=new AbortController();
-    if(!prefCode){setCities([]);return()=>controller.abort();}
-    setCities([]);
+    if(!prefCode)return()=>controller.abort();
     void addressMunicipalities(prefCode,controller.signal).then(list=>{
-      if(!controller.signal.aborted)setCities(list);
+      if(!controller.signal.aborted)setCityData({code:prefCode,list});
     }).catch(()=>undefined);
     return()=>controller.abort();
   },[prefCode]);
+  const cities=cityData?.code===prefCode?cityData.list:[];
   function edit<K extends keyof StoreProfile>(key:K,value:StoreProfile[K]){
     if(key==="postalCode"){searchRef.current?.abort();setSearching(false);setChoices([]);setPostalNotice("");}
     setFields(prev=>({...prev,[key]:value}));
@@ -90,7 +90,7 @@ export function StoreInfoScreen({onBack}:{onBack:()=>void}){
     <p>店舗の基本情報を登録できます。設定した情報は領収書の発行にも使用します。</p>
     {!initial?<p role={error?"alert":"status"}>{error||"店舗情報を読み込み中…"}</p>:<form className="stack" onSubmit={e=>{e.preventDefault();void save();}}>
       <label>店舗名<input required maxLength={40} value={name} onChange={e=>setName(e.target.value)}/></label>
-      <label>郵便番号 <small>任意</small><div className="store-postcode-row"><input inputMode="numeric" maxLength={8} value={fields.postalCode} placeholder="225-0011" onChange={e=>edit("postalCode",e.target.value)}/><Button type="button" disabled={searching||busy||normalizePostalCode(fields.postalCode).length!==7} onClick={()=>void search()}><Search size={18}/>{searching?"検索中…":"住所を検索"}</Button></div></label>
+      <div className="stack"><label htmlFor="store-postcode">郵便番号 <small>任意</small></label><div className="store-postcode-row"><input id="store-postcode" inputMode="numeric" maxLength={8} value={fields.postalCode} placeholder="225-0011" onChange={e=>edit("postalCode",e.target.value)}/><Button type="button" disabled={searching||busy||normalizePostalCode(fields.postalCode).length!==7} onClick={()=>void search()}><Search size={18}/>{searching?"検索中…":"住所を検索"}</Button></div></div>
       {postalNotice&&<small role="status" className={postalNotice.includes("見つかりました")?"store-address-success":""}>{postalNotice.includes("見つかりました")&&<CheckCircle2 size={15}/>} {postalNotice}</small>}
       {!!choices.length&&<fieldset className="store-address-candidates"><legend>住所候補</legend>{choices.map(choice=><Button key={JSON.stringify(choice)} type="button" variant="outline" onClick={()=>applyAddress(choice)}>{choice.prefecture+choice.municipality+choice.town}</Button>)}</fieldset>}
       <label>都道府県 <small>任意</small>{!prefManual&&prefectures.length?<select value={fields.prefecture} onChange={e=>{if(e.target.value==="__manual"){setPrefManual(true);return;}setFields(p=>({...p,prefecture:e.target.value,municipality:""}));setCityManual(false);}}>
