@@ -29,8 +29,17 @@ async function requestHelpUsage(session: string): Promise<HelpUsage | null> {
     return null;
   }
 }
-const databaseBenchmark = 1_000_000;
-const imageBenchmark = 100_000_000;
+// Issue #211: provisional free-plan benchmarks, not enforcement limits.
+const freePlan = {
+  databaseBytes: 1_000_000,
+  imageBytes: 100_000_000,
+  stores: 1,
+  members: 3, // includes the single owner
+  aiQuestions: 10,
+} as const;
+const staffBenchmark = freePlan.members - 1;
+const formatCount = (value: number | null, benchmark: number, unit: string) =>
+  value === null ? undefined : value.toLocaleString("ja-JP") + " / " + benchmark.toLocaleString("ja-JP") + unit;
 const cacheLifetime = 5 * 60 * 1000;
 
 // Keep one non-persistent cache entry scoped to the owned-store set and
@@ -70,14 +79,14 @@ function subscribeOnline(listener: () => void) {
 const isOnline = () => navigator.onLine;
 const serverOnline = () => true;
 
-function Gauge({ label, icon: Icon, value, benchmark, loading, countLabel, daily = false }: {
+function Gauge({ label, icon: Icon, value, benchmark, loading, countLabel, showCount = false }: {
   label: string;
   icon: typeof Database;
   value: number | null;
   benchmark: number;
   loading: boolean;
   countLabel?: string;
-  daily?: boolean;
+  showCount?: boolean;
 }) {
   const known = value !== null;
   const ratio = known ? Math.min(1, value / benchmark) : undefined;
@@ -85,30 +94,20 @@ function Gauge({ label, icon: Icon, value, benchmark, loading, countLabel, daily
   const reached = known && value >= benchmark;
   const description = !known
     ? loading ? "確認中" : "現在確認できません"
-    : reached ? daily ? "本日の利用枠に達しています" : "使用量が目安に達しています"
-    : warning ? daily ? "本日の利用枠に近づいています" : "使用量が目安に近づいています"
-    : daily ? "本日の利用枠内" : "目安の範囲内";
+    : reached ? "使用量が目安に達しています"
+    : warning ? "使用量が目安に近づいています"
+    : "目安の範囲内";
   return <div className="storage-usage-row" data-warning={warning ? "" : undefined}>
     <div className="storage-usage-label"><Icon size={21} aria-hidden="true"/><strong>{label}</strong>
-      {daily && <span className="storage-usage-count">{countLabel ?? "—"}</span>}
+      {showCount && <span className="storage-usage-count">{countLabel ?? "—"}</span>}
     </div>
     <div className="storage-usage-track" role="progressbar" aria-label={label + "の使用状況"}
       aria-valuemin={0} aria-valuemax={100}
       aria-valuenow={ratio === undefined ? undefined : Math.round(ratio * 100)}
-      aria-valuetext={daily && known ? countLabel + "、" + description : description} data-unknown={!known ? "" : undefined}>
+      aria-valuetext={showCount && known && countLabel ? countLabel + "、" + description : description} data-unknown={!known ? "" : undefined}>
       {ratio !== undefined && <span className="storage-usage-fill" style={{width: (ratio * 100) + "%"}}/>}
     </div>
     {(!known || warning) && <small className="storage-usage-message" role={!known ? "status" : undefined}>{description}</small>}
-  </div>;
-}
-function CountRow({ label, icon: Icon, count, unit }: {
-  label: string; icon: typeof Database; count: number | null; unit: string;
-}) {
-  return <div className="storage-usage-row storage-count-row">
-    <div className="storage-usage-label">
-      <Icon size={21} aria-hidden="true"/><strong>{label}</strong>
-      <span className="storage-usage-count">{count === null ? "—" : count.toLocaleString("ja-JP") + unit}</span>
-    </div>
   </div>;
 }
 function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, storeCount, staffCount }: {
@@ -164,15 +163,20 @@ function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, store
   const daily = helpEnabled && help?.session === session ? help.value : null;
   const dailyLoading = helpEnabled && help?.session !== session;
   const empty = enabled && storeCount === 0;
+  const storesUsed = enabled ? storeCount : null;
+  const staffUsed = enabled ? daily?.staffCount ?? staffCount : null;
   return <section className="shared-storage-usage" aria-labelledby={title}>
     <h2 id={title}>ご利用状況</h2>
-    <Gauge label="店舗データ" icon={Database} value={empty ? 0 : visible?.databaseBytes ?? null} benchmark={databaseBenchmark} loading={loading}/>
-    <Gauge label="画像データ" icon={ImageIcon} value={empty ? 0 : visible?.imageBytes ?? null} benchmark={imageBenchmark} loading={loading}/>
-    <CountRow label="共有店舗" icon={House} count={enabled ? storeCount : null} unit="店舗"/>
-    <CountRow label="共有スタッフ" icon={Users} count={enabled ? daily?.staffCount ?? staffCount : null} unit="人"/>
-    <Gauge label="AIチャット（本日）" icon={Sparkles} value={daily?.used ?? null} benchmark={daily?.limit ?? 1} loading={dailyLoading} daily
-      countLabel={daily ? daily.used.toLocaleString("ja-JP") + " / " + daily.limit.toLocaleString("ja-JP") + "問" : undefined}/>
-    <small>所有する共有店舗の合計です。スタッフは重複しない人数、AIチャットは管理者とスタッフで共有する本日の枠です（日本時間）。店舗・画像データは使用量の目安で、保存や会計を制限するものではありません。</small>
+    <Gauge label="店舗データ" icon={Database} value={empty ? 0 : visible?.databaseBytes ?? null} benchmark={freePlan.databaseBytes} loading={loading}/>
+    <Gauge label="画像データ" icon={ImageIcon} value={empty ? 0 : visible?.imageBytes ?? null} benchmark={freePlan.imageBytes} loading={loading}/>
+    <Gauge label="共有店舗" icon={House} value={storesUsed} benchmark={freePlan.stores} loading={false} showCount
+      countLabel={formatCount(storesUsed, freePlan.stores, "店舗")}/>
+    <Gauge label="共有スタッフ" icon={Users} value={staffUsed} benchmark={staffBenchmark} loading={false} showCount
+      countLabel={formatCount(staffUsed, staffBenchmark, "人")}/>
+    <Gauge label="AIチャット（本日）" icon={Sparkles} value={daily?.used ?? null} benchmark={freePlan.aiQuestions} loading={dailyLoading} showCount
+      countLabel={formatCount(daily?.used ?? null, freePlan.aiQuestions, "問")}/>
+    {daily && daily.limit !== freePlan.aiQuestions && <small className="storage-usage-actual-limit">現在のAI利用枠：{daily.limit.toLocaleString("ja-JP")}問／日（残り{daily.remaining.toLocaleString("ja-JP")}問）</small>}
+    <small>無料枠の目安です。所有する共有店舗の合計で、スタッフは重複を除き、管理者を含めて3人が目安です。AIチャットは日本時間で毎日リセットされます。目安を超えても現在の利用は制限されません。</small>
   </section>;
 }
 
