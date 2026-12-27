@@ -20,7 +20,7 @@ html[data-ios-standalone] body:has(.pos-lp)::before{display:none;}
 .pos-lp h2{font-size:clamp(30px,3.7vw,53px);font-weight:820;letter-spacing:-.045em;}
 .pos-lp h3{font-size:clamp(24px,2.5vw,39px);font-weight:780;letter-spacing:-.035em;}
 .pos-lp section{display:block;min-width:0;background:none;border:0;border-radius:0;box-shadow:none;padding:0;animation:none;}
-.pos-lp .lp-header{display:block;position:relative;background:#fff;border:0;padding:0;z-index:2;}
+.pos-lp .lp-header{display:block;position:relative;background:#efe9dc;border:0;padding:0;z-index:2;}
 .pos-lp .lp-header-inner{max-width:1300px;margin:auto;min-height:84px;padding:8px clamp(18px,5vw,72px);display:flex;align-items:center;justify-content:space-between;gap:28px;}
 .pos-lp .lp-brand{display:flex;align-items:center;flex:none;}
 .pos-lp .lp-header-nav{position:static;display:flex;align-items:center;gap:30px;width:auto;max-width:none;margin:0;padding:0;pointer-events:auto;background:none;font-weight:650;font-size:13px;color:var(--lp-muted);}
