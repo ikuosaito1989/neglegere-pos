@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef } from "react";
-import { identity, permission, readInsight, readDetail } from "../lib/insights";
+import { identity, permission, readToolInsight, readDetail } from "../lib/insights";
 import { remoteId, useShared } from "../lib/shared";
 
-import type { RequestKind, DetailTarget, Lookup } from "../lib/store-questions";
-import { decodeAnalysisPlan } from "../lib/analysis-plan";
-export { interpret as routeQuestion } from "../lib/store-questions";
+import type { DetailTarget } from "../lib/store-questions";
+import { validateToolPlan } from "../lib/tool-analysis-plan";
+import { describeTool } from "../lib/tool-aggregate";
 
 export type DetailLink = {
   target: DetailTarget;
@@ -63,66 +63,53 @@ export function useInsights(enabled: boolean, clear: () => void) {
     };
   }, [enabled, reset]);
 
+  function prepare() {
+    if(!session.current)session.current={nonce:crypto.randomUUID()};
+    return session.current.nonce;
+  }
   async function run(
-    route: NonNullable<RequestKind>,
-    id: string,
+    response: unknown,
+    nonce: string,
     question: string,
     history: string[],
-    previous: Lookup | undefined,
     links: DetailLink[],
-    onAuthorized: () => void,
-  ): Promise<{answer:string;lookup?:Lookup}> {
-    let s: Session = session.current ?? { nonce: crypto.randomUUID() };
-    session.current = s;
-    // Local guards reject restricted topics; every other routed data question
-    // is interpreted by Luna from its original text, not the local guess.
-    if (typeof route === "string" && /今開いている店舗だけ|個人情報や内部情報は表示できません/.test(route)) return {answer:route};
-    if (!remoteId)
-      return {answer:"本人確認できる共有店舗を開いてください。端末だけの店舗は対象外です。"};
-    try {
-      const { role } = identity();
-      const check = await permission(s.nonce, { insight: "check" });
-      if (session.current !== s || (s.scope && check.scope !== s.scope))
-        throw Error();
-      if (check.code)
-        return {answer:
-          "管理者にこのコードを見せてください。スタッフの権限編集から10分間の許可を受けた後、この画面で同じ質問を送ってください。\n" +
-          check.code
-        };
-      if (!s.scope) {
-        s = { nonce: s.nonce, scope: check.scope };
-        session.current = s;
+  ): Promise<{answer:string;authorized:boolean}> {
+    const s=session.current;
+    if(!response||typeof response!=="object"||!s||s.nonce!==nonce)throw Error();
+    const raw=response as Record<string,unknown>;
+    if(!remoteId||raw.unavailable===true){
+      if(remoteId)throw Error();
+      return {answer:"本人確認できる共有店舗を開いてください。端末だけの店舗は対象外です。",authorized:false};
+    }
+    const {role}=identity();
+    if(typeof raw.code==="string"&&/^[a-f0-9]{16}$/.test(raw.code)&&role==="staff")
+      return {answer:"管理者にこのコードを見せてください。スタッフの権限編集から10分間の許可を受けた後、この画面で同じ質問を送ってください。\n"+raw.code,authorized:false};
+    if(raw.role!==role||typeof raw.scope!=="string"||!/^[a-f0-9]{64}$/.test(raw.scope)||typeof raw.version!=="number"||!Number.isSafeInteger(raw.version)||(s.scope&&s.scope!==raw.scope))throw Error();
+    const scope=raw.scope,version=raw.version;
+    async function verify(){
+      const grant=await permission(nonce,{insight:"check"});
+      if(session.current!==s||grant.scope!==scope||grant.version!==version||grant.role!==role||identity().role!==role)throw Error();
+    }
+    try{
+      await verify();
+      s.scope=scope;
+      // The model provides a typed function call, never text to be parsed into a query.
+      // The validation checks allowed arguments and product input, without question patterns.
+      const plan=validateToolPlan(raw.plan,question,history);
+      if(plan.action==="clarify")return {answer:"質問の条件を正確に特定できなかったため、回答できません。",authorized:true};
+      if(plan.confirm){
+        const candidate=describeTool(plan);
+        return {answer:"質問の条件を正確に特定できませんでした。"+(candidate?" もしかして「"+candidate+"」という意味ですか？":""),authorized:true};
       }
-      const before = await permission(s.nonce, { insight: "ask", id, question, history });
-      if (session.current !== s || !s.scope || before.scope !== s.scope)
-        throw Error();
-      onAuthorized();
-      const query=decodeAnalysisPlan(before.plan,question,history,previous);
-      if(typeof query==="string") return {answer:query};
-      if(Array.isArray(query)&&query[2]==="レジ締め"&&role!=="owner")
-        return {answer:"レジの現金残高は管理者のみ確認できます。"};
-      const targets: DetailTarget[] = [];
-      const value = await readInsight(query, before.version, targets);
-      if (session.current !== s) throw Error();
-      const after = await permission(s.nonce, { insight: "check" });
-      if (
-        session.current !== s ||
-        after.scope !== s.scope ||
-        after.version !== before.version ||
-        identity().role !== after.role
-      )
-        throw Error();
-      for (const target of targets)
-        links.push({ target, version: before.version, scope: s.scope });
-      return {
-        answer:Array.from(value).slice(0, 300).join("")+(Array.from(value).length>300?"…":""),
-        lookup:"kind" in query?query:undefined
-      };
-    } catch (e) {
-      if (e instanceof Error && e.message === "limit")
-        return {answer:"利用上限です。時間をおいてください。"};
-      if (session.current === s) session.current = { nonce: s.nonce };
-      throw Error();
+      if(plan.action==="cash"&&role!=="owner")return {answer:"レジの現金残高は管理者のみ確認できます。",authorized:true};
+      const targets:DetailTarget[]=[];
+      const value=await readToolInsight(plan,version,targets);
+      await verify();
+      for(const target of targets)links.push({target,version,scope});
+      return {answer:Array.from(value).slice(0,300).join("")+(Array.from(value).length>300?"…":""),authorized:true};
+    }catch(e){
+      if(session.current===s)session.current={nonce:s.nonce};
+      throw e;
     }
   }
   async function detail(link: DetailLink) {
@@ -147,5 +134,5 @@ export function useInsights(enabled: boolean, clear: () => void) {
   const bind = useCallback((nonce: string, scope?: string) => {
     session.current = { nonce, scope };
   }, []);
-  return { run, reset, detail, bind };
+  return { run, prepare, reset, detail, bind };
 }

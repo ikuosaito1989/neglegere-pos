@@ -2,15 +2,13 @@ import { useCallback, useRef, useState } from "react";
 import { remoteId, useShared } from "../lib/shared";
 import { currentShopId } from "../lib/shops";
 import { identity } from "../lib/insights";
-import { routeQuestion, type DetailLink } from "./insight-panel";
-import type { Lookup } from "../lib/store-questions";
+import type { DetailLink } from "./insight-panel";
 import type { Page, Thread } from "./history-drawer";
 
 export type Message = {
   id: string;
   q: string;
   private?: boolean;
-  lookup?: Lookup;
   links?: DetailLink[];
   answer?: string;
   article?: string;
@@ -59,20 +57,11 @@ export function useThreads(
         identity();
         bind(s.nonce, data.scope);
       }
-      let previous: Lookup | undefined;
-      const messages = data.messages.map((m) => {
-        const parsed = m.private ? routeQuestion(m.q, previous) : null;
-        previous =
-          parsed && typeof parsed === "object" && "kind" in parsed
-            ? parsed
-            : undefined;
-        return {
-          ...m,
-          lookup: previous,
-          links: m.links?.map((l) => ({ ...l, scope: data.scope! })),
-          error: m.answer ? undefined : "回答が未保存です。再度質問できます。",
-        };
-      });
+      const messages = data.messages.map(m => ({
+        ...m,
+        links: m.links?.map(l => ({ ...l, scope: data.scope! })),
+        error: m.answer ? undefined : "回答が未保存です。再度質問できます。"
+      }));
       last.current = { viewer: s.viewer, id };
       show({
         id,
@@ -155,7 +144,6 @@ export function useThreads(
           revision,
           message: {
             ...message,
-            lookup: undefined,
             links: message.links?.map(({ target, version }) => ({
               target,
               version,

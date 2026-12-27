@@ -1020,8 +1020,8 @@ it("店舗分析の範囲と売上報告書の計算を一致させる",async()=
   expect(ask("今日の売上")).toContain("純売上 0円");
 });
 
-it("自然な返品質問は日本時間で処理し、取消と後日登録を区別する", async()=>{
-  const {interpret,lookup}=await import("../lib/store-questions");
+it("返品の日時集計は日本時間で処理し、取消と後日登録を区別する", async()=>{
+  const {lookup}=await import("../lib/store-questions");
   await buy();
   const [sale]=await db.sales.toArray(),items=await db.saleItems.toArray();
   const t=Date.parse("2026-12-26T12:15:00+09:00");
@@ -1029,23 +1029,17 @@ it("自然な返品質問は日本時間で処理し、取消と後日登録を�
   const line={itemId:items[0].id,quantity:1,net:145};
   const r={id:"a",createdAt:t,lines:[line],restock:true};
   const sales=[{...sale,refunds:[r,{...r,id:"b",cancelledAt:t+1},{...r,id:"c",createdAt:now,returnDate:"2026-12-26"},{...r,id:"d",createdAt:t+105*60000}]}];
-  const q=interpret("昨日の昼頃何を返品したっけ？");
-  if(!q||typeof q==="string"||!("kind" in q))throw Error();
-  const answer=lookup(q,sales,items,[],now);
+  const answer=lookup({kind:"refund",period:"昨日",from:11,to:14},sales,items,[],now);
   expect(answer).toContain("返品は1件、計145円");
   expect(answer).toContain("12:15");
   expect(answer).toContain(items[0].name);
   expect(answer).toContain("時刻不明");
   expect(answer).not.toContain("14:00");
-  expect(interpret("じゃあ夕方は？",q)).toMatchObject({period:"昨日",kind:"refund",from:16});
-  expect(interpret("きのう何が一番売れたん？")).toMatchObject({period:"昨日",kind:"popular"});
-  expect(interpret("今日いくら売れたっけ？")).toMatchObject({kind:"sales"});
-  expect(interpret("返品ってどうやんの？")).toBeNull();
-  expect(typeof interpret("他店の昨日の返品")).toBe("string");
 });
 
-it("直近1週間で一番売上げた日を日本時間の純売上で答える（明細の羅列をしない）", async()=>{
-  const {interpret,lookup}=await import("../lib/store-questions");
+it("Function Callingの日別純売上上位はJST範囲・同点・返品取消を正確に集計する", async()=>{
+  const {aggregateTool}=await import("../lib/tool-aggregate");
+  const {clarificationPlan,validateToolPlan}=await import("../lib/tool-analysis-plan");
   await buy();
   const [original]=await db.sales.toArray();
   const now=Date.parse("2026-12-27T19:00:00+09:00");
@@ -1053,48 +1047,69 @@ it("直近1週間で一番売上げた日を日本時間の純売上で答える
   const sale=(id:string,d:string,total:number)=>({...original,id,total,createdAt:at(d),updatedAt:at(d),void:false,refunds:[]});
   const refunded={...sale("a","2026-12-22",3000),refunds:[
     {id:"r",restock:false,createdAt:at("2026-12-27"),returnDate:"2026-12-22",lines:[{itemId:"i",quantity:1,net:1000}]},
-    {id:"cancelled",restock:false,createdAt:at("2026-12-22"),cancelledAt:at("2026-12-23"),lines:[{itemId:"i",quantity:1,net:900}]},
+    {id:"cancelled",restock:false,createdAt:at("2026-12-22"),cancelledAt:at("2026-12-23"),lines:[{itemId:"i",quantity:1,net:900}]}
   ]};
-  const records=[sale("outside","2026-12-20",99999),sale("boundary","2026-12-21",500),refunded,
-    sale("b","2026-12-25",1400),sale("c","2026-12-25",1200),
-    {...sale("voided","2026-12-26",5000),void:true},sale("today","2026-12-27",700),
-    {...sale("jst","2026-12-25",200),createdAt:Date.parse("2026-12-24T15:01:00Z")}];
-  const parsed=interpret("ここ1週間で一番売り上げた日は？");
-  expect(parsed).toMatchObject({kind:"peak-day",period:"直近7日間"});
-  if(!parsed||typeof parsed==="string"||!("kind" in parsed))throw Error();
+  const records=[sale("outside","2026-12-20",99999),sale("boundary","2026-12-21",500),refunded,sale("b","2026-12-25",1400),sale("c","2026-12-25",1200),{...sale("voided","2026-12-26",5000),void:true},sale("today","2026-12-27",700),{...sale("jst","2026-12-25",200),createdAt:Date.parse("2026-12-24T15:01:00Z")}];
+  const plan=validateToolPlan({...clarificationPlan,action:"aggregate",metric:"net-sales",group:"day",period:"rolling",days:7,order:"highest",limit:1},"ここ1週間で一番売り上げた日は？",[]);
+  expect(plan.action).toBe("aggregate");
   const targets:import("../lib/store-questions").DetailTarget[]=[];
-  const answer=lookup(parsed,records,[],[],now,targets);
+  const answer=aggregateTool(plan,records,[],[],now,targets);
   expect(answer).toContain("2026/12/21〜2026/12/27");
-  expect(answer).toContain("2026/12/25：2,800円（会計3件）");
+  expect(answer).toContain("2026/12/25：2,800円");
   expect(answer).not.toContain("99,999");
   expect(targets).toEqual([]);
-  expect(interpret("じゃあ先週は？",parsed)).toMatchObject({kind:"peak-day",period:"先週"});
-  for(const q of ["直近7日間の売上が一番高かった日は？","この一週間で最も売上が多かった日を教えて","過去７日で最高売上の日は？"]){
-    expect(interpret(q)).toMatchObject({kind:"peak-day",period:"直近7日間"});
-  }
-  expect(lookup(parsed,[sale("a","2026-12-24",500),sale("b","2026-12-25",500)],[],[],now)).toContain("同額で2日");
-  expect(lookup(parsed,[],[],[],now)).toContain("記録はありません");
-  expect(interpret("ここ2週間の売上は？")).toMatchObject({kind:"sales",period:"直近14日間"});
-  expect(interpret("ここ1週間の日別売上")).toMatchObject({kind:"daily-sales",period:"直近7日間"});
-  expect(typeof interpret("ここ3年の売上")).toBe("string");
-  expect(typeof interpret("ここ1週間の平均売上は？")).toBe("string");
-  expect(interpret("今月の売上明細を見せて")).toMatchObject({kind:"sales",details:true});
-  expect(interpret("今月の売上は？")).toMatchObject({kind:"sales",period:"今月"});
+  expect(aggregateTool(plan,[sale("a","2026-12-24",500),sale("b","2026-12-25",500)],[],[],now)).toContain("同率2件");
+  expect(aggregateTool(plan,[],[],[],now)).toContain("該当なし");
 });
 
-it("Lunaの集計指示は明示期間・集計種別が違うと実行しない", async()=>{
-  const {decodeAnalysisPlan}=await import("../lib/analysis-plan");
-  const plan={kind:"peak-day",period:"rolling",days:7,from:0,to:24,name:"",details:false,limit:0};
-  const q="ここ1週間で一番売り上げた日は？";
-  expect(decodeAnalysisPlan(plan,q,[])).toMatchObject({kind:"peak-day",period:"直近7日間"});
-  expect(decodeAnalysisPlan({...plan,period:"this-month",days:0},q,[])).toContain("回答できません");
-  expect(decodeAnalysisPlan({...plan,period:"this-month",days:0},q,[])).toContain("もしかして「直近7日間の純売上が最も高かった日」");
-  expect(decodeAnalysisPlan({...plan,kind:"sales"},q,[])).toContain("回答できません");
-  expect(typeof decodeAnalysisPlan({...plan,days:0},q,[])).toBe("string");
-  expect(typeof decodeAnalysisPlan({...plan,storeId:"other"},q,[])).toBe("string");
-  expect(typeof decodeAnalysisPlan({...plan,kind:"stock",period:"none",days:0,name:"知らない商品"},"在庫は？",[])).toBe("string");
-  expect(decodeAnalysisPlan({...plan,kind:"stock",period:"none",days:0,name:"コーヒー"},"コーヒーの在庫は？",[])).toMatchObject({kind:"stock",name:"コーヒー"});
-  expect(typeof decodeAnalysisPlan({...plan,kind:"refund",period:"yesterday",days:0,from:16,to:19},"昨日の昼頃何を返品したっけ？",[])).toBe("string");
+it("分析の期間・時間帯・商品・指標・並べ替えの任意組み合わせを端末内で集計できる",async()=>{
+ const {aggregateTool}=await import("../lib/tool-aggregate");
+ const {clarificationPlan,validateToolPlan}=await import("../lib/tool-analysis-plan");
+ await buy();
+ const [original]=await db.sales.toArray();
+ const [item]=await db.saleItems.toArray();
+ const now=Date.parse("2026-12-27T19:00:00+09:00");
+ const at=(date:string,hour:string)=>Date.parse(date+"T"+hour+":00:00+09:00");
+ const sale=(id:string,d:string,hour:string,total:number)=>({...original,id,total,createdAt:at(d,hour),updatedAt:at(d,hour),void:false,refunds:[]});
+ const records=[sale("a","2026-12-16","13",500),sale("b","2026-12-18","15",1200),sale("c","2026-12-18","08",9900),sale("d","2026-12-22","14",8000)];
+ const productId2="P0000000000000002";
+ const lines=records.map((r,i)=>({...item,id:"i"+i,saleId:r.id,productId:i===0?p.id:productId2,name:i===0?p.name:"商品B",net:r.total,quantity:i+1}));
+ const plan=validateToolPlan({...clarificationPlan,action:"aggregate",metric:"net-sales",group:"product",period:"last-week",from:12,to:18,order:"highest",limit:5},"先週の午後で売上金額が多かった商品TOP5",[]);
+ expect(plan.action).toBe("aggregate");
+ const answer=aggregateTool(plan,records,lines,[],now);
+ expect(answer).toContain("2026/12/14〜2026/12/20 12時〜18時未満");
+ expect(answer).toContain("商品B：1,200円");
+ expect(answer).toContain(p.name+"：500円");
+ expect(answer).not.toContain("9,900円");
+ expect(answer).not.toContain("8,000円");
+ const custom={...plan,period:"range" as const,start:"2026-12-16",end:"2026-12-16",group:"total" as const,order:"natural" as const,limit:5};
+ expect(aggregateTool(custom,records,lines,[],now)).toContain("500円");
+ const average={...custom,metric:"average-checkout" as const};
+ expect(aggregateTool(average,records,lines,[],now)).toContain("1会計平均額");
+ const compare={...custom,comparison:"previous-period" as const};
+ expect(aggregateTool(compare,records,lines,[],now)).toContain("比較：2026/12/15");
+});
+it("モデルの不正引数・未知の商品・非対応組み合わせは集計指示として受け付けない",async()=>{
+ const {clarificationPlan,validateToolPlan}=await import("../lib/tool-analysis-plan");
+ const plan={...clarificationPlan,action:"aggregate",metric:"net-sales",group:"day",period:"rolling",days:7,order:"highest",limit:1};
+ const q="ここ1週間で一番売り上げた日は？";
+ expect(validateToolPlan(plan,q,[]).action).toBe("aggregate");
+ expect(validateToolPlan({...plan,storeId:"other"},q,[]).action).toBe("clarify");
+ expect(validateToolPlan({...plan,days:0},q,[]).action).toBe("clarify");
+ expect(validateToolPlan({...plan,metric:"average-checkout",group:"product"},q,[]).action).toBe("clarify");
+ expect(validateToolPlan({...plan,period:"range",days:0,start:"2026-02-30",end:"2026-03-01"},q,[]).action).toBe("clarify");
+ const stock={...clarificationPlan,action:"inventory",metric:"stock",group:"product",product:"コーヒー"};
+ expect(validateToolPlan(stock,"コーヒーの在庫は？",[]).action).toBe("inventory");
+ expect(validateToolPlan(stock,"在庫は？",[]).action).toBe("clarify");
+ expect(validateToolPlan({...plan,confirm:true},q,[]).confirm).toBe(true);
+});
+
+it("モデル送信前に既知の店舗名・IDを伏せ、別店舗への質問を拒否する",async()=>{
+ const {protectStoreText}=await import("../lib/help-privacy");
+ const stores=[{id:"001-store",name:"共有テスト本店"},{id:"002-store",name:"別の店舗B"}];
+ expect(protectStoreText("共有テスト本店の昨日の売上",stores,"001-store")).toEqual({text:"現在の店舗の昨日の売上",other:false});
+ expect(protectStoreText("002-store の売上",stores,"001-store")).toEqual({text:"他の店舗 の売上",other:true});
+ expect(protectStoreText("別の店舗Bで売れた商品",stores,"001-store").other).toBe(true);
 });
 it("receipt issuance uses immutable finalized sale, stable number, and rejects changed content or returns",async()=>{
  const {defaultReceiptFields,receiptBreakdown,receiptContentHash}=await import("../lib/receipt-model");
