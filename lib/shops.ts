@@ -42,7 +42,7 @@ export function publishShops(
 const deletedKey = (id: string) => prefix + "deleted:" + id;
 
 export function shops() {
-  const list = new Map(
+  const list = new Map<string, Shop>(
     (registry?.stores ?? [initial]).map((item) => [item.id, item]),
   );
   for (const key of Object.keys(localStorage)) {
