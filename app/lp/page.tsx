@@ -97,7 +97,20 @@ export default function LandingPage() {
       </div>
       <PromoVideo />
       <section className="lp-section lp-pain" aria-label="売りたい値段で売る">
-        <div className="lp-pain-panel"><p className="lp-kicker">YOUR PRICE, YOUR SHOP</p><p className="lp-pain-question">会計が面倒で、全部100円にしたり、本当はもっと高く売りたいものまで値段をそろえていませんか？</p><h2><span>売りたい値段で</span><span>売れる。</span></h2><p className="lp-pain-answer">読み取るだけ、会計はスマホレジ「ぽす」におまかせ。</p></div>
+        <div className="lp-pain-panel">
+          <p className="lp-kicker">YOUR PRICE, YOUR SHOP</p>
+          <div className="lp-pain-body">
+            <div className="lp-pain-story">
+              <div className="lp-pain-bubbles">
+                <p className="lp-pain-bubble">会計が面倒だし、<br/>全部100円に…</p>
+                <p className="lp-pain-bubble">本当はもう少し<br/>高く売りたいのに。</p>
+              </div>
+              <Image className="lp-pain-person" src="/lp/market-seller-cutout-v1.webp" alt="フリーマーケットで出店する女性" width={405} height={425} unoptimized loading="lazy"/>
+            </div>
+            <span className="lp-pain-arrow" aria-hidden="true">↓</span>
+            <div className="lp-pain-solution"><h2><span>売りたい値段で</span><span>売れる。</span></h2><p className="lp-pain-answer">読み取るだけ。<br/>会計はスマホレジ「ぽす」におまかせ。</p></div>
+          </div>
+        </div>
       </section>
       <section className="lp-section lp-features" id="features">
         <div className="lp-section-heading"><p className="lp-kicker">FEATURES</p><h2>売ることに、<br className="lp-mobile-break"/>もっと集中できる。</h2><p>お店の準備から会計、売上の記録まで。<br/>難しい設定は必要ありません。</p></div>

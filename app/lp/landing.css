@@ -208,8 +208,20 @@ html[data-ios-standalone] body:has(.pos-lp)::before{display:none;}
 
 /* Warm editorial palette and small-store feature stories. */
 .pos-lp .lp-pain{padding-top:0;padding-bottom:0;}
-.pos-lp .lp-pain-panel{background:#f1e6d7;border:1px solid var(--lp-line);border-radius:24px;padding:clamp(30px,5vw,65px);text-align:center;}
-.pos-lp .lp-pain-question{max-width:650px;margin:0 auto 22px;font-size:clamp(15px,1.6vw,18px);line-height:1.9;color:var(--lp-muted);}
+.pos-lp .lp-pain-panel{background:#efe6d7;border:1px solid var(--lp-line);border-radius:24px;padding:clamp(30px,5vw,65px);text-align:center;}
+.pos-lp .lp-pain-panel>.lp-kicker{margin:0 0 20px;}
+.pos-lp .lp-pain-body{display:flex;flex-direction:column;align-items:center;gap:14px;}
+.pos-lp .lp-pain-story{width:100%;max-width:460px;}
+.pos-lp .lp-pain-bubbles{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:10px;align-items:start;text-align:center;margin-bottom:6px;}
+.pos-lp .lp-pain-bubble{position:relative;margin:0;padding:11px 5px;background:#fffdf8;border:1px solid #d8ccbc;border-radius:15px;font-size:clamp(12px,3.5vw,16px);line-height:1.6;font-weight:700;color:var(--lp-ink);}
+.pos-lp .lp-pain-bubble:nth-child(2){margin-top:16px;}
+.pos-lp .lp-pain-bubble::after{content:"";position:absolute;left:65%;bottom:-9px;width:15px;height:15px;border-bottom:1px solid #d8ccbc;border-right:1px solid #d8ccbc;background:#fffdf8;transform:rotate(45deg);}
+.pos-lp .lp-pain-bubble:nth-child(2)::after{left:22%;}
+.pos-lp .lp-pain-person{display:block;margin:0 auto;width:64%;max-width:245px;height:auto;object-fit:contain;}
+.pos-lp .lp-pain-arrow{display:block;line-height:1;font-size:24px;font-weight:700;color:#977250;}
+.pos-lp .lp-pain-solution{width:100%;}
+.pos-lp .lp-pain-answer{margin:0;}
+@media(min-width:900px){.pos-lp .lp-pain-panel>.lp-kicker{margin-bottom:28px;}.pos-lp .lp-pain-body{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:clamp(18px,3vw,50px);align-items:center;}.pos-lp .lp-pain-arrow{transform:rotate(-90deg);}.pos-lp .lp-pain-person{width:62%;}.pos-lp .lp-pain-bubble{font-size:15px;}.pos-lp .lp-pain-solution h2{font-size:clamp(25px,3vw,37px);}}
 .pos-lp .lp-pain-panel h2{color:var(--lp-chestnut);margin-bottom:10px;}
 .pos-lp .lp-pain-answer{font-size:clamp(14px,1.85vw,20px);font-weight:650;color:var(--lp-ink);}
 .pos-lp .lp-extras{border-top:1px solid var(--lp-line);}
