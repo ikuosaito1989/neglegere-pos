@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { ArrowLeft, BookOpen, Package, Barcode, ScanLine, ChartColumn, Settings, ChevronRight, Search, X, Lightbulb } from "lucide-react";
 import guide from "../../public/manual-content/ja.json";
+import { detailTransition } from "../../lib/detail-transition";
 import { getPageScrollPosition, scrollToPagePosition } from "../../lib/scroll";
 
 const icons = { start: BookOpen, products: Package, print: Barcode, register: ScanLine, sales: ChartColumn, settings: Settings };
@@ -30,6 +31,8 @@ const searchable = guide.articles.map(a => {
 export function Manual() {
   const [view,setView] = useState<View>(home);
   const pendingY = useRef<number|null>(null);
+  const explicitBack=useRef(false);
+  const lastHash=useRef<string|null>(null);
   const article = guide.articles.find(x=>x.id===view.article);
   const category = guide.categories.find(x=>x.id===view.category);
   const words = fold(view.q).trim().split(/\s+/).filter(Boolean);
@@ -39,14 +42,22 @@ export function Manual() {
     const state = {...history.state,guideDepth: Number(history.state?.guideDepth||0)+(replace?0:1),guideY:replace?getPageScrollPosition():0};
     if (replace) history.replaceState(state,"",href(v)); else history.pushState(state,"",href(v));
     if (!replace) pendingY.current=0;
+    lastHash.current=location.hash+"|"+String(history.state?.guideDepth??0);
     setView(v);
   }
   function follow(e: MouseEvent<HTMLAnchorElement>, v: View) {
     if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0) return;
-    e.preventDefault(); change(v);
+    e.preventDefault(); void detailTransition("forward",()=>change(v));
   }
   useEffect(()=>{
-    const load=()=>{ pendingY.current = Number(history.state?.guideY)||0; setView(fromHash()); };
+    const load=()=>{
+      if(lastHash.current===location.hash+"|"+String(history.state?.guideDepth??0))return;
+      lastHash.current=location.hash+"|"+String(history.state?.guideDepth??0);
+      const next=fromHash(),y=Number(history.state?.guideY)||0;
+      const show=()=>{pendingY.current=y;setView(next);};
+      if(explicitBack.current){explicitBack.current=false;void detailTransition("back",show);}
+      else show();
+    };
     load();
     window.addEventListener("popstate",load); window.addEventListener("hashchange",load);
     return ()=>{window.removeEventListener("popstate",load);window.removeEventListener("hashchange",load);};
@@ -58,8 +69,8 @@ export function Manual() {
   const fallback: View | null = article ? {category:article.category,q:""} : category||view.q ? home : null;
   function back(e: MouseEvent<HTMLAnchorElement>){
     if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0) return;
-    if(Number(history.state?.guideDepth)>0){e.preventDefault();history.back();}
-    else if(fallback){e.preventDefault();change(fallback,true);}
+    if(Number(history.state?.guideDepth)>0){e.preventDefault();explicitBack.current=true;history.back();}
+    else if(fallback){e.preventDefault();void detailTransition("back",()=>change(fallback,true));}
     else if(document.referrer && new URL(document.referrer).origin===location.origin && new URL(document.referrer).pathname==="/"){e.preventDefault();history.back();}
   }
   function row(id:string, summary=false) {

@@ -1,3 +1,4 @@
+import {detailTransition} from "../lib/detail-transition";
 import { ChevronLeft } from "lucide-react";
 import { Button } from "./button";
 
@@ -5,10 +6,12 @@ export function BackHeading({
   title,
   onBack,
   disabled,
+  slide = true,
 }: {
   title?: string;
   onBack: () => void;
   disabled?: boolean;
+  slide?: boolean;
 }) {
   return (
     <div className="flex items-center gap-1">
@@ -19,7 +22,7 @@ export function BackHeading({
         data-back="screen"
         disabled={disabled}
         aria-label="戻る"
-        onClick={onBack}
+        onClick={() => slide ? void detailTransition("back", onBack) : onBack()}
       >
         <ChevronLeft />
       </Button>

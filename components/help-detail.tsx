@@ -1,3 +1,4 @@
+import {slideDetailDialog} from "../lib/detail-transition";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { DetailLink } from "./insight-panel";
 import type { DetailData } from "../lib/insights";
@@ -14,6 +15,13 @@ export function HelpDetail({
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const closing=useRef(false);
+  function closeButton(){
+    const node=dialog.current;
+    if(!node?.open||closing.current)return;
+    closing.current=true;
+    slideDetailDialog(node,"back",close);
+  }
   const [result, setResult] = useState<DetailData | null>();
   const initial = useRef({ read, close });
   const target = link.target;
@@ -31,6 +39,8 @@ export function HelpDetail({
     const key = crypto.randomUUID();
     history.pushState({ ...history.state, helpDetail: key }, "", location.href);
     node.showModal();
+    closing.current=false;
+    slideDetailDialog(node,"forward");
     const back = () => {
       if (history.state?.helpDetail !== key) close();
     };
@@ -46,6 +56,7 @@ export function HelpDetail({
     return () => {
       live = false;
       window.removeEventListener("popstate", back);
+      for(const animation of node.getAnimations())animation.cancel();
       node.close();
       if (history.state?.helpDetail === key) history.back();
     };
@@ -61,11 +72,11 @@ export function HelpDetail({
       ref={dialog}
       onCancel={(e) => {
         e.preventDefault();
-        close();
+        closeButton();
       }}
     >
       <div className="help-detail-head">
-        <button onClick={close} type="button">
+        <button onClick={closeButton} type="button">
           ← チャットに戻る
         </button>
         <strong>{title}</strong>

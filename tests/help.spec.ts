@@ -75,7 +75,7 @@ test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを
   );
   await expect(page.getByText("本日残り9問 / 10問")).toBeVisible();
   await input.fill("返品");
-  await input.press("Enter");
+  await page.getByRole("button",{name:"送信"}).click();
   await expect(page.getByRole("log").getByRole("alert")).toContainText("10問");
   await context.setOffline(true);
   await expect(page.getByText(/オフラインです/)).toBeVisible();
@@ -150,7 +150,7 @@ test("送信直後に入力欄を空にし、回答待ちを3点で表示する"
   await expect(page.getByText("最初の回答")).toBeVisible();
   await expect(typing).toHaveCount(0);
   await expect(input).toHaveValue("次の質問");
-  await input.press("Enter");
+  await page.getByRole("button",{name:"送信"}).click();
   await expect(page.getByRole("log").getByRole("alert")).toContainText("10問");
   await expect(input).toHaveValue("");
   await expect(page.locator(".mine")).toHaveCount(2);
@@ -618,4 +618,28 @@ test("タッチで開いたAIヘルプはフォーカス枠を出さず、Tab操
   await question.tap();
   await expect(page.locator("html")).toHaveAttribute("data-pos-touch-focus","");
   await expect(question).toHaveCSS("outline-style","none");
+});
+
+test("AIヘルプ入力欄は改行で伸びて小さい画面でも送信を表示する", async ({page})=>{
+  await page.route("https://neglegere.com/api/pos/help",route=>route.fulfill({headers:cors(new URL(page.url()).origin),json:{limit:10,remaining:10}}));
+  await page.goto("/help");
+  const editor=page.getByRole("textbox",{name:"質問"});
+  const send=page.getByRole("button",{name:"送信",exact:true});
+  await expect(editor).toBeEnabled();
+  await page.setViewportSize({width:390,height:380});
+  await editor.tap();
+  await editor.fill("一行目");
+  const initial=(await editor.boundingBox())!.height;
+  await editor.press("Enter");
+  await page.keyboard.insertText("二行目");
+  await editor.press("Enter");
+  await page.keyboard.insertText("三行目");
+  await expect(editor).toHaveValue("一行目\n二行目\n三行目");
+  await expect.poll(async()=> (await editor.boundingBox())!.height).toBeGreaterThan(initial);
+  await expect(send).toBeInViewport();
+  await expect(send).toBeEnabled();
+  const [a,b]=await Promise.all([editor.boundingBox(),send.boundingBox()]);
+  expect(b!.y).toBeGreaterThanOrEqual(a!.y+a!.height-1);
+  await editor.fill("");
+  await expect.poll(async()=> (await editor.boundingBox())!.height).toBe(initial);
 });

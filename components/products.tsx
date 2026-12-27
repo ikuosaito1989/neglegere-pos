@@ -1,3 +1,4 @@
+import {detailTransition} from "../lib/detail-transition";
 import { ProductSwipeRows } from "./product-swipe-rows";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
@@ -298,16 +299,21 @@ export function Products({
     const productImage = existing ? ((await db.productImages.get(p.id))?.src ?? "") : photo;
     const qrImage = await QR.toDataURL(p.id, { margin: 4, scale: 6 });
     if (scope !== listScope() || (guard && !guard())) return false;
-    draftScope.current = scope;
-    image(productImage);
-    setPhotoKind("photo");
-    setBackground(undefined);
-    code(qrImage);
-    set(p);
-    editing(existing);
-    setImagePicker(false);
-    setAddingCategory(false);
-    return true;
+    let opened = false;
+    await detailTransition("forward",()=>{
+      if(scope!==listScope()||(guard&&!guard()))return;
+      draftScope.current = scope;
+      image(productImage);
+      setPhotoKind("photo");
+      setBackground(undefined);
+      code(qrImage);
+      set(p);
+      editing(existing);
+      setImagePicker(false);
+      setAddingCategory(false);
+      opened = true;
+    });
+    return opened;
   }, [setPhotoKind, setBackground]);
   function openFromList(product: Product, existing = false) {
     const scrollTop = getPageScrollPosition();

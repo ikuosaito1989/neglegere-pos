@@ -6,7 +6,7 @@ import { useInsights, type DetailLink } from "./insight-panel";
 import { remoteId, useShared } from "../lib/shared";
 import { protectStoreText } from "../lib/help-privacy";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Send,
@@ -135,6 +135,19 @@ export default function HelpChat({
       jump(false);
     }
   }, []);
+  const resizeComposer = useCallback(() => {
+    const editor = input.current;
+    if (!editor) return;
+    editor.style.height = "0px";
+    editor.style.height = editor.scrollHeight + "px";
+  }, []);
+  useLayoutEffect(() => {
+    resizeComposer();
+    if (follow.current && log.current) {
+      log.current.scrollTop = log.current.scrollHeight;
+      previousTop.current = log.current.scrollTop;
+    }
+  }, [draft, composeVisible, resizeComposer]);
   const length = Array.from(draft).length;
   useEffect(() => {
     if (!active) return;
@@ -211,6 +224,7 @@ export default function HelpChat({
         el.style.setProperty("--help-height", height + "px");
         el.style.setProperty("--help-top", top + "px");
         el.toggleAttribute("data-compact", height < 460);
+        resizeComposer();
         if (atBottom && list && follow.current) {
           list.scrollTop = list.scrollHeight;
           previousTop.current = list.scrollTop;
@@ -250,7 +264,7 @@ export default function HelpChat({
       window.removeEventListener("focus", check);
       window.removeEventListener("offline", disconnected);
     };
-  }, [active, retry, connect, invalidate]);
+  }, [active, retry, connect, invalidate, resizeComposer]);
   useEffect(() => {
     const current = log.current;
     if (!active || !current) return;
@@ -618,10 +632,10 @@ export default function HelpChat({
                 送信内容の詳細
               </a>
             </small>
-            <div>
+            <div className="help-composer">
               <textarea
                 ref={input}
-                rows={2}
+                rows={1}
                 aria-label="質問"
                 value={draft}
                 disabled={conversationLoading || status !== "ready"}
@@ -631,14 +645,17 @@ export default function HelpChat({
                   if (
                     e.key === "Enter" &&
                     !e.nativeEvent.isComposing &&
-                    !e.shiftKey
+                    !e.shiftKey &&
+                    (!document.documentElement.hasAttribute("data-pos-touch-focus") || e.ctrlKey || e.metaKey)
                   ) {
                     e.preventDefault();
                     void ask();
                   }
                 }}
               />
+              <div className="help-composer-actions">
               <button
+                type="submit"
                 aria-label="送信"
                 disabled={
                   conversationLoading || status !== "ready" || busy || !draft.trim() || length > 100
@@ -646,6 +663,7 @@ export default function HelpChat({
               >
                 <Send size={20} />
               </button>
+              </div>
             </div>
             <small aria-live="polite">
               {balance && <span style={{ float: "left" }}>{balance}</span>}

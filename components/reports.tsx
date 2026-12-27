@@ -1,3 +1,4 @@
+import {detailTransition} from "../lib/detail-transition";
 import { ReceiptIssuance, type ReceiptRequest } from "./receipt-preview";
 import { captureReceiptScope } from "../lib/receipts";
 import { LegalLinks } from "./legal-links";
@@ -100,7 +101,7 @@ export function Reports() {
           </strong>
           {today.length} 件
         </div>
-        {canCloseCash && <Button variant="outline" className="w-full justify-between" onClick={() => { setCashScreen(true); scrollToPageTop(); }}>
+        {canCloseCash && <Button variant="outline" className="w-full justify-between" onClick={() => void detailTransition("forward",()=>{setCashScreen(true);scrollToPageTop();})}>
           <span className="flex items-center gap-2"><Wallet aria-hidden="true" />レジ締め</span>
           <span className="flex items-center gap-2 text-sm font-normal">{cashSessions?.some((entry) => !entry.close) ? "営業中" : cashSessions?.[0]?.close && day(cashSessions[0].close.at) === result.currentDay ? "締め済み" : "未実施"}<ChevronRight aria-hidden="true" /></span>
         </Button>}
@@ -146,7 +147,7 @@ export function Reports() {
         <h2>売上履歴</h2>
         <SaleRows sales={sales.slice(0, 5)} items={items} />
         {sales.length > 5 && (
-          <Button variant="outline" onClick={() => navigate(true)}>
+          <Button variant="outline" onClick={() => void detailTransition("forward",()=>navigate(true))}>
             すべて見る（{sales.length}件）
           </Button>
         )}

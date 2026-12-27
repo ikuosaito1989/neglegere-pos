@@ -1,3 +1,4 @@
+import {withoutDetailTransition} from "../lib/detail-transition";
 import { flushSync } from "react-dom";
 import { animate } from "motion/mini";
 import { useRef, useState, useLayoutEffect, useSyncExternalStore, type TouchEvent } from "react";
@@ -161,7 +162,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       clear();
       if (!commit || !g) return;
       if (g.back) {
-        if (g.back.isConnected && !g.back.disabled) g.back.click();
+        if (g.back.isConnected && !g.back.disabled) withoutDetailTransition(()=>g.back!.click());
       } else {
         history.current.length = history.current.lastIndexOf(g.destination);
         setTab(g.destination);

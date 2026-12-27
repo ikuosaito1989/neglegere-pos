@@ -1,3 +1,4 @@
+import {detailTransition} from "../lib/detail-transition";
 import { isStorageQuotaError, noteStorageSuccess } from "../lib/device-storage";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
@@ -109,8 +110,7 @@ export function Register({
     Number.isSafeInteger(total) && total >= 0;
   function beginPayment() {
     if (cartLocked) return;
-    set(true);
-    scrollToPageTop();
+    void detailTransition("forward",()=>{set(true);scrollToPageTop();});
   }
   async function finish(retry?: CartPayment) {
     if (busy || draftBusy || !draftReady || !valid || !cart.length || (!retry && uncertainPayment)) return;
@@ -191,7 +191,7 @@ export function Register({
             className="customer-view"
             aria-label="お客さま向け会計表示"
           >
-            <BackHeading onBack={() => customerView.current?.close()} />
+            <BackHeading slide={false} onBack={() => customerView.current?.close()} />
             <div className="customer-view-content">
               <div className="text-center">
                 <p>お会計金額</p>
@@ -269,7 +269,7 @@ export function Register({
             checkout={!cartLocked && valid && cart.length ? beginPayment : undefined}
           />
           {!manual ? (
-            <Button variant="outline" disabled={cartLocked} onClick={() => toggle(true)}>
+            <Button variant="outline" disabled={cartLocked} onClick={() => void detailTransition("forward",()=>toggle(true))}>
               <LayoutGrid size={20} />
               商品一覧から追加
             </Button>
@@ -284,8 +284,7 @@ export function Register({
                   products={filtered}
                   select={async (p) => {
                     if (!cartLocked && await add(p)) {
-                      toggle(false);
-                      scrollToPageTop();
+                      void detailTransition("back",()=>{toggle(false);scrollToPageTop();});
                     }
                   }}
                 />

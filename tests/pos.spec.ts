@@ -5301,3 +5301,28 @@ test("端末容量の警告と会計保存失敗から安全に再試行",async(
   await button("売上").click();
   await expect(page.locator("summary").filter({hasText:"¥300"})).toHaveCount(1);
 });
+
+test("階層遷移は共通の右進入・右退出を使い、タブや動きを減らす設定では発火しない",async({page})=>{
+  await page.addInitScript(()=>{
+    const w=window as unknown as {slides:string[]};w.slides=[];
+    const original=document.startViewTransition?.bind(document);
+    if(original)document.startViewTransition=((...args:Parameters<Document["startViewTransition"]>)=>{
+      w.slides.push(document.documentElement.dataset.posDetailSlide??"");
+      return original(...args);
+    }) as Document["startViewTransition"];
+  });
+  await page.goto("/");
+  const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  await button("商品").click();
+  await button("商品を登録").click();
+  await expect(page.getByRole("heading",{name:"新規商品",exact:true})).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>(window as unknown as {slides:string[]}).slides)).toEqual(["forward"]);
+  await button("戻る").click();
+  await expect(button("商品を登録")).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>(window as unknown as {slides:string[]}).slides)).toEqual(["forward","back"]);
+  await button("売上").click();
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.getByRole("button",{name:/レジ締め/}).click();
+  await expect(page.getByRole("heading",{name:"レジ締め",exact:true})).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>(window as unknown as {slides:string[]}).slides)).toEqual(["forward","back"]);
+});

@@ -1,3 +1,4 @@
+import {detailTransition} from "../lib/detail-transition";
 import { PrintProductPicker } from "./print-product-picker";
 import QR from "qrcode";
 import { drawLabel, presets } from "../lib/label";
@@ -459,9 +460,12 @@ export function Print({ products }: { products: Product[] }) {
               const snapshot = await snapshotPrint(products, counts, o, signal);
               const page = await renderPrintPage(snapshot, 0, signal);
               signal.throwIfAborted();
-              setPage(snapshot, 0, page);
-              setPrintFile(undefined);
-              scrollToPageTop();
+              await detailTransition("forward",()=>{
+                if(signal.aborted)return;
+                setPage(snapshot, 0, page);
+                setPrintFile(undefined);
+                scrollToPageTop();
+              });
             })
           }
         >

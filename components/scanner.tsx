@@ -459,7 +459,7 @@ export function Scanner({
             <span className={"aim" + (registration ? "" : " checkoutAim") + (box ? " found" : "")} style={box} />
           </div>
           <div className="scanTop">
-            <BackHeading title={registration ? "商品バーコードをスキャン" : "スキャン"} onBack={stopCamera} />
+            <BackHeading slide={false} title={registration ? "商品バーコードをスキャン" : "スキャン"} onBack={stopCamera} />
           </div>
           <ScanTools
             lit={lit}
