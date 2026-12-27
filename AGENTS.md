@@ -1,6 +1,7 @@
 # 開発ガイド
 
-- Node.js 24 で npm ci。変更時は npm run check、npm run lint、npm test、npm run build、npm run e2e、npm run worker を実行する。
+- Node.js 24 で npm ci。機能・共通コード・依存関係・ワークフロー変更時は npm run check、npm run lint、npm test、npm run build、npm run e2e、npm run worker を実行する。
+- LPの表示変更（app/lp/page.tsx、app/lp/landing.css、public/lp 配下の画像・動画）だけの場合は、version.json のバージョン・日付更新を含めて検証CIを省略できる。通常の機能、カメラや動画プレイヤーの処理、依存関係、設定を含む変更は全CI。main公開時は最後に正常に公開されたコミットからの全差分で判定し、不明時は全CI。公開に必要なbuild・worker・本番配信照合は常に実行する。
 - app は画面構成、components は表示と入力、lib/db.ts は永続化、lib/sales.ts は会計と集計を担当する。主要操作にネットワークを要求しない。
 - Dexie の既存バージョン定義を残し、新バージョンの stores と必要な upgrade を追加する。バックアップ形式を変更するときはバージョンと移行テストも更新する。
 - 会計の原子性、二重登録防止、過去の販売明細を維持する。IndexedDB の書き込みトランザクション中に外部通信を挟まない。
