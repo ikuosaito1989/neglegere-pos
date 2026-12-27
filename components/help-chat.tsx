@@ -100,10 +100,10 @@ export default function HelpChat({
     lock = useRef(false);
   const [detail, showDetail] = useState<DetailLink>();
   const pendingStart = useRef<string | null>(null);
-  const animatedReply = useRef<string | null>(null);
+  const [animatedReply, setAnimatedReply] = useState<string | null>(null);
   const replace = useCallback((rows: Message[]) => {
     showDetail(undefined);
-    animatedReply.current = null;
+    setAnimatedReply(null);
     pendingStart.current = rows.at(-1)?.id ?? null;
     set(rows);
     edit("");
@@ -315,7 +315,7 @@ export default function HelpChat({
     const q = draft.trim();
     const id = crypto.randomUUID();
     pendingStart.current = id;
-    animatedReply.current = null;
+    setAnimatedReply(null);
     const nonce=insights.prepare();
     // Only questions written by the user are model context; never send
     // assistant answers, transaction links, product records, or store data.
@@ -332,7 +332,7 @@ export default function HelpChat({
         if(privateResult)save.start();
         saved=save.finish(result);
       }
-      if(result.answer) animatedReply.current = id;
+      if(result.answer) setAnimatedReply(id);
       set(prev=>prev.map(m=>m.id===id?{...m,...result,private:privateResult}:m));
     }
     try{
@@ -516,7 +516,7 @@ export default function HelpChat({
             {answer !== undefined ? (
               <div
                 key="answer"
-                ref={animatedReply.current === id ? popReply : undefined}
+                ref={animatedReply === id ? popReply : undefined}
                 className="reply"
                 style={{ whiteSpace: "pre-line" }}
               >
