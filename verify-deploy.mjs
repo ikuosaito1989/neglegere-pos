@@ -67,13 +67,13 @@ async function verify() {
   console.log("Public POS release " + release + " / BUILD_ID " + buildId +
     ": root, LP, help and manual HTTP 200, " + paths.length + " matching asset SHA-256 hashes.");
 }
-for (let attempt = 1; attempt <= 5; attempt++) {
+for (let attempt = 1; attempt <= 12; attempt++) {
   try {
     await verify();
     break;
   } catch (error) {
     console.warn("Public verification attempt " + attempt + ": " + error.message);
-    if (attempt === 5) {
+    if (attempt === 12) {
       throw new Error("Wrangler deploy completed but public POS release verification failed.");
     }
     await new Promise((resolve) => setTimeout(resolve, 10000));
