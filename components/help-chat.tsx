@@ -98,8 +98,10 @@ export default function HelpChat({
     chat = useRef<HTMLDivElement>(null),
     lock = useRef(false);
   const [detail, showDetail] = useState<DetailLink>();
+  const pendingStart = useRef<string | null>(null);
   const replace = useCallback((rows: Message[]) => {
     showDetail(undefined);
+    pendingStart.current = rows.at(-1)?.id ?? null;
     set(rows);
     edit("");
   }, []);
@@ -204,7 +206,10 @@ export default function HelpChat({
         el.style.setProperty("--help-height", height + "px");
         el.style.setProperty("--help-top", top + "px");
         el.toggleAttribute("data-compact", height < 460);
-        if (atBottom && list) list.scrollTop = list.scrollHeight;
+        if (atBottom && list && follow.current) {
+          list.scrollTop = list.scrollHeight;
+          previousTop.current = list.scrollTop;
+        }
       });
     }
     resize();
@@ -242,21 +247,43 @@ export default function HelpChat({
     };
   }, [active, retry, connect, invalidate]);
   useEffect(() => {
-    const node = log.current;
-    if (!active || !node) return;
+    const current = log.current;
+    if (!active || !current) return;
+    const node = current;
     if (!messages.length) {
       node.scrollTop = 0;
       previousTop.current = 0;
       follow.current = true;
+      pendingStart.current = null;
       return;
     }
     let frame = 0;
     function align() {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
+        const turn = node.lastElementChild as HTMLElement | null;
+        const reply = turn?.dataset.turnId === pendingStart.current
+          ? turn?.querySelector<HTMLElement>(".reply:not(.help-typing)")
+          : null;
+        if (reply) {
+          // A newly delivered answer is read from its beginning, not its last
+          // transaction card. Once positioned, stop following so the user can
+          // scroll naturally without a subsequent resize snapping to the tail.
+          pendingStart.current = null;
+          if (follow.current) {
+            const replyTop = reply.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop;
+            const end = Math.max(0, node.scrollHeight - node.clientHeight);
+            if (replyTop < end + 8) {
+              node.scrollTop = Math.max(0, replyTop - 8);
+              previousTop.current = node.scrollTop;
+              follow.current = false;
+              jump(end - node.scrollTop > 40);
+              return;
+            }
+          }
+        }
         if (follow.current) bottom();
-        else if (node)
-          jump(node.scrollHeight - node.clientHeight - node.scrollTop > 40);
+        else jump(node.scrollHeight - node.clientHeight - node.scrollTop > 40);
       });
     }
     align();
@@ -282,6 +309,7 @@ export default function HelpChat({
     send(true);
     const q = draft.trim();
     const id = crypto.randomUUID();
+    pendingStart.current = id;
     const query = routeQuestion(q, messages.at(-1)?.lookup);
     const context = messages
       .filter((m) => !m.private)
@@ -516,7 +544,7 @@ export default function HelpChat({
           </div>
         )}
         {messages.map(({ id, q, answer, article, error, links }) => (
-          <div key={id}>
+          <div key={id} data-turn-id={id}>
             <p className="mine">{q}</p>
             {answer !== undefined ? (
               <div

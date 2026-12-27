@@ -79,7 +79,7 @@ function subscribeOnline(listener: () => void) {
 const isOnline = () => navigator.onLine;
 const serverOnline = () => true;
 
-function Gauge({ label, icon: Icon, value, benchmark, loading, countLabel, showCount = false }: {
+function Gauge({ label, icon: Icon, value, benchmark, loading, countLabel, showCount = false, actualLimit = false }: {
   label: string;
   icon: typeof Database;
   value: number | null;
@@ -87,6 +87,7 @@ function Gauge({ label, icon: Icon, value, benchmark, loading, countLabel, showC
   loading: boolean;
   countLabel?: string;
   showCount?: boolean;
+  actualLimit?: boolean;
 }) {
   const known = value !== null;
   const ratio = known ? Math.min(1, value / benchmark) : undefined;
@@ -94,9 +95,9 @@ function Gauge({ label, icon: Icon, value, benchmark, loading, countLabel, showC
   const reached = known && value >= benchmark;
   const description = !known
     ? loading ? "確認中" : "現在確認できません"
-    : reached ? "使用量が目安に達しています"
-    : warning ? "使用量が目安に近づいています"
-    : "目安の範囲内";
+    : reached ? actualLimit ? "AIの利用枠に達しています" : "使用量が目安に達しています"
+    : warning ? actualLimit ? "AIの利用枠に近づいています" : "使用量が目安に近づいています"
+    : actualLimit ? "利用枠の範囲内" : "目安の範囲内";
   return <div className="storage-usage-row" data-warning={warning ? "" : undefined}>
     <div className="storage-usage-label"><Icon size={21} aria-hidden="true"/><strong>{label}</strong>
       {showCount && <span className="storage-usage-count">{countLabel ?? "—"}</span>}
@@ -173,10 +174,10 @@ function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, store
       countLabel={formatCount(storesUsed, freePlan.stores, "店舗")}/>
     <Gauge label="共有スタッフ" icon={Users} value={staffUsed} benchmark={staffBenchmark} loading={false} showCount
       countLabel={formatCount(staffUsed, staffBenchmark, "人")}/>
-    <Gauge label="AIチャット（本日）" icon={Sparkles} value={daily?.used ?? null} benchmark={freePlan.aiQuestions} loading={dailyLoading} showCount
-      countLabel={formatCount(daily?.used ?? null, freePlan.aiQuestions, "問")}/>
+    <Gauge label="AIチャット（本日）" icon={Sparkles} value={daily?.used ?? null} benchmark={daily?.limit ?? freePlan.aiQuestions} loading={dailyLoading} showCount actualLimit
+      countLabel={daily ? formatCount(daily.used, daily.limit, "問") : undefined}/>
     {daily && daily.limit !== freePlan.aiQuestions && <small className="storage-usage-actual-limit">現在のAI利用枠：{daily.limit.toLocaleString("ja-JP")}問／日（残り{daily.remaining.toLocaleString("ja-JP")}問）</small>}
-    <small>無料枠の目安です。店舗データには所有する全共有店舗のチャット履歴と本人の個人用履歴も含みます。スタッフは重複を除き、管理者を含めて3人が目安です。AIチャットは日本時間で毎日リセットされます。目安を超えても現在の利用は制限されません。</small>
+    <small>無料枠の目安です。店舗データには所有する全共有店舗のチャット履歴と本人の個人用履歴も含みます。スタッフは重複を除き、管理者を含めて3人が目安です。AIチャットは実際の利用枠を表示し、日本時間で毎日リセットされます。その他の項目は目安を超えても現在の利用は制限されません。</small>
   </section>;
 }
 
