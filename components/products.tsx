@@ -12,7 +12,7 @@ import { emojiPhoto, resizePhoto } from "../lib/photo";
 import { draftImageBlob, type BackgroundEditorSession } from "../lib/background-editor";
 import { ProductBackgroundEditor } from "./product-background-editor";
 import { ProductImagePicker } from "./product-image-picker";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Package, Plus, Copy, Trash2, ChevronRight, ArrowDownUp, ExternalLink, Search, ImagePlus, X } from "lucide-react";
 import QR from "qrcode";
@@ -149,6 +149,17 @@ export type ProductListView = {
   previewTop: number;
 };
 
+function subscribeNetwork(callback: () => void) {
+  window.addEventListener("online", callback);
+  window.addEventListener("offline", callback);
+  return () => {
+    window.removeEventListener("online", callback);
+    window.removeEventListener("offline", callback);
+  };
+}
+function networkOnline() { return navigator.onLine; }
+function serverNetworkOnline() { return true; }
+
 function backgroundWriteAllowed(state: ReturnType<typeof useShared.getState>) {
   if (!remoteId) return !state.archived;
   if (typeof window === "undefined" || !localStorage.getItem("pos.session") ||
@@ -241,7 +252,9 @@ export function Products({
   const draftScope = useRef("");
   const [photoKind, setPhotoKind] = useState<"photo" | "emoji">("photo");
   const [background, setBackground] = useState<(BackgroundEditorSession & { productId: string; scope: string; original: string })>();
-  const canEditBackground = useShared(backgroundWriteAllowed);
+  const backgroundPermission = useShared(backgroundWriteAllowed);
+  const online = useSyncExternalStore(subscribeNetwork, networkOnline, serverNetworkOnline);
+  const canEditBackground = backgroundPermission && online;
   function backgroundCurrent() {
     return Boolean(background && draft?.id === background.productId &&
       background.scope === draftScope.current && background.scope === listScope() && src === background.original && photoKind !== "emoji" &&
