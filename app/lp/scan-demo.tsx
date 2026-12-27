@@ -5,7 +5,7 @@ import {
   Camera,
   CheckCircle2,
   RotateCcw,
-  Square,
+  ChevronLeft,
   ScanLine,
 } from "lucide-react";
 import { scanArea } from "../../lib/scan";
@@ -19,6 +19,8 @@ type Session = {
   timer?: number;
   deadline?: number;
   cleanup?: () => void;
+  scroll: number;
+  historyKey: string;
 };
 
 const stopTracks = (stream?: MediaStream) =>
@@ -28,13 +30,14 @@ export function ScanDemo() {
   const [stage, setStage] = useState<Stage>("idle");
   const [result, setResult] = useState("");
   const [notice, setNotice] = useState("");
-  const preview = useRef<HTMLDivElement>(null);
+  const preview = useRef<HTMLDialogElement>(null);
+  const [closing, setClosing] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const guide = useRef<HTMLDivElement>(null);
   const current = useRef<Session | null>(null);
   const active = stage === "starting" || stage === "scanning";
 
-  const release = useCallback((beep = false) => {
+  const release = useCallback((beep = false, navigate = true) => {
     const session = current.current;
     current.current = null;
     if (!session) return;
@@ -48,6 +51,14 @@ export function ScanDemo() {
       el.pause();
       el.srcObject = null;
       el.removeAttribute("data-camera-ready");
+    }
+    if (preview.current?.open) preview.current.close();
+    if (navigate) {
+      window.scrollTo({ top: session.scroll, behavior: "instant" });
+      if (history.state?.lpScanDemo === session.historyKey) {
+        setClosing(true);
+        history.back();
+      }
     }
     const audio = session.audio;
     if (audio && audio.state !== "closed") {
@@ -78,29 +89,29 @@ export function ScanDemo() {
     const visibility = () => {
       if (document.hidden) stop("画面を離れたためカメラを停止しました。");
     };
-    const pageHide = () => stop();
+    const pageHide = () => { release(false, false); setStage("idle"); };
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") stop();
     };
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting)
-        stop("画面外に移動したためカメラを停止しました。");
-    });
-    if (preview.current) observer.observe(preview.current);
+    const back = () => {
+      setClosing(false);
+      if (current.current && history.state?.lpScanDemo !== current.current.historyKey) stop();
+    };
+    window.addEventListener("popstate", back);
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("pagehide", pageHide);
     document.addEventListener("keydown", escape);
     return () => {
-      observer.disconnect();
+      window.removeEventListener("popstate", back);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", pageHide);
       document.removeEventListener("keydown", escape);
-      release();
+      release(false, false);
     };
   }, [release, stop]);
 
   function start() {
-    if (current.current) return;
+    if (current.current || closing) return;
     // Request permission directly from the click, before React state changes
     // or awaiting anything. Nothing is captured until the user chooses this.
     let request: Promise<MediaStream>;
@@ -116,12 +127,13 @@ export function ScanDemo() {
     } catch (error) {
       request = Promise.reject(error);
     }
-    const session: Session = { audio: prepareAudio(null) };
+    const session: Session = { audio: prepareAudio(null), scroll: window.scrollY, historyKey: crypto.randomUUID() };
     current.current = session;
     setResult("");
     setNotice("");
     setStage("starting");
-    preview.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    history.pushState({ ...history.state, lpScanDemo: session.historyKey }, "", location.href);
+    try { preview.current?.showModal(); } catch { /* fail safely when the view cannot open */ }
     const valid = () => current.current === session;
     const fail = (message: string) => {
       if (!valid()) return;
@@ -146,7 +158,7 @@ export function ScanDemo() {
         session.stream = stream;
         const el = video.current,
           container = preview.current;
-        if (!el || !container || !guide.current) {
+        if (!el || !container?.open || !guide.current) {
           fail("カメラ画面を表示できません。もう一度お試しください。");
           return;
         }
@@ -316,52 +328,27 @@ export function ScanDemo() {
         </p>
       </div>
       <div className="lp-scan-experience">
-        <div className="lp-scan-preview" ref={preview} data-active={active}>
-          {!active && (
-            <div className="lp-scan-poster">
-              <ScanLine size={54} aria-hidden="true" />
-              <span>カメラで読み取ってみよう</span>
-            </div>
-          )}
-          <video
-            ref={video}
-            muted
-            playsInline
-            hidden={!active}
-            aria-label="スキャン体験のカメラ映像"
-          />
-          <div className="lp-scan-guide" ref={guide} aria-hidden="true">
-            <span />
-            <span />
-            <span />
-            <span />
+        <div className="lp-scan-preview" aria-hidden="true">
+          <div className="lp-scan-poster">
+            <ScanLine size={54} aria-hidden="true" />
+            <span>カメラで読み取ってみよう</span>
           </div>
-          {active && (
-            <p className="lp-scan-overlay">
-              {stage === "starting"
-                ? "カメラを準備しています…"
-                : "コードを枠の中央に合わせてください"}
-            </p>
-          )}
         </div>
-        {active ? (
-          <button
-            type="button"
-            className="lp-scan-button lp-scan-stop"
-            onClick={() => stop()}
-          >
-            <Square size={18} aria-hidden="true" /> カメラを停止
-          </button>
-        ) : (
-          <button type="button" className="lp-scan-button" onClick={start}>
-            {stage === "success" ? (
-              <RotateCcw size={20} aria-hidden="true" />
-            ) : (
-              <Camera size={22} aria-hidden="true" />
-            )}
-            {stage === "success" ? "もう一度試す" : "カメラを起動する"}
-          </button>
-        )}
+        <button type="button" className="lp-scan-button" disabled={active || closing} onClick={start}>
+          {stage === "success" ? <RotateCcw size={20} aria-hidden="true" /> : <Camera size={22} aria-hidden="true" />}
+          {stage === "success" ? "もう一度試す" : "カメラを起動する"}
+        </button>
+        <dialog className={"lp-scan-camera" + (active ? " scanner active" : "")} data-full={active}
+          aria-label="スキャン体験" ref={preview} onCancel={(event) => { event.preventDefault(); stop(); }}>
+          <video ref={video} muted playsInline hidden={!active} aria-label="スキャン体験のカメラ映像" />
+          <div className="target" ref={guide} aria-hidden="true"><span className="aim checkoutAim" /></div>
+          <div className="scanTop">
+            <h2><button type="button" aria-label="カメラを停止" onClick={() => stop()}><ChevronLeft size={24} aria-hidden="true" /></button>スキャン体験</h2>
+          </div>
+          <div className="scanFoot">
+            <p className="scanNotice" aria-live="polite">{stage === "starting" ? "カメラを準備しています…" : "コードを枠内に合わせてください"}</p>
+          </div>
+        </dialog>
         {stage === "success" && (
           <div className="lp-scan-result" role="status" aria-live="polite">
             <strong>
