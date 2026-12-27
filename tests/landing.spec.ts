@@ -53,46 +53,47 @@ test("ホーム画面からのLPもヘッダーとスクロールを保持する
 });
 
 
-test("LPのヒーローは人物写真を切らず小さな実画面だけ左下に重ねる",async ({page},testInfo)=>{
+test("LPのヒーローは背景を切り抜いた人物と小さく離れた実画面を配置し、スマホのCTAは画像の下",async ({page},testInfo)=>{
   await page.goto("/lp/");
-  const visual=page.locator(".lp-hero-visual"), photo=visual.locator(".lp-hero-photo"), phone=visual.locator(".lp-hero-phone"),
-    caption=phone.locator("figcaption"), note=visual.locator(".lp-photo-note");
-  await expect(photo).toHaveAttribute("src","/lp/market.webp");
-  await expect(phone.locator("img")).toHaveAttribute("src","/lp/register-v3.webp");
-  await expect(caption).toHaveText("実際の画面");
-  for(const width of [320,375,390,768,1024,1440]){
+  const hero=page.locator(".lp-hero"), visual=hero.locator(".lp-hero-visual"), photo=visual.locator(".lp-hero-photo"), phone=visual.locator(".lp-hero-phone"), caption=phone.locator("figcaption"), cta=hero.getByRole("link",{name:"無料ではじめる",exact:true}), lead=hero.locator(".lp-hero-lead");
+  await expect(photo).toHaveAttribute("src","/lp/hero-shopkeeper-v1.webp");
+  await expect(phone.locator("img")).toHaveAttribute("src","/lp/product-search-v3.webp");
+  await expect(caption).toHaveText("実際のアプリ画面");
+  await expect(page.locator(".lp-hero-band")).toHaveCSS("background-color","rgb(239, 233, 220)");
+  for(const width of [320,375,390,670,768,1024,1440]){
     await page.setViewportSize({width,height:960});
-    await expect.poll(()=>photo.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth===1440)).toBe(true);
-    await expect.poll(()=>phone.locator("img").evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth>0)).toBe(true);
-    const [photoBox,phoneBox,visualBox,noteBox,proofBox]=await Promise.all([photo.boundingBox(),phone.boundingBox(),visual.boundingBox(),note.boundingBox(),page.locator(".lp-proof").boundingBox()]);
-    if(!photoBox||!phoneBox||!visualBox||!noteBox||!proofBox) throw Error("Hero geometry missing");
-    expect(Math.abs(photoBox.width/photoBox.height-1.5)).toBeLessThan(.02);
-    if(width<=390) expect(photoBox.y).toBeLessThan(350);
-    expect(phoneBox.width/photoBox.width).toBeGreaterThanOrEqual(.24);
-    expect(phoneBox.width/photoBox.width).toBeLessThanOrEqual(.28);
-    expect(phoneBox.x).toBeGreaterThanOrEqual(photoBox.x);
-    // The subject's face, hands and actual smartphone are on the right
-    // of 42% of the uncropped source photo; the UI occupies only the left 29%.
-    expect(phoneBox.x+phoneBox.width).toBeLessThan(photoBox.x+photoBox.width*.32);
-    expect(phoneBox.y).toBeGreaterThan(photoBox.y+photoBox.height*.35);
-    expect(phoneBox.y).toBeLessThan(photoBox.y+photoBox.height*.47);
-    expect(phoneBox.y+phoneBox.height).toBeGreaterThan(photoBox.y+photoBox.height);
+    await expect.poll(()=>photo.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth===1097)).toBe(true);
+    await expect.poll(()=>phone.locator("img").evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth===780)).toBe(true);
+    const [photoBox,phoneBox,visualBox,ctaBox,leadBox,proofBox,captionBox,heroBox]=await Promise.all([photo.boundingBox(),phone.boundingBox(),visual.boundingBox(),cta.boundingBox(),lead.boundingBox(),page.locator(".lp-proof").boundingBox(),caption.boundingBox(),hero.boundingBox()]);
+    if(!photoBox||!phoneBox||!visualBox||!ctaBox||!leadBox||!proofBox||!captionBox||!heroBox) throw Error("Hero geometry missing");
+    expect(phoneBox.width/visualBox.width).toBeGreaterThanOrEqual(.18);
+    expect(phoneBox.width/visualBox.width).toBeLessThanOrEqual(.29);
+    expect(phoneBox.width/photoBox.width).toBeLessThan(.45);
+    expect(phoneBox.x+phoneBox.width+visualBox.width*.035).toBeLessThan(photoBox.x);
+    expect(phoneBox.y).toBeGreaterThanOrEqual(visualBox.y);
     expect(phoneBox.y+phoneBox.height).toBeLessThanOrEqual(visualBox.y+visualBox.height+1);
-    expect(noteBox.y).toBeGreaterThanOrEqual(photoBox.y+photoBox.height-1);
-    expect(noteBox.x).toBeGreaterThan(phoneBox.x+phoneBox.width);
-    expect(noteBox.y+noteBox.height).toBeLessThanOrEqual(visualBox.y+visualBox.height+1);
-    expect(proofBox.y).toBeGreaterThanOrEqual(visualBox.y+visualBox.height);
+    expect(photoBox.y+photoBox.height).toBeLessThanOrEqual(visualBox.y+visualBox.height+1);
+    expect(captionBox.x).toBeGreaterThanOrEqual(0);
+    expect(captionBox.x+captionBox.width).toBeLessThanOrEqual(width+1);
     expect(await caption.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
-    expect(await note.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    if(width<=670){
+      expect(leadBox.y+leadBox.height).toBeLessThanOrEqual(visualBox.y);
+      expect(ctaBox.y).toBeGreaterThanOrEqual(visualBox.y+visualBox.height-8);
+      expect(ctaBox.width).toBeGreaterThan(width-55);
+      if(width<=390) expect(ctaBox.y+ctaBox.height).toBeLessThan(750);
+    }else{
+      expect(ctaBox.x+ctaBox.width).toBeLessThan(visualBox.x);
+      expect(ctaBox.y).toBeGreaterThan(leadBox.y+leadBox.height);
+    }
+    expect(proofBox.y).toBeGreaterThanOrEqual(heroBox.y+heroBox.height-1);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
     if(width===375||width===1440){
       const screenshot=testInfo.outputPath("lp-hero-"+width+".jpg");
-      await page.locator(".lp-hero").screenshot({path:screenshot,type:"jpeg",quality:78,animations:"disabled"});
+      await hero.screenshot({path:screenshot,type:"jpeg",quality:88,animations:"disabled"});
       await testInfo.attach("actual-hero-"+width,{path:screenshot,contentType:"image/jpeg"});
     }
   }
 });
-
 
 test("LPのカメラから商品認識まで実画面で順に表示",async({page},testInfo)=>{
  await page.goto("/lp/");
