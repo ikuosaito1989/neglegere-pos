@@ -43,13 +43,13 @@ function Sample({cart,subtotal,total,shop,date}:{cart:Line[];subtotal:number;tot
 }
 export function ReceiptPreview({cart,subtotal,total,checkoutId,choice,onChoice,enabled}:{cart:Line[];subtotal:number;total:number;checkoutId:string;choice?:ReceiptChoice;onChoice:(v?:ReceiptChoice)=>void;enabled:boolean}){
  const dialog=useRef<HTMLDialogElement>(null),[fields,setFields]=useState<ReceiptFields>(()=>defaultReceiptFields(""));
- const [sample,setSample]=useState(false),[error,setError]=useState(""),[sampleDate,setSampleDate]=useState("");
- function open(){setSampleDate(receiptDate(Date.now()));setFields(choice?.checkoutId===checkoutId?choice.fields:defaultReceiptFields(receiptStoreName()));setSample(false);setError("");dialog.current?.showModal();dialog.current?.scrollTo(0,0);}
+ const [opened,setOpened]=useState(false),[sample,setSample]=useState(false),[error,setError]=useState(""),[sampleDate,setSampleDate]=useState("");
+ function open(){setOpened(true);setSampleDate(receiptDate(Date.now()));setFields(choice?.checkoutId===checkoutId?choice.fields:defaultReceiptFields(receiptStoreName()));setSample(false);setError("");dialog.current?.showModal();dialog.current?.scrollTo(0,0);}
  function submit(){try{const scope=captureReceiptScope();onChoice({checkoutId,fields:receiptFields.parse(fields),scope});dialog.current?.close();}catch(e){setError(e instanceof Error?e.message:"発行者情報を確認してください");}}
  const selected=choice?.checkoutId===checkoutId;
  return <>
   <Button variant="ghost" onClick={open}><ReceiptText size={19}/>領収書（見本・発行）{selected&&<span className="receipt-selected">発行予定</span>}</Button>
-  <dialog className="receipt-preview receipt-editor" ref={dialog} aria-label={sample?"領収書の見本":"領収書"} onClose={()=>{setSample(false);setError("");}}>
+  <dialog className="receipt-preview receipt-editor" ref={dialog} aria-label={sample?"領収書の見本":"領収書"} onClose={()=>{setOpened(false);setSample(false);setError("");}}> {opened&&<>
    <div className="between"><h2>{sample?"手書き用の見本":"領収書"}</h2><Button size="icon" variant="ghost" aria-label="閉じる" onClick={()=>dialog.current?.close()}><X/></Button></div>
    {sample?<><Sample cart={cart} subtotal={subtotal} total={total} shop={receiptStoreName()} date={sampleDate}/><Button variant="outline" className="mt-4 w-full" onClick={()=>setSample(false)}>発行内容に戻る</Button></>:<>
     <div className="receipt-summary"><small>会計前・見本　　お会計予定額</small><strong>{yen(total)}</strong><small>金額・日付・税額は会計確定時に反映します</small></div>
@@ -59,6 +59,7 @@ export function ReceiptPreview({cart,subtotal,total,checkoutId,choice,onChoice,e
     {error&&<p role="alert">{error}</p>}
     <div className="receipt-actions"><Button disabled={!enabled} onClick={submit}>会計完了後に発行する</Button>{selected&&<Button variant="outline" onClick={()=>{onChoice(undefined);dialog.current?.close();}}>発行しない</Button>}<small>選択後はお支払い画面に戻ります。</small></div>
    </>}
+  </>}
   </dialog>
  </>;
 }
