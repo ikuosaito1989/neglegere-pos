@@ -254,7 +254,7 @@ export function Products({
   const [background, setBackground] = useState<(BackgroundEditorSession & { productId: string; scope: string; original: string })>();
   const backgroundPermission = useShared(backgroundWriteAllowed);
   const online = useSyncExternalStore(subscribeNetwork, networkOnline, serverNetworkOnline);
-  const canEditBackground = backgroundPermission && online;
+  const canEditBackground = backgroundPermission && (!remoteId || online);
   function backgroundCurrent() {
     return Boolean(background && draft?.id === background.productId &&
       background.scope === draftScope.current && background.scope === listScope() && src === background.original && photoKind !== "emoji" &&

@@ -3749,6 +3749,10 @@ test("商品写真の背景編集は明示選択まで元画像を保持し、�
   await expect(photo).toHaveAttribute("src",changed!);
   const beforeOffline = requests;
   await context.setOffline(true);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator,"onLine",{value:false,configurable:true});
+    window.dispatchEvent(new Event("offline"));
+  });
   await button("背景を変更").click();
   await expect(page.getByText("オフラインです。接続が復旧してから背景を変更してください。")).toBeVisible();
   await expect(dialog).toHaveCount(0);
@@ -3806,12 +3810,20 @@ test("共有店舗の背景編集は店舗・権限・通信の有効範囲に�
   await expect(page.getByAltText("商品画像プレビュー")).toBeVisible();
   await page.evaluate(session=>localStorage.setItem("pos.session",session),session);
   await context.setOffline(true);
+  // Chromium's network emulation may not dispatch the browser offline event
+  // while an intercepted iframe is active. Explicitly deliver the same
+  // signal a real device receives, while the network itself stays offline.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator,"onLine",{value:false,configurable:true});
+    window.dispatchEvent(new Event("offline"));
+  });
   // Offline may make the shared product form disappear; in either case
   // the editor cannot be opened and no additional image is sent.
   await expect.poll(async()=>await button("背景を変更").count()===0 || await button("背景を変更").isDisabled()).toBe(true);
   expect(requests).toBe(1);
-  await context.setOffline(false);
   role="cashier";
+  await context.setOffline(false);
+  await page.evaluate(() => { Reflect.deleteProperty(navigator,"onLine");window.dispatchEvent(new Event("online")); });
   await page.reload();
   await expect(button("商品")).toBeDisabled();
   await expect(button("背景を変更")).toHaveCount(0);
