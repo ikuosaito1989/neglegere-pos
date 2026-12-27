@@ -598,3 +598,24 @@ test("LunaのJSONクエリで現行商品の最高価格を取得し実データ
  await expect(page.getByText(/条件を正確に特定できなかったため/)).toBeVisible();
  expect(askCount).toBe(2);
 });
+
+test("タッチで開いたAIヘルプはフォーカス枠を出さず、Tab操作では復元する",async({page})=>{
+  await page.route("https://neglegere.com/api/pos/help",route=>route.fulfill({headers:cors(new URL(page.url()).origin),json:{limit:10,remaining:10}}));
+  await page.goto("/help");
+  const back=page.getByLabel("「ぽす」へ戻る");
+  await back.focus();
+  await expect(page.locator("html")).toHaveAttribute("data-pos-touch-focus","");
+  await expect(back).toHaveCSS("outline-style","none");
+  const question=page.getByRole("textbox",{name:"質問"});
+  await question.tap();
+  await question.fill("テスト");
+  await expect(question).toBeFocused();
+  await expect(question).toHaveValue("テスト");
+  await page.keyboard.press("Tab");
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-touch-focus","");
+  await back.focus();
+  expect(await back.evaluate(el=>getComputedStyle(el).outlineStyle)).not.toBe("none");
+  await question.tap();
+  await expect(page.locator("html")).toHaveAttribute("data-pos-touch-focus","");
+  await expect(question).toHaveCSS("outline-style","none");
+});

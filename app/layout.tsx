@@ -111,6 +111,20 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               };
               window.addEventListener("pointerdown", enableControlColorTransitions, { capture: true, passive: true });
               window.addEventListener("keydown", enableControlColorTransitions, { capture: true, passive: true });
+              // Touch navigation and dialog autofocus must not paint the
+              // browser's keyboard focus ring. Keep real focus and the caret;
+              // a hardware keyboard Tab restores visible focus immediately.
+              const root = document.documentElement;
+              const coarse = window.matchMedia("(hover: none) and (pointer: coarse)");
+              const touchFocus = () => root.setAttribute("data-pos-touch-focus", "");
+              if (coarse.matches) touchFocus();
+              window.addEventListener("pointerdown", event => {
+                if (event.pointerType === "touch" || coarse.matches) touchFocus();
+                else root.removeAttribute("data-pos-touch-focus");
+              }, { capture: true, passive: true });
+              window.addEventListener("keydown", event => {
+                if (event.key === "Tab") root.removeAttribute("data-pos-touch-focus");
+              }, true);
               let pressed;
               let pressPointer;
               const clearPress = () => {

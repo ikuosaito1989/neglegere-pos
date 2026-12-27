@@ -24,6 +24,15 @@
   --install-icon: #1364c1;
   --shadow: 0 3px 12px #02061708;
 }
+/* On touch, keep DOM focus and the text caret but suppress accidental
+   outlines, including programmatically focused native dialog controls.
+   Keyboard Tab removes the modality attribute and restores existing styles. */
+:root[data-pos-touch-focus] :focus,
+:root[data-pos-touch-focus] .shop-select:focus-within,
+:root[data-pos-touch-focus] .guide-search:focus-within,
+:root[data-pos-touch-focus] .theme-options input:focus-visible + span {
+  outline: none !important;
+}
 :root[data-pos-control-interacted] {
   --control-color-transition: 140ms;
 }
