@@ -128,6 +128,7 @@ test("送信直後に入力欄を空にし、回答待ちを3点で表示する"
   release();
   await expect(page.locator(".reply[data-popped]")).toContainText("最初の回答");
   await expect(page.locator(".reply-enter")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "新規", exact: true })).toHaveCount(0);
   await expect(page.getByText("最初の回答")).toBeVisible();
   await expect(typing).toHaveCount(0);
   await expect(input).toHaveValue("次の質問");

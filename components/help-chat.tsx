@@ -252,18 +252,6 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
           <ArrowLeft />
         </Link>}
         <b>AIヘルプ</b>
-        {messages.length > 0 && (
-          <button
-            disabled={busy}
-            onClick={() => {
-              insights.reset();
-              set([]);
-              edit("");
-            }}
-          >
-            新規
-          </button>
-        )}
         <a href="/manual" target={onClose ? "_blank" : undefined} rel={onClose ? "noopener noreferrer" : undefined}>
           <BookOpen size={17} />
           操作マニュアル
