@@ -12,7 +12,7 @@ async function fixture(page: Page, role: "owner" | "staff" | "cashier" = "owner"
     {staff:secondStaff,store:stores[1].id,role:"cashier",name:"二人目"},
     {staff:crypto.randomUUID(),store:crypto.randomUUID(),role:"staff",name:"別店舗"},
   ];
-  let usage: unknown = {staffCount:empty?0:2,used:empty?4:7,limit:empty?10:30,remaining:empty?6:23};
+  let usage: unknown = {staffCount:empty?0:2,used:empty?4:23,limit:empty?10:310,remaining:empty?6:287};
   const setUsage=(value:unknown)=>{usage=value;};
   await page.addInitScript(({id,local})=>{
     Object.defineProperty(navigator,"standalone",{value:true});
@@ -68,16 +68,17 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   expect(await db.locator("xpath=..").innerText()).not.toMatch(/%|％|MB|D1|R2|\d/);
   expect(await images.locator("xpath=..").innerText()).not.toMatch(/%|％|MB|D1|R2|\d/);
   const ai=card.getByRole("progressbar",{name:"AIチャット（本日）の使用状況"});
-  await expect(ai).toHaveAttribute("aria-valuenow","70");
-  await expect(card.getByText("7 / 10問",{exact:true})).toBeVisible();
-  await expect(card.getByText("現在のAI利用枠：30問／日（残り23問）",{exact:true})).toBeVisible();
+  await expect(ai).toHaveAttribute("aria-valuenow","7");
+  await expect(ai.locator("xpath=..")).not.toHaveAttribute("data-warning","");
+  await expect(card.getByText("23 / 310問",{exact:true})).toBeVisible();
+  await expect(card.getByText("現在のAI利用枠：310問／日（残り287問）",{exact:true})).toBeVisible();
   expect(helpCalls).toEqual(["account"]);
   setUsage({staffCount:2,used:31,limit:30,remaining:0});
   await page.evaluate(()=>window.dispatchEvent(new Event("pos:help-usage-changed")));
-  await expect(card.getByText("31 / 10問",{exact:true})).toBeVisible();
+  await expect(card.getByText("31 / 30問",{exact:true})).toBeVisible();
   await expect(card.getByText("現在のAI利用枠：30問／日（残り0問）",{exact:true})).toBeVisible();
   await expect(ai).toHaveAttribute("aria-valuenow","100");
-  await expect(ai.locator("xpath=..").getByText("使用量が目安に達しています")).toBeVisible();
+  await expect(ai.locator("xpath=..").getByText("AIの利用枠に達しています")).toBeVisible();
   expect(helpCalls).toEqual(["account","account"]);
   await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(217, 119, 6)");
   await expect(images).toHaveCSS("height","16px");
