@@ -54,7 +54,7 @@ const faq = [
 function Phone({name,alt,priority=false,caption="実際の操作画面（サンプル店舗）"}:{name:string;alt:string;priority?:boolean;caption?:string}) {
   return <figure className="lp-phone">
     <div className="lp-phone-bezel">
-      <Image src={"/lp/"+name+".webp"} alt={alt} width={780} height={1688} unoptimized priority={priority} />
+      <Image src={"/lp/"+name+"-v3.webp"} alt={alt} width={780} height={1688} unoptimized priority={priority} />
     </div>
     <figcaption>{caption}</figcaption>
   </figure>;
@@ -113,7 +113,7 @@ export default function LandingPage() {
               <figure className="lp-label-vertical"><Image src="/lp/vertical.webp" alt="「ぽす」で出力した縦長のQR付き値札タグ" width={360} height={720} unoptimized loading="lazy"/><figcaption>縦長タグ</figcaption></figure>
               <p>実際の印刷データ（サンプル）</p>
             </div>}
-            {feature.screen==="register"?<><div className="lp-register-pair"><Phone name="camera" alt="実際のスキャン画面に商品写真と値札を使用した読み取りイメージ" caption="① カメラで読み取り"/><Phone name="scan-result" alt="実際のスキャン結果画面（サンプル商品）" caption="② 商品と価格を確認"/></div><figure className="lp-payment-snippet"><div><Image src="/lp/payment.webp" alt="お会計金額とお客さま向け表示の実際の画面" width={780} height={1688} unoptimized loading="lazy"/></div><figcaption>③ お支払い画面（抜粋）</figcaption></figure></>:<Phone name={feature.screen==="products"?"product-search":feature.screen} alt={feature.alt}/> }
+            {feature.screen==="register"?<><div className="lp-register-pair"><Phone name="camera" alt="実際のスキャン画面に商品写真と値札を使用した読み取りイメージ" caption="① カメラで読み取り"/><Phone name="scan-result" alt="実際のスキャン結果画面（サンプル商品）" caption="② 商品と価格を確認"/></div><figure className="lp-payment-snippet"><div><Image src="/lp/payment-v3.webp" alt="お会計金額とお客さま向け表示の実際の画面" width={780} height={1688} unoptimized loading="lazy"/></div><figcaption>③ お支払い画面（抜粋）</figcaption></figure></>:<Phone name={feature.screen==="products"?"product-search":feature.screen} alt={feature.alt}/> }
             {feature.screen==="print"&&<figure className="lp-tag-example"><div className="lp-tag-photo"><Image className="lp-tag-scene" src="/lp/kraft-tag.webp" alt="布小物に糸で結んだクラフト荷札" width={1000} height={750} unoptimized loading="lazy"/><Image className="lp-tag-label" src="/lp/horizontal.webp" width={720} height={360} alt="実際に「ぽす」から出力したQR付き横長値札" unoptimized loading="lazy"/></div><figcaption>荷札に貼り付けたイメージ（実際の値札デザイン）</figcaption></figure>}
             {feature.screen!=="print"&&<div className="lp-screen-notes" aria-label="画面のポイント">{(feature.screen==="register"?["カメラでQR・バーコード読取","合計金額・値引きを確認"]:["商品をすぐ登録","在庫と価格を一覧で確認"]).map(note=><span key={note}><Check size={15} aria-hidden="true"/>{note}</span>)}</div>}
           </div>
@@ -125,7 +125,7 @@ export default function LandingPage() {
             <ul className="lp-feature-points"><li><Check size={18} aria-hidden="true"/>管理者・スタッフの権限設定</li><li><Check size={18} aria-hidden="true"/>同期済み端末なら通信断中も一時的に会計可能</li></ul>
             <small>共有店舗の利用には管理者ログインと初回同期が必要です。</small>
           </div>
-          <div className="lp-feature-visual lp-team-photo"><Image className="lp-team-scene" src="/lp/team.webp" width={1000} height={750} alt="イベントの屋台で協力して販売する成人スタッフ" unoptimized loading="lazy"/><figure className="lp-sharing-snippet"><div><Image src="/lp/sharing.webp" width={780} height={1688} alt="スタッフ・レジのみの権限編集と招待発行を表示する実際の画面" unoptimized loading="lazy"/></div><figcaption>共有店舗のスタッフ・招待画面（サンプル・抜粋）</figcaption></figure></div>
+          <div className="lp-feature-visual lp-team-photo"><Image className="lp-team-scene" src="/lp/team.webp" width={1000} height={750} alt="イベントの屋台で協力して販売する成人スタッフ" unoptimized loading="lazy"/><figure className="lp-sharing-snippet"><div><Image src="/lp/sharing-v3.webp" width={780} height={1688} alt="スタッフ・レジのみの権限編集と招待発行を表示する実際の画面" unoptimized loading="lazy"/></div><figcaption>共有店舗のスタッフ・招待画面（サンプル・抜粋）</figcaption></figure></div>
         </article>
       </section>
       <section className="lp-section lp-qr-payment" aria-labelledby="lp-qr-payment-title">
@@ -144,8 +144,8 @@ export default function LandingPage() {
           </div>
           <div className="lp-qr-visual">
             <figure className="lp-qr-scene">
-              <Image className="lp-qr-scene-photo" src="/lp/qr-payment-scene.webp" width={1448} height={1086} alt="お店のスマホに向けてお客さまが自身のスマホでQRを読み取る手元のイメージ" unoptimized loading="lazy"/>
-              <Image className="lp-qr-scene-display" src="/lp/customer-qr.webp" width={780} height={1688} alt="実際のお客さま向け会計表示（サンプル）" unoptimized loading="lazy"/>
+              <Image className="lp-qr-scene-photo" src="/lp/qr-payment-scene-v3.webp" width={1448} height={1086} alt="お店のスマホに向けてお客さまが自身のスマホでQRを読み取る手元のイメージ" unoptimized loading="lazy"/>
+              <Image className="lp-qr-scene-display" src="/lp/customer-qr-v3.webp" width={780} height={1688} alt="実際のお客さま向け会計表示（サンプル）" unoptimized loading="lazy"/>
             </figure>
             <div className="lp-qr-detail"><Phone name="customer-qr" alt="お客さまから見た実際の会計金額とQR決済の全画面表示" caption="実際のお客さま向け画面"/><div><strong>お客さま向けの表示</strong><p>金額と決済QRを大きく表示。<br/>実際の画面を写真イメージに配置しています。</p></div></div>
             <p className="lp-qr-sample-note">掲載のQRコードでは決済できません。</p>
@@ -158,7 +158,7 @@ export default function LandingPage() {
           <article className="lp-extra lp-photo-custom">
             <div className="lp-extra-copy"><ImageIcon size={26} aria-hidden="true"/><h3>商品写真を、もっと魅力的に。</h3><p>好きな色も、好きな画像も。木目・大理石などのテンプレートも選べます。背景を変えるだけで、お店らしい商品写真に。</p></div>
             <div className="lp-bg-examples" aria-label="商品画像の背景変更イメージ">
-              {["単色","好きな画像","テンプレート"].map((name,i)=><figure key={name}><div className={"lp-bg-example lp-bg-example-"+i}><Image src="/lp/cookie-cutout.webp" alt={name+"の背景で商品の見え方を変えたイメージ"} width={768} height={512} unoptimized loading="lazy"/></div><figcaption>{name}</figcaption></figure>)}
+              {["単色","好きな画像","テンプレート"].map((name,i)=><figure key={name}><div className={"lp-bg-example lp-bg-example-"+i}><Image src="/lp/cookie-cutout-v3.webp" alt={name+"の背景で商品の見え方を変えたイメージ"} width={768} height={512} unoptimized loading="lazy"/></div><figcaption>{name}</figcaption></figure>)}
             </div>
             <small className="lp-bg-caption">背景変更後の仕上がりイメージ。背景変更には通信が必要です。</small>
             <div className="lp-extra-screens"><Phone name="product-photo" alt="実際の商品写真・背景変更の設定画面" caption="写真・背景変更"/><Phone name="product-emoji" alt="商品画像として絵文字を選ぶ実際の画面" caption="絵文字の選択"/></div>
@@ -219,15 +219,15 @@ export default function LandingPage() {
         <div className="lp-section-heading"><p className="lp-kicker">GET STARTED</p><h2>始め方は、3ステップ。</h2><p>スマホひとつで、今日から。<br/>実際の操作画面で流れをチェック。</p></div>
         <ol className="lp-steps">
           <li>
-            <Image src="/lp/register.webp" width={390} height={844} alt="QR・バーコードの読み取りを開始できるレジ画面" unoptimized loading="lazy"/>
+            <Image src="/lp/register-v3.webp" width={390} height={844} alt="QR・バーコードの読み取りを開始できるレジ画面" unoptimized loading="lazy"/>
             <div><span>STEP 01</span><h3>「ぽす」を開く</h3><p>ブラウザで無料スタート。ホーム画面に追加すれば、アプリのように使えます。</p><small>実際の操作画面</small></div>
           </li>
           <li>
-            <Image src="/manual-shots/new-product.webp" width={390} height={844} alt="商品名や価格を入力する新規商品登録画面" unoptimized loading="lazy"/>
+            <Image src="/lp/new-product-v3.webp" width={390} height={844} alt="商品名や価格を入力する新規商品登録画面" unoptimized loading="lazy"/>
             <div><span>STEP 02</span><h3>商品を登録する</h3><p>商品名・価格・在庫を入力。写真やJANコードも必要に応じて登録できます。</p><small>実際の操作画面</small></div>
           </li>
           <li>
-            <Image src="/lp/camera.webp" width={390} height={844} alt="商品タグのQRコードをカメラで読み取る画面" unoptimized loading="lazy"/>
+            <Image src="/lp/camera-v3.webp" width={390} height={844} alt="商品タグのQRコードをカメラで読み取る画面" unoptimized loading="lazy"/>
             <div><span>STEP 03</span><h3>スキャンして会計</h3><p>QR・バーコードを読み取り、商品をカートに追加。金額を確認してお会計。</p><small>実際の操作画面</small></div>
           </li>
         </ol>
