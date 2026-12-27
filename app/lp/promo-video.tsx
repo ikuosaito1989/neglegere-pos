@@ -108,10 +108,6 @@ export function PromoVideo() {
           </>
         )}
       </div>
-      <div className="lp-promo-caption">
-        <p>{failed ? "動画を読み込めませんでした。再生するか、下のリンクから開いてください。" : "約30秒・音声は再生コントロールからオンにできます。"}</p>
-        <a href={base+(ratio??"16x9")+".mp4"} target="_blank" rel="noopener">動画を別画面で見る ↗</a>
-      </div>
     </section>
   );
 }
