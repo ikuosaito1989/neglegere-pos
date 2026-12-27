@@ -55,7 +55,7 @@ export function useInsights(enabled: boolean, clear: () => void) {
   }, [enabled, reset]);
 
   async function run(query: RegExpExecArray | "clarify", id: string) {
-    const s: Session = session.current ?? { nonce: crypto.randomUUID() };
+    let s: Session = session.current ?? { nonce: crypto.randomUUID() };
     session.current = s;
     if (query === "clarify") return "店舗の集計は「今日の売上」「今月の売れ筋」「在庫5個以下」のように質問してください。操作方法は「在庫の確認方法」のように聞いてください。";
     if (!remoteId) return "本人確認できる共有店舗を開いてください。端末だけの店舗は対象外です。";
@@ -65,7 +65,10 @@ export function useInsights(enabled: boolean, clear: () => void) {
       const check = await permission(s.nonce, { insight: "check" });
       if (session.current !== s || (s.scope && check.scope !== s.scope)) throw Error();
       if (check.code) return "管理者にこのコードを見せてください。スタッフの権限編集から10分間の許可を受けた後、この画面で同じ質問を送ってください。\n" + check.code;
-      s.scope = check.scope;
+      if (!s.scope) {
+        s = {nonce: s.nonce, scope: check.scope};
+        session.current = s;
+      }
       const before = await permission(s.nonce, { insight: "ask", id });
       if (session.current !== s || !s.scope || before.scope !== s.scope) throw Error();
       const value = await readInsight(query, before.version);
