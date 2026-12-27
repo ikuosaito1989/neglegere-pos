@@ -359,3 +359,18 @@ body:has(.help-chat[data-active]) {
 @media(prefers-reduced-motion:no-preference){.help-chat .thread-drawer[open]{animation:drawer-in .2s ease-out}}
 @keyframes drawer-in{from{transform:translateX(-100%)}to{transform:translateX(0)}}
 @media(max-height:520px){.help-chat .thread-drawer[open]{gap:4px;overflow:auto}.thread-results{flex:none;overflow:visible}.help-chat .welcome{padding:0}}
+
+/* Preserve the chat layout while authentication and the thread resolve. */
+.help-chat .help-skeleton { display:flex; flex-direction:column; gap:16px; padding-top:12px; }
+.help-chat .help-skeleton-bubble { padding:15px 17px; border-radius:18px; background:var(--paper); border:1px solid var(--line); display:grid; gap:9px; width:84%; }
+.help-chat .help-skeleton-bubble.outgoing { align-self:flex-end; width:56%; border-bottom-right-radius:4px; background:var(--line); }
+.help-chat .help-skeleton-bubble.incoming { align-self:flex-start; border-bottom-left-radius:4px; }
+.help-chat .help-skeleton-bubble.short { width:48%; }
+.help-chat .help-skeleton-bubble i { display:block; height:10px; background:var(--sub); opacity:.15; border-radius:999px; }
+.help-chat .help-skeleton-bubble i:last-child { width:56%; }
+.help-chat .help-skeleton-bubble.outgoing i:last-child { width:100%; }
+.help-chat .help-skeleton>span { text-align:center; color:var(--sub); font-size:12px; padding-top:8px; }
+@media (prefers-reduced-motion:no-preference) {
+  .help-chat .help-skeleton-bubble i { animation:help-skeleton-breathe 1.8s ease-in-out infinite; }
+  @keyframes help-skeleton-breathe { 0%,100%{opacity:.12} 50%{opacity:.24} }
+}

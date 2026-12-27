@@ -206,8 +206,17 @@ export function useThreads(
       }
       return page;
     },
-    select: async (id?: string) =>
-      id ? resume(current.current!, id) : fresh(),
+    select: async (id?: string) => {
+      if (!id) return fresh();
+      const s = current.current;
+      if (!s) throw Error();
+      wait(true);
+      try {
+        await resume(s, id);
+      } finally {
+        if (s === current.current) wait(false);
+      }
+    },
     modify,
   };
 }

@@ -534,3 +534,35 @@ test("長い新着回答は先頭が画面内に表示され、手動で読む�
   await page.getByRole("button",{name:"最新の返信へ"}).click();
   await expect.poll(()=>log.evaluate(n=>n.scrollHeight-n.clientHeight-n.scrollTop)).toBeLessThan(3);
 });
+
+test("起動時は認証・履歴取得を同一ローディングで覆い既存会話を一度だけ表示", async({page})=>{
+ let releaseAuth!:()=>void,releaseHistory!:()=>void;
+ const authGate=new Promise<void>(r=>releaseAuth=r);
+ const historyGate=new Promise<void>(r=>releaseHistory=r);
+ await page.route("https://neglegere.com/api/pos/help",async route=>{
+  const headers=cors(new URL(page.url()).origin),body=route.request().postDataJSON();
+  if(body.check){await authGate;return route.fulfill({headers,json:{viewer:"a".repeat(64),remaining:9,limit:10}});}
+  if(body.thread==="list"){await historyGate;return route.fulfill({headers,json:{threads:[{id:"thread1",title:"以前の会話",updated:new Date().toISOString(),revision:1}],more:false,locked:false}});}
+  if(body.thread==="open")return route.fulfill({headers,json:{id:"thread1",title:"以前の会話",updated:new Date().toISOString(),revision:1,messages:[{id:"old",q:"以前の質問",answer:"以前の回答"}]}});
+  return route.fulfill({headers,status:400,json:{}});
+ });
+ await page.goto("/help");
+ const loading=page.locator(".help-skeleton");
+ const input=page.getByRole("textbox",{name:"質問"});
+ await expect(loading).toBeVisible();
+ await expect(page.locator(".welcome")).toHaveCount(0);
+ await expect(input).toBeDisabled();
+ await expect(page.getByRole("button",{name:"チャット履歴"})).toBeDisabled();
+ const footerBefore=await page.locator(".help-chat footer").boundingBox();
+ releaseAuth();
+ await expect(page.getByText("本日残り9問 / 10問")).toBeVisible();
+ await expect(loading).toBeVisible();
+ expect(await page.locator(".help-chat footer").boundingBox()).toEqual(footerBefore);
+ await expect(page.locator(".welcome")).toHaveCount(0);
+ releaseHistory();
+ await expect(page.getByText("以前の回答",{exact:true})).toBeVisible();
+ await expect(loading).toHaveCount(0);
+ await expect(page.locator(".welcome")).toHaveCount(0);
+ await expect(input).toBeEnabled();
+ await expect(page.locator(".reply-enter")).toHaveCount(0);
+});

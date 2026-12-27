@@ -100,8 +100,10 @@ export default function HelpChat({
     lock = useRef(false);
   const [detail, showDetail] = useState<DetailLink>();
   const pendingStart = useRef<string | null>(null);
+  const animatedReply = useRef<string | null>(null);
   const replace = useCallback((rows: Message[]) => {
     showDetail(undefined);
+    animatedReply.current = null;
     pendingStart.current = rows.at(-1)?.id ?? null;
     set(rows);
     edit("");
@@ -116,6 +118,8 @@ export default function HelpChat({
   const insights = useInsights(active && status === "ready", clearPrivate);
   const historyUI = useThreads(request, replace, insights.bind);
   const { connect, invalidate } = historyUI;
+  const conversationLoading = status === "checking" || historyUI.loading;
+  const composeVisible = status === "ready" || status === "checking";
   useEffect(() => {
     invalidateRef.current = invalidate;
   }, [invalidate]);
@@ -311,6 +315,7 @@ export default function HelpChat({
     const q = draft.trim();
     const id = crypto.randomUUID();
     pendingStart.current = id;
+    animatedReply.current = null;
     const nonce=insights.prepare();
     // Only questions written by the user are model context; never send
     // assistant answers, transaction links, product records, or store data.
@@ -327,6 +332,7 @@ export default function HelpChat({
         if(privateResult)save.start();
         saved=save.finish(result);
       }
+      if(result.answer) animatedReply.current = id;
       set(prev=>prev.map(m=>m.id===id?{...m,...result,private:privateResult}:m));
     }
     try{
@@ -398,11 +404,11 @@ export default function HelpChat({
           </Link>
         )}
         <b>AIヘルプ</b>
-        {historyUI.available && status === "ready" ? (
+        {(historyUI.available && status === "ready") || status === "checking" ? (
           <>
             <button
               aria-label="チャット履歴"
-              disabled={busy || historyUI.loading}
+              disabled={busy || conversationLoading || status !== "ready"}
               onClick={() => historyUI.display(true)}
             >
               <Menu size={23} />
@@ -410,7 +416,7 @@ export default function HelpChat({
             <button
               className="new-thread"
               aria-label="新しいチャット"
-              disabled={busy || historyUI.loading}
+              disabled={busy || conversationLoading || status !== "ready"}
               onClick={historyUI.fresh}
             >
               <SquarePen size={20} />
@@ -427,11 +433,11 @@ export default function HelpChat({
           </a>
         )}
       </header>
-      {historyUI.available && (
+      {(historyUI.available || status === "checking") && (
         <div className="thread-context">
           <Store size={15} />
           <b>{historyUI.shop}</b>
-          <span>{historyUI.thread?.title ?? "新しいチャット"}</span>
+          <span>{conversationLoading ? "読み込み中…" : historyUI.thread?.title ?? "新しいチャット"}</span>
         </div>
       )}
       {historyUI.warning && <small role="alert">{historyUI.warning}</small>}
@@ -439,6 +445,7 @@ export default function HelpChat({
         ref={log}
         role="log"
         className="conversation"
+        aria-busy={conversationLoading}
         onScroll={(e) => {
           const n = e.currentTarget;
           const far = n.scrollHeight - n.clientHeight - n.scrollTop > 48;
@@ -451,8 +458,14 @@ export default function HelpChat({
           jump(far && !follow.current);
         }}
       >
-        {historyUI.loading ? (
-          <p role="status">履歴を確認中…</p>
+        {conversationLoading ? (
+          <div className="help-skeleton" role="status" aria-label="チャットを読み込み中">
+            <div className="help-skeleton-bubble outgoing" aria-hidden="true"><i /></div>
+            <div className="help-skeleton-bubble incoming" aria-hidden="true"><i /><i /><i /></div>
+            <div className="help-skeleton-bubble outgoing short" aria-hidden="true"><i /></div>
+            <div className="help-skeleton-bubble incoming short" aria-hidden="true"><i /><i /></div>
+            <span>チャットを読み込み中…</span>
+          </div>
         ) : messages.length ? (
           <strong>
             <span className="star" aria-hidden="true">
@@ -497,13 +510,13 @@ export default function HelpChat({
             ))}
           </div>
         )}
-        {messages.map(({ id, q, answer, article, error, links }) => (
+        {!conversationLoading && messages.map(({ id, q, answer, article, error, links }) => (
           <div key={id} data-turn-id={id}>
             <p className="mine">{q}</p>
             {answer !== undefined ? (
               <div
                 key="answer"
-                ref={popReply}
+                ref={animatedReply.current === id ? popReply : undefined}
                 className="reply"
                 style={{ whiteSpace: "pre-line" }}
               >
@@ -566,7 +579,7 @@ export default function HelpChat({
         ))}
       </div>
       <footer>
-        {away && messages.length > 0 && (
+        {away && messages.length > 0 && !conversationLoading && (
           <button
             className="jump-latest"
             aria-label="最新の返信へ"
@@ -588,7 +601,7 @@ export default function HelpChat({
             close={() => historyUI.display(false)}
           />
         )}
-        {status === "ready" ? (
+        {composeVisible ? (
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -611,6 +624,7 @@ export default function HelpChat({
                 rows={2}
                 aria-label="質問"
                 value={draft}
+                disabled={conversationLoading || status !== "ready"}
                 placeholder="使い方・売上・在庫を質問"
                 onChange={(e) => edit(e.target.value)}
                 onKeyDown={(e) => {
@@ -627,7 +641,7 @@ export default function HelpChat({
               <button
                 aria-label="送信"
                 disabled={
-                  historyUI.loading || busy || !draft.trim() || length > 100
+                  conversationLoading || status !== "ready" || busy || !draft.trim() || length > 100
                 }
               >
                 <Send size={20} />
@@ -650,8 +664,6 @@ export default function HelpChat({
               Google でログイン →
             </a>
           </>
-        ) : status === "checking" ? (
-          "ログイン状態を確認しています…"
         ) : (
           <>
             {status === "offline"
