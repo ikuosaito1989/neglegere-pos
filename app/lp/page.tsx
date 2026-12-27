@@ -125,10 +125,9 @@ export default function LandingPage() {
                 <p className="lp-pain-bubble">会計が面倒だし、<br/>全部100円に…</p>
                 <p className="lp-pain-bubble">本当はもう少し<br/>高く売りたいのに。</p>
               </div>
-              <Image className="lp-pain-person" src="/lp/market-seller-cutout-v1.webp" alt="フリーマーケットで出店する女性" width={405} height={425} unoptimized loading="lazy"/>
+              <Image className="lp-pain-person" src="/lp/market-seller-cutout-v1.webp" alt="小銭と電卓を手に会計に悩むフリーマーケットの出店者" width={1161} height={1355} unoptimized loading="lazy"/>
             </div>
-            <span className="lp-pain-arrow" aria-hidden="true">↓</span>
-            <div className="lp-pain-solution"><h2><span>売りたい値段で</span><span>売れる。</span></h2><p className="lp-pain-answer">商品をピッと読み取るだけで、合計金額を自動計算。値段がバラバラでも、会計はあっという間。</p><p className="lp-pain-explanation">計算が面倒だからと、無理に値段をそろえる必要はありません。スマホレジ「ぽす」なら、一つひとつの商品を納得のいく値段で販売できます。</p></div>
+            <div className="lp-pain-solution"><span className="lp-pain-arrow" aria-hidden="true">↓</span><h2><span>売りたい値段で</span><span>売れる。</span></h2><p className="lp-pain-answer">商品をピッと読み取るだけで、合計金額を自動計算。値段がバラバラでも、会計はあっという間。</p><p className="lp-pain-explanation">計算が面倒だからと、無理に値段をそろえる必要はありません。スマホレジ「ぽす」なら、一つひとつの商品を納得のいく値段で販売できます。</p></div>
           </div>
         </div>
       </section>

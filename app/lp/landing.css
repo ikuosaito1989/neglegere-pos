@@ -493,3 +493,22 @@ html:has(.pos-lp):has(.lp-scan-camera[open]),body:has(.pos-lp):has(.lp-scan-came
 .pos-lp .lp-uses + .lp-pain{padding-top:clamp(34px,5vw,65px);padding-bottom:clamp(20px,3vw,36px);}
 .pos-lp .lp-features .lp-qr-payment{padding-block:28px 42px;}
 .pos-lp .lp-team-group{padding-block:0;}
+
+/* The approved waist-up photo meets the solution panel, not a floating cutout. */
+.pos-lp .lp-pain-panel{padding:0;overflow:hidden;background:#eee7d9;}
+.pos-lp .lp-pain-panel>.lp-kicker{padding:clamp(26px,4vw,48px) 18px 20px;margin:0;}
+.pos-lp .lp-pain-body{display:flex;flex-direction:column;align-items:stretch;gap:0;}
+.pos-lp .lp-pain-story{width:100%;max-width:540px;margin-inline:auto;padding-inline:clamp(13px,4vw,30px);}
+.pos-lp .lp-pain-bubbles{margin-bottom:8px;}
+.pos-lp .lp-pain-person{width:58%;max-width:290px;margin:0 auto;}
+.pos-lp .lp-pain-solution{background:#faf7f0;padding:clamp(18px,3vw,38px) clamp(18px,4vw,44px) clamp(32px,5vw,50px);}
+.pos-lp .lp-pain-arrow{margin:0 auto 12px;transform:none;}
+.pos-lp .lp-pain-explanation{text-align:center;margin-top:20px;}
+@media(min-width:900px){
+ .pos-lp .lp-pain-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch;gap:0;}
+ .pos-lp .lp-pain-story{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;max-width:600px;padding-inline:clamp(22px,4vw,50px);}
+ .pos-lp .lp-pain-bubbles{width:100%;}
+ .pos-lp .lp-pain-person{width:63%;max-width:340px;}
+ .pos-lp .lp-pain-solution{display:flex;flex-direction:column;justify-content:center;}
+ .pos-lp .lp-pain-arrow{transform:rotate(-90deg);}
+}
