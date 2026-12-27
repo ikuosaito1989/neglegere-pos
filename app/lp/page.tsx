@@ -215,6 +215,40 @@ export default function LandingPage() {
           <div className="lp-free-content"><h2>まずは、無料で。</h2><p>ひとりで使うならアカウント登録不要。専用レジ端末の購入も必要ありません。共有店舗は管理者ログインとスタッフ招待で始められます。</p><Start/><small>通信料、用紙・印刷費や外部決済サービスの利用料などは別途かかる場合があります。「ぽす」は決済処理を行いません。</small></div>
         </div>
       </section>
+      <section className="lp-section lp-start-cost" id="cost" aria-labelledby="lp-start-cost-title">
+        <div className="lp-start-cost-inner">
+          <div className="lp-start-cost-heading">
+            <p className="lp-kicker">START SMALL, GROW BIG</p>
+            <h2 id="lp-start-cost-title">まずは、売ることに<br/>お金を使おう。</h2>
+            <p>まだ事業を始めたばかりなら、大きなレジ投資は必要ないかもしれません。「ぽす」で、小さくスタート。</p>
+          </div>
+          <div className="lp-start-cost-card">
+            <h3>導入から1年間の費用例（1店舗）</h3>
+            <dl className="lp-start-cost-rows">
+              <div className="lp-start-cost-row">
+                <dt>ぽす（手持ちのスマホ・基本機能）</dt><dd className="lp-start-cost-amount lp-start-cost-zero">0円</dd>
+                <dd className="lp-start-cost-breakdown">導入費0円 ＋ 月額0円 × 12か月</dd>
+              </div>
+              <div className="lp-start-cost-row">
+                <dt>某POSレジ（小売向けの構成例）</dt><dd className="lp-start-cost-amount">521,510円</dd>
+                <dd className="lp-start-cost-breakdown">導入費336,710円 ＋ 月額15,400円 × 12か月</dd>
+              </div>
+            </dl>
+            <p className="lp-start-cost-conditions">某POSレジは周辺機器・導入サポートと小売向け上位プランを選んだ場合の例です。無料プランもあり、同じ機能・構成の比較ではありません。</p>
+            <div className="lp-start-cost-saving">
+              <p>この費用例なら、初年度に</p><strong>約52万円</strong><p>差が出る計算に。</p>
+            </div>
+          </div>
+          <h3 className="lp-start-cost-growth-title">成長に合わせて、次のステップへ。</h3>
+          <ol className="lp-start-cost-growth">
+            <li><span aria-hidden="true">01</span><div><h4>スマホで小さくスタート</h4><p>まずは無料の「ぽす」で販売・在庫・売上管理。</p></div></li>
+            <li><span aria-hidden="true">02</span><div><h4>売上が伸びたら、本格的な店舗運営へ</h4><p>必要になった時に、自分のお店に合うレジを選べます。</p></div></li>
+            <li><span aria-hidden="true">03</span><div><h4>データを手元に。乗り換えにも安心。</h4><p>商品・売上データをCSV出力し、移行にも活用できます。</p></div></li>
+          </ol>
+          <p className="lp-start-cost-note">※2026年12月27日時点、税込・1店舗の試算。ぽすは手持ちのスマホで無料の基本機能を利用する場合。端末・通信・印刷費や外部決済手数料等は別途。料金・機能・サポートは各サービスの利用条件により異なります。他社への移行にはCSVの加工が必要な場合があります。</p>
+          <a className="lp-start-cost-source" href="https://smaregi.jp/price/" target="_blank" rel="noopener noreferrer">出典：比較対象の公式料金・導入費用例 <ArrowRight size={14} aria-hidden="true"/></a>
+        </div>
+      </section>
       <section className="lp-section lp-how" id="usage">
         <div className="lp-section-heading"><p className="lp-kicker">GET STARTED</p><h2>始め方は、3ステップ。</h2><p>スマホひとつで、今日から。<br/>実際の操作画面で流れをチェック。</p></div>
         <ol className="lp-steps">
