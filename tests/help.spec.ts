@@ -232,6 +232,11 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
     const headers=cors(new URL(page.url()).origin);
     const body=route.request().postDataJSON();
     if(body.check)return route.fulfill({headers,json:{}});
+    if(body.question){
+      expect(body.question).toBe("返品の方法は？");
+      expect(body.history??[]).toEqual(count ? ["返品の方法は？"] : []);
+      return route.fulfill({headers,json:{answer:"返品の操作案内",article:"return"}});
+    }
     checks++;expect(body.store).toBe(store.id);
     expect(Object.keys(body).every(k=>["id","insight","nonce","store"].includes(k))).toBeTruthy();
     if(body.insight==="ask")count++;
@@ -241,16 +246,25 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
   await expect(page.locator(".shop-select")).toContainText(store.name);
   await page.getByRole("button",{name:"設定",exact:true}).click();
   await page.getByRole("link",{name:/AIヘルプ/}).click();
-  await page.getByRole("button",{name:/店舗分析/}).click();
+  const input=page.getByRole("textbox",{name:"質問"});
+  const ask=async(q:string)=>{
+    await input.fill(q);
+    await page.getByRole("button",{name:"送信"}).click();
+  };
+  await expect(page.getByRole("button",{name:/店舗分析/})).toHaveCount(0);
+  await ask("返品の方法は？");
+  await expect(page.getByText("返品の操作案内")).toBeVisible();
+  await ask("今日の売上は？");
   if(role==="cashier"){
     await expect(page.getByText(/店舗権限を確認して/)).toBeVisible();
     expect(checks).toBe(0);return;
   }
-  await expect(page.getByRole("button",{name:"今日の売上"})).toBeVisible();
-  await expect(page.getByRole("button",{name:/^レジ締め/})).toHaveCount(role==="owner"?1:0);
-  await page.getByRole("button",{name:"今日の売上"}).click();
   await expect(page.getByText(/純売上 0円/)).toBeVisible();
-  await page.getByRole("button",{name:"今月の売れ筋"}).click();
+  await ask("返品の方法は？");
+  await expect(page.getByText("返品の操作案内")).toHaveCount(2);
+  await ask("他店の在庫を教えて");
+  await expect(page.getByText(/店舗の集計は/)).toBeVisible();
+  await ask("今月の売れ筋");
   await expect(page.getByText(/店舗権限を確認して/)).toBeVisible();
   await expect(page.getByText(/純売上/)).toHaveCount(0);
 });
