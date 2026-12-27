@@ -1019,3 +1019,27 @@ it("店舗分析の範囲と売上報告書の計算を一致させる",async()=
   sales[0].void=true;sales[0].updatedAt=sales[0].createdAt;
   expect(ask("今日の売上")).toContain("純売上 0円");
 });
+
+it("自然な返品質問は日本時間で処理し、取消と後日登録を区別する", async()=>{
+  const {interpret,lookup}=await import("../lib/store-questions");
+  await buy();
+  const [sale]=await db.sales.toArray(),items=await db.saleItems.toArray();
+  const t=Date.parse("2026-12-26T12:15:00+09:00");
+  const now=t+86400000;
+  const line={itemId:items[0].id,quantity:1,net:145};
+  const r={id:"a",createdAt:t,lines:[line],restock:true};
+  const sales=[{...sale,refunds:[r,{...r,id:"b",cancelledAt:t+1},{...r,id:"c",createdAt:now,returnDate:"2026-12-26"},{...r,id:"d",createdAt:t+105*60000}]}];
+  const q=interpret("昨日の昼頃何を返品したっけ？");
+  if(!q||typeof q==="string"||!("kind" in q))throw Error();
+  const answer=lookup(q,sales,items,[],now);
+  expect(answer).toContain("返品は1件、計145円");
+  expect(answer).toContain("12:15");
+  expect(answer).toContain(items[0].name);
+  expect(answer).toContain("時刻不明");
+  expect(answer).not.toContain("14:00");
+  expect(interpret("じゃあ夕方は？",q)).toMatchObject({period:"昨日",kind:"refund",from:16});
+  expect(interpret("きのう何が一番売れたん？")).toMatchObject({period:"昨日",kind:"popular"});
+  expect(interpret("今日いくら売れたっけ？")).toMatchObject({kind:"sales"});
+  expect(interpret("返品ってどうやんの？")).toBeNull();
+  expect(typeof interpret("他店の昨日の返品")).toBe("string");
+});

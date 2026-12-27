@@ -1,3 +1,4 @@
+import { lookup, type Lookup } from "./store-questions";
 import { db, type Product, type Sale, type Item } from "./db";
 import { day } from "./sales";
 import { salesDocuments } from "./sales-documents";
@@ -200,10 +201,10 @@ export async function permission(nonce: string, action: object) {
     throw Error();
   return grant;
 }
-export async function readInsight(query: RegExpExecArray, version: number) {
+export async function readInsight(query: RegExpExecArray | Lookup, version: number) {
   const { token, role, store } = identity(),
     digest = await sessionHash(token);
-  const cash = query[2] === "レジ締め";
+  const cash = Array.isArray(query) && query[2] === "レジ締め";
   if (cash && (role !== "owner" || !useShared.getState().account?.cashClosing))
     throw Error();
   return db.transaction(
@@ -243,6 +244,10 @@ export async function readInsight(query: RegExpExecArray, version: number) {
                 ).expected,
               )
           : "開いているレジはありません。";
+      }
+      if ("kind" in query) {
+        if (query.kind === "stock") return lookup(query, [], [], await db.products.toArray());
+        return lookup(query, await db.sales.toArray(), await db.saleItems.toArray(), []);
       }
       const stock = query[2].startsWith("在庫");
       return analyze(

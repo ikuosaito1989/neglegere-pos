@@ -234,13 +234,13 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
     if(body.check)return route.fulfill({headers,json:{}});
     if(body.question){
       expect(body.question).toBe("返品の方法は？");
-      expect(body.history??[]).toEqual(count ? ["返品の方法は？"] : []);
+      expect(body.history??[]).toEqual(count===3 ? ["返品の方法は？","返品の方法は？"] : count ? ["返品の方法は？"] : []);
       return route.fulfill({headers,json:{answer:"返品の操作案内",article:"return"}});
     }
     checks++;expect(body.store).toBe(store.id);
     expect(Object.keys(body).every(k=>["id","insight","nonce","store"].includes(k))).toBeTruthy();
     if(body.insight==="ask")count++;
-    return route.fulfill({headers,json:{role,version:1,scope:(count===2&&body.insight==="check"?"b":"a").repeat(64)}});
+    return route.fulfill({headers,json:{role,version:1,scope:(count===4&&body.insight==="check"?"b":"a").repeat(64)}});
   });
   await page.goto("/");
   await expect(page.locator(".shop-select")).toContainText(store.name);
@@ -262,6 +262,12 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
   await expect(page.getByText(/純売上 0円/)).toBeVisible();
   await ask("返品の方法は？");
   await expect(page.getByText("返品の操作案内")).toHaveCount(2);
+  await ask("昨日の昼頃何を返品したっけ？");
+  await expect(page.getByText(/昨日 11時〜14時未満.*返品は見つかりません/)).toBeVisible();
+  await ask("じゃあ夕方は？");
+  await expect(page.getByText(/昨日 16時〜19時未満.*返品は見つかりません/)).toBeVisible();
+  await ask("返品の方法は？");
+  await expect(page.getByText("返品の操作案内")).toHaveCount(3);
   await ask("他店の在庫を教えて");
   await expect(page.getByText(/店舗の集計は/)).toBeVisible();
   await ask("今月の売れ筋");

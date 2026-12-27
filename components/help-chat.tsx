@@ -1,3 +1,4 @@
+import type { Lookup } from "../lib/store-questions";
 "use client";
 import {routeQuestion, useInsights} from "./insight-panel"
 import Link from "next/link";
@@ -12,6 +13,7 @@ type Message = {
   id: string;
   q: string;
   private?: boolean;
+  lookup?: Lookup;
   answer?: string;
   article?: string;
   error?: string;
@@ -120,7 +122,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
     send(true);
     const q = draft.trim();
     const id = crypto.randomUUID();
-    const query = routeQuestion(q);
+    const query = routeQuestion(q, messages.at(-1)?.lookup);
     const context = messages.filter(m => !m.private)
       .reverse()
       .find((message) => message.answer)?.article;
@@ -130,7 +132,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
       .map((message) => message.q);
     edit("");
     set((prev) => [...prev, { id, q, private: Boolean(query) }]);
-    function finish(result: Pick<Message, "answer" | "article" | "error">) {
+    function finish(result: Pick<Message, "lookup" | "answer" | "article" | "error">) {
       set((prev) =>
         prev.map((message) =>
           message.id === id ? { ...message, ...result } : message,
@@ -140,7 +142,8 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
     try {
       if (query) {
         try {
-          finish({ answer: await insights.run(query, id) });
+          const answer = await insights.run(query, id);
+          finish({ answer, lookup: typeof query === "object" && "kind" in query ? query : undefined });
         } catch {
           set(prev => prev.flatMap(m => m.id === id
             ? [{...m, error: "接続・同期とログイン、店舗権限を確認してください。"}]
