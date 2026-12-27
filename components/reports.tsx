@@ -1,3 +1,4 @@
+import {StoreInfoScreen} from "./store-info-screen";
 import {detailTransition} from "../lib/detail-transition";
 import { ReceiptIssuance, type ReceiptRequest } from "./receipt-preview";
 import { captureReceiptScope } from "../lib/receipts";
@@ -328,8 +329,12 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
 export function Preferences({ preview = false, onHelp }: { preview?: boolean; onHelp?: () => void }) {
   const admin = useShared((s) => !remoteId || s.active?.role === "owner");
   const [backupBusy, setBackupBusy] = useState(false);
+  const [storeInfoOpen,setStoreInfoOpen]=useState(false);
+  const profileReady=useShared(s=>!remoteId||Boolean(s.account?.storeProfiles&&!s.offline&&!s.error));
+  if(storeInfoOpen&&admin&&!preview)return <StoreInfoScreen onBack={()=>setStoreInfoOpen(false)}/>;
   return (
     <div className="split">
+      {admin&&<section><h2>店舗情報</h2><p>住所・電話番号などを登録できます。</p><Button variant="outline" disabled={preview||!profileReady} onClick={()=>void detailTransition("forward",()=>setStoreInfoOpen(true))}>店舗情報を編集する<ChevronRight size={18}/></Button>{!profileReady&&<small>共有店舗に再接続してください。</small>}</section>}
       <ThemeSettings />
       {admin && <PaymentQrSettings />}
       <SoundSettings />
