@@ -312,7 +312,7 @@ export default function HelpChat({
     pendingStart.current = id;
     const previousLookup=messages.at(-1)?.lookup;
     const query = routeQuestion(q, previousLookup) ??
-      (messages.at(-1)?.private && /^(じゃあ|では|それなら|それで|他には)/.test(q) ? "直前の店舗分析を確認します" : null);
+      (messages.at(-1)?.private && /^(じゃあ|では|それなら|それで|他には|はい|そう|うん|その通り|お願い)/.test(q) ? "直前の店舗分析を確認します" : null);
     const analysisHistory=messages.filter(m=>m.private&&m.answer).slice(-3).map(m=>m.q);
     const context = messages
       .filter((m) => !m.private)

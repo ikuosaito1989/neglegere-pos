@@ -1087,8 +1087,9 @@ it("Lunaの集計指示は明示期間・集計種別が違うと実行しない
   const plan={kind:"peak-day",period:"rolling",days:7,from:0,to:24,name:"",details:false,limit:0};
   const q="ここ1週間で一番売り上げた日は？";
   expect(decodeAnalysisPlan(plan,q,[])).toMatchObject({kind:"peak-day",period:"直近7日間"});
-  expect(typeof decodeAnalysisPlan({...plan,period:"this-month",days:0},q,[])).toBe("string");
-  expect(typeof decodeAnalysisPlan({...plan,kind:"sales"},q,[])).toBe("string");
+  expect(decodeAnalysisPlan({...plan,period:"this-month",days:0},q,[])).toContain("回答できません");
+  expect(decodeAnalysisPlan({...plan,period:"this-month",days:0},q,[])).toContain("もしかして「直近7日間の純売上が最も高かった日」");
+  expect(decodeAnalysisPlan({...plan,kind:"sales"},q,[])).toContain("回答できません");
   expect(typeof decodeAnalysisPlan({...plan,days:0},q,[])).toBe("string");
   expect(typeof decodeAnalysisPlan({...plan,storeId:"other"},q,[])).toBe("string");
   expect(typeof decodeAnalysisPlan({...plan,kind:"stock",period:"none",days:0,name:"知らない商品"},"在庫は？",[])).toBe("string");
