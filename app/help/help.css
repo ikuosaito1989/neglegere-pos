@@ -1,5 +1,5 @@
-html:has(.help-chat),
-body:has(.help-chat) {
+html:has(.help-chat[data-active]),
+body:has(.help-chat[data-active]) {
   overflow: hidden;
   overscroll-behavior: none;
 }
@@ -217,3 +217,34 @@ body:has(.help-chat) {
   text-decoration: underline;
 }
 .help-chat footer small a { display: inline; margin: 0; color: inherit; }
+
+.pos-help-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+.pos-help-dialog[open] { animation: none; }
+.pos-help-dialog::backdrop { background: var(--bg); }
+.help-chat .help-back {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+}
+.help-chat header > a:first-child { min-height: 44px; }
+.help-chat header a { white-space: nowrap; }
+@media (max-width: 340px) {
+  .help-chat header { gap: 6px; padding-inline: 9px; }
+  .help-chat header b { font-size: 16px; }
+  .help-chat header a { font-size: 12px; }
+}

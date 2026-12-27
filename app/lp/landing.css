@@ -142,7 +142,7 @@ html[data-ios-standalone] body:has(.pos-lp)::before{display:none;}
 .pos-lp .lp-cta-light{color:var(--lp-chestnut);background:#fffdf8;}
 .pos-lp .lp-cta-light:hover{background:#f0e3d1;}
 .pos-lp .lp-footer{flex-wrap:wrap;max-width:1300px;margin:0 auto;padding:24px clamp(18px,5vw,72px) max(24px,env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:space-between;gap:16px;color:var(--lp-muted);font-size:12px;}
-.pos-lp .lp-footer nav{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;}
+.pos-lp .lp-footer nav{position:static;width:auto;max-width:none;margin:0;padding:0;pointer-events:auto;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;}
 .pos-lp .lp-footer nav a{padding:10px 0;}
 .pos-lp .lp-footer nav a{text-decoration:underline;text-underline-offset:4px;}
 @media(max-width:900px){
@@ -368,3 +368,14 @@ body .pos-lp,body .pos-lp *{-webkit-user-select:text;user-select:text;-webkit-to
   .pos-lp .lp-scan-copy>p:not(.lp-kicker){font-size:14px;margin-top:10px;}
   .pos-lp .lp-scan-preview{border-radius:14px;}
 }
+
+.pos-lp .lp-ai-panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.95fr);align-items:center;gap:clamp(26px,5vw,64px);background:#f2e8d9;border:1px solid var(--lp-line);border-radius:28px;padding:clamp(28px,5vw,60px)}
+.pos-lp .lp-ai-copy h2{font-size:clamp(30px,5vw,54px);line-height:1.25;margin:8px 0 18px;color:var(--lp-ink)}
+.pos-lp .lp-ai-copy p:not(.lp-kicker){color:var(--lp-muted);line-height:1.8}
+.pos-lp .lp-ai-copy .lp-ai-eyebrow{font-weight:800;color:var(--lp-chestnut);margin-top:20px}
+.pos-lp .lp-ai-copy small{display:block;margin-top:18px;font-size:12px;color:var(--lp-muted);line-height:1.55}
+.pos-lp .lp-ai-visual{position:relative;min-width:0;display:flex;justify-content:center;align-items:center;gap:8px}
+.pos-lp .lp-ai-visual .lp-phone{width:min(64%,245px);margin:0;flex:none}
+.pos-lp .lp-ai-note{background:#fffdf7;border:1px solid var(--lp-line);border-radius:14px;padding:12px 10px;line-height:1.45;font-weight:750;font-size:12px;color:var(--lp-chestnut);align-self:flex-start;margin-top:24%;white-space:nowrap}
+@media(max-width:670px){.pos-lp .lp-ai-panel{grid-template-columns:minmax(0,1fr);padding:24px 20px;border-radius:22px;gap:24px}.pos-lp .lp-ai-visual .lp-phone{width:min(58%,205px)}.pos-lp .lp-ai-note{font-size:11px;padding:9px 7px}}
+@media(max-width:340px){.pos-lp .lp-ai-note{font-size:10px;padding:7px 5px}}

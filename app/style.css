@@ -1046,7 +1046,40 @@ dialog[open]::backdrop,
 
 .shop-bar {
   margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--bg);
+  padding-block: 4px;
 }
+.shop-bar > .shop-menu {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.shop-bar .shop-select .truncate { min-width: 0; }
+.shop-ai-help {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.shop-ai-help span { font-size: 16px; }
+.shop-bar + section:has(input[name="shop"]) { margin-bottom: 14px; }
+@media print { .shop-ai-help { display: none; } }
+
 .shop-menu {
   position: relative;
   align-self: flex-start;

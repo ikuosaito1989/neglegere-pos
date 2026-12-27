@@ -20,7 +20,7 @@ import { fail, notify, usePOS } from "../lib/store";
 import { db, openShopDatabase } from "../lib/db";
 import { Button } from "./button";
 
-export function ShopSwitcher() {
+export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
   const [items, setItems] = useState<Shop[]>([]);
   const [mode, setMode] = useState<"add" | "rename">();
   const [busy, setBusy] = useState(false);
@@ -114,7 +114,8 @@ export function ShopSwitcher() {
   }
 
   return (
-    <div className="shop-bar stack">
+    <>
+    <div className="shop-bar">
       <details
         ref={menu}
         className="shop-menu"
@@ -188,6 +189,8 @@ export function ShopSwitcher() {
           </>}
         </section>
       </details>
+      {onHelp && <button type="button" className="shop-ai-help" onClick={onHelp}><span aria-hidden="true">✦</span> AIヘルプ</button>}
+    </div>
       {mode && (
         <section>
           <h2>{mode === "add" ? "店舗を追加" : "店舗名を変更"}</h2>
@@ -278,6 +281,6 @@ export function ShopSwitcher() {
           )}
         </section>
       )}
-    </div>
+    </>
   );
 }
