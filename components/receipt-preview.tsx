@@ -26,13 +26,13 @@ function Fields({value,change,locked=false}:{value:ReceiptFields;change:(v:Recei
   </div>
  </div>;
 }
-function Sample({cart,subtotal,total,shop}:{cart:Line[];subtotal:number;total:number;shop:string}){
+function Sample({cart,subtotal,total,shop,date}:{cart:Line[];subtotal:number;total:number;shop:string;date:string}){
  const amounts=new Map<number,number>();
  for(const {p,net} of saleLines(cart,subtotal,total))amounts.set(p.taxRate??0,(amounts.get(p.taxRate??0)??0)+net);
  return <div className="stack">
   <div className="relative text-center"><h2 className="tracking-widest">領収書</h2><span className="absolute top-0 right-0 rounded border px-2 text-sm text-[var(--red)]">見本</span></div>
   <div className="flex items-center gap-2 text-sm"><mark className="inline-flex items-center gap-1"><Pencil size={14} aria-hidden="true"/>黄色の部分を紙に記入</mark></div>
-  <div className="text-right"><mark>{receiptDate(Date.now())}</mark></div>
+  <div className="text-right"><mark>{date}</mark></div>
   <div className="flex items-center gap-2 border-b pb-1"><mark className="flex-1 text-center">宛名（お客様のお名前）</mark>様</div>
   <strong className="border-b py-2 text-center text-3xl"><mark>{yen(total)}－</mark></strong>
   <div>但し　<mark>商品代として</mark></div><div>上記正に領収いたしました。</div>
@@ -43,15 +43,15 @@ function Sample({cart,subtotal,total,shop}:{cart:Line[];subtotal:number;total:nu
 }
 export function ReceiptPreview({cart,subtotal,total,checkoutId,choice,onChoice,enabled}:{cart:Line[];subtotal:number;total:number;checkoutId:string;choice?:ReceiptChoice;onChoice:(v?:ReceiptChoice)=>void;enabled:boolean}){
  const dialog=useRef<HTMLDialogElement>(null),[fields,setFields]=useState<ReceiptFields>(()=>defaultReceiptFields(""));
- const [sample,setSample]=useState(false),[error,setError]=useState("");
- function open(){setFields(choice?.checkoutId===checkoutId?choice.fields:defaultReceiptFields(receiptStoreName()));setSample(false);setError("");dialog.current?.showModal();dialog.current?.scrollTo(0,0);}
+ const [sample,setSample]=useState(false),[error,setError]=useState(""),[sampleDate,setSampleDate]=useState("");
+ function open(){setSampleDate(receiptDate(Date.now()));setFields(choice?.checkoutId===checkoutId?choice.fields:defaultReceiptFields(receiptStoreName()));setSample(false);setError("");dialog.current?.showModal();dialog.current?.scrollTo(0,0);}
  function submit(){try{const scope=captureReceiptScope();onChoice({checkoutId,fields:receiptFields.parse(fields),scope});dialog.current?.close();}catch(e){setError(e instanceof Error?e.message:"発行者情報を確認してください");}}
  const selected=choice?.checkoutId===checkoutId;
  return <>
   <Button variant="ghost" onClick={open}><ReceiptText size={19}/>領収書（見本・発行）{selected&&<span className="receipt-selected">発行予定</span>}</Button>
   <dialog className="receipt-preview receipt-editor" ref={dialog} aria-label={sample?"領収書の見本":"領収書"} onClose={()=>{setSample(false);setError("");}}>
    <div className="between"><h2>{sample?"手書き用の見本":"領収書"}</h2><Button size="icon" variant="ghost" aria-label="閉じる" onClick={()=>dialog.current?.close()}><X/></Button></div>
-   {sample?<><Sample cart={cart} subtotal={subtotal} total={total} shop={receiptStoreName()}/><Button variant="outline" className="mt-4 w-full" onClick={()=>setSample(false)}>発行内容に戻る</Button></>:<>
+   {sample?<><Sample cart={cart} subtotal={subtotal} total={total} shop={receiptStoreName()} date={sampleDate}/><Button variant="outline" className="mt-4 w-full" onClick={()=>setSample(false)}>発行内容に戻る</Button></>:<>
     <div className="receipt-summary"><small>会計前・見本　　お会計予定額</small><strong>{yen(total)}</strong><small>金額・日付・税額は会計確定時に反映します</small></div>
     <h3>発行する場合の内容</h3><Fields value={fields} change={setFields}/>
     <Button variant="ghost" className="w-full" onClick={()=>setSample(true)}>今までの手書き用の見本を見る<ChevronRight size={16}/></Button>
