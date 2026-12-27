@@ -119,7 +119,7 @@ function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, store
   const [help, setHelp] = useState<{session:string; value:HelpUsage|null}>();
   const title = useId();
   useEffect(() => {
-    if (!storageEnabled || !storeCount || !session) return;
+    if (!storageEnabled || !session) return;
     let active = true;
     void requestUsage(scope, session).then(value => {
       if (active) setResult({session,value});
@@ -160,19 +160,19 @@ function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, store
     };
   }, [session, scope, helpEnabled, staffCount]);
   const visible = storageEnabled && result?.session === session ? result.value : null;
-  const loading = storageEnabled && storeCount > 0 && result?.session !== session;
+  const loading = storageEnabled && result?.session !== session;
   const daily = helpEnabled && help?.session === session ? help.value : null;
   const dailyLoading = helpEnabled && help?.session !== session;
   const empty = enabled && storeCount === 0;
   return <section className="shared-storage-usage" aria-labelledby={title}>
     <h2 id={title}>ご利用状況</h2>
-    <Gauge label="店舗データ" icon={Database} value={empty ? 0 : visible?.databaseBytes ?? null} benchmark={databaseBenchmark} loading={loading}/>
+    <Gauge label="店舗データ" icon={Database} value={visible?.databaseBytes ?? null} benchmark={databaseBenchmark} loading={loading}/>
     <Gauge label="画像データ" icon={ImageIcon} value={empty ? 0 : visible?.imageBytes ?? null} benchmark={imageBenchmark} loading={loading}/>
     <CountRow label="共有店舗" icon={House} count={enabled ? storeCount : null} unit="店舗"/>
     <CountRow label="共有スタッフ" icon={Users} count={enabled ? daily?.staffCount ?? staffCount : null} unit="人"/>
     <Gauge label="AIチャット（本日）" icon={Sparkles} value={daily?.used ?? null} benchmark={daily?.limit ?? 1} loading={dailyLoading} daily
       countLabel={daily ? daily.used.toLocaleString("ja-JP") + " / " + daily.limit.toLocaleString("ja-JP") + "問" : undefined}/>
-    <small>所有する共有店舗の合計です。スタッフは重複しない人数、AIチャットは管理者とスタッフで共有する本日の枠です（日本時間）。店舗・画像データは使用量の目安で、保存や会計を制限するものではありません。</small>
+    <small>店舗データは所有する共有店舗と本人の個人用チャットの合計です。チャット履歴も含みます。スタッフは重複しない人数、AIチャットは管理者とスタッフで共有する本日の枠です（日本時間）。店舗・画像データは使用量の目安で、保存や会計を制限するものではありません。</small>
   </section>;
 }
 

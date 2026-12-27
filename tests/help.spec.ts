@@ -315,12 +315,28 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
     ?{owner:true,stores:[store],members:[],invitations:[]}
     :{role:store.role,version:1,data:{products:[product],sales:[sale],saleItems:[item],categories:[],productImages:[],paymentQrs:[]}}}));
   let version=1,asks=0;
+  const saved=new Map<string,{id:string;q:string;private:boolean}>();
+  let revision=0;
   await page.route("https://neglegere.com/api/pos/help",route=>{
     const body=route.request().postDataJSON();
+    const reply=(json:unknown)=>route.fulfill({headers:cors(new URL(page.url()).origin),json});
+    const scope="f".repeat(64);
+    if(body.check)return reply({viewer:"a".repeat(64)});
+    if(body.thread){
+      const meta={id:body.id,title:"返品",updated:new Date().toISOString(),revision};
+      if(body.thread==="list")return reply({threads:[],more:false,locked:false});
+      if(body.thread==="open")return reply({...meta,scope,messages:[...saved.values()]});
+      expect(body.thread).toBe("save");
+      expect(body.message.private).toBe(true);
+      expect(body.message.links?.[0]?.scope).toBeUndefined();
+      expect(body.revision).toBe(revision);
+      saved.set(body.message.id,body.message);
+      return reply({...meta,revision:++revision});
+    }
     expect(body.question).toBeUndefined();
     expect(JSON.stringify(body)).not.toMatch(/コーヒー|refund2|P0000000000000001/);
     if(body.insight==="ask")asks++;
-    return route.fulfill({headers:cors(new URL(page.url()).origin),json:body.check?{}:{role:"owner",scope:"f".repeat(64),version}});
+    return reply({role:store.role,scope,version});
   });
   await page.goto("/");
   await expect(page.locator(".shop-select")).toContainText(store.name);
@@ -331,6 +347,11 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
   }
   await ask("今日の返品しらべて");
   const buttons=page.getByRole("button",{name:/返品明細を見る/});
+  await expect(buttons).toHaveCount(2);
+  await expect(page.getByRole("button",{name:"チャット履歴"})).toBeEnabled();
+  await page.getByLabel("「ぽす」へ戻る").click();
+  await expect.poll(()=>page.evaluate(()=>Boolean(history.state?.posAiHelp))).toBe(false);
+  await page.getByRole("button",{name:"AIヘルプ",exact:true}).click();
   await expect(buttons).toHaveCount(2);
   await buttons.filter({hasText:"1,000円"}).click();
   const detail=page.getByRole("dialog",{name:"返品明細",exact:true});
@@ -352,4 +373,76 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
   await productLink.click();
   await expect(page.getByRole("dialog",{name:"商品詳細"})).toContainText("明細を開けません");
   expect(asks).toBe(3);
+});
+
+test("本人の履歴を再開・検索・改名・削除し、返信と最新へ戻るボタンを表示する",async({page})=>{
+ type Saved={id:string;revision:number;title:string;updated:string;messages:{id:string;q:string;answer?:string}[]};
+ const rows=new Map<string,Saved>();
+ let viewer="a".repeat(64);
+ let asks=0;
+ await page.route("https://neglegere.com/api/pos/help",route=>{
+ const b=route.request().postDataJSON(),headers=cors(new URL(page.url()).origin);
+ const reply=(json:unknown)=>route.fulfill({headers,json});
+ if(b.check)return reply({viewer,remaining:10-asks,limit:10});
+ if(!b.thread){asks++;return reply({article:"return",answer:"返信"+asks+"。"+"あ".repeat(102)})}
+ expect(b.viewer).toBe(viewer);
+ if(b.thread==="list")return reply({threads:[...rows.values()].reverse().filter(t=>t.title.includes(b.search)),more:false});
+ const t=rows.get(b.id);
+ if(b.thread==="open")return reply(t);
+ if(b.thread==="delete"){rows.delete(b.id);return reply({deleted:true})}
+ const row=t??{id:b.id,revision:0,title:b.message.q,updated:new Date().toISOString(),messages:[]};
+ expect(b.revision).toBe(row.revision);
+ row.revision++;
+ if(b.thread==="rename")row.title=b.title;
+ else row.messages=[...row.messages.filter(m=>m.id!==b.message.id),b.message];
+ rows.set(row.id,row);
+ return reply(row);
+ });
+ await page.goto("/");
+ const button=(name:string)=>page.getByRole("button",{name,exact:true});
+ const launch=()=>button("AIヘルプ").click();
+ await launch();
+ const input=page.getByRole("textbox",{name:"質問"});
+ const ask=async(q:string)=>{
+ await input.fill(q);
+ await button("送信").click();
+ await expect(button("チャット履歴")).toBeEnabled();
+ };
+ await ask("返品の方法は？");
+ await button("「ぽす」へ戻る").click();
+ await launch();
+ await expect(page.getByText(/^返信1。/)).toBeVisible();
+ await button("新しいチャット").click();
+ await ask("商品の登録方法は？");
+ await ask("値札の作り方は？");
+ await ask("使い方を教えて");
+ const log=page.getByRole("log");
+ await expect.poll(()=>log.evaluate(n=>n.scrollHeight-n.clientHeight-n.scrollTop)).toBeLessThan(3);
+ await log.evaluate(n=>n.scrollTop=0);
+ await button("最新の返信へ").click();
+ await expect(button("最新の返信へ")).toHaveCount(0);
+ await button("「ぽす」へ戻る").click();await expect.poll(()=>page.evaluate(()=>Boolean(history.state?.posAiHelp))).toBe(false);
+ await page.reload();
+ await launch();
+ await expect(page.getByText(/^返信4。/)).toBeVisible();
+ await button("チャット履歴").click();
+ await page.getByPlaceholder("履歴を検索").fill("返品");
+ await expect(button("商品の登録方法は？")).toHaveCount(0);
+ await button("返品の方法は？ のメニュー").click();
+ await button("名前を変更").click();
+ await page.getByLabel("新しい名前").fill("返品手順");
+ await button("保存").click();
+ await button("返品手順").click();
+ await expect(page.getByText(/^返信1。/)).toBeVisible();
+ await button("チャット履歴").click();
+ await button("返品手順 のメニュー").click();
+ await button("削除").click();
+ await button("削除する").click();
+ await expect(button("返品手順")).toHaveCount(0);
+ expect(rows.size).toBe(1);
+ expect(asks).toBe(4);
+ await button("履歴を閉じる").click();
+ viewer="b".repeat(64);rows.clear();
+ await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await expect(page.getByText(/^返信/)).toHaveCount(0);
 });
