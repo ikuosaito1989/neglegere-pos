@@ -1,6 +1,7 @@
 "use client";
 import type { Lookup } from "../lib/store-questions";
-import {routeQuestion, useInsights} from "./insight-panel"
+import { HelpDetail } from "./help-detail";
+import {routeQuestion, useInsights, type DetailLink} from "./insight-panel"
 import { remoteId } from "../lib/shared";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -15,6 +16,7 @@ type Message = {
   q: string;
   private?: boolean;
   lookup?: Lookup;
+  links?: DetailLink[];
   answer?: string;
   article?: string;
   error?: string;
@@ -76,7 +78,9 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
     log = useRef<HTMLDivElement>(null),
     chat = useRef<HTMLDivElement>(null),
     lock = useRef(false);
+  const [detail,showDetail]=useState<DetailLink>();
   const clearPrivate = useCallback(() => {
+    showDetail(undefined);
     set(prev => prev.filter(m => !m.private));
     edit("");
   }, []);
@@ -175,7 +179,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
       .map((message) => message.q);
     edit("");
     set((prev) => [...prev, { id, q, private: Boolean(query) }]);
-    function finish(result: Pick<Message, "lookup" | "answer" | "article" | "error">) {
+    function finish(result: Pick<Message, "links" | "lookup" | "answer" | "article" | "error">) {
       set((prev) =>
         prev.map((message) =>
           message.id === id ? { ...message, ...result } : message,
@@ -185,8 +189,9 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
     try {
       if (query) {
         try {
-          const answer = await insights.run(query, id);
-          finish({ answer, lookup: typeof query === "object" && "kind" in query ? query : undefined });
+          const links: DetailLink[]=[];
+          const answer = await insights.run(query, id, links);
+          finish({ answer, links, lookup: typeof query === "object" && "kind" in query ? query : undefined });
         } catch {
           set(prev => prev.flatMap(m => m.id === id
             ? [{...m, error: "接続・同期とログイン、店舗権限を確認してください。"}]
@@ -292,12 +297,19 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
             ))}
           </div>
         )}
-        {messages.map(({ id, q, answer, article, error }) => (
+        {messages.map(({ id, q, answer, article, error, links }) => (
           <div key={id}>
             <p className="mine">{q}</p>
             {answer !== undefined ? (
               <div key="answer" ref={popReply} className="reply" style={{whiteSpace:"pre-line"}}>
                 {answer}
+                {links?.map((link,index)=>(
+                  <button key={index} type="button" className="help-detail-link"
+                    disabled={busy || status!=="ready"} onClick={()=>showDetail(link)}>
+                    <span>{link.target.label}</span>
+                    <b>{link.target.kind==="product"?"商品詳細":link.target.refundId?"返品明細":"取引明細"}を見る →</b>
+                  </button>
+                ))}
                 {article && (
                   <a href={"/manual#article=" + encodeURIComponent(article)} target={onClose ? "_blank" : undefined} rel={onClose ? "noopener noreferrer" : undefined}>
                     関連するマニュアル →
@@ -389,6 +401,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
           </>
         )}
       </footer>
+      {detail && active && status==="ready" && <HelpDetail link={detail} read={insights.detail} close={()=>showDetail(undefined)} />}
     </div>
   );
 }

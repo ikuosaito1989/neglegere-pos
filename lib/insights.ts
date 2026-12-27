@@ -1,4 +1,4 @@
-import { lookup, type Lookup } from "./store-questions";
+import { lookup, type Lookup, type DetailTarget } from "./store-questions";
 import { db, type Product, type Sale, type Item } from "./db";
 import { day } from "./sales";
 import { salesDocuments } from "./sales-documents";
@@ -37,12 +37,18 @@ export function analyze(
   sales: Sale[],
   items: Item[],
   now = new Date(),
+  targets:DetailTarget[]=[],
+
 ) {
   const [, period, kind, n] = query;
   const date = (offset: number, d: number) =>
     day(new Date(now.getFullYear(), now.getMonth() + offset, d).getTime());
   const today = date(0, now.getDate()),
     yesterday = date(0, now.getDate() - 1);
+  function link(p: Product,index:number){
+    if(index<5)targets.push({kind:"product",productId:p.id,label:p.name});
+    return p.name;
+  }
   const catalog = products.filter((p) => !p.deleted);
   const stock = catalog
     .filter((p) => p.stock !== null)
@@ -58,7 +64,7 @@ export function analyze(
       list(
         stock
           .filter((p) => p.stock! <= Number(n ?? 0))
-          .map((p) => p.name + " " + p.stock + "個"),
+          .map((p,i) => link(p,i) + " " + p.stock + "個"),
       )
     );
   const weekdays: number[] = Array(7).fill(0);
@@ -137,7 +143,7 @@ export function analyze(
       list(
         stock
           .filter((p) => qty(p) > 0 && p.stock! < qty(p) / 4)
-          .map((p) => p.name + " 残" + p.stock + "個"),
+          .map((p,i) => link(p,i) + " 残" + p.stock + "個"),
       )
     );
   const low = kind === "販売数下位";
@@ -150,7 +156,7 @@ export function analyze(
       catalog
         .filter((p) => low || qty(p) > 0)
         .sort((a, b) => (qty(a) - qty(b)) * (low ? 1 : -1))
-        .map((p) => p.name + " " + qty(p) + "個"),
+        .map((p,i) => link(p,i) + " " + qty(p) + "個"),
     )
   );
 }
@@ -201,12 +207,8 @@ export async function permission(nonce: string, action: object) {
     throw Error();
   return grant;
 }
-export async function readInsight(query: RegExpExecArray | Lookup, version: number) {
-  const { token, role, store } = identity(),
-    digest = await sessionHash(token);
-  const cash = Array.isArray(query) && query[2] === "レジ締め";
-  if (cash && (role !== "owner" || !useShared.getState().account?.cashClosing))
-    throw Error();
+async function withSnapshot<T>(version:number,cash:boolean,read:()=>Promise<T>){
+  const {token,role,store}=identity(),digest=await sessionHash(token);
   return db.transaction(
     "r",
     [
@@ -232,6 +234,32 @@ export async function readInsight(query: RegExpExecArray | Lookup, version: numb
         identity().token !== token
       )
         throw Error();
+      return read();
+    },
+  );
+}
+
+export type DetailData = {product:Product} | {sale:Sale;items:Item[];refundId?:string};
+export function readDetail(target:DetailTarget,version:number){
+  return withSnapshot<DetailData>(version,false,async()=>{
+    if(target.kind==="product"){
+      const product=await db.products.get(target.productId);
+      if(!product||product.deleted)throw Error();
+      return {product};
+    }
+    const sale=await db.sales.get(target.saleId);
+    if(!sale || (target.refundId && !sale.refunds?.some(r=>r.id===target.refundId && r.cancelledAt===undefined)))throw Error();
+    const items=await db.saleItems.where("saleId").equals(sale.id).toArray();
+    return {sale,items,refundId:target.refundId};
+  });
+}
+
+export async function readInsight(query: RegExpExecArray | Lookup, version: number,targets:DetailTarget[]=[]) {
+  const {role}=identity();
+  const cash = Array.isArray(query) && query[2] === "レジ締め";
+  if (cash && (role !== "owner" || !useShared.getState().account?.cashClosing))
+    throw Error();
+  return withSnapshot(version,cash,async()=>{
       if (cash) {
         const open = (await db.cashSessions.toArray()).find((s) => !s.close);
         return open
@@ -246,15 +274,15 @@ export async function readInsight(query: RegExpExecArray | Lookup, version: numb
           : "開いているレジはありません。";
       }
       if ("kind" in query) {
-        if (query.kind === "stock") return lookup(query, [], [], await db.products.toArray());
-        return lookup(query, await db.sales.toArray(), await db.saleItems.toArray(), []);
+        if (query.kind === "stock") return lookup(query, [], [], await db.products.toArray(),Date.now(),targets);
+        return lookup(query, await db.sales.toArray(), await db.saleItems.toArray(), query.kind==="popular"?await db.products.toArray():[],Date.now(),targets);
       }
       const stock = query[2].startsWith("在庫");
       return analyze(
         query,
         await db.products.toArray(),
         stock ? [] : await db.sales.toArray(),
-        stock ? [] : await db.saleItems.toArray(),
+        stock ? [] : await db.saleItems.toArray(),new Date(),targets,
       );
     },
   );

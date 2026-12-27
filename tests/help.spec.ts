@@ -297,3 +297,59 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
   await expect(page.getByText(/店舗権限を確認して/)).toBeVisible();
   await expect(page.getByText(/純売上/)).toHaveCount(0);
 });
+
+test("回答から指定した返品・商品・直近会計を開いて戻り、店舗版が変わったリンクは拒否する",async({page})=>{
+  const store={id:"eee00000-0000-4000-8000-000000000001",role:"owner",name:"合成店舗"};
+  const now=Date.now();
+  const stamp={createdAt:now,updatedAt:now};
+  const product={...stamp,id:"P0000000000000001",name:"コーヒー",price:500,stock:12,taxRate:10,category:"飲料"};
+  const item={...stamp,id:"line1",saleId:"s1",productId:product.id,name:product.name,price:500,quantity:5,tracked:true,net:2500,taxRate:10};
+  const refunds=[1,2].map(n=>({id:"refund"+n,createdAt:now,restock:false,lines:[{itemId:item.id,quantity:n,net:500*n}]}));
+  const sale={...stamp,id:"s1",total:2500,discount:0,paid:2500,method:"現金",void:false,refunds};
+  await page.addInitScript(id=>{
+    localStorage.setItem("pos.remote",id);
+    localStorage.setItem("pos.session","a".repeat(64));
+  },store.id);
+  await page.route("https://neglegere.com/api/pos",route=>route.fulfill({
+    headers:{"access-control-allow-origin":"*"},json:route.request().postDataJSON().action==="account"
+    ?{owner:true,stores:[store],members:[],invitations:[]}
+    :{role:store.role,version:1,data:{products:[product],sales:[sale],saleItems:[item],categories:[],productImages:[],paymentQrs:[]}}}));
+  let version=1,asks=0;
+  await page.route("https://neglegere.com/api/pos/help",route=>{
+    const body=route.request().postDataJSON();
+    expect(body.question).toBeUndefined();
+    expect(JSON.stringify(body)).not.toMatch(/コーヒー|refund2|P0000000000000001/);
+    if(body.insight==="ask")asks++;
+    return route.fulfill({headers:cors(new URL(page.url()).origin),json:body.check?{}:{role:"owner",scope:"f".repeat(64),version}});
+  });
+  await page.goto("/");
+  await expect(page.locator(".shop-select")).toContainText(store.name);
+  await page.getByRole("button",{name:"AIヘルプ",exact:true}).click();
+  async function ask(q:string){
+    await page.getByRole("textbox",{name:"質問"}).fill(q);
+    await page.getByRole("button",{name:"送信"}).click();
+  }
+  await ask("今日の返品しらべて");
+  const buttons=page.getByRole("button",{name:/返品明細を見る/});
+  await expect(buttons).toHaveCount(2);
+  await buttons.filter({hasText:"1,000円"}).click();
+  const detail=page.getByRole("dialog",{name:"返品明細",exact:true});
+  await expect(detail.locator("[data-focused-refund]")).toContainText("コーヒー × 2");
+  await expect(detail.getByText("コーヒー × 1",{exact:true})).toHaveCount(0);
+  await expect(detail.getByText("返品を取り消す")).toHaveCount(0);
+  await page.goBack();
+  await expect(buttons.first()).toBeVisible();
+  await ask("コーヒーの在庫は？");
+  const productLink=page.getByRole("button",{name:/商品詳細を見る/});
+  await productLink.click();
+  await expect(page.getByRole("dialog",{name:"商品詳細"})).toContainText("12個");
+  await page.getByText("← チャットに戻る").click();
+  await ask("さっきの会計を確認したい");
+  await page.getByRole("button",{name:/取引明細を見る/}).click();
+  await expect(page.getByRole("dialog",{name:"取引明細"})).toContainText("コーヒー × 5");
+  await page.getByText("← チャットに戻る").click();
+  version=2;
+  await productLink.click();
+  await expect(page.getByRole("dialog",{name:"商品詳細"})).toContainText("明細を開けません");
+  expect(asks).toBe(3);
+});

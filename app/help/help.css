@@ -268,3 +268,50 @@ body:has(.help-chat[data-active]) {
   .help-chat header b { font-size: 16px; }
   .help-chat header a { font-size: 12px; }
 }
+.help-chat .help-detail-link {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.help-detail-link span { font-size: 13px; opacity: .8; }
+.help-detail[open] {
+  width: min(100%, 540px);
+  max-width: 100%;
+  height: min(100dvh, 760px);
+  max-height: 100dvh;
+  margin: auto;
+  border: 0;
+  padding: 0;
+  background: var(--paper);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+}
+.help-detail::backdrop { background: #08183070; }
+.help-detail-head, .help-detail dl > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.help-detail-head { padding: max(12px, env(safe-area-inset-top)) 16px 12px; }
+.help-detail-head button { min-height: 44px; font-weight: 600; }
+.help-detail-body { padding: 16px 16px max(24px, env(safe-area-inset-bottom)); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.help-detail dt { flex-shrink: 0; }
+.help-detail dd { margin: 0; text-align: right; }
+.help-detail [data-focused-refund] { border-radius: 10px; padding: 12px; background: var(--bg); }
+@media (prefers-reduced-motion: no-preference) {
+  .help-detail [data-focused-refund] { animation: focus-refund 1.5s ease-out; }
+}
+@keyframes focus-refund { from { box-shadow: 0 0 0 3px #609eff; } to { box-shadow: 0 0 0 3px transparent; } }

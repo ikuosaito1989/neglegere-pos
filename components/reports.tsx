@@ -153,12 +153,12 @@ export function Reports() {
     </div>
   );
 }
-function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
+export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sale[]; items: Item[]; preview?: boolean; refundId?:string }) {
   const [returnId, setReturnId] = useState<string>();
   const [receiptRequest,setReceiptRequest]=useState<ReceiptRequest>();
-  const receiptAvailable=useShared(s=>!remoteId||Boolean(s.account?.receipts&&!s.offline&&!s.error&&s.active?.role!=="cashier"));
-  const canCancel = useShared((s) => !remoteId || s.active?.role === "owner");
-  const canReturn = remoteId ? canCancel : !sharedDestination(currentShopId);
+  const receiptAvailable=useShared(s=>!preview && (!remoteId||Boolean(s.account?.receipts&&!s.offline&&!s.error&&s.active?.role!=="cashier")));
+  const canCancel = useShared((s) => !preview && (!remoteId || s.active?.role === "owner"));
+  const canReturn = !preview && (remoteId ? canCancel : !sharedDestination(currentShopId));
   const lines = new Map<string, Item[]>();
   for (const item of items) {
     const group = lines.get(item.saleId);
@@ -176,7 +176,7 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
           (item) => returnedQuantity(s, item.id) < item.quantity,
         );
         return (
-          <details key={s.id}>
+          <details key={s.id} open={preview || undefined}>
             <summary>
               {new Date(s.createdAt).toLocaleString("ja-JP")}　{yen(s.total)}{" "}
               {s.void
@@ -196,7 +196,7 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
             <p>
               {s.method} ・ 値引き {yen(s.discount)} ・ 預かり {yen(s.paid)}
             </p>
-            {s.cashier && <p>担当 {s.cashier}</p>}
+            {!preview && s.cashier && <p>担当 {s.cashier}</p>}
             {s.offlineSyncedAt !== undefined && (
               <p>オフライン会計 ・ 同期 {new Date(s.offlineSyncedAt).toLocaleString("ja-JP")}。締め済みの履歴には後から反映されないため、必要に応じて現金残高を確認してください。</p>
             )}
@@ -204,9 +204,10 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
             {!!s.refunds?.length && (
               <div>
                 <h3>返品履歴</h3>
-                <Paginated items={s.refunds ?? []} label="返品履歴" render={(page) => page.map((refund) => (
+                <Paginated items={refundId ? (s.refunds ?? []).filter(r=>r.id===refundId) : s.refunds ?? []} label="返品履歴" render={(page) => page.map((refund) => (
                   <div
                     key={refund.id}
+                    data-focused-refund={refundId===refund.id ? "" : undefined}
                     className="border-b border-[var(--line)] py-3"
                   >
                     <div className="between">
