@@ -123,7 +123,8 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await expect(page.getByLabel("お預かり")).not.toBeFocused();
   await page.getByLabel("お預かり").fill("500");
   await expect(page.getByText("¥200")).toBeVisible();
-  await button("領収書の見本を見る").click();
+  await button("領収書（見本・発行）").click();
+  await button("今までの手書き用の見本を見る").click();
   const receipt = page.getByRole("dialog", { name: "領収書の見本" });
   await expect(receipt).toContainText("¥300－");
   await expect(receipt).toContainText("10％対象（税込）");
@@ -872,7 +873,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   await button("全データを保存").click();
   const buffer = await readFile(await (await download).path());
   const data = JSON.parse(buffer.toString());
-  expect(data.version).toBe(8);
+  expect(data.version).toBe(10);
   expect(data.stores.map((store: { name: string }) => store.name)).toEqual([
     "本店",
     "支店",
@@ -4154,7 +4155,8 @@ test("お支払いの鉛筆で金額だけを変更し現金・領収書・反�
   await expect(summary).toContainText("会計値引き −¥1");
   await expect(page.getByLabel("お預かり（円）")).toHaveValue("500");
   await expect(page.getByText("¥101",{exact:true})).toBeVisible();
-  await button("領収書の見本を見る").click();
+  await button("領収書（見本・発行）").click();
+  await button("今までの手書き用の見本を見る").click();
   const receipt=page.getByRole("dialog",{name:"領収書の見本"});
   await expect(receipt).toContainText("¥399－");
   for (const rate of [1,8,10]) await expect(receipt).toContainText(rate+"％対象（税込）");
@@ -5140,4 +5142,41 @@ test("v2署名バイト転送はBlob構造化転送と両ブラウザ画像デ�
   await recorded.evaluate(el=>el.dispatchEvent(new Event("error")));
   await expect(page.getByRole("dialog",{name:"受領サイン"}).getByRole("alert")).toContainText("署名の記録は保持されています");
   await btn("再表示").click();await expect(recorded).toHaveAttribute("src","data:image/png;base64,"+maximum);
+});
+
+test("領収書は希望時だけ発行、売上履歴から再発行できる",async({page})=>{
+ await page.setViewportSize({width:320,height:740});
+ await page.addInitScript(()=>{Object.defineProperty(navigator,"share",{value:undefined,configurable:true});});
+ const b=(name:string)=>page.getByRole("button",{name,exact:true});
+ await page.goto("/");
+ await b("商品").click();await b("商品を登録").click();
+ await page.getByLabel("商品名").fill("領収書テスト商品");await page.getByLabel("価格（円）").fill("330");
+ await page.getByLabel("在庫数").fill("4");await b("保存する").click();
+ await b("レジ").click();
+ async function add(){await b("商品一覧から追加").click();await page.getByText("領収書テスト商品",{exact:true}).click();await b("会計へ進む").click();await b("丁度").click();}
+ await add();await b("会計を完了").click();
+ await expect(page.getByText(/会計完了/)).toBeVisible();await expect(page.getByRole("dialog",{name:"領収書の発行"})).toHaveCount(0);
+ await add();await b("領収書（見本・発行）").click();
+ await page.getByLabel("宛名（任意）").fill("宛名サンプル");
+ await b("明細レシート").click();await b("会計完了後に発行する").click();
+ await expect(page.getByText("発行予定")).toBeVisible();
+ await b("会計を完了").click();
+ const issue=page.getByRole("dialog",{name:"領収書の発行"});
+ await expect(issue).toBeVisible();await expect(issue).toContainText("宛名サンプル 様");
+ await expect(issue).toContainText("¥330－");await expect(issue).toContainText("内消費税額");await expect(issue).toContainText("領収書テスト商品");
+ await issue.getByRole("button",{name:"発行してPDFを作成"}).click();
+ await expect(issue.getByRole("button",{name:"PDF保存・共有"})).toBeVisible();
+ const output=page.waitForEvent("download");await issue.getByRole("button",{name:"PDF保存・共有"}).click();
+ const doc=await PDFDocument.load(await readFile(await(await output).path()));expect(doc.getPageCount()).toBe(1);
+ expect(doc.getPage(0).getWidth()).toBeCloseTo(595.28);
+ await issue.getByRole("button",{name:"閉じる",exact:true}).click();
+ await b("売上").click();
+ const history=page.getByText("売上履歴",{exact:true}).locator("..");
+ await history.locator("details > summary").first().click();await b("領収書を発行・再発行").first().click();
+ await expect(issue).toContainText("宛名サンプル 様");
+ await issue.getByRole("button",{name:"再発行してPDFを作成"}).click();
+ await expect(issue).toContainText("再発行");await expect(issue.getByRole("button",{name:"PDF保存・共有"})).toBeVisible();
+ await issue.getByRole("button",{name:"閉じる",exact:true}).click();
+ await b("会計取消").first().click();await b("続ける").click();
+ await expect(history.locator("details").first()).toContainText("取消・返品済みのため領収書は発行できません");
 });

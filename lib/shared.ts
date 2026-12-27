@@ -43,6 +43,7 @@ export type Account = {
   deltaSync?: boolean;
   productBulkImport?: boolean;
   refundSignatures?: boolean;
+  receipts?: boolean;
   storageUsage?: boolean;
   accountStorageUsage?: boolean;
   owner: boolean;
@@ -174,7 +175,7 @@ function sameImage(photo: ProductImageRef | undefined, reference: ProductImageRe
 }
 
 const dataTables = (db: typeof shopDatabase) => db.tables.filter((table) =>
-  !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports", "cartDrafts", "refundSignatures"].includes(table.name),
+  !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports", "cartDrafts", "refundSignatures", "receiptRecords"].includes(table.name),
 );
 
 async function forgetSnapshot(db: typeof shopDatabase) {
@@ -183,6 +184,7 @@ async function forgetSnapshot(db: typeof shopDatabase) {
   await db.transaction("rw", db.tables, async () => {
     for (const table of dataTables(db)) await table.clear();
     await db.refundSignatures.clear();
+    await db.receiptRecords.clear();
     await db.sharedSync.clear();
     await db.sharedCache.clear();
   });

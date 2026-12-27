@@ -961,7 +961,7 @@ it("署名付き返品は画像と売上明細を原子的に保持、取消と�
     await cancelRefund("a",request.id);
     const saved=await backup();
     const parsed=JSON.parse(saved);
-    expect(parsed.version).toBe(7);
+    expect(parsed.version).toBe(9);
     expect(validate(saved).refundSignatures).toHaveLength(1);
     await expect(restore(JSON.stringify({...parsed,refundSignatures:[]}),()=>true)).rejects.toThrow();
     await restore(saved,()=>true);
@@ -1042,4 +1042,39 @@ it("自然な返品質問は日本時間で処理し、取消と後日登録を�
   expect(interpret("今日いくら売れたっけ？")).toMatchObject({kind:"sales"});
   expect(interpret("返品ってどうやんの？")).toBeNull();
   expect(typeof interpret("他店の昨日の返品")).toBe("string");
+});
+
+it("receipt issuance uses immutable finalized sale, stable number, and rejects changed content or returns",async()=>{
+ const {defaultReceiptFields,receiptBreakdown,receiptContentHash}=await import("../lib/receipt-model");
+ const {readReceipt,issueReceipt}=await import("../lib/receipts");
+ const local=new Map<string,string>();
+ vi.stubGlobal("localStorage",{getItem:(k:string)=>local.get(k)??null,setItem:(k:string,v:string)=>local.set(k,v),removeItem:(k:string)=>local.delete(k)});
+ try{
+  const scope={store:null,stamp:"[null,null,null,null]"} as const;
+  const fields={...defaultReceiptFields("店舗"),recipient:"お客様"};
+  await expect(readReceipt(scope,"missing")).rejects.toThrow();
+  await buy();
+  const original=await db.sales.get("a");
+  const now=(await lookup(p.id))!;
+  await save({...now,price:500,name:"商品編集済み"},true);
+  const snap=await readReceipt(scope,"a");
+  expect(snap.sale.total).toBe(290);expect(snap.items[0].name).toBe(p.name);
+  expect(receiptBreakdown(snap.items)).toEqual([{rate:10,value:290,tax:26}]);
+  const issueId=crypto.randomUUID();
+  const first=await issueReceipt(scope,"a",fields,issueId);
+  expect(first.reissued).toBe(false);
+  expect((await issueReceipt(scope,"a",fields,issueId)).reissued).toBe(false);
+  expect((await issueReceipt(scope,"a",fields,crypto.randomUUID())).reissued).toBe(true);
+  await expect(issueReceipt(scope,"a",{...fields,recipient:"別人"},crypto.randomUUID())).rejects.toThrow("発行済み");
+  expect(await db.sales.get("a")).toEqual(original);
+  expect(await db.receiptRecords.count()).toBe(1);
+  const saved=await backup();
+  expect(validate(saved).receiptRecords).toHaveLength(1);
+  expect(await receiptContentHash("a",fields)).not.toBe(await receiptContentHash("b",fields));
+  const line=snap.items[0];
+  await returnProducts("a",{id:"return",createdAt:Date.now(),restock:false,lines:[refundLine(line,0,1)]});
+  await expect(readReceipt(scope,"a")).rejects.toThrow("取消・返品");
+  local.set("pos.remote","another");
+  await expect(issueReceipt(scope,"a",fields,crypto.randomUUID())).rejects.toThrow("店舗");
+ }finally{vi.unstubAllGlobals();}
 });

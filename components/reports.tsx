@@ -1,3 +1,5 @@
+import { ReceiptIssuance, type ReceiptRequest } from "./receipt-preview";
+import { captureReceiptScope } from "../lib/receipts";
 import { LegalLinks } from "./legal-links";
 import { MessageCircle } from "lucide-react";
 import { confirmAction } from "./confirmation-dialog";
@@ -153,6 +155,8 @@ export function Reports() {
 }
 function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
   const [returnId, setReturnId] = useState<string>();
+  const [receiptRequest,setReceiptRequest]=useState<ReceiptRequest>();
+  const receiptAvailable=useShared(s=>!remoteId||Boolean(s.account?.receipts&&!s.offline&&!s.error&&s.active?.role!=="cashier"));
   const canCancel = useShared((s) => !remoteId || s.active?.role === "owner");
   const canReturn = remoteId ? canCancel : !sharedDestination(currentShopId);
   const lines = new Map<string, Item[]>();
@@ -163,6 +167,7 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
   }
   return (
     <>
+      {receiptRequest&&<ReceiptIssuance key={receiptRequest.saleId} request={receiptRequest} onClose={()=>setReceiptRequest(undefined)}/>}
       {!sales.length && <p>会計を完了すると履歴が表示されます。</p>}
       {sales.map((s) => {
         const items = lines.get(s.id) ?? [];
@@ -275,6 +280,8 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
                 ))} />
               </div>
             )}
+            {receiptAvailable&&!s.void&&!hasRefunds&&items.length>0&&<Button variant="outline" onClick={()=>{try{setReceiptRequest({saleId:s.id,scope:captureReceiptScope()});}catch(e){fail(e);}}}>領収書を発行・再発行</Button>}
+            {receiptAvailable&&(s.void||hasRefunds)&&<small>取消・返品済みのため領収書は発行できません。</small>}
             {canReturn &&
               !s.void &&
               hasRemaining &&

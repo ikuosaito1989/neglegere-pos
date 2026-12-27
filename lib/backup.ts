@@ -1,3 +1,4 @@
+import { receiptRecord } from "./receipt-model";
 import { assertNoCartDrafts, withCartWriteLock } from "./cart-drafts";
 import { shop, localShops, currentShopId, publishShops } from "./shops";
 import { refundLine, returnDay } from "./refunds";
@@ -16,7 +17,7 @@ import {
 } from "./db";
 const schema = z.object({
   format: z.literal("neglegere-pos"),
-  version: z.union([z.literal(1), z.literal(3), z.literal(5), z.literal(7)]),
+  version: z.union([z.literal(1), z.literal(3), z.literal(5), z.literal(7), z.literal(9)]),
   products: product.array(),
   sales: sale.array(),
   saleItems: item.array(),
@@ -27,6 +28,7 @@ const schema = z.object({
   cashSessions: cashSession.array().default([]),
   cashMovements: cashMovement.array().default([]),
   refundSignatures: refundSignatureRecord.array().default([]),
+  receiptRecords: receiptRecord.array().default([]),
 });
 const backupTables = (database: typeof db) => database.tables.filter(
   (table) => !["sharedCache", "pendingSales", "sharedSync", "sharedImports", "cartDrafts"].includes(table.name),
@@ -36,7 +38,7 @@ export function backup(database = db) {
   return database.transaction("r", tables, async () =>
     JSON.stringify({
       format: "neglegere-pos",
-      version: 7,
+      version: 9,
       ...Object.fromEntries(
         await Promise.all(
           tables.map(async (t) => [t.name, await t.toArray()]),
@@ -130,6 +132,12 @@ function validateStore(data: z.infer<typeof schema>) {
     if(!signed.delete(JSON.stringify([row.saleId,row.refundId]))) invalid();
   }
   if(signed.size) invalid();
+  const receiptIds = new Set<string>();
+  for (const record of data.receiptRecords) {
+    const sale = data.sales.find(s=>s.id===record.saleId);
+    if (!sale || record.scope!=="local" || receiptIds.has(record.saleId) || record.issuedAt<sale.createdAt) invalid();
+    receiptIds.add(record.saleId);
+  }
   validateCashRecords(data.cashSessions, data.cashMovements, data.sales);
   return data;
 }
@@ -156,7 +164,7 @@ async function writeStore(database: typeof db, data: z.infer<typeof schema>) {
 
 const archive = z.object({
   format: z.literal("neglegere-pos"),
-  version: z.union([z.literal(2), z.literal(4), z.literal(6), z.literal(8)]),
+  version: z.union([z.literal(2), z.literal(4), z.literal(6), z.literal(8), z.literal(10)]),
   active: z.string(),
   stores: z.array(shop.extend({ data: schema })).min(1),
 });
@@ -172,7 +180,7 @@ export async function backupDevice() {
   }
   return JSON.stringify({
     format: "neglegere-pos",
-    version: 8,
+    version: 10,
     active: currentShopId,
     stores,
   });
@@ -183,7 +191,7 @@ export async function restoreDevice(
   confirmRestore: (all: boolean) => boolean | Promise<boolean>,
 ) {
   const input = JSON.parse(text);
-  if (input?.version === 1 || input?.version === 3 || input?.version === 5 || input?.version === 7)
+  if (input?.version === 1 || input?.version === 3 || input?.version === 5 || input?.version === 7 || input?.version === 9)
     return (await restore(text, () => confirmRestore(false))) ? "shop" : false;
   const { stores, active } = archive.parse(input);
   const ids = new Set(stores.map((store) => store.id));

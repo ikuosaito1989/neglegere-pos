@@ -1,3 +1,4 @@
+import type { ReceiptRecord } from "./receipt-model";
 import { type RefundSignatureRecord } from "./refund-signature";
 import { assertTaxRateAvailable } from "./tax-rate";
 import { remoteId, mutate, useShared } from "../lib/shared";
@@ -101,6 +102,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
     sharedImports: Table<PendingProductImport, string>;
     refundSignatures: Table<RefundSignatureRecord, [string, string]>;
     cartDrafts: Table<CartDraft, string>;
+    receiptRecords: Table<ReceiptRecord, [string,string]>;
   };
   database.version(1).stores({
     products: "id,jan,updatedAt",
@@ -140,6 +142,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
   database.version(8).stores({ sharedImports: "importId,csvHash" });
   database.version(9).stores({ cartDrafts: "id,scope,checkoutId" });
   database.version(10).stores({ refundSignatures: "[saleId+refundId],saleId" });
+  database.version(11).stores({ receiptRecords: "[saleId+scope],saleId" });
   return database;
 }
 export const db = remoteId
