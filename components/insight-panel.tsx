@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef } from "react";
 import { identity, permission, readInsight, readDetail } from "../lib/insights";
 import { remoteId, useShared } from "../lib/shared";
 
-import type { RequestKind, DetailTarget } from "../lib/store-questions";
+import type { RequestKind, DetailTarget, Lookup } from "../lib/store-questions";
+import { decodeAnalysisPlan } from "../lib/analysis-plan";
 export { interpret as routeQuestion } from "../lib/store-questions";
 
 export type DetailLink = {
@@ -63,36 +64,43 @@ export function useInsights(enabled: boolean, clear: () => void) {
   }, [enabled, reset]);
 
   async function run(
-    query: NonNullable<RequestKind>,
+    route: NonNullable<RequestKind>,
     id: string,
+    question: string,
+    history: string[],
+    previous: Lookup | undefined,
     links: DetailLink[],
     onAuthorized: () => void,
-  ) {
+  ): Promise<{answer:string;lookup?:Lookup}> {
     let s: Session = session.current ?? { nonce: crypto.randomUUID() };
     session.current = s;
-    if (typeof query === "string") return query;
+    // Local guards reject restricted topics; every other routed data question
+    // is interpreted by Luna from its original text, not the local guess.
+    if (typeof route === "string" && /今開いている店舗だけ|個人情報や内部情報は表示できません/.test(route)) return {answer:route};
     if (!remoteId)
-      return "本人確認できる共有店舗を開いてください。端末だけの店舗は対象外です。";
+      return {answer:"本人確認できる共有店舗を開いてください。端末だけの店舗は対象外です。"};
     try {
       const { role } = identity();
-      if (Array.isArray(query) && query[2] === "レジ締め" && role !== "owner")
-        return "レジの現金残高は管理者のみ確認できます。";
       const check = await permission(s.nonce, { insight: "check" });
       if (session.current !== s || (s.scope && check.scope !== s.scope))
         throw Error();
       if (check.code)
-        return (
+        return {answer:
           "管理者にこのコードを見せてください。スタッフの権限編集から10分間の許可を受けた後、この画面で同じ質問を送ってください。\n" +
           check.code
-        );
+        };
       if (!s.scope) {
         s = { nonce: s.nonce, scope: check.scope };
         session.current = s;
       }
-      const before = await permission(s.nonce, { insight: "ask", id });
+      const before = await permission(s.nonce, { insight: "ask", id, question, history });
       if (session.current !== s || !s.scope || before.scope !== s.scope)
         throw Error();
       onAuthorized();
+      const query=decodeAnalysisPlan(before.plan,question,history,previous);
+      if(typeof query==="string") return {answer:query};
+      if(Array.isArray(query)&&query[2]==="レジ締め"&&role!=="owner")
+        return {answer:"レジの現金残高は管理者のみ確認できます。"};
       const targets: DetailTarget[] = [];
       const value = await readInsight(query, before.version, targets);
       if (session.current !== s) throw Error();
@@ -106,13 +114,13 @@ export function useInsights(enabled: boolean, clear: () => void) {
         throw Error();
       for (const target of targets)
         links.push({ target, version: before.version, scope: s.scope });
-      return (
-        Array.from(value).slice(0, 300).join("") +
-        (Array.from(value).length > 300 ? "…" : "")
-      );
+      return {
+        answer:Array.from(value).slice(0, 300).join("")+(Array.from(value).length>300?"…":""),
+        lookup:"kind" in query?query:undefined
+      };
     } catch (e) {
       if (e instanceof Error && e.message === "limit")
-        return "利用上限です。時間をおいてください。";
+        return {answer:"利用上限です。時間をおいてください。"};
       if (session.current === s) session.current = { nonce: s.nonce };
       throw Error();
     }

@@ -310,7 +310,10 @@ export default function HelpChat({
     const q = draft.trim();
     const id = crypto.randomUUID();
     pendingStart.current = id;
-    const query = routeQuestion(q, messages.at(-1)?.lookup);
+    const previousLookup=messages.at(-1)?.lookup;
+    const query = routeQuestion(q, previousLookup) ??
+      (messages.at(-1)?.private && /^(じゃあ|では|それなら|それで|他には)/.test(q) ? "直前の店舗分析を確認します" : null);
+    const analysisHistory=messages.filter(m=>m.private&&m.answer).slice(-3).map(m=>m.q);
     const context = messages
       .filter((m) => !m.private)
       .reverse()
@@ -344,16 +347,11 @@ export default function HelpChat({
       if (query) {
         try {
           const links: DetailLink[] = [];
-          const answer = await insights.run(query, id, links, () => {
+          const result = await insights.run(query, id, q, analysisHistory, previousLookup, links, () => {
             authorized = true;
             save.start();
           });
-          finish({
-            answer,
-            links,
-            lookup:
-              typeof query === "object" && "kind" in query ? query : undefined,
-          });
+          finish({ ...result, links });
         } catch {
           set((prev) =>
             prev.flatMap((m) =>
@@ -642,7 +640,7 @@ export default function HelpChat({
             }}
           >
             <small>
-              個人情報・取引内容は入力しないでください。履歴はサーバーに保存。操作質問と直近の文脈は必要に応じてOpenAIに送信します。{" "}
+              個人情報・取引内容は入力しないでください。履歴はサーバーに保存。質問文と直近の質問は必要に応じてOpenAIに送信します。店舗の取引データや集計結果は送信しません。{" "}
               <a
                 href="https://neglegere.com/privacy#pos"
                 target="_blank"

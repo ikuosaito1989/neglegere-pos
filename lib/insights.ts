@@ -189,7 +189,7 @@ export async function permission(nonce: string, action: object) {
     redirect: "error",
     headers: { "Content-Type": "application/json", "X-Pos-Session": token },
     body: JSON.stringify({ ...action, nonce, store }),
-    signal: AbortSignal.timeout(6000),
+    signal: AbortSignal.timeout("question" in action ? 20000 : 6000),
   });
   if (r.status === 429) throw Error("limit");
   if (!r.ok) throw Error();
