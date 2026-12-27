@@ -1,9 +1,19 @@
 import { expect, test, type Page } from "@playwright/test";
 test.use({serviceWorkers:"block"});
 
-async function fixture(page: Page, role: "owner" | "staff" | "cashier" = "owner", supported = true, mismatch = false, local = false, empty = false) {
+async function fixture(page: Page, role: "owner" | "staff" | "cashier" = "owner", supported = true, mismatch = false, local = false, empty = false, helpSupported = true) {
   const stores = [{id: crypto.randomUUID(),name:"共有本店",role},{id:crypto.randomUUID(),name:"共有支店",role}];
   const calls: string[] = [];
+  const helpCalls: string[] = [];
+  const firstStaff = crypto.randomUUID(), secondStaff = crypto.randomUUID();
+  const members = empty ? [] : [
+    {staff:firstStaff,store:stores[0].id,role:"staff",name:"一人目"},
+    {staff:firstStaff,store:stores[1].id,role:"cashier",name:"一人目"},
+    {staff:secondStaff,store:stores[1].id,role:"cashier",name:"二人目"},
+    {staff:crypto.randomUUID(),store:crypto.randomUUID(),role:"staff",name:"別店舗"},
+  ];
+  let usage: unknown = {staffCount:empty?0:2,used:empty?4:7,limit:empty?10:30,remaining:empty?6:23};
+  const setUsage=(value:unknown)=>{usage=value;};
   await page.addInitScript(({id,local})=>{
     Object.defineProperty(navigator,"standalone",{value:true});
     // Mock API requests must never escape through a service worker in WebKit.
@@ -17,18 +27,22 @@ async function fixture(page: Page, role: "owner" | "staff" | "cashier" = "owner"
     if(route.request().method()==="OPTIONS") { await route.fulfill({status:204,headers:cors}); return; }
     const {action,store}=route.request().postDataJSON();
     let json:unknown;
-    if(action==="account")json={owner:role==="owner",stores:empty?[]:stores,members:[],invitations:[],storageUsage:true,accountStorageUsage:supported};
+    if(action==="account")json={owner:role==="owner",stores:empty?[]:stores,members:role==="owner"?members:[],invitations:[{id:"pending",targets:"{}",expires:Date.now()+1000,revoked:0,consumed:0}],storageUsage:true,accountStorageUsage:supported,accountHelpUsage:helpSupported};
     else if(action==="read")json={role,version:1,data:{products:[],productImages:[],categories:[],sales:[],saleItems:[],paymentQrs:[]}};
     else if(action==="accountStorageUsage"){
       calls.push(store === undefined ? "account" : store);
       json={stores:mismatch?[stores[0].id]:stores.map(s=>s.id).sort(),databaseBytes:800000,databaseAtLeast:false,imageBytes:100000000,imageAtLeast:true,measuredAt:"2026-12-26T00:00:00.000Z"};
+    } else if(action==="accountHelpUsage"){
+      helpCalls.push(store === undefined ? "account" : store);
+      expect(route.request().headers()["authorization"]).toBe("Bearer "+"a".repeat(64));
+      json={usage};
     } else throw Error(action);
     await route.fulfill({json,headers:cors});
   });
-  return {stores,calls};
+  return {stores,calls,helpCalls,setUsage};
 }
 test("共有店舗管理者の目安バーは設定画面だけに表示し、アカウント全体を取得",async ({page})=>{
-  const {calls}=await fixture(page);
+  const {calls,helpCalls,setUsage}=await fixture(page);
   await page.goto("/");
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
   const card=page.locator(".shared-storage-usage");
@@ -43,7 +57,21 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   await expect(images).toHaveAttribute("aria-valuenow","100");
   await expect(db).toHaveAttribute("aria-valuetext","使用量が目安に近づいています");
   await expect(images).toHaveAttribute("aria-valuetext","使用量が目安に達しています");
-  expect(await card.innerText()).not.toMatch(/%|％|MB|D1|R2|\d/);
+  await expect(card.getByRole("heading",{name:"ご利用状況"})).toBeVisible();
+  await expect(card.locator(".storage-count-row").nth(0)).toContainText("2店舗");
+  await expect(card.locator(".storage-count-row").nth(1)).toContainText("2人");
+  expect(await db.locator("xpath=..").innerText()).not.toMatch(/%|％|MB|D1|R2|\d/);
+  expect(await images.locator("xpath=..").innerText()).not.toMatch(/%|％|MB|D1|R2|\d/);
+  const ai=card.getByRole("progressbar",{name:"AIチャット（本日）の使用状況"});
+  await expect(ai).toHaveAttribute("aria-valuenow","23");
+  await expect(card.getByText("7 / 30問",{exact:true})).toBeVisible();
+  expect(helpCalls).toEqual(["account"]);
+  setUsage({staffCount:2,used:31,limit:30,remaining:0});
+  await page.evaluate(()=>window.dispatchEvent(new Event("pos:help-usage-changed")));
+  await expect(card.getByText("31 / 30問",{exact:true})).toBeVisible();
+  await expect(ai).toHaveAttribute("aria-valuenow","100");
+  await expect(card.getByText("本日の利用枠に達しています")).toBeVisible();
+  expect(helpCalls).toEqual(["account","account"]);
   await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(217, 119, 6)");
   await expect(images).toHaveCSS("height","16px");
   for(const width of [320,375,390]){
@@ -74,12 +102,13 @@ test("旧API、異なる所有店舗集合の応答、通信断では使用量�
   for(const [supported,mismatch] of [[false,false],[true,true]]){
     const page=await browser.newPage({baseURL,serviceWorkers:"block",viewport:{width:390,height:844}});
     try{
-      const {calls}=await fixture(page,"owner",supported,mismatch);
+      const {calls,helpCalls}=await fixture(page,"owner",supported,mismatch,false,false,false);
       await page.goto("/");
       await expect(page.locator(".shop-select")).toContainText("共有本店");
       await page.getByRole("button",{name:"設定",exact:true}).click();
       const card=page.locator(".shared-storage-usage");
-      await expect(card.getByText("現在確認できません")).toHaveCount(2);
+      await expect(card.getByText("現在確認できません")).toHaveCount(3);
+      expect(helpCalls).toHaveLength(0);
       await expect(card.locator(".storage-usage-fill")).toHaveCount(0);
       expect(calls.length).toBe(supported?1:0);
     }finally{await page.close();}
@@ -89,11 +118,12 @@ test("スタッフ・レジのみ・端末内店舗に管理者向け使用量�
   for(const role of ["staff","cashier"] as const){
     const page=await browser.newPage({baseURL,serviceWorkers:"block",viewport:{width:390,height:844}});
     try{
-      const {calls}=await fixture(page,role);
+      const {calls,helpCalls}=await fixture(page,role);
       await page.goto("/");
       await page.getByRole("button",{name:"設定",exact:true}).click();
       await expect(page.locator(".shared-storage-usage")).toHaveCount(0);
       expect(calls).toEqual([]);
+      expect(helpCalls).toEqual([]);
     }finally{await page.close();}
   }
   const page=await browser.newPage({baseURL,serviceWorkers:"block"});
@@ -104,21 +134,38 @@ test("スタッフ・レジのみ・端末内店舗に管理者向け使用量�
   }finally{await page.close();}
 });
 
-test("ログイン中の所有者は端末内店舗でも全共有店舗の合計を確認でき、所有店舗のないアカウントは非表示",async ({browser,baseURL})=>{
+test("ログイン中の所有者は端末内店舗でも全共有店舗の合計を確認でき、所有店舗のない管理者もAI枠を確認できる",async ({browser,baseURL})=>{
   for(const empty of [false,true]){
     const page=await browser.newPage({baseURL,serviceWorkers:"block",viewport:{width:390,height:844}});
     try{
-      const {calls}=await fixture(page,"owner",true,false,true,empty);
+      const {calls,helpCalls}=await fixture(page,"owner",true,false,true,empty);
       await page.goto("/");
       await page.getByRole("button",{name:"設定",exact:true}).click();
       const card=page.locator(".shared-storage-usage");
       if(empty){
-        await expect(card).toHaveCount(0);
+        await expect(card).toBeVisible();
+        await expect(card.locator(".storage-count-row").nth(0)).toContainText("0店舗");
+        await expect(card.locator(".storage-count-row").nth(1)).toContainText("0人");
+        await expect(card.getByRole("progressbar",{name:"店舗データの使用状況"})).toHaveAttribute("aria-valuenow","0");
+        await expect(card.getByText("4 / 10問",{exact:true})).toBeVisible();
         expect(calls).toEqual([]);
+        expect(helpCalls).toEqual(["account"]);
       }else{
         await expect(card.getByRole("progressbar",{name:"店舗データの使用状況"})).toHaveAttribute("aria-valuenow","80");
         expect(calls).toEqual(["account"]);
       }
     }finally{await page.close();}
   }
+});
+
+test("AI使用量の不正・未取得応答で0問と誤表示しない",async ({page})=>{
+  const {setUsage}=await fixture(page);
+  setUsage({staffCount:2,used:9,limit:30,remaining:23});
+  await page.goto("/");
+  await page.getByRole("button",{name:"設定",exact:true}).click();
+  const card=page.locator(".shared-storage-usage");
+  const ai=card.getByRole("progressbar",{name:"AIチャット（本日）の使用状況"});
+  await expect(ai).toHaveAttribute("data-unknown","");
+  await expect(ai.locator("xpath=..").getByText("現在確認できません")).toBeVisible();
+  await expect(ai.locator("xpath=..").locator(".storage-usage-count")).toHaveText("—");
 });

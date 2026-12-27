@@ -234,6 +234,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
       });
     } finally {
       refreshBalance.current?.();
+      window.dispatchEvent(new Event("pos:help-usage-changed"));
       send(false);
       lock.current = false;
     }
