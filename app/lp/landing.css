@@ -4,7 +4,7 @@ body:has(.pos-lp){margin:0;}
 html[data-ios-standalone]:has(.pos-lp),html[data-ios-standalone] body:has(.pos-lp){overflow:auto;background:#faf8f3;}
 html[data-ios-standalone] body:has(.pos-lp)::before{display:none;}
 .pos-lp{
-  --lp-paper:#faf8f3;--lp-ink:#2e241c;--lp-muted:#66594f;--lp-chestnut:#5b432d;--lp-tan:#efe5d6;--lp-line:#dfd4c6;--lp-ochre:#a76c32;
+  --lp-paper:#faf8f3;--lp-hero-bg:#efe9dc;--lp-ink:#2e241c;--lp-muted:#66594f;--lp-chestnut:#5b432d;--lp-tan:#efe5d6;--lp-line:#dfd4c6;--lp-ochre:#a76c32;
   color:var(--lp-ink);background:var(--lp-paper);font-size:16px;line-height:1.75;
   font-variant-numeric:normal;overflow-wrap:break-word;letter-spacing:.015em;color-scheme:light;
 }
@@ -20,7 +20,7 @@ html[data-ios-standalone] body:has(.pos-lp)::before{display:none;}
 .pos-lp h2{font-size:clamp(30px,3.7vw,53px);font-weight:820;letter-spacing:-.045em;}
 .pos-lp h3{font-size:clamp(24px,2.5vw,39px);font-weight:780;letter-spacing:-.035em;}
 .pos-lp section{display:block;min-width:0;background:none;border:0;border-radius:0;box-shadow:none;padding:0;animation:none;}
-.pos-lp .lp-header{display:block;position:relative;background:#efe9dc;border:0;padding:0;z-index:2;}
+.pos-lp .lp-header{display:block;position:relative;background:var(--lp-hero-bg);border:0;padding:0;z-index:2;}
 .pos-lp .lp-header-inner{max-width:1300px;margin:auto;min-height:84px;padding:8px clamp(18px,5vw,72px);display:flex;align-items:center;justify-content:space-between;gap:28px;}
 .pos-lp .lp-brand{display:flex;align-items:center;flex:none;}
 .pos-lp .lp-header-nav{position:static;display:flex;align-items:center;gap:30px;width:auto;max-width:none;margin:0;padding:0;pointer-events:auto;background:none;font-weight:650;font-size:13px;color:var(--lp-muted);}
@@ -30,7 +30,7 @@ html[data-ios-standalone] body:has(.pos-lp)::before{display:none;}
 .pos-lp .lp-cta:hover{background:#443020;transform:translateY(-2px);}
 .pos-lp .lp-main{position:static;inset:auto;max-width:none;margin:0;padding:0;overflow:visible;overscroll-behavior:auto;}
 /* The hero is a cohesive solid-color composition rather than a photo card. */
-.pos-lp .lp-hero-band{background:#efe9dc;}
+.pos-lp .lp-hero-band{background:var(--lp-hero-bg);}
 .pos-lp .lp-hero{max-width:1300px;margin:0 auto;padding:40px clamp(18px,5vw,72px) 0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:1fr auto;align-items:center;column-gap:clamp(18px,4vw,60px);row-gap:20px;overflow:hidden;}
 .pos-lp .lp-hero-content{grid-column:1;grid-row:1;display:flex;flex-direction:column;align-items:flex-start;gap:20px;align-self:end;padding-top:22px;}
 .pos-lp .lp-eyebrow{font-size:14px;font-weight:750;color:var(--lp-chestnut);letter-spacing:.04em;}
