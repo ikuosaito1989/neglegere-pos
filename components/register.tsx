@@ -1,6 +1,7 @@
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
-import { ReceiptPreview } from "./receipt-preview";
+import { ReceiptPreview, ReceiptIssuance, type ReceiptChoice, type ReceiptRequest } from "./receipt-preview";
+import { receiptScopeCurrent } from "../lib/receipts";
 import { PaymentAmountEditor } from "./payment-amount-editor";
 import { startLoading } from "../lib/loading";
 import { useProductFilter } from "./product-filter";
@@ -43,7 +44,10 @@ export function Register({
 }) {
   useRegisterWakeLock(!preview);
   const { filtered, controls, filterKey } = useProductFilter(products);
-  const { cart, discount } = usePOS();
+  const { cart, discount, id: checkoutId } = usePOS();
+  const [receiptChoice,setReceiptChoice]=useState<ReceiptChoice>();
+  const [receiptRequest,setReceiptRequest]=useState<ReceiptRequest>();
+  const receiptAvailable=useShared(s=>!remoteId||Boolean(s.account?.receipts&&!s.offline&&!s.error));
   const [pay, set] = useState(false),
     [paid, cash] = useState(""),
     [method, choose] = useState("現金"),
@@ -115,6 +119,7 @@ export function Register({
       if (sound?.enabled && sound.volume)
         audio.current = prepareAudio(audio.current);
       const payment = retry ?? { paid: received, method: qrPayment?.name ?? method, cashPayment: method === "現金" && !qrPayment };
+      const chosen = receiptChoice?.checkoutId===checkoutId ? receiptChoice : undefined;
       await checkoutCartDraft(payment, (draft, confirmed, authorization) => checkout(
         draft.checkoutId, draft.cart, Number(draft.discount), confirmed.paid, confirmed.method, confirmed.cashPayment, authorization,
       ));
@@ -132,6 +137,13 @@ export function Register({
       notify("会計完了 ・ お釣り " + yen((retry?.paid ?? received) - total) +
         (remoteId && useShared.getState().pendingCount ? "（未同期）" : ""));
       scrollToPageTop();
+      setReceiptChoice(undefined);
+      if(chosen && receiptScopeCurrent(chosen.scope)) {
+        try {
+          if(!remoteId || !await db.pendingSales.get(checkoutId)) setReceiptRequest({saleId:checkoutId,fields:chosen.fields,scope:chosen.scope});
+          else notify("会計を保存しました。領収書は同期完了後に売上履歴から発行してください");
+        } catch {notify("会計は完了しました。領収書は売上履歴から発行してください");}
+      }
     } catch (e) {
       fail(e);
     } finally {
@@ -141,6 +153,7 @@ export function Register({
   }
   return (
     <>
+      {receiptRequest&&<ReceiptIssuance key={receiptRequest.saleId} request={receiptRequest} onClose={()=>setReceiptRequest(undefined)}/>}
       {uncertainPayment && (
         <section role="status" className="stack">
           <h2>会計結果の確認が必要です</h2>
@@ -165,7 +178,7 @@ export function Register({
           >
             お客さま向けに反転
           </Button>
-          <ReceiptPreview cart={cart} subtotal={subtotal} total={total} />
+          <ReceiptPreview cart={cart} subtotal={subtotal} total={total} checkoutId={checkoutId} choice={receiptChoice} onChoice={setReceiptChoice} enabled={receiptAvailable&&!busy&&!cartLocked&&valid&&!!cart.length}/>
           <dialog
             ref={customerView}
             className="customer-view"

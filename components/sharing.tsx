@@ -1,3 +1,4 @@
+import { receiptContentHash, type ReceiptRecord } from "../lib/receipt-model";
 import {permission} from "../lib/insights"
 import { assertNoCartDrafts, withCartWriteLock } from "../lib/cart-drafts";
 import { confirmAction } from "./confirmation-dialog";
@@ -569,7 +570,11 @@ export function Sharing() {
     await withCartWriteLock(db.name,async()=>{
     await assertNoCartDrafts(db);
     const snapshot = JSON.parse(await backup());
-    const {refundSignatures, ...data} = snapshot;
+    const {refundSignatures, receiptRecords, ...data} = snapshot;
+    const receipts=(receiptRecords??[]) as ReceiptRecord[];
+    if(receipts.length>2000)throw Error("領収書発行履歴の共有移行上限を超えています");
+    if(receipts.length&&(!navigator.locks||!(await api<Account>("account")).receipts))throw Error("領収書発行履歴の共有移行に対応していません。店舗は端末内に残ります");
+    const issuedReceipts=await Promise.all(receipts.map(async r=>({saleId:r.saleId,firstIssueId:r.firstIssueId,issuedAt:r.issuedAt,contentHash:await receiptContentHash(r.saleId,r.fields)})));
     if(JSON.stringify(refundSignatures) !== JSON.stringify(localSignatures) || localStorage.getItem("pos.session") !== transferToken || localShopSelectionStamp() !== transferStamp) throw Error("署名またはログイン状態が変更されました。確認し直してください。");
     const key = sourceKey(currentShopId);
     const source = localStorage.getItem(key) || crypto.randomUUID();
@@ -579,9 +584,11 @@ export function Sharing() {
       name,
       data: {...data,version:5},
       ...(refundSignatures.length ? {refundSignatures,refundSignaturesConfirmed:true} : {}),
+      ...(issuedReceipts.length?{issuedReceipts}:{}),
     },undefined,20000,undefined,transferToken);
     if(localShopSelectionStamp() !== transferStamp) throw Error("店舗の選択状態が変更されました。元の店舗で共有状況を確認してください。");
     await assertNoCartDrafts(db);
+    if(JSON.stringify(await db.receiptRecords.toArray())!==JSON.stringify(receipts))throw Error("領収書発行履歴が変更されました。元の店舗で共有状況を確認してください");
     if(JSON.stringify(await db.refundSignatures.toArray()) !== JSON.stringify(localSignatures)) throw Error("受領サインが変更されました。店舗は端末内に残ります。元の店舗で共有状況を確認してください。");
     localStorage.setItem(archiveKey(currentShopId), id);
     useShared.setState({ archived: id });
