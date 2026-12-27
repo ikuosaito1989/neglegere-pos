@@ -340,3 +340,21 @@ test("LPの体験カメラは画面の外にスクロールすると停止する
   expect(await page.evaluate(()=>(window as unknown as {activeDemoStream:MediaStream}).activeDemoStream.getTracks().map(t=>t.readyState))).toEqual(["ended"]);
   await expect(section.locator(".lp-scan-result")).toHaveCount(0);
 });
+
+test("AIヘルプの実画面と条件をLPに表示",async ({page}) => {
+  await page.goto("/lp/");
+  const panel = page.locator(".lp-ai-help");
+  await expect(page.locator(".lp-footer nav")).toHaveCSS("position","static");
+  await expect(page.locator(".lp-footer nav")).toHaveCSS("pointer-events","auto");
+  await expect(panel.getByRole("heading", {name:"AIに聞くだけ。"})).toBeVisible();
+  await expect(panel).toContainText("ログイン後、無料で1日10問");
+  const screenshot = panel.locator("img");
+  await screenshot.scrollIntoViewIfNeeded();
+  await expect.poll(()=>screenshot.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth===780)).toBe(true);
+  for (const width of [320,375,768,1440]) {
+    await page.setViewportSize({width,height:900});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
+    const [img, block] = await Promise.all([screenshot.boundingBox(), panel.boundingBox()]);
+    expect(img!.width).toBeLessThan(block!.width*.65);
+  }
+});

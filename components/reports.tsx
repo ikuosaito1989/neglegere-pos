@@ -314,7 +314,7 @@ function SaleRows({ sales, items }: { sales: Sale[]; items: Item[] }) {
   );
 }
 
-export function Preferences({ preview = false }: { preview?: boolean }) {
+export function Preferences({ preview = false, onHelp }: { preview?: boolean; onHelp?: () => void }) {
   const admin = useShared((s) => !remoteId || s.active?.role === "owner");
   const [backupBusy, setBackupBusy] = useState(false);
   return (
@@ -386,7 +386,7 @@ export function Preferences({ preview = false }: { preview?: boolean }) {
         <a className="settings-manual-entry" href="/manual">
           <BookOpen aria-hidden="true" size={22} /><span><b>操作マニュアル</b><small>「ぽす」の使い方を調べる</small></span><ChevronRight aria-hidden="true" size={18} />
         </a>
-        <a className="settings-manual-entry" href="/help"><MessageCircle aria-hidden="true" size={22}/><span><b>AIヘルプ</b><small>「ぽす」の使い方を質問する</small></span><ChevronRight aria-hidden="true" size={18}/></a>
+        <a className="settings-manual-entry" href="/help" onClick={onHelp ? (event) => { event.preventDefault(); onHelp(); } : undefined}><MessageCircle aria-hidden="true" size={22}/><span><b>AIヘルプ</b><small>「ぽす」の使い方を質問する</small></span><ChevronRight aria-hidden="true" size={18}/></a>
       </section>
       <SharedStorageUsage preview={preview} />
       <Sharing />

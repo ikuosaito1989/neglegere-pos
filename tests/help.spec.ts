@@ -127,3 +127,90 @@ test("送信直後に入力欄を空にし、回答待ちを3点で表示する"
   await page.getByRole("button", { name: "質問を入力欄に戻す" }).click();
   await expect(input).toHaveValue("次の質問");
 });
+
+test("全タブのAIヘルプは同じ画面内で開閉し、商品入力と会話を保持する", async ({ page }) => {
+  await page.route("https://neglegere.com/api/pos/help", async (route) => {
+    const body = route.request().postDataJSON();
+    await route.fulfill({ headers: cors(new URL(page.url()).origin), json: body.check ? {} : { answer: "値札の作成方法です。", article: "labels" } });
+  });
+  await page.goto("/");
+  for (const tab of ["商品", "バーコード", "レジ", "売上", "設定"]) {
+    await page.getByRole("button", { name: tab, exact: true }).click();
+    const launcher = page.getByRole("button", { name: "AIヘルプ", exact: true });
+    await expect(launcher).toBeVisible();
+    await launcher.click();
+    const modal = page.getByRole("dialog", { name: "AIヘルプ" });
+    await expect(modal).toBeVisible();
+    await expect(modal.getByRole("textbox", {name:"質問"})).toBeVisible();
+    await modal.getByLabel("「ぽす」へ戻る").click();
+    await expect(modal).not.toBeVisible();
+    await expect(page.getByRole("button", {name:tab,exact:true})).toHaveAttribute("aria-current","true");
+    await expect.poll(()=>page.evaluate(()=>Boolean(history.state?.posAiHelp))).toBe(false);
+  }
+  await page.getByRole("button", {name:"商品",exact:true}).click();
+  await page.getByRole("button", {name:"商品を登録",exact:true}).click();
+  const name = page.getByLabel("商品名", {exact:true});
+  await name.fill("未保存の商品");
+  await page.getByRole("button",{name:"AIヘルプ",exact:true}).click();
+  const modal = page.getByRole("dialog",{name:"AIヘルプ"});
+  const input = modal.getByRole("textbox",{name:"質問"});
+  await input.fill("値札はどうする？");
+  await modal.getByRole("button",{name:"送信"}).click();
+  await expect(modal.getByText("値札の作成方法です。")).toBeVisible();
+  await expect(modal.getByRole("link",{name:/関連するマニュアル/})).toHaveAttribute("target","_blank");
+  await page.goBack();
+  await expect(modal).not.toBeVisible();
+  await expect(name).toHaveValue("未保存の商品");
+  await page.getByRole("button",{name:"AIヘルプ",exact:true}).click();
+  await expect(modal.getByText("値札の作成方法です。")).toBeVisible();
+  await modal.getByLabel("「ぽす」へ戻る").click();
+  await expect(name).toHaveValue("未保存の商品");
+});
+
+test("狭い画面とPWAの長い店舗名でもAIヘルプは常時表示される", async ({page})=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,"standalone",{value:true});
+    localStorage.setItem("neglegere-pos:shop:default",JSON.stringify({id:"default",name:"とても長い名前の店舗で表示を確認しています"}));
+  });
+  await page.setViewportSize({width:320,height:640});
+  await page.route("https://neglegere.com/api/pos/help",route=>route.fulfill({headers:cors(new URL(page.url()).origin),status:401,json:{}}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"設定",exact:true}).click();
+  const launcher = page.getByRole("button",{name:"AIヘルプ",exact:true});
+  await expect(launcher).toBeVisible();
+  const pane = page.locator("body > main");
+  await pane.evaluate(el=>{el.scrollTop=el.scrollHeight});
+  const priorScroll = await pane.evaluate(el=>el.scrollTop);
+  await expect(launcher).toBeInViewport();
+  await launcher.click();
+  await expect(page.getByText(/Google でログイン/)).toBeVisible();
+  await expect(page.getByRole("dialog",{name:"AIヘルプ"}).locator("header")).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
+  await page.getByLabel("「ぽす」へ戻る").click();
+  await expect(launcher).toBeInViewport();
+  await expect.poll(()=>pane.evaluate(el=>el.scrollTop)).toBe(priorScroll);
+});
+
+
+test("支払い画面の入力と会計カートをAIヘルプから戻っても維持", async ({page})=>{
+  await page.route("https://neglegere.com/api/pos/help",route=>route.fulfill({headers:cors(new URL(page.url()).origin),status:401,json:{}}));
+  await page.goto("/");
+  const button = (name:string)=>page.getByRole("button",{name,exact:true});
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名",{exact:true}).fill("ヘルプ試験商品");
+  await page.getByLabel("価格（円）").fill("350");
+  await button("保存する").click();
+  await button("レジ").click();
+  await button("商品一覧から追加").click();
+  await page.getByText("ヘルプ試験商品",{exact:true}).click();
+  await button("会計へ進む").click();
+  await page.getByLabel("お預かり").fill("500");
+  await button("AIヘルプ").click();
+  await expect(page.getByRole("dialog",{name:"AIヘルプ"})).toBeVisible();
+  await page.getByLabel("「ぽす」へ戻る").click();
+  await expect(page.getByLabel("お預かり")).toHaveValue("500");
+  await expect(page.getByText("¥150",{exact:true})).toBeVisible();
+  await button("戻る").click();
+  await expect(page.getByText("ヘルプ試験商品",{exact:true})).toBeVisible();
+});

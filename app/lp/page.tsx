@@ -157,6 +157,26 @@ export default function LandingPage() {
           <article className="lp-extra"><div className="lp-extra-copy"><ReceiptText size={26} aria-hidden="true"/><h3>領収書の書き方も。</h3><p>決済事業者のサービスで入金を確認したら、会計を記録。領収書の見本は手書きするときの参考にできます。自動発行・決済処理は行いません。</p></div><div className="lp-extra-screens lp-extra-single"><Phone name="receipt-demo" alt="手書き領収書の参考になる実際の見本画面" caption="領収書の見本"/></div></article>
         </div>
       </section>
+      <section className="lp-section lp-ai-help" aria-labelledby="lp-ai-help-title">
+        <div className="lp-ai-panel">
+          <div className="lp-ai-copy">
+            <p className="lp-kicker">AI HELP</p>
+            <p className="lp-ai-eyebrow">使い方に迷ったら</p>
+            <h2 id="lp-ai-help-title">AIに聞くだけ。</h2>
+            <p>はじめてのレジでも、わからないことはチャットで気軽に相談。操作マニュアルをもとに回答します。</p>
+            <ul className="lp-feature-points">
+              <li><Check size={18} aria-hidden="true"/>操作に迷ったらすぐ質問</li>
+              <li><Check size={18} aria-hidden="true"/>関連マニュアルで詳しく確認</li>
+              <li><Check size={18} aria-hidden="true"/>ログイン後、無料で1日10問</li>
+            </ul>
+            <small>AIヘルプの利用にはインターネット接続とログインが必要です。</small>
+          </div>
+          <div className="lp-ai-visual">
+            <Phone name="ai-help" alt="実際のAIヘルプ画面で値札の作り方を質問した回答イメージ" caption="実際のAIヘルプ画面（回答イメージ）"/>
+            <span className="lp-ai-note">いつでも気軽に<br/>質問できる。</span>
+          </div>
+        </div>
+      </section>
       <section className="lp-section lp-uses">
         <div className="lp-section-heading"><p className="lp-kicker">FOR YOUR SHOP</p><h2>こんな販売に、ぴったり。</h2><p>売る場所も、スタイルも。<br/>「ぽす」なら、あなたのお店に合わせられます。</p></div>
         <div className="lp-use-grid">

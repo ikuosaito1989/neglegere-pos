@@ -1,4 +1,5 @@
 "use client";
+import dynamic from "next/dynamic";
 import { confirmAction } from "../components/confirmation-dialog";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { InstallGuide } from "../components/install-guide";
@@ -31,6 +32,7 @@ import { Reports, Preferences } from "../components/reports";
 import { usePOS, fail } from "../lib/store";
 import { initializeCartDrafts, invalidateCartDrafts, useCartDrafts } from "../lib/cart-drafts";
 import { canRegisterScannedProduct, currentRegistrationHandoff, type ProductRegistrationHandoff } from "../lib/product-registration";
+const HelpOverlay = dynamic(() => import("../components/help-overlay"), { ssr: false });
 const tabs = ["商品", "バーコード", "レジ", "売上", "設定"];
 const icons = [Package, Barcode, ScanLine, ChartNoAxesColumn, Settings];
 const cashierDisabledTabs = [0, 1, 3];
@@ -38,6 +40,34 @@ const offlineDisabledTabs = [0, 1, 3, 4];
 const allTabsEnabled: number[] = [];
 const subscribeToShop = () => () => {};
 export default function App() {
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [helpMounted, setHelpMounted] = useState(false);
+  const helpClosing = useRef(false);
+  useEffect(() => {
+    // Same-URL history entries keep the mounted POS screen and its draft state.
+    function sync() {
+      helpClosing.current = false;
+      const opened = history.state?.posAiHelp === true;
+      if (opened) setHelpMounted(true);
+      setHelpOpen(opened);
+    }
+    sync();
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+  function openHelp() {
+    if (helpClosing.current || history.state?.posAiHelp) return;
+    history.pushState({ ...history.state, posAiHelp: true }, "", location.href);
+    setHelpMounted(true);
+    setHelpOpen(true);
+  }
+  function closeHelp() {
+    setHelpOpen(false);
+    if (!helpClosing.current && history.state?.posAiHelp) {
+      helpClosing.current = true;
+      history.back();
+    }
+  }
   const [scanEdit, setScanEdit] = useState<Product>();
   const [scanNew, setScanNew] = useState<ProductRegistrationHandoff>();
   const [productReturnView, setProductReturnView] = useState<ProductListView>();
@@ -92,7 +122,7 @@ export default function App() {
     if (!sharedId && archived)
       return (
         <>
-          <ShopSwitcher />
+          <ShopSwitcher onHelp={isPreview ? undefined : openHelp} />
           <section>
             <h2>店舗を選択してください</h2>
             <p>店舗を選ぶか、設定からログインしてください。</p>
@@ -149,7 +179,7 @@ export default function App() {
       );
     return (
       <>
-        <ShopSwitcher />
+        <ShopSwitcher onHelp={isPreview ? undefined : openHelp} />
         {sharedId && (offline || pendingCount > 0) && (
           <section role="status" className="stack shared-sync-notice">
             <strong>{offline ? "オフライン（会計のみ）" : "共有店舗の同期中"}</strong>
@@ -184,7 +214,7 @@ export default function App() {
         ) : index === 3 ? (
           <Reports />
         ) : (
-          <Preferences preview={isPreview} />
+          <Preferences preview={isPreview} onHelp={isPreview ? undefined : openHelp} />
         )}
       </>
     );
@@ -274,6 +304,7 @@ export default function App() {
           })}
         </div>
       </nav>
+      {helpMounted && <HelpOverlay open={helpOpen} close={closeHelp} />}
     </>
   );
 }
