@@ -39,7 +39,7 @@ export function invalidateCartDrafts() {
 if (typeof window !== "undefined") {
   useShared.subscribe((state, previous) => {
     if (state.active?.id !== previous.active?.id || state.active?.role !== previous.active?.role ||
-        (!useCartDrafts.getState().ready && state.active && state.account !== previous.account))
+        (!useCartDrafts.getState().ready && state.active && state.catalogVersion !== previous.catalogVersion))
       invalidateCartDrafts();
   });
   window.addEventListener("storage", event => {
@@ -98,6 +98,7 @@ function verifyScope(scope: Scope) {
       state.active?.id !== scope.store || state.active.role !== scope.role)
     throw Error("店舗またはログイン状態が変更されました");
 }
+class CatalogPending extends Error {}
 async function resolveScope(): Promise<Scope> {
   if (!remoteId) {
     const scope = { key: "local:" + db.name, store: null, selectionStamp: localSelection() };
@@ -106,16 +107,20 @@ async function resolveScope(): Promise<Scope> {
   }
   const state = useShared.getState();
   const token = localStorage.getItem("pos.session"), shop = state.active;
-  if (!token || shop?.id !== remoteId) throw Error("店舗を同期してください");
+  if (!token) throw Error("再ログインしてください");
+  if (shop?.id !== remoteId) throw Error(state.error || "店舗を同期中です。しばらくお待ちください");
   const hash = await sessionHash(token);
   const [snapshot, cache] = await db.transaction("r", db.sharedSync, db.sharedCache, async () =>
     Promise.all([db.sharedSync.get("snapshot"), db.sharedCache.get("catalog")]));
   const matches = (entry?: { shop: { id: string; role: string }; tokenHash: string }) =>
     entry?.shop.id === shop.id && entry.shop.role === shop.role && entry.tokenHash === hash;
-  if (state.offline) {
-    if (!cache || !matches(cache)) throw Error("店舗を再同期してください");
+  if (state.offline || !matches(snapshot)) {
+    if (!cache || !matches(cache)) {
+      if (useShared.getState().refreshing) throw new CatalogPending("店舗を同期中です。しばらくお待ちください");
+      throw Error("店舗データを確認できません。再読み込みしてください");
+    }
     capturedTime(cache);
-  } else if (!matches(snapshot) && !matches(cache)) throw Error("店舗を再同期してください");
+  }
   // The server-issued actor is stable across a verified re-login. A legacy
   // server without a grant falls back to the current hashed session only.
   const actor = cache && matches(cache) ? "actor:" + cache.grant.actor : "session:" + hash;
@@ -163,9 +168,13 @@ async function currentActive(scope: Scope) {
   return record;
 }
 export function initializeCartDrafts() {
+  const { epoch } = useCartDrafts.getState();
+  const stale = () => epoch !== useCartDrafts.getState().epoch;
   return serialize(async () => {
+    if (stale()) return;
     useCartDrafts.setState({ ready: false, scope: "", revision: undefined, payment: undefined });
     const scope = await resolveScope();
+    if (stale()) return;
     const draft = await db.transaction("rw", db.cartDrafts, db.sales, db.pendingSales, async () => {
       verifyScope(scope);
       const row = await db.cartDrafts.get(activeKey(scope.key));
@@ -175,8 +184,10 @@ export function initializeCartDrafts() {
       }
       return row;
     });
-    install(scope, draft);
-  }, false);
+    if (!stale()) install(scope, draft);
+  }, false).catch(error => {
+    if (!stale() && !(error instanceof CatalogPending)) throw error;
+  });
 }
 export function mutateCartDraft(update: (current: CartValues) => CartValues) {
   return serialize(async () => {
