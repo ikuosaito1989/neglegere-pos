@@ -3,7 +3,7 @@ import { useEffect,useRef,useState } from "react";
 import { includedTax,saleLines } from "../lib/sales";
 import { type Line,yen,download } from "../lib/store";
 import { Button } from "./button";
-import { defaultReceiptFields,receiptBreakdown,receiptDate,receiptFields,receiptNumber,type ReceiptFields,type ReceiptSnapshot } from "../lib/receipt-model";
+import { defaultReceiptFields,receiptBreakdown,receiptDate,receiptFields,type ReceiptFields,type ReceiptSnapshot } from "../lib/receipt-model";
 import { captureReceiptScope,issueReceipt,readReceipt,receiptScopeCurrent,receiptStoreName,receiptDefault,saveReceiptIssuer,forgetReceiptIssuer,type ReceiptScope } from "../lib/receipts";
 import { receiptPdf } from "../lib/receipt-pdf";
 export type ReceiptChoice={checkoutId:string;fields:ReceiptFields;scope:ReceiptScope};
@@ -80,7 +80,7 @@ function ReceiptDocument({snapshot,fields}:{snapshot:ReceiptSnapshot;fields:Rece
  const {sale,items}=snapshot;
  return <div className="receipt-paper stack">
   <h2 className="text-center tracking-widest">{fields.kind==="itemized"?"明細レシート":"領収書"}{snapshot.reissued&&"（再発行）"}</h2>
-  <small className="text-right">{receiptDate(sale.createdAt)}<br/>領収書番号 {receiptNumber(sale.id)}{snapshot.issuedAt!==undefined&&<><br/>初回発行日 {receiptDate(snapshot.issuedAt)}</>}</small>
+  <small className="text-right">{receiptDate(sale.createdAt)}{snapshot.issuedAt!==undefined&&<><br/>初回発行日 {receiptDate(snapshot.issuedAt)}</>}</small>
   {fields.recipient&&<div className="border-b pb-2 text-center">{fields.recipient} 様</div>}
   <strong className="border-b py-2 text-center text-3xl">{yen(sale.total)}－</strong>
   {fields.purpose&&<div>但し　{fields.purpose}</div>}<div>上記正に領収いたしました。</div>

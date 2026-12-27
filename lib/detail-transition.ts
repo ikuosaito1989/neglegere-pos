@@ -9,6 +9,18 @@ let active:{apply:()=>void;transition:ViewTransition}|undefined;
 function reduced(){
   return document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
+function clearDetail(root:HTMLElement){
+  root.removeAttribute("data-pos-detail-slide");
+  root.removeAttribute("data-pos-detail-ready");
+}
+function interruptDetail(root:HTMLElement){
+  const prior=active;
+  if(!prior)return;
+  active=undefined;
+  prior.apply();
+  prior.transition.skipTransition();
+  clearDetail(root);
+}
 
 /** A completed interactive swipe already moved the outgoing screen. */
 export function withoutDetailTransition(action:()=>void){
@@ -19,62 +31,73 @@ export function withoutDetailTransition(action:()=>void){
 /** Presentation only: never put persistence, camera permission, or network
  * requests inside the callback. The callback is guaranteed to run once. */
 export async function detailTransition(direction:Direction,update:()=>void){
-  if(typeof document==="undefined"||suppressed||reduced()||document.body.hasAttribute("data-swiping")||document.querySelector(".scanner.active")){
+  if(typeof document==="undefined"){update();return;}
+  const root=document.documentElement;
+  interruptDetail(root);
+  if(suppressed||reduced()||document.body.hasAttribute("data-swiping")||
+    document.querySelector(".scanner.active")||!document.querySelector("body > main")||
+    typeof document.startViewTransition!=="function"){
+    // A single arriving-pane animation on old WebViews exposes blank space
+    // on back and cannot reproduce a complete, opaque outgoing screen.
+    // Prefer a correct immediate navigation if viewport snapshots are absent.
+    clearDetail(root);
     update();return;
   }
-  const pane=document.querySelector<HTMLElement>("body > main");
-  if(!pane){update();return;}
-  if(active){active.apply();active.transition.skipTransition();active=undefined;}
   let applied=false;
   const apply=()=>{if(!applied){applied=true;flushSync(update);root.setAttribute("data-pos-detail-ready","");}};
-  const root=document.documentElement;
   root.removeAttribute("data-pos-detail-ready");
   root.dataset.posDetailSlide=direction;
-  if(typeof document.startViewTransition==="function"){
-    let transition:ViewTransition;
-    try { transition=document.startViewTransition(apply); }
-    catch { apply();root.removeAttribute("data-pos-detail-slide");root.removeAttribute("data-pos-detail-ready");return; }
-    const entry={apply,transition};active=entry;
-    const cancel=()=>{if(active===entry&&applied)transition.skipTransition();};
-    window.addEventListener("pointerdown",cancel,{capture:true,passive:true});
-    window.addEventListener("touchstart",cancel,{capture:true,passive:true});
-    void transition.ready.catch(()=>undefined);
-    void transition.finished.catch(()=>undefined).finally(()=>{
-      window.removeEventListener("pointerdown",cancel,true);
-      window.removeEventListener("touchstart",cancel,true);
-      if(active===entry){active=undefined;root.removeAttribute("data-pos-detail-slide");root.removeAttribute("data-pos-detail-ready");}
-    });
-    await transition.updateCallbackDone;
-    return;
-  }
-  // Older WebViews: keep navigation and state fully functional and animate
-  // the arriving pane only. No duplicated DOM, hidden focus or snapshots.
-  apply();
-  try{
-    const animation=pane.animate([{transform:direction==="forward"?"translateX(100%)":"translateX(-25%)"},{transform:"translateX(0)"}],{duration,easing});
-    void animation.finished.catch(()=>undefined).finally(()=>{if(!active){root.removeAttribute("data-pos-detail-slide");root.removeAttribute("data-pos-detail-ready");}});
-  }catch{root.removeAttribute("data-pos-detail-slide");root.removeAttribute("data-pos-detail-ready");}
+  let transition:ViewTransition;
+  try { transition=document.startViewTransition(apply); }
+  catch { try{apply();}finally{clearDetail(root);}return; }
+  const entry={apply,transition};active=entry;
+  const cancel=()=>{if(active===entry&&applied)transition.skipTransition();};
+  window.addEventListener("pointerdown",cancel,{capture:true,passive:true});
+  window.addEventListener("touchstart",cancel,{capture:true,passive:true});
+  void transition.ready.catch(()=>undefined);
+  void transition.finished.catch(()=>undefined).finally(()=>{
+    window.removeEventListener("pointerdown",cancel,true);
+    window.removeEventListener("touchstart",cancel,true);
+    if(active===entry){active=undefined;clearDetail(root);}
+  });
+  await transition.updateCallbackDone;
 }
 
-/** Full-page dialogs remain genuine dialogs; do not animate confirmation
- * sheets or native browser history a second time. */
+const dialogAnimations=new WeakMap<HTMLDialogElement,()=>void>();
+/** Full-page dialogs slide one opaque surface. Confirmation/input sheets
+ * and native browser history keep their original behavior. */
 export function slideDetailDialog(node: HTMLDialogElement, direction: Direction, done?: () => void) {
+  const currentTransform=direction==="back"?getComputedStyle(node).transform:undefined;
+  dialogAnimations.get(node)?.();
   if (reduced() || typeof node.animate !== "function") { done?.(); return; }
-  const frames = direction === "forward" ? [{transform:"translateX(100%)"},{transform:"translateX(0)"}] : [{transform:"translateX(0)"},{transform:"translateX(100%)"}];
-  let complete = false;
-  let timer: number | undefined;
-  function finish() {
-    if (complete) return;
-    complete = true;
+  const frames = direction === "forward"
+    ? [{transform:"translate3d(100%,0,0)",opacity:1},{transform:"translate3d(0,0,0)",opacity:1}]
+    : [{transform:currentTransform&&currentTransform!=="none"?currentTransform:"translate3d(0,0,0)",opacity:1},{transform:"translate3d(100%,0,0)",opacity:1}];
+  let complete=false;
+  let timer:number|undefined;
+  let animation:Animation|undefined;
+  function cancel(){
+    if(complete)return;
+    complete=true;
     clearTimeout(timer);
-    if (node.isConnected && node.open) done?.();
+    dialogAnimations.delete(node);
+    animation?.cancel();
+  }
+  function finish(){
+    if(complete)return;
+    // Restore the normal layout after entry, and retain the exit position
+    // until the close callback runs. A stale animation cannot close a new dialog.
+    complete=true;
+    clearTimeout(timer);
+    dialogAnimations.delete(node);
+    if(node.isConnected&&node.open)done?.();
+    if(direction==="forward")animation?.cancel();
   }
   try {
-    for (const old of node.getAnimations()) old.cancel();
-    const animation = node.animate(frames, {duration,easing,fill:direction === "back" ? "forwards" : "none"});
-    // An interrupted or suspended animation must never trap a modal in place.
-    timer = window.setTimeout(finish, duration + 40);
-    void animation.finished.then(finish, finish);
+    animation=node.animate(frames,{duration,easing,fill:"both"});
+    dialogAnimations.set(node,cancel);
+    timer=window.setTimeout(finish,duration+40);
+    void animation.finished.then(finish,finish);
     return animation;
-  } catch { finish(); }
+  }catch{finish();}
 }
