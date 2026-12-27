@@ -5,6 +5,21 @@ const cors = (origin: string) => ({
   "Access-Control-Allow-Origin": origin,
   "Access-Control-Allow-Credentials": "true",
 });
+// The server returns an allowlisted model intent. The fixture never sees
+// store records; question text is the only new input to analysis ask.
+function mockPlan(question:string){
+  const empty={kind:"clarify",period:"none",days:0,from:0,to:24,name:"",limit:0,details:false};
+  if(question==="今日の売上は？")return {...empty,kind:"sales",period:"today"};
+  if(question==="昨日の昼頃何を返品したっけ？")return {...empty,kind:"refund",period:"yesterday",from:11,to:14};
+  if(question==="じゃあ夕方は？")return {...empty,kind:"refund",period:"yesterday",from:16,to:19};
+  if(question==="今月の売れ筋")return {...empty,kind:"popular",period:"this-month"};
+  if(question==="今日の返品しらべて")return {...empty,kind:"refund",period:"today"};
+  if(question==="コーヒーの在庫は？")return {...empty,kind:"stock",name:"コーヒー"};
+  if(question==="ここ1週間で一番売り上げた日は？")return {...empty,kind:"peak-day",period:"rolling",days:7};
+  if(question==="さっきの会計を確認したい")return {...empty,kind:"latest"};
+  return empty;
+}
+
 test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを確認", async ({
   page,
   context,
@@ -233,7 +248,7 @@ test("支払い画面の入力と会計カートをAIヘルプから戻っても
   await expect(page.getByText("ヘルプ試験商品",{exact:true})).toBeVisible();
 });
 
-for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質問と集計値を送らず、権限変更後の応答を破棄する",async({page})=>{
+for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質問だけで意図判定し、集計値を送らず、権限変更後の応答を破棄する",async({page})=>{
   const store={id:"eee00000-0000-4000-8000-000000000001",role,name:"合成店舗"};
   await page.addInitScript(id=>{
     localStorage.setItem("pos.remote",id);
@@ -249,20 +264,25 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
   await page.route("https://neglegere.com/api/pos/help",route=>{
     const headers=cors(new URL(page.url()).origin);
     const body=route.request().postDataJSON();
-    if(body.check || body.question){
+    if(body.check || (body.question && !body.insight)){
       expect(route.request().headers()["x-pos-store"]).toBe(store.id);
       expect(route.request().headers()["x-pos-session"]).toBe("a".repeat(64));
     }
     if(body.check)return route.fulfill({headers,json:{limit:30,remaining:27-count}});
-    if(body.question){
+    if(body.question&&!body.insight){
       expect(body.question).toBe("返品の方法は？");
       expect(body.history??[]).toEqual(count===3 ? ["返品の方法は？","返品の方法は？"] : count ? ["返品の方法は？"] : []);
       return route.fulfill({headers,json:{answer:"返品の操作案内",article:"return"}});
     }
     checks++;expect(body.store).toBe(store.id);
-    expect(Object.keys(body).every(k=>["id","insight","nonce","store"].includes(k))).toBeTruthy();
-    if(body.insight==="ask")count++;
-    return route.fulfill({headers,json:{role,version:1,scope:(count===4&&body.insight==="check"?"b":"a").repeat(64)}});
+    expect(Object.keys(body).every(k=>["id","insight","nonce","store","question","history"].includes(k))).toBeTruthy();
+    if(body.insight==="ask"){
+      count++;
+      expect(typeof body.question).toBe("string");
+      expect(body.history.every((q:unknown)=>typeof q==="string")).toBeTruthy();
+    } else expect(body.question).toBeUndefined();
+    return route.fulfill({headers,json:{role,version:1,scope:(count===4&&body.insight==="check"?"b":"a").repeat(64),...(body.insight==="ask"?{plan:mockPlan(body.question)}:{})}});
+
   });
   await page.goto("/");
   await expect(page.locator(".shop-select")).toContainText(store.name);
@@ -333,10 +353,14 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
       saved.set(body.message.id,body.message);
       return reply({...meta,revision:++revision});
     }
-    expect(body.question).toBeUndefined();
-    expect(JSON.stringify(body)).not.toMatch(/コーヒー|refund2|P0000000000000001/);
-    if(body.insight==="ask")asks++;
-    return reply({role:store.role,scope,version});
+    expect(JSON.stringify(body)).not.toMatch(/refund2|P0000000000000001|line1/);
+    expect(Object.keys(body).every(k=>["id","insight","nonce","store","question","history"].includes(k))).toBeTruthy();
+    if(body.insight==="ask"){
+      asks++;
+      expect(typeof body.question).toBe("string");
+      expect(body.history.every((q:unknown)=>typeof q==="string")).toBeTruthy();
+    } else expect(body.question).toBeUndefined();
+    return reply({role:store.role,scope,version,...(body.insight==="ask"?{plan:mockPlan(body.question)}:{})});
   });
   await page.goto("/");
   await expect(page.locator(".shop-select")).toContainText(store.name);

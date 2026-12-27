@@ -143,7 +143,7 @@ export function lookup(q: Lookup,sales:Sale[],items:Item[],products:Product[],no
   if (!range) return "集計期間を指定してください。";
   const [start,end]=range;
   const timed=q.from!==0||q.to!==24;
-  const label=q.period+(timed?" "+q.from+"時〜"+q.to+"時未満":"")+"（日本時間）";
+  const label=q.period+(timed?" "+q.from+"時〜"+q.to+"時未満":"")+"（"+start.replaceAll("-","/")+(start===end?"":"〜"+end.replaceAll("-","/"))+"、日本時間）";
   const clock=(t:number)=>new Date(t+32400000);
   const matches=(time:number,date=returnDay(time))=>date>=start&&date<=end&&clock(time).getUTCHours()>=q.from&&clock(time).getUTCHours()<q.to;
   const bySale=new Map<string,Item[]>();
