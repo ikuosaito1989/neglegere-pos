@@ -1,5 +1,5 @@
-import type { Lookup } from "../lib/store-questions";
 "use client";
+import type { Lookup } from "../lib/store-questions";
 import {routeQuestion, useInsights} from "./insight-panel"
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";

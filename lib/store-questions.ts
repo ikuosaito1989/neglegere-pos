@@ -61,7 +61,7 @@ export function interpret(question:string, previous?: Lookup): RequestKind {
       return "売上、返品、売れた商品、どれを確認しますか？";
     return null;
   }
-  if (/年|\d+月|\d+日|先々|来月|先週の.+曜|[月火水木金土日]曜|時半|時\d+分|時から|時まで|時[〜~]|時以|キャンセル|取り消|取消/.test(q) ||
+  if (/年|先々週|\d+月|\d+日|先々|来月|先週の.+曜|[月火水木金土日]曜|時半|時\d+分|時から|時まで|時[〜~]|時以|キャンセル|取り消|取消/.test(q) ||
       (q.match(new RegExp(periods.source,"g"))?.length??0)>1 ||
       (hour && Number(hour[1])>23))
     return "その条件では正確に絞り込めません。今日・昨日・一昨日、今週・先週、今月・先月のどの期間を調べますか？";
