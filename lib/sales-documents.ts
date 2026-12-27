@@ -13,7 +13,7 @@ type Cell = string | number;
 export type ReportTable = { headings: string[]; rows: Cell[][] };
 export type Period = { start: string; end: string };
 
-export function salesDocuments(sales: Sale[], items: Item[], period: Period) {
+export function salesDocuments(sales: Sale[], items: Item[], period: Period, weekdays?: number[]) {
   const includes = (date: string) => date >= period.start && date <= period.end;
   const originalMovements = sales.flatMap((sale) => {
     const result = [];
@@ -66,6 +66,7 @@ export function salesDocuments(sales: Sale[], items: Item[], period: Period) {
     refunds = 0;
   for (const {
     sale,
+    date,
     displayDate,
     sign,
     items: lines,
@@ -74,6 +75,7 @@ export function salesDocuments(sales: Sale[], items: Item[], period: Period) {
   } of movements) {
     const value = sign * amount;
     total += value;
+    if (weekdays) weekdays[new Date(date + "T12:00:00").getDay()] += value;
     discount += sign * reduction;
     if (sign > 0) count++;
     else refunds += amount;

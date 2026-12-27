@@ -1,4 +1,5 @@
 "use client";
+import {InsightPanel} from "./insight-panel"
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Send, BookOpen } from "lucide-react";
@@ -32,6 +33,7 @@ async function version() {
   ).join("");
 }
 export default function HelpChat({ active = true, onClose }: { active?: boolean; onClose?: () => void }) {
+  const [analysis,showAnalysis]=useState(false);
   const [retry, setRetry] = useState(0);
   const [messages, set] = useState<Message[]>([]),
     [draft, edit] = useState(""),
@@ -186,7 +188,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
           <ArrowLeft />
         </Link>}
         <b>AIヘルプ</b>
-        {messages.length > 0 && (
+        {!analysis && messages.length > 0 && (
           <button
             disabled={busy}
             onClick={() => {
@@ -202,6 +204,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
           操作マニュアル
         </a>
       </header>
+      {analysis && active && status==="ready" ? <InsightPanel close={()=>showAnalysis(false)} /> : <>
       <div ref={log} role="log" className="conversation">
         <strong>
           <span className="star" aria-hidden="true">
@@ -214,6 +217,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
           <br />
           質問は通常1日10回まで（日本時間）です。
         </div>
+        {onClose && status === "ready" && <div className="examples"><button disabled={busy} onClick={() => showAnalysis(true)}>店舗分析（売上・在庫）</button></div>}
         {!messages.length && (
           <div className="examples">
             <small>よくある質問</small>
@@ -331,6 +335,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
           </>
         )}
       </footer>
+      </>}
     </div>
   );
 }

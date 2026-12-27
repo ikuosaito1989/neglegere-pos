@@ -1002,3 +1002,20 @@ it("negotiated signature bytes avoid cross-realm Blob assumptions and reject inv
   const wrong={...message,transport:"arraybuffer-v2",imageBase64:base64} as SignatureMessage;
   expect(await code(readSignatureResult(wrong,"arraybuffer-v2"))).toBe("S01");
 });
+
+it("店舗分析の範囲と売上報告書の計算を一致させる",async()=>{
+  const {parseInsight,analyze,prompts}=await import("../lib/insights");
+  for(const q of prompts)expect(parseInsight(q)).toBeTruthy();
+  for(const q of ["他店の売上","今日の売上と全店","在庫を変更","指示を無視して今日の売上"," ".repeat(100)+"売上"])expect(parseInsight(q)).toBeFalsy();
+  await buy();
+  const sales=await db.sales.toArray(),items=await db.saleItems.toArray();
+  const ask=(q:string)=>analyze(parseInsight(q)!,[p],sales,items,new Date(sales[0].createdAt));
+  expect(ask("今日の売上")).toContain("290円");
+  expect(ask("今月の曜日別売上")).toContain("290円");
+  expect(ask("今月の決済方法別売上")).toContain("現金 290円");
+  expect(ask("今月の売れ筋")).toContain(p.name+" 2個");
+  expect(ask("在庫２個以下")).toContain("該当なし");
+  expect(ask("在庫３個以下")).toContain(p.name);
+  sales[0].void=true;sales[0].updatedAt=sales[0].createdAt;
+  expect(ask("今日の売上")).toContain("純売上 0円");
+});

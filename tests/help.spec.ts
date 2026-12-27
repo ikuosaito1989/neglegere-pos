@@ -214,3 +214,43 @@ test("支払い画面の入力と会計カートをAIヘルプから戻っても
   await button("戻る").click();
   await expect(page.getByText("ヘルプ試験商品",{exact:true})).toBeVisible();
 });
+
+for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質問と集計値を送らず、権限変更後の応答を破棄する",async({page})=>{
+  const store={id:"eee00000-0000-4000-8000-000000000001",role,name:"合成店舗"};
+  await page.addInitScript(id=>{
+    localStorage.setItem("pos.remote",id);
+    localStorage.setItem("pos.session","a".repeat(64));
+  },store.id);
+  await page.route("https://neglegere.com/api/pos",route=>{
+    const {action}=route.request().postDataJSON();
+    return route.fulfill({headers:{"access-control-allow-origin":"*"},json:action==="account"
+      ?{owner:role==="owner",stores:[store],members:[],invitations:[]}
+      :{role:store.role,version:1,data:{products:[],sales:[],saleItems:[],categories:[],productImages:[],paymentQrs:[]}}});
+  });
+  let count=0,checks=0;
+  await page.route("https://neglegere.com/api/pos/help",route=>{
+    const headers=cors(new URL(page.url()).origin);
+    const body=route.request().postDataJSON();
+    if(body.check)return route.fulfill({headers,json:{}});
+    checks++;expect(body.store).toBe(store.id);
+    expect(Object.keys(body).every(k=>["id","insight","nonce","store"].includes(k))).toBeTruthy();
+    if(body.insight==="ask")count++;
+    return route.fulfill({headers,json:{role,version:1,scope:(count===2&&body.insight==="check"?"b":"a").repeat(64)}});
+  });
+  await page.goto("/");
+  await expect(page.locator(".shop-select")).toContainText(store.name);
+  await page.getByRole("button",{name:"設定",exact:true}).click();
+  await page.getByRole("link",{name:/AIヘルプ/}).click();
+  await page.getByRole("button",{name:/店舗分析/}).click();
+  if(role==="cashier"){
+    await expect(page.getByText(/店舗権限を確認して/)).toBeVisible();
+    expect(checks).toBe(0);return;
+  }
+  await expect(page.getByRole("button",{name:"今日の売上"})).toBeVisible();
+  await expect(page.getByRole("button",{name:/^レジ締め/})).toHaveCount(role==="owner"?1:0);
+  await page.getByRole("button",{name:"今日の売上"}).click();
+  await expect(page.getByText(/純売上 0円/)).toBeVisible();
+  await page.getByRole("button",{name:"今月の売れ筋"}).click();
+  await expect(page.getByText(/店舗権限を確認して/)).toBeVisible();
+  await expect(page.getByText(/純売上/)).toHaveCount(0);
+});
