@@ -6,10 +6,26 @@ import {
   CheckCircle2,
   RotateCcw,
   ChevronLeft,
-  ScanLine,
+  ShoppingCart,
 } from "lucide-react";
+import Image from "next/image";
 import { scanArea } from "../../lib/scan";
 import { prepareAudio, playSound } from "../../lib/scan-audio";
+
+type DemoProduct={id:string;name:string;price:number;image?:string};
+type DemoLine=DemoProduct&{quantity:number};
+const sampleProducts:DemoProduct[]=[
+  {id:"tote",name:"ミニトート",price:900,image:"/lp/camera-v3.webp"},
+  {id:"cookie",name:"焼き菓子",price:300,image:"/lp/cookie-cutout-v3.webp"}
+];
+const realTrialProduct:DemoProduct={id:"trial",name:"読み取った商品（体験用）",price:300};
+const DEMO_LIMIT=50;
+function addDemoLine(lines:DemoLine[],product:DemoProduct){
+  if(lines.reduce((n,line)=>n+line.quantity,0)>=DEMO_LIMIT)return lines;
+  const existing=lines.find(l=>l.id===product.id);
+  return existing?lines.map(l=>l.id===product.id?{...l,quantity:l.quantity+1}:l):[...lines,{...product,quantity:1}];
+}
+const demoYen=(n:number)=>"¥"+n.toLocaleString("ja-JP");
 
 type Stage = "idle" | "starting" | "scanning" | "success" | "error";
 type Session = {
@@ -30,6 +46,10 @@ export function ScanDemo() {
   const [stage, setStage] = useState<Stage>("idle");
   const [result, setResult] = useState("");
   const [notice, setNotice] = useState("");
+  const [cart,setCart]=useState<DemoLine[]>([]);
+  const [complete,setComplete]=useState(false);
+  const count=cart.reduce((n,l)=>n+l.quantity,0);
+  const total=cart.reduce((n,l)=>n+l.quantity*l.price,0);
   const preview = useRef<HTMLDialogElement>(null);
   const [closing, setClosing] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
@@ -111,7 +131,7 @@ export function ScanDemo() {
   }, [release, stop]);
 
   function start() {
-    if (current.current || closing) return;
+    if (current.current || closing || count>=DEMO_LIMIT || complete) return;
     // Request permission directly from the click, before React state changes
     // or awaiting anything. Nothing is captured until the user chooses this.
     let request: Promise<MediaStream>;
@@ -292,6 +312,7 @@ export function ScanDemo() {
                 ? data.code.slice(0, 300) + "…"
                 : data.code,
             );
+            setCart(lines=>addDemoLine(lines,data.code==="P974ACBDCA24ADEF2"?sampleProducts[0]:realTrialProduct));
             release(true);
             setStage("success");
             return;
@@ -315,29 +336,40 @@ export function ScanDemo() {
       });
   }
 
+  function sample(){
+    if(active||closing||complete||count>=DEMO_LIMIT||current.current)return;
+    const audio=prepareAudio(null);
+    if(audio){try{playSound(audio,{enabled:true,volume:50,tone:"ピッ"});}catch{/* visual-only */}setTimeout(()=>void audio.close().catch(()=>undefined),350);}
+    setResult("");
+    setNotice("");
+    setCart(lines=>addDemoLine(lines,sampleProducts[lines.reduce((n,l)=>n+l.quantity,0)%sampleProducts.length]));
+    setStage("success");
+  }
+  function reset(){
+    if(active||closing||current.current)return;
+    setCart([]);setResult("");setNotice("");setComplete(false);setStage("idle");
+  }
   return (
     <section className="lp-scan-demo" aria-labelledby="lp-scan-demo-title">
       <div className="lp-scan-copy">
         <p className="lp-kicker">TRY IT YOURSELF</p>
         <h3 id="lp-scan-demo-title">スマホで、ピッ。</h3>
-        <p>
-          お菓子やペットボトルのバーコード・QRを使って、実際の読み取りを体験してみましょう。
-        </p>
-        <p className="lp-scan-privacy">
-          登録・ログイン不要。読み取り結果は保存・送信しません。
-        </p>
+        <p className="lp-scan-lead">スキャンして、会計まで体験。</p>
+        <p>お手元のお菓子やペットボトルのバーコード・QRでも、カメラなしのサンプルでも。</p>
+        <p className="lp-scan-privacy">登録・ログイン不要。読み取り結果は保存・送信しません。</p>
+        <ol className="lp-scan-stages">
+          {["読み取り","カート","会計"].map((label,i)=><li key={label} data-stage-active={i===(complete?2:count?1:0)}>{i+1} {label}</li>)}
+        </ol>
       </div>
       <div className="lp-scan-experience">
-        <div className="lp-scan-preview" aria-hidden="true">
-          <div className="lp-scan-poster">
-            <ScanLine size={54} aria-hidden="true" />
-            <span>カメラで読み取ってみよう</span>
-          </div>
-        </div>
-        <button type="button" className="lp-scan-button" disabled={active || closing} onClick={start}>
-          {stage === "success" ? <RotateCcw size={20} aria-hidden="true" /> : <Camera size={22} aria-hidden="true" />}
-          {stage === "success" ? "もう一度試す" : "カメラを起動する"}
-        </button>
+        {!count&&<div className="lp-scan-preview">
+          <Image className="lp-scan-example-image" src="/lp/camera-v3.webp" alt="ミニトートの値札QRをカメラの枠に合わせた読み取り例" width={780} height={1688} unoptimized loading="lazy"/>
+          <span className="lp-scan-example-label">読み取り例</span>
+        </div>}
+        {!count&&<>
+          <button type="button" className="lp-scan-button" disabled={active||closing} onClick={start}><Camera size={22} aria-hidden="true"/>カメラで試す</button>
+          <button type="button" className="lp-scan-button lp-scan-stop" disabled={active||closing} onClick={sample}>サンプルで試す（カメラ不要）</button>
+        </>}
         <dialog className={"lp-scan-camera" + (active ? " scanner active" : "")} data-full={active}
           aria-label="スキャン体験" ref={preview} onCancel={(event) => { event.preventDefault(); stop(); }}>
           <video ref={video} muted playsInline hidden={!active} aria-label="スキャン体験のカメラ映像" />
@@ -349,16 +381,30 @@ export function ScanDemo() {
             <p className="scanNotice" aria-live="polite">{stage === "starting" ? "カメラを準備しています…" : "コードを枠内に合わせてください"}</p>
           </div>
         </dialog>
-        {stage === "success" && (
+        {stage === "success" && !complete && (
           <div className="lp-scan-result" role="status" aria-live="polite">
-            <strong>
-              <CheckCircle2 size={23} aria-hidden="true" /> 読み取り成功！
-            </strong>
-            <span>読み取ったコード</span>
-            <bdi>{result}</bdi>
+            <strong><CheckCircle2 size={23} aria-hidden="true"/> {result?"ピッ！読み取り成功！":"ピッ！サンプルを追加"}</strong>
+            {result&&<><span>読み取ったコード</span><bdi>{result}</bdi></>}
             <small>体験用の結果です。商品や売上には保存されません。</small>
           </div>
         )}
+        {complete&&<p className="lp-scan-result" role="status"><strong><CheckCircle2 size={23} aria-hidden="true"/>体験会計が完了しました！</strong>実際の支払い・売上登録は行っていません。</p>}
+        <div className="lp-trial-cart" aria-label="体験カート">
+          <div className="lp-trial-cart-heading"><strong><ShoppingCart size={20} aria-hidden="true"/>体験カート</strong><b>{count}点</b></div>
+          {cart.length?cart.map(line=><div key={line.id} className="lp-trial-line">
+            {line.image?<Image src={line.image} width={64} height={64} alt="" unoptimized className={line.id==="tote"?"lp-trial-image-tote":""}/>:<div className="lp-trial-image-placeholder"><ShoppingCart size={24}/></div>}
+            <div><b>{line.name}</b><small>サンプル商品 × {line.quantity}</small></div>
+            <strong>{demoYen(line.price*line.quantity)}</strong>
+          </div>):<p className="lp-trial-empty">商品を読み取るとここに追加されます</p>}
+          <div className="lp-trial-total"><b>合計金額</b><strong>{demoYen(total)}</strong></div>
+        </div>
+        {cart.length>0&&!complete&&<>
+          <button type="button" className="lp-scan-button" disabled={active||closing||count>=DEMO_LIMIT} onClick={start}><Camera size={21} aria-hidden="true"/>もう1点読み取る</button>
+          <button type="button" className="lp-scan-button lp-scan-stop" disabled={active||closing||count>=DEMO_LIMIT} onClick={sample}>サンプルを追加（カメラ不要）</button>
+          <button type="button" className="lp-scan-button lp-scan-stop" disabled={active||closing} onClick={()=>setComplete(true)}>体験会計を完了する</button>
+        </>}
+        {cart.length>0&&<button type="button" className="lp-scan-reset" disabled={active||closing} onClick={reset}><RotateCcw size={18} aria-hidden="true"/>リセットしてもう一度</button>}
+        <small className="lp-scan-footnote">※ 表示される商品と価格は体験用です。実際の商品情報とは異なります。</small>
         {notice && (
           <p
             className="lp-scan-notice"

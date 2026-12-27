@@ -1213,3 +1213,17 @@ it("クエリは未定義テーブル・列・任意SQL・他店舗指定・不�
  for(const item of wrong)expect(validateStoreQuery({...raw,...item},"一番高い商品",[])).toBeNull();
  expect(validateStoreQuery(raw,"一番高い商品",[])).not.toBeNull();
 });
+
+it("device storage estimates are advisory and nested quota errors are recognized", async () => {
+  const {parseStorageEstimate,storageLevel,isStorageQuotaError,STORAGE_WARNING_BYTES,STORAGE_CRITICAL_BYTES}=await import("../lib/device-storage");
+  expect(storageLevel(parseStorageEstimate({usage:0,quota:STORAGE_WARNING_BYTES}))).toBe("normal");
+  expect(storageLevel(parseStorageEstimate({usage:1,quota:STORAGE_WARNING_BYTES}))).toBe("warning");
+  expect(storageLevel(parseStorageEstimate({usage:0,quota:STORAGE_CRITICAL_BYTES}))).toBe("warning");
+  expect(storageLevel(parseStorageEstimate({usage:1,quota:STORAGE_CRITICAL_BYTES}))).toBe("critical");
+  expect(storageLevel(parseStorageEstimate({usage:100,quota:0}))).toBe("critical");
+  expect(storageLevel(parseStorageEstimate({usage:NaN,quota:0}))).toBe("unknown");
+  expect(storageLevel(null,true)).toBe("critical");
+  expect(isStorageQuotaError({inner:{cause:new DOMException("full","QuotaExceededError")}})).toBe(true);
+  expect(isStorageQuotaError({failures:[new DOMException("full","QuotaExceededError")]})).toBe(true);
+  expect(isStorageQuotaError(new Error("QuotaExceededError"))).toBe(false);
+});

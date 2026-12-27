@@ -2193,3 +2193,30 @@ body[data-swiping="settle"] .back-preview {
 .receipt-paper small { color:#475569; }
 .receipt-paper .receipt-tax-row { padding:7px 0; border-bottom:1px solid #e2e8f0; }
 .receipt-paper .receipt-tax-row:last-child { border-bottom:0; }
+
+/* Origin storage pressure, separate from account quota and free plan. */
+.device-storage-warning{display:flex;align-items:flex-start;gap:10px;padding:13px 14px;margin-block:8px 16px;background:#fff2dc;border:1px solid #edc98c;color:#92570b;border-radius:16px;}
+.device-storage-warning svg{flex:none;margin-top:2px;}
+.device-storage-warning>div{flex:1;min-width:0;}
+.device-storage-warning strong{font-size:14px;line-height:1.6;}
+.device-storage-warning p{font-size:13px;margin:2px 0;}
+.device-storage-warning button{display:flex;align-items:center;justify-content:flex-end;gap:3px;width:100%;padding:6px 0 0;color:inherit;font-size:13px;font-weight:700;background:none;border:0;}
+.device-storage-warning.critical{background:#fff0e9;border-color:#edb5a1;color:#a33928;}
+:root[data-theme="dark"] .device-storage-warning{background:#342611;border-color:#826330;color:#ffcf86;}
+:root[data-theme="dark"] .device-storage-warning.critical{background:#40251f;border-color:#8e5047;color:#ffc0b2;}
+.device-storage-values{display:grid;gap:10px;font-size:14px;}
+.device-storage-values .between{gap:12px;flex-wrap:wrap;}
+.device-storage-values b{font-weight:750;}
+.device-storage-track{height:13px;border-radius:999px;background:var(--line);overflow:hidden;}
+.device-storage-track span{display:block;height:100%;background:#243d62;border-radius:999px;}
+.device-storage-track.warning span{background:#b87a13;}
+.device-storage-track.critical span{background:var(--red);}
+.device-storage-values small{line-height:1.6;color:var(--sub);}
+.device-storage-dialog{width:calc(100% - 36px);max-width:450px;max-height:calc(100dvh - 80px);padding:24px 18px;border:0;border-radius:25px;text-align:center;background:var(--paper);color:var(--ink);overflow:auto;}
+.device-storage-dialog::backdrop{background:#0f172a60;}
+.device-storage-dialog[open]{display:grid;gap:17px;}
+.device-storage-dialog h2{font-size:19px;font-weight:800;}
+.device-storage-dialog p{line-height:1.7;color:var(--sub);}
+.device-storage-dialog .device-storage-values{text-align:left;}
+.device-storage-danger-icon{color:var(--red);margin:0 auto;}
+.device-storage-dialog button{width:100%;}

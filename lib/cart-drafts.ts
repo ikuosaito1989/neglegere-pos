@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { isStorageQuotaError, noteStorageFailure } from "./device-storage";
 import { db, type Product } from "./db";
 import { remoteId, SharedNetworkError, useShared, type CheckoutAuthorization } from "./shared";
 import { capturedTime, sessionHash } from "./shared-offline";
@@ -326,9 +327,11 @@ export async function checkoutCartDraft(payment: CartPayment, execute: (draft: C
       return next;
     });
     install(scope, draft);
+    let executionSucceeded=false;
     try {
       verifyScope(scope);
       await execute(draft, draft.payment!, authorization);
+      executionSucceeded=true;
       await db.transaction("rw", db.cartDrafts, async () => {
         const current = await db.cartDrafts.get(draft.id);
         if (current?.checkoutId === draft.checkoutId) await db.cartDrafts.delete(draft.id);
@@ -347,7 +350,8 @@ export async function checkoutCartDraft(payment: CartPayment, execute: (draft: C
         install(scope);
         return;
       }
-      if (!retrying && !(error instanceof SharedNetworkError)) {
+      if (!retrying && !(error instanceof SharedNetworkError) &&
+          !(scope.store && (executionSucceeded || isStorageQuotaError(error)))) {
         const restored: CartDraft = { ...draft, status: "active", payment: undefined, leaseUntil: undefined, revision: crypto.randomUUID() };
         await db.transaction("rw", db.cartDrafts, async () => {
           const current = await db.cartDrafts.get(draft.id);
@@ -358,10 +362,14 @@ export async function checkoutCartDraft(payment: CartPayment, execute: (draft: C
       } else {
         // Allow a same-ID retry after a known ambiguous result. A dead tab's
         // stale lease is only used in browsers lacking cross-tab Web Locks.
-        await db.transaction("rw", db.cartDrafts, async () => {
-          const current = await db.cartDrafts.get(draft.id);
-          if (current?.revision === draft.revision) await db.cartDrafts.update(draft.id, { leaseUntil: 0 });
-        });
+        try {
+          await db.transaction("rw", db.cartDrafts, async () => {
+            const current = await db.cartDrafts.get(draft.id);
+            if (current?.revision === draft.revision) await db.cartDrafts.update(draft.id, { leaseUntil: 0 });
+          });
+        } catch (releaseError) {
+          if(!noteStorageFailure(releaseError))throw releaseError;
+        }
       }
       throw error;
     }

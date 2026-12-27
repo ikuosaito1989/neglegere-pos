@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { noteStorageFailure, type StorageDialog } from "./device-storage";
 import type { Product } from "./db";
 import { posBrowserMonitoringEnabled, shouldReportHandledError } from "./pos-error-monitoring";
 export type Line = { p: Product; q: number };
@@ -18,12 +19,13 @@ export function notify(message: string) {
   usePOS.setState({ message });
   timer = setTimeout(() => usePOS.setState({ message: "" }), 2600);
 }
-export function fail(e: unknown) {
+export function fail(e: unknown, quotaDialog:StorageDialog="save") {
   if (posBrowserMonitoringEnabled() && shouldReportHandledError(e)) {
     void import("@sentry/nextjs").then(Sentry => {
       Sentry.captureException(e, { tags: { pos_source: "handled" } });
     }).catch(() => undefined);
   }
+  if(noteStorageFailure(e,quotaDialog))return;
   notify(
     e instanceof Error && e.message.length < 70
       ? e.message

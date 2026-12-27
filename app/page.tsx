@@ -1,5 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
+import { DeviceStorageWarning, DeviceStorageDialog, useStorageMonitoring } from "../components/device-storage";
 import { confirmAction } from "../components/confirmation-dialog";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { InstallGuide } from "../components/install-guide";
@@ -40,6 +41,7 @@ const offlineDisabledTabs = [0, 1, 3, 4];
 const allTabsEnabled: number[] = [];
 const subscribeToShop = () => () => {};
 export default function App() {
+  useStorageMonitoring();
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpMounted, setHelpMounted] = useState(false);
   const helpClosing = useRef(false);
@@ -124,6 +126,7 @@ export default function App() {
       return (
         <>
           <ShopSwitcher onHelp={isPreview ? undefined : openHelp} />
+          <DeviceStorageWarning preview={isPreview}/>
           <section>
             <h2>店舗を選択してください</h2>
             <p>店舗を選ぶか、設定からログインしてください。</p>
@@ -150,6 +153,8 @@ export default function App() {
     ) : null;
     if (sharedId && !active)
       return (
+        <>
+        <DeviceStorageWarning preview={isPreview}/>
         <section>
           <p role="alert">{error}</p>
           {pendingCount > 0 && <p>未同期 {pendingCount} 件。会計データは端末に保存されています。元のアカウントで再接続してください。</p>}
@@ -177,10 +182,12 @@ export default function App() {
             店舗を選び直す
           </button>
         </section>
+        </>
       );
     return (
       <>
         <ShopSwitcher onHelp={isPreview ? undefined : openHelp} />
+        <DeviceStorageWarning preview={isPreview}/>
         {sharedId && (offline || pendingCount > 0) && (
           <section role="status" className="stack shared-sync-notice">
             <strong>{offline ? "オフライン（会計のみ）" : "共有店舗の同期中"}</strong>
@@ -305,6 +312,7 @@ export default function App() {
           })}
         </div>
       </nav>
+      <DeviceStorageDialog/>
       {helpMounted && <HelpOverlay open={helpOpen} close={closeHelp} />}
     </>
   );

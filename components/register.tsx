@@ -1,3 +1,4 @@
+import { isStorageQuotaError, noteStorageSuccess } from "../lib/device-storage";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { ReceiptPreview, ReceiptIssuance, type ReceiptChoice, type ReceiptRequest } from "./receipt-preview";
@@ -130,6 +131,8 @@ export function Register({
           console.warn(error);
         }
       }
+      // Deferred shared sales already persisted locally remain valid.
+      if(!remoteId || !useShared.getState().pendingCount)noteStorageSuccess();
       cash("");
       choose("現金");
       set(false);
@@ -145,7 +148,11 @@ export function Register({
         } catch {notify("会計は完了しました。領収書は売上履歴から発行してください");}
       }
     } catch (e) {
-      fail(e);
+      if(isStorageQuotaError(e)){
+        const unresolved=Boolean(useCartDrafts.getState().payment);
+        if(!unresolved){set(false);scrollToPageTop();}
+        fail(e,unresolved?"checkout-uncertain":"checkout-failed");
+      }else fail(e);
     } finally {
       stop();
       lock(false);

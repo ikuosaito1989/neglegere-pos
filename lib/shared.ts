@@ -1,3 +1,4 @@
+import { isStorageQuotaError, noteStorageFailure } from "./device-storage";
 import { assertTaxRateAvailable } from "./tax-rate";
 import {
   shops,
@@ -693,11 +694,25 @@ export function refresh() {
         syncingInitial: false,
         syncProgress: null,
       });
-      if (snapshot) await syncProductImages(db, snapshot, token);
+      if (snapshot) {
+        try { await syncProductImages(db, snapshot, token); }
+        catch(error) {
+          if(!noteStorageFailure(error))throw error;
+          notify("端末の空き容量が不足し、一部の商品画像を保存できませんでした");
+        }
+      }
     } catch (error) {
       useShared.setState({ syncingInitial: false, syncProgress: null });
       if (remoteId) {
-        if (error instanceof SharedNetworkError) {
+        if (isStorageQuotaError(error)) {
+          noteStorageFailure(error);
+          // Do not purge or overwrite durable records on storage pressure.
+          // Fail closed until this exact store can complete its next sync.
+          useShared.setState({
+            active:null,account:null,offline:false,
+            error:"端末の保存容量が不足しています。空き容量を確保して再同期してください",
+          });
+        } else if (error instanceof SharedNetworkError) {
           await offlineCache(error);
         } else {
           const { db } = await import("./db");
@@ -766,12 +781,20 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
       authorization ? () => assertCheckoutAuthorization(authorization) : undefined);
     useShared.setState({ pendingCount: await db.pendingSales.count() });
     if (!created || deferred) return;
+    let serverConfirmed=false;
     try {
       // First request is strict, preserving the original online behavior.
       // The exact same UUID/payload is retained across a missing response.
       await api("checkout", payload, remoteId, 5000, authorization);
+      serverConfirmed=true;
       await settleCheckout(db, entry.id);
     } catch (error) {
+      if(serverConfirmed){
+        // The server acknowledged; never reject or delete the durable outbox
+        // because local settlement failed. Refresh will reconcile the same ID.
+        noteStorageFailure(error);
+        throw new SharedNetworkError("会計結果を確認してください",{cause:error});
+      }
       if (error instanceof SharedNetworkError) {
         await db.transaction("rw", db.pendingSales, db.sharedSync, async () => {
           await db.pendingSales.update(entry.id, { deferred: true });

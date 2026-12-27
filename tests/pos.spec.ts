@@ -5260,3 +5260,43 @@ test("共有店舗の遅延同期と同一権限の再同期でカートを自�
   await expect(page.getByText(product.name, { exact: true })).toBeVisible();
   expect(await toast()).toBeNull();
 });
+
+test("端末容量の警告と会計保存失敗から安全に再試行",async({page})=>{
+  const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator.storage,"estimate",{value:async()=>({usage:800*1024**2,quota:1000*1024**2})});
+    const state=window as unknown as {quotaFail:boolean};
+    state.quotaFail=false;
+    const add=IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add=function(value:unknown,key?:IDBValidKey){
+      if(state.quotaFail&&this.name==="sales")throw new DOMException("quota","QuotaExceededError");
+      return add.call(this,value,key);
+    };
+  });
+  await page.goto("/");
+  await expect(page.getByText("端末の保存容量が少なくなっています",{exact:true})).toBeVisible();
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名").fill("容量テスト");
+  await page.getByLabel("価格（円）").fill("300");
+  await button("保存する").click();
+  await button("レジ").click();
+  await button("商品一覧から追加").click();
+  await page.getByRole("button",{name:/容量テスト/}).click();
+  await button("会計へ進む").click();
+  await page.getByLabel("お預かり").fill("300");
+  await page.evaluate(()=>{(window as unknown as {quotaFail:boolean}).quotaFail=true;});
+  await button("会計を完了").click();
+  const dialog=page.getByRole("dialog",{name:"保存容量が不足しています"});
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("カートの商品は残っています");
+  await page.evaluate(()=>{(window as unknown as {quotaFail:boolean}).quotaFail=false;});
+  await button("カートに戻る").click();
+  await expect(page.getByText("容量テスト",{exact:true})).toBeVisible();
+  await button("会計へ進む").click();
+  await page.getByLabel("お預かり").fill("300");
+  await button("会計を完了").click();
+  await expect(page.getByText(/会計完了/)).toBeVisible();
+  await button("売上").click();
+  await expect(page.locator("summary").filter({hasText:"¥300"})).toHaveCount(1);
+});

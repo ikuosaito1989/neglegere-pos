@@ -45,6 +45,8 @@ import {
 import { BookOpen, ChevronRight, Wallet } from "lucide-react";
 import { CashClosing } from "./cash-closing";
 import { SalesExport } from "./sales-export";
+import { isStorageQuotaError } from "../lib/device-storage";
+import { DeviceStorageCard } from "./device-storage";
 import { SharedStorageUsage } from "./shared-storage-usage";
 import { Button } from "./button";
 export function Reports() {
@@ -376,10 +378,9 @@ export function Preferences({ preview = false, onHelp }: { preview?: boolean; on
                     usePOS.setState({ cart: [], id: "", discount: "" });
                     notify("復元しました");
                   }
-                } catch {
-                  notify(
-                    "復元できません。形式・バージョン・空き容量を確認してください",
-                  );
+                } catch (error) {
+                  if(isStorageQuotaError(error)) fail(error);
+                  else notify("復元できません。形式・バージョン・空き容量を確認してください");
                 } finally {
                   stop();
                   setBackupBusy(false);
@@ -396,6 +397,7 @@ export function Preferences({ preview = false, onHelp }: { preview?: boolean; on
         </a>
         <a className="settings-manual-entry" href="/help" onClick={onHelp ? (event) => { event.preventDefault(); onHelp(); } : undefined}><MessageCircle aria-hidden="true" size={22}/><span><b>AIヘルプ</b><small>「ぽす」の使い方を質問する</small></span><ChevronRight aria-hidden="true" size={18}/></a>
       </section>
+      <DeviceStorageCard preview={preview}/>
       <SharedStorageUsage preview={preview} />
       <Sharing />
       <section>

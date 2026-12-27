@@ -299,14 +299,15 @@ test("LPのカメラ体験は実WASMでQRとJANを読み、結果以外を保存
   await section.scrollIntoViewIfNeeded();
   await expect(section.locator(".lp-scan-camera")).not.toBeVisible();
   expect(await states()).toEqual([]);
-  await section.getByRole("button",{name:"カメラを起動する"}).click();
+  await section.getByRole("button",{name:"カメラで試す"}).click();
   await expect(section.getByRole("status")).toContainText("読み取り成功！");
   await expect(section.locator(".lp-scan-result bdi")).toHaveText(qrText);
   await expect(section.locator(".lp-scan-result a")).toHaveCount(0);
   expect(await states()).toEqual([["ended"]]);
-  await section.getByRole("button",{name:"もう一度試す"}).click();
+  await section.getByRole("button",{name:"もう1点読み取る"}).click();
   await expect(section.locator(".lp-scan-result bdi")).toHaveText("4902102072618");
   expect(await states()).toEqual([["ended"],["ended"]]);
+  await expect(section.locator(".lp-trial-total")).toContainText("¥600");
   expect(outgoing.some(url=>url.includes("private-demo")||url.includes("4902102072618")||url.startsWith("POST "))).toBe(false);
   await expect(section).toContainText("商品や売上には保存されません");
   expect(await page.evaluate(async()=>await indexedDB.databases())).toEqual([]);
@@ -328,10 +329,10 @@ test("LPのカメラ体験は権限待ち中でも停止し、遅れて取得し
   });
   await page.goto("/lp/");
   const section=page.getByRole("region",{name:"スマホで、ピッ。"});
-  await section.getByRole("button",{name:"カメラを起動する"}).click();
+  await section.getByRole("button",{name:"カメラで試す"}).click();
   await expect(section.getByRole("button",{name:"カメラを停止"})).toBeVisible();
   await section.getByRole("button",{name:"カメラを停止"}).click();
-  await expect(section.getByRole("button",{name:"カメラを起動する"})).toBeVisible();
+  await expect(section.getByRole("button",{name:"カメラで試す"})).toBeVisible();
   expect(await page.evaluate(async()=>{
     const stream=(window as unknown as {lateCamera:()=>MediaStream}).lateCamera();
     await new Promise(resolve=>setTimeout(resolve,50));
@@ -346,9 +347,9 @@ test("LPのカメラ拒否は再試行可能で勝手に成功表示しない",a
   });
   await page.goto("/lp/");
   const section=page.getByRole("region",{name:"スマホで、ピッ。"});
-  await section.getByRole("button",{name:"カメラを起動する"}).click();
+  await section.getByRole("button",{name:"カメラで試す"}).click();
   await expect(section.getByRole("alert")).toContainText("カメラの使用が許可されていません");
-  await expect(section.getByRole("button",{name:"カメラを起動する"})).toBeEnabled();
+  await expect(section.getByRole("button",{name:"カメラで試す"})).toBeEnabled();
   await expect(section.locator(".lp-scan-result")).toHaveCount(0);
 });
 
@@ -364,7 +365,7 @@ test("LPの体験カメラは全画面で、ブラウザの戻る操作で停止
   });
   await page.goto("/lp/");
   const section=page.getByRole("region",{name:"スマホで、ピッ。"});
-  await section.getByRole("button",{name:"カメラを起動する"}).click();
+  await section.getByRole("button",{name:"カメラで試す"}).click();
   await expect(section.locator("video")).toHaveAttribute("data-camera-ready","");
   const camera=page.getByRole("dialog",{name:"スキャン体験"});
   await expect(camera).toBeVisible();
@@ -373,7 +374,7 @@ test("LPの体験カメラは全画面で、ブラウザの戻る操作で停止
   expect(box?.height).toBe(844);
   await page.goBack();
   await expect(camera).not.toBeVisible();
-  await expect(section.getByRole("button",{name:"カメラを起動する"})).toBeVisible();
+  await expect(section.getByRole("button",{name:"カメラで試す"})).toBeVisible();
   expect(await page.evaluate(()=>(window as unknown as {activeDemoStream:MediaStream}).activeDemoStream.getTracks().map(t=>t.readyState))).toEqual(["ended"]);
   await expect(section.locator(".lp-scan-result")).toHaveCount(0);
 });
@@ -508,4 +509,24 @@ test("LPの重複した補足・規格名・特定企業の費用比較を省略
   ]) await expect(lp).not.toContainText(text);
   await expect(lp.locator(".lp-qr-payment")).toContainText("ご契約の決済サービス");
   await expect(lp.locator("#cost")).toContainText("仮定の予算による試算");
+});
+
+test("LPサンプルで商品を追加し、会計を体験してリセットできる",async({page})=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator.mediaDevices,"getUserMedia",{value:()=>{throw Error("sample must not open camera");}});
+  });
+  await page.goto("/lp/");
+  const demo=page.locator(".lp-scan-demo");
+  const cart=demo.locator(".lp-trial-cart");
+  await demo.getByRole("button",{name:"サンプルで試す（カメラ不要）"}).click();
+  await expect(cart).toContainText("ミニトート");
+  await expect(cart.locator(".lp-trial-total")).toContainText("¥900");
+  await demo.getByRole("button",{name:"サンプルを追加（カメラ不要）"}).click();
+  await expect(cart).toContainText("焼き菓子");
+  await expect(cart.locator(".lp-trial-total")).toContainText("¥1,200");
+  await demo.getByRole("button",{name:"体験会計を完了する"}).click();
+  await expect(demo.getByRole("status")).toContainText("体験会計が完了しました！");
+  await demo.getByRole("button",{name:"リセットしてもう一度"}).click();
+  await expect(cart.locator(".lp-trial-total")).toContainText("¥0");
+  await expect(demo.getByRole("button",{name:"サンプルで試す（カメラ不要）"})).toBeVisible();
 });
