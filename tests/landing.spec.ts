@@ -123,7 +123,10 @@ test("LPは上部の重複CTAを除き、栗色・生成りと実画面で機能
  await expect(page.locator(".lp-hero").getByRole("link",{name:"無料ではじめる",exact:true})).toHaveCount(1);
  await expect(page.locator(".lp-hero .lp-cta")).toHaveCSS("background-color","rgb(91, 67, 45)");
  await expect(page.locator(".lp-final")).toHaveCSS("background-color","rgb(91, 67, 45)");
- await expect(page.locator(".lp-pain")).toContainText("会計が面倒で、全部100円にしたり、本当はもっと高く売りたいものまで値段をそろえていませんか？");
+ await expect(page.locator(".lp-pain")).toContainText("会計が面倒だし、全部100円に…");
+ await expect(page.locator(".lp-pain")).toContainText("商品をピッと読み取るだけで、合計金額を自動計算。");
+ await expect(page.locator(".lp-pain")).toContainText("計算が面倒だからと、無理に値段をそろえる必要はありません。");
+ await expect(page.locator(".lp-pain-person")).toHaveAttribute("src","/lp/market-seller-cutout-v1.webp");
  await expect(page.locator(".lp-pain")).toContainText("売りたい値段で売れる。");
  await expect(page.locator(".lp-features")).toContainText("新しい値札を印刷する必要はありません。");
  await expect(page.locator(".lp-features")).toContainText("登録済みの商品QR・バーコードに対応");
