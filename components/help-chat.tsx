@@ -340,7 +340,7 @@ export default function HelpChat({
         finish({answer:"店舗の集計は、今開いている店舗だけ確認できます。"},true,false);
         return;
       }
-      const response=await request({question:protectedQuestion.text,id,version:await version(),mode:"tool",analysisNonce:nonce,
+      const response=await request({question:protectedQuestion.text,id,version:await version(),mode:"query",analysisNonce:nonce,
         ...(context?{context}:{}),...(history.length?{history}:{})});
       if(response.status===401){
         auth("login");

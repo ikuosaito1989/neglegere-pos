@@ -1,4 +1,6 @@
 import { lookup, type Lookup, type DetailTarget } from "./store-questions";
+import { executeStoreQuery, QUERY_MAX_ROWS } from "./query-runtime";
+import type { StoreQuery } from "./store-query";
 import { aggregateTool, toolRange } from "./tool-aggregate";
 import type { ToolAnalysisPlan } from "./tool-analysis-plan";
 import { db, type Product, type Sale, type Item } from "./db";
@@ -306,4 +308,25 @@ export async function readToolInsight(plan:ToolAnalysisPlan,version:number,targe
   }
   if(plan.action!=="inventory"&&plan.action!=="product-info"&&plan.action!=="aggregate")throw Error();
   return withSnapshot(version,false,async()=>aggregateTool(plan,plan.action!=="aggregate"?[]:await db.sales.toArray(),plan.action!=="aggregate"?[]:await db.saleItems.toArray(),await db.products.toArray(),Date.now(),targets));
+}
+
+
+// Only the currently authorized, complete shared-store snapshot is queried.
+export async function readStoreQuery(query:StoreQuery,version:number,targets:DetailTarget[]=[]){
+  return withSnapshot(version,false,async()=>{
+    const products=query.from==="products";
+    const sales=!products;
+    const items=query.from==="sale_lines";
+    if ((products&&await db.products.count()>QUERY_MAX_ROWS)||
+        (sales&&await db.sales.count()>QUERY_MAX_ROWS)||
+        (items&&await db.saleItems.count()>QUERY_MAX_ROWS))
+      return "データ量が集計の安全上限を超えたため回答できません。";
+    try{
+      return executeStoreQuery(query,products?await db.products.toArray():[],
+        sales?await db.sales.toArray():[],items?await db.saleItems.toArray():[],targets);
+    }catch{
+      targets.length=0;
+      return "クエリを安全かつ正確に実行できなかったため、回答できません。";
+    }
+  });
 }

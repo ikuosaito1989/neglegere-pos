@@ -1157,3 +1157,59 @@ it("receipt issuance uses immutable finalized sale, stable number, and rejects c
   await expect(issueReceipt(scope,"a",fields,crypto.randomUUID())).rejects.toThrow("店舗");
  }finally{vi.unstubAllGlobals();}
 });
+
+it("スキーマクエリで価格順位・価格帯・在庫・商品数を端末データから取得する",async()=>{
+ const {validateStoreQuery}=await import("../lib/store-query");
+ const {executeStoreQuery}=await import("../lib/query-runtime");
+ const catalog=[
+  {...p,id:"P0000000000000001",name:"高い商品",price:1200,stock:null,category:"食品"},
+  {...p,id:"P0000000000000002",name:"安い商品",price:50,stock:20,category:"食品"},
+  {...p,id:"P0000000000000003",name:"中間商品",price:250,stock:0,category:"雑貨"},
+  {...p,id:"P0000000000000004",name:"削除済",price:99999999,deleted:true}
+ ];
+ const raw={from:"products",select:[{field:"name",aggregate:"none"},{field:"price",aggregate:"none"}],where:[],groupBy:[],orderBy:1,direction:"desc",limit:1,includeTies:true,confirm:false};
+ const q=(changes:object={},question="一番高いしょうは商品は？")=>validateStoreQuery({...raw,...changes},question,[])!;
+ const targets:import("../lib/store-questions").DetailTarget[]=[];
+ expect(executeStoreQuery(q(),catalog,[],[],targets)).toContain("高い商品 ／ 1,200円");
+ expect(targets[0]).toMatchObject({productId:catalog[0].id});
+ expect(executeStoreQuery(q({direction:"asc"}),catalog,[],[])).toContain("安い商品 ／ 50円");
+ expect(executeStoreQuery(q({where:[{field:"price",op:"gte",value:"100"},{field:"price",op:"lte",value:"300"}]}),catalog,[],[])).toContain("中間商品 ／ 250円");
+ expect(executeStoreQuery(q({select:[{field:"*",aggregate:"count"}],orderBy:-1,includeTies:false}),catalog,[],[])).toContain("3商品");
+ expect(executeStoreQuery(q({select:[{field:"category",aggregate:"none"},{field:"price",aggregate:"avg"}],groupBy:["category"],limit:5}),catalog,[],[])).toContain("食品 ／ 625円");
+ expect(executeStoreQuery(q({select:[{field:"name",aggregate:"none"},{field:"stock",aggregate:"none"}]}),catalog,[],[])).toContain("安い商品 ／ 20個");
+ expect(executeStoreQuery(q(),[...catalog,{...catalog[0],id:"P0000000000000005",name:"同価格"}],[],[])).toContain("同率2件");
+ expect(executeStoreQuery(q({where:[{field:"name",op:"contains",value:"安い"}]},"安いの商品"),catalog,[],[])).toContain("安い商品");
+});
+it("スキーマクエリは日別売上と商品明細の返品・取消を正確に計算する",async()=>{
+ const {validateStoreQuery}=await import("../lib/store-query");
+ const {executeStoreQuery}=await import("../lib/query-runtime");
+ await buy();
+ const original=(await db.sales.get("a"))!,line=(await db.saleItems.toArray())[0];
+ const time=(date:string)=>Date.parse(date+"T12:00:00+09:00");
+ const sale=(id:string,date:string,total:number)=>({...original,id,total,createdAt:time(date),updatedAt:time(date),void:false,refunds:[]});
+ const records=[{...sale("a","2026-12-20",1000),refunds:[{id:"r1",createdAt:time("2026-12-23"),returnDate:"2026-12-21",restock:false,lines:[{itemId:"ia",quantity:1,net:400}]}]},{...sale("b","2026-12-21",2000)},{...sale("c","2026-12-22",500),void:true}];
+ const lines=records.map((s,i)=>({...line,id:"i"+s.id,saleId:s.id,name:"商品"+i,quantity:2,net:s.total}));
+ const raw={from:"sales",select:[{field:"date",aggregate:"none"},{field:"net_amount",aggregate:"sum"}],where:[{field:"date",op:"gte",value:"2026-12-20"},{field:"date",op:"lte",value:"2026-12-22"}],groupBy:["date"],orderBy:1,direction:"desc",limit:1,includeTies:true,confirm:false};
+ const q=(changes:object={})=>validateStoreQuery({...raw,...changes},"質問",[])!;
+ expect(executeStoreQuery(q(),[],records,[])).toContain("2026-12-21 ／ 1,600円");
+ expect(executeStoreQuery(q({select:[{field:"net_amount",aggregate:"sum"}],groupBy:[],orderBy:-1,includeTies:false}),[],records,[])).toContain("2,600円");
+ expect(executeStoreQuery(q({from:"sale_lines",select:[{field:"name",aggregate:"none"},{field:"net_quantity",aggregate:"sum"}],groupBy:["name"]}),[],records,lines)).toContain("商品1 ／ 2個");
+ const hour=q({where:[{field:"hour",op:"gte",value:"12"}]});
+ expect(executeStoreQuery(hour,[],records,[])).toContain("時刻不明の返品は除外");
+});
+it("クエリは未定義テーブル・列・任意SQL・他店舗指定・不正型や条件をすべて拒否する",async()=>{
+ const {validateStoreQuery}=await import("../lib/store-query");
+ const raw={from:"products",select:[{field:"name",aggregate:"none"},{field:"price",aggregate:"none"}],where:[],groupBy:[],orderBy:1,direction:"desc",limit:1,includeTies:true,confirm:false};
+ const wrong=[
+  {from:"users"},{from:"products; DELETE FROM products"},{sql:"SELECT * FROM products"},{storeId:"other"},{operation:"delete"},
+  {select:[{field:"password",aggregate:"none"}]},{select:[{field:"*",aggregate:"none"}]},
+  {select:[{field:"name",aggregate:"sum"}]},{where:[{field:"price",op:"eq",value:"1 OR 1=1"}]},
+  {where:[{field:"name",op:"contains",value:"別の商品"}]},
+  {where:[{field:"stock",op:"exec",value:"1"}]},{limit:100000},{orderBy:4},
+  {select:[{field:"name",aggregate:"none"},{field:"price",aggregate:"sum"}],groupBy:[]},{select:[{field:"stock",aggregate:"none"}],groupBy:["name"]},
+  {where:[{field:"created_date",op:"eq",value:"2026-02-30"}]},
+  {where:[{field:"__proto__",op:"eq",value:"x"}]}
+ ];
+ for(const item of wrong)expect(validateStoreQuery({...raw,...item},"一番高い商品",[])).toBeNull();
+ expect(validateStoreQuery(raw,"一番高い商品",[])).not.toBeNull();
+});
