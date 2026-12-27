@@ -1,6 +1,7 @@
 "use client";
 import type { Lookup } from "../lib/store-questions";
 import {routeQuestion, useInsights} from "./insight-panel"
+import { remoteId } from "../lib/shared";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Send, BookOpen } from "lucide-react";
@@ -19,14 +20,26 @@ type Message = {
   error?: string;
 };
 async function request(body: object) {
-  return fetch(endpoint, {
+  const headers: Record<string,string> = { "Content-Type": "application/json" };
+  const selected = localStorage.getItem("pos.remote") || null;
+  if (selected !== (remoteId || null)) throw Error();
+  const token = localStorage.getItem("pos.session");
+  if (remoteId) {
+    if (!token) throw Error();
+    headers["X-Pos-Store"] = remoteId;
+    headers["X-Pos-Session"] = token;
+  }
+  const result = await fetch(endpoint, {
     method: "POST",
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(23000),
     redirect: "error",
   });
+  if ((localStorage.getItem("pos.remote") || null) !== selected ||
+      localStorage.getItem("pos.session") !== token) throw Error();
+  return result;
 }
 async function version() {
   const bytes = new TextEncoder().encode(JSON.stringify(manual));
@@ -37,6 +50,8 @@ async function version() {
 }
 export default function HelpChat({ active = true, onClose }: { active?: boolean; onClose?: () => void }) {
 
+  const [balance, setBalance] = useState("");
+  const refreshBalance = useRef<(() => void) | null>(null);
   const [retry, setRetry] = useState(0);
   const [messages, set] = useState<Message[]>([]),
     [draft, edit] = useState(""),
@@ -59,13 +74,24 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
       const current = ++generation;
       try {
         const r = await request({ check: true });
-        if (current === generation)
-          auth(r.ok ? "ready" : r.status === 401 ? "login" : "failed");
+        const data = r.ok ? await r.json() : null;
+        if (current !== generation) return;
+        setBalance(Number.isSafeInteger(data?.remaining) && Number.isSafeInteger(data?.limit)
+          ? "本日残り" + data.remaining + "問 / " + data.limit + "問" : "");
+        auth(r.ok ? "ready" : r.status === 401 ? "login" : r.status === 403 ? "reconnect" : "failed");
       } catch {
         if (current === generation)
           auth(navigator.onLine ? "failed" : "offline");
       }
     }
+    refreshBalance.current = check;
+    function storage(e: StorageEvent) {
+      if (!e.key || ["pos.remote","pos.session"].includes(e.key)) {
+        setBalance("");
+        void check();
+      }
+    }
+    window.addEventListener("storage", storage);
     function disconnected() {
       generation++;
       auth("offline");
@@ -102,6 +128,8 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
     window.addEventListener("offline", disconnected);
     return () => {
       generation++;
+      refreshBalance.current = null;
+      window.removeEventListener("storage", storage);
       cancelAnimationFrame(frame);
       viewport?.removeEventListener("resize", resize);
       viewport?.removeEventListener("scroll", resize);
@@ -185,6 +213,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
           : offline,
       });
     } finally {
+      refreshBalance.current?.();
       send(false);
       lock.current = false;
     }
@@ -235,7 +264,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
         <div className="reply">
           こんにちは。「ぽす」の使い方や、この店舗の売上・在庫を質問できます。
           <br />
-          質問は通常1日10回まで（日本時間）です。
+          {remoteId ? "質問枠は管理者と全店舗のスタッフで共有します。" : "共有店舗がなくても操作方法を質問できます。"}日本時間の午前0時にリセットされます。
         </div>
         {!messages.length && (
           <div className="examples">
@@ -338,6 +367,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
               </button>
             </div>
             <small aria-live="polite">
+              {balance && <span style={{float:"left"}}>{balance}</span>}
               {length > 100 ? "100文字以内にしてください　" : ""}
               {length}/100
             </small>
@@ -351,7 +381,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
           "ログイン状態を確認しています…"
         ) : (
           <>
-            {status === "offline" ? offline : "現在利用できません。"}{" "}
+            {status === "offline" ? offline : status === "reconnect" ? "共有店舗に再接続してください。" : "現在利用できません。"}{" "}
             <button onClick={() => { auth("checking"); setRetry((n) => n + 1); }}>再読み込み</button>
           </>
         )}

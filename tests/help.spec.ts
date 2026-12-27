@@ -13,7 +13,10 @@ test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを
   await page.route("https://neglegere.com/api/pos/help", async (route) => {
     const headers = cors(new URL(page.url()).origin);
     const body = route.request().postDataJSON();
-    if (body.check) return route.fulfill({ headers, json: {} });
+    if (body.check) {
+      expect(route.request().headers()["x-pos-store"]).toBeUndefined();
+      return route.fulfill({ headers, json: { limit:10, remaining:10-count } });
+    }
     count++;
     expect(body.version).toMatch(/^[a-f0-9]{64}$/);
     expect(Object.keys(body).sort()).toEqual(
@@ -39,6 +42,7 @@ test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを
   const input = page.getByRole("textbox", { name: "質問" }),
     submit = page.getByRole("button", { name: "送信" });
   await expect(page.getByRole("link", {name:"送信内容の詳細"})).toHaveAttribute("href", "https://neglegere.com/privacy#pos");
+  await expect(page.getByText("本日残り10問 / 10問")).toBeVisible();
   await input.fill("   ");
   await expect(submit).toBeDisabled();
   await input.fill("🧾".repeat(100));
@@ -51,6 +55,7 @@ test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを
     "href",
     "/manual#article=return",
   );
+  await expect(page.getByText("本日残り9問 / 10問")).toBeVisible();
   await input.fill("返品");
   await input.press("Enter");
   await expect(page.getByRole("log").getByRole("alert")).toContainText("10問");
@@ -231,7 +236,11 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
   await page.route("https://neglegere.com/api/pos/help",route=>{
     const headers=cors(new URL(page.url()).origin);
     const body=route.request().postDataJSON();
-    if(body.check)return route.fulfill({headers,json:{}});
+    if(body.check || body.question){
+      expect(route.request().headers()["x-pos-store"]).toBe(store.id);
+      expect(route.request().headers()["x-pos-session"]).toBe("a".repeat(64));
+    }
+    if(body.check)return route.fulfill({headers,json:{limit:30,remaining:27-count}});
     if(body.question){
       expect(body.question).toBe("返品の方法は？");
       expect(body.history??[]).toEqual(count===3 ? ["返品の方法は？","返品の方法は？"] : count ? ["返品の方法は？"] : []);
@@ -251,6 +260,7 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
     await input.fill(q);
     await page.getByRole("button",{name:"送信"}).click();
   };
+  await expect(page.getByText("本日残り27問 / 30問")).toBeVisible();
   await expect(page.getByRole("button",{name:/店舗分析/})).toHaveCount(0);
   await ask("返品の方法は？");
   await expect(page.getByText("返品の操作案内")).toBeVisible();
