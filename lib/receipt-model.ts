@@ -25,7 +25,6 @@ export function receiptBreakdown(items:Pick<Item,"taxRate"|"net">[]){
  return [...amounts].sort(([a],[b])=>b-a).map(([rate,value])=>({rate,value,tax:Number(BigInt(value)*BigInt(rate)/BigInt(100+rate))}));
 }
 export const receiptDate=(at:number)=>new Date(at).toLocaleDateString("ja-JP",{dateStyle:"long",timeZone:"Asia/Tokyo"});
-export const receiptNumber=(saleId:string)=>saleId;
 export function receiptContent(fields:ReceiptFields){
  const v=receiptFields.parse(fields);
  return JSON.stringify([v.kind,v.recipient,v.purpose,v.issuer,v.address,v.phone,v.registration]);

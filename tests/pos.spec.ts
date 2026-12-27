@@ -5162,7 +5162,16 @@ test("v2署名バイト転送はBlob構造化転送と両ブラウザ画像デ�
 
 test("領収書は希望時だけ発行、売上履歴から再発行できる",async({page})=>{
  await page.setViewportSize({width:320,height:740});
- await page.addInitScript(()=>{Object.defineProperty(navigator,"share",{value:undefined,configurable:true});});
+ await page.addInitScript(()=>{
+    Object.defineProperty(navigator,"share",{value:undefined,configurable:true});
+    const w=window as unknown as {receiptDrawnText:string[]};w.receiptDrawnText=[];
+    const original=CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText=function(text,x,y,maxWidth){
+      w.receiptDrawnText.push(String(text));
+      if(maxWidth===undefined)original.call(this,text,x,y);
+      else original.call(this,text,x,y,maxWidth);
+    };
+ });
  const b=(name:string)=>page.getByRole("button",{name,exact:true});
  await page.goto("/");
  await b("商品").click();await b("商品を登録").click();
@@ -5185,10 +5194,16 @@ test("領収書は希望時だけ発行、売上履歴から再発行できる",
  const issue=page.getByRole("dialog",{name:"領収書の発行"});
  await expect(issue).toBeVisible();await expect(issue).toContainText("宛名サンプル 様");
  await expect(issue).toContainText("¥330－");await expect(issue).toContainText("内消費税額");await expect(issue).toContainText("領収書テスト商品");
+ await expect(issue).not.toContainText("領収書番号");
  await issue.getByRole("button",{name:"発行してPDFを作成"}).click();
  await expect(issue.getByRole("button",{name:"PDF保存・共有"})).toBeVisible();
  const output=page.waitForEvent("download");await issue.getByRole("button",{name:"PDF保存・共有"}).click();
- const doc=await PDFDocument.load(await readFile(await(await output).path()));expect(doc.getPageCount()).toBe(1);
+ const download=await output;
+ expect(download.suggestedFilename()).toMatch(/^明細レシート_[0-9-]+\.pdf$/);
+ const doc=await PDFDocument.load(await readFile(await download.path()));expect(doc.getPageCount()).toBe(1);
+ const drawn=await page.evaluate(()=>(window as unknown as {receiptDrawnText:string[]}).receiptDrawnText);
+ expect(drawn.some(text=>text.includes("領収書番号")||/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i.test(text))).toBe(false);
+ expect(drawn).toContain("明細レシート");
  expect(doc.getPage(0).getWidth()).toBeCloseTo(595.28);
  await issue.getByRole("button",{name:"閉じる",exact:true}).click();
  await b("売上").click();
@@ -5196,7 +5211,7 @@ test("領収書は希望時だけ発行、売上履歴から再発行できる",
  await history.locator("details > summary").first().click();await b("領収書を発行・再発行").first().click();
  await expect(issue).toContainText("宛名サンプル 様");
  await issue.getByRole("button",{name:"再発行してPDFを作成"}).click();
- await expect(issue).toContainText("再発行");await expect(issue.getByRole("button",{name:"PDF保存・共有"})).toBeVisible();
+ await expect(issue).toContainText("再発行");await expect(issue).not.toContainText("領収書番号");await expect(issue.getByRole("button",{name:"PDF保存・共有"})).toBeVisible();
  await issue.getByRole("button",{name:"閉じる",exact:true}).click();
  await b("会計取消").first().click();await b("続ける").click();
  await expect(history.locator("details").first()).toContainText("取消・返品済みのため領収書は発行できません");
@@ -5395,4 +5410,50 @@ test("店舗情報は郵便番号の複数候補と都道府県・市区町村AP
   await expect(pane.getByLabel(/町名・番地/)).toHaveValue("あざみ野二丁目");
   await expect(pane.locator("select").first()).toHaveValue("神奈川県");
   await expect(pane.locator("select").nth(1)).toHaveValue("横浜市青葉区");
+});
+
+test("店舗情報の短い詳細画面と戻る遷移は不透明なビューポートを使い、ヘッダーを二重描画しない",async({page})=>{
+  await page.addInitScript(()=>{
+    type Sample={direction:string|undefined;rootOld:string;rootNew:string;oldOpacity:string;newOpacity:string;groupAnimation:string;oldShop:string;newShop:string;oldNav:string;newNav:string;mainCapture:string};
+    const w=window as unknown as {slideFrames:Sample[]};w.slideFrames=[];
+    const original=document.startViewTransition?.bind(document);
+    if(!original)return;
+    document.startViewTransition=(callback)=>{
+      const transition=original(callback);
+      void transition.ready.then(()=>{
+        const root=document.documentElement;
+        const css=(selector:string)=>getComputedStyle(root,selector);
+        const old=css("::view-transition-old(root)"),next=css("::view-transition-new(root)");
+        w.slideFrames.push({
+          direction:root.dataset.posDetailSlide,rootOld:old.animationName,rootNew:next.animationName,
+          oldOpacity:old.opacity,newOpacity:next.opacity,groupAnimation:css("::view-transition-group(root)").animationName,
+          oldShop:css("::view-transition-old(pos-detail-shop)").display,newShop:css("::view-transition-new(pos-detail-shop)").display,
+          oldNav:css("::view-transition-old(pos-detail-nav)").display,newNav:css("::view-transition-new(pos-detail-nav)").display,
+          mainCapture:getComputedStyle(document.querySelector("body > main")!).viewTransitionName
+        });
+      }).catch(()=>undefined);
+      return transition;
+    };
+  });
+  await page.route("https://opendata.neglegere.com/**",route=>route.abort());
+  await page.goto("/");
+  const b=(name:string)=>page.getByRole("button",{name,exact:true});
+  await b("設定").click();
+  await b("店舗情報を編集する").click();
+  await expect(page.locator(".store-info-screen")).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+  await b("戻る").click();
+  await expect(b("店舗情報を編集する")).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+  const samples=await page.evaluate(()=>(window as unknown as {slideFrames:unknown[]}).slideFrames);
+  expect(samples).toEqual(["forward","back"].map(direction=>({
+    direction,rootOld:"pos-slide-old-"+direction,rootNew:"pos-slide-new-"+direction,
+    oldOpacity:"1",newOpacity:"1",groupAnimation:"none",oldShop:"block",newShop:"none",oldNav:"block",newNav:"none",mainCapture:"none"
+  })));
+  await page.evaluate(()=>Object.defineProperty(document,"startViewTransition",{value:undefined,configurable:true}));
+  await b("店舗情報を編集する").click();
+  await expect(page.locator(".store-info-screen")).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+  await b("戻る").click();
+  await expect(b("店舗情報を編集する")).toBeVisible();
 });
