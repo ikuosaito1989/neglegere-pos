@@ -429,3 +429,22 @@ test("掲載スキャン実画面の大きなQRを青い枠の範囲から実際
   expect(parseFloat(box.left)+parseFloat(box.width)).toBeLessThan(100);
   expect(parseFloat(box.top)+parseFloat(box.height)).toBeLessThan(100);
 });
+
+test("LPの最後の写真は高精細でモバイル・PCの画面内に収まる", async ({page},testInfo)=>{
+  await page.goto("/lp/");
+  const photo=page.locator(".lp-final-photo");
+  await expect(photo).toHaveAttribute("src","/lp/cta-scene-v2.webp");
+  for(const width of [375,1440]){
+    await page.setViewportSize({width,height:900});
+    await photo.scrollIntoViewIfNeeded();
+    await expect.poll(()=>photo.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth===1536&&el.naturalHeight===1024)).toBe(true);
+    const bounds=await photo.boundingBox();
+    expect(bounds!.width).toBeLessThanOrEqual(width);
+    expect(bounds!.width).toBeLessThanOrEqual(660);
+    expect(1536/bounds!.width).toBeGreaterThanOrEqual(2);
+    expect(Math.abs(bounds!.width/bounds!.height-1.5)).toBeLessThan(0.01);
+    const path=testInfo.outputPath("lp-final-photo-"+width+".png");
+    await photo.screenshot({path,animations:"disabled"});
+    await testInfo.attach("actual-final-photo-"+width,{path,contentType:"image/png"});
+  }
+});
