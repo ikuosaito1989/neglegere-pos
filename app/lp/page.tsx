@@ -2,7 +2,7 @@ import { LegalLinks } from "../../components/legal-links";
 import type { Metadata, Viewport } from "next";
 import Image from "next/image";
 import {
-  ArrowDown, ArrowRight, Barcode, Check, ChevronDown, Wallet,
+  ArrowRight, Barcode, Check, ChevronDown, Wallet,
   ClipboardList, Printer, ScanLine, Smartphone, Users, WifiOff, ImageIcon, ReceiptText, Percent,
   UserRoundCheck, KeyRound, LockKeyhole, ShieldCheck, Globe, House,
 } from "lucide-react";
@@ -72,22 +72,23 @@ export default function LandingPage() {
       </div>
     </header>
     <main id="lp-main" className="lp-main">
-      <section className="lp-hero">
-        <div className="lp-hero-content">
-          <p className="lp-eyebrow"><span className="lp-dot"/> 小さなお店のための、無料スマホレジ</p>
-          <h1><span className="lp-title-line">スマホひとつで、</span><span className="lp-title-line">今日から<span className="lp-title-accent">お店。</span></span></h1>
-          <p className="lp-hero-lead">商品を登録して、QR・バーコードで会計。<br className="lp-desktop-break"/>値札も、売上管理も、これひとつ。</p>
-          <p className="lp-hero-sub">フリマ、学園祭、キッチンカー、小さなお店に。<br/>あなたの「売る」を、もっと身近に。</p>
-          <Start />
-          <ul className="lp-checks"><li><Check size={17} aria-hidden="true"/>ひとりなら登録不要</li><li><Check size={17} aria-hidden="true"/>専用レジ端末不要</li><li><Check size={17} aria-hidden="true"/>無料</li></ul>
-          <a className="lp-scroll" href="#features"><ArrowDown size={15} aria-hidden="true"/> 「ぽす」でできること</a>
-        </div>
-        <div className="lp-hero-visual">
-          <Image className="lp-hero-photo" src="/lp/market.webp" width={1440} height={960} alt="小さなフリーマーケットでスマホを使って会計する様子" unoptimized priority />
-          <div className="lp-hero-phone"><Phone name="register" alt="実際のスマホレジ画面（サンプル店舗）" priority caption="実際の画面"/></div>
-          <span className="lp-photo-note">小さな販売の、頼れる相棒。</span>
-        </div>
-      </section>
+      <div className="lp-hero-band">
+        <section className="lp-hero">
+          <div className="lp-hero-content">
+            <p className="lp-eyebrow">小さなお店のための、無料スマホレジ</p>
+            <h1><span className="lp-title-line">スマホひとつで、</span><span className="lp-title-line">今日からお店。</span></h1>
+            <p className="lp-hero-lead">バーコードで会計。値札も、売上管理も。<br/>手持ちのスマホで、ぜんぶできる。</p>
+          </div>
+          <div className="lp-hero-visual">
+            <div className="lp-hero-phone"><Phone name="product-search" alt="スマホレジ「ぽす」の実際の商品一覧画面" priority caption="実際のアプリ画面"/></div>
+            <Image className="lp-hero-photo" src="/lp/hero-shopkeeper-v1.webp" width={1097} height={1434} alt="スマートフォンを操作するエプロン姿の店員" unoptimized priority />
+          </div>
+          <div className="lp-hero-actions">
+            <Start />
+            <ul className="lp-checks"><li><Check size={17} aria-hidden="true"/>ひとりなら登録不要</li><li><Check size={17} aria-hidden="true"/>専用端末不要</li></ul>
+          </div>
+        </section>
+      </div>
       <div className="lp-proof">
         <div><Wallet aria-hidden="true"/><span><strong>無料で使える</strong><small>はじめての販売にも</small></span></div>
         <div><Barcode aria-hidden="true"/><span><strong>QR・バーコード対応</strong><small>カメラで読み取り</small></span></div>
