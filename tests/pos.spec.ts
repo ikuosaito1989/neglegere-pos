@@ -5197,3 +5197,66 @@ test("領収書は希望時だけ発行、売上履歴から再発行できる",
  await b("会計取消").first().click();await b("続ける").click();
  await expect(history.locator("details").first()).toContainText("取消・返品済みのため領収書は発行できません");
 });
+
+test("共有店舗の遅延同期と同一権限の再同期でカートを自動復元する", async ({ page }) => {
+  const store = { id: crypto.randomUUID(), name: "遅延店舗", role: "cashier" };
+  const product = { id: "PABCDEF1234567890", name: "復元商品", price: 100, taxRate: 10, stock: 2, category: "", createdAt: 1, updatedAt: 1 };
+  await page.addInitScript(id => {
+    localStorage.setItem("pos.remote", id);
+    localStorage.setItem("pos.session", "a".repeat(64));
+    new MutationObserver(() => {
+      const toast = document.querySelector(".notification-toast")?.textContent;
+      if (toast?.includes("同期してください")) sessionStorage.setItem("syncToast", toast);
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  }, store.id);
+  let reads = 0;
+  let release!: () => void;
+  const pause = () => new Promise<void>(resolve => { release = resolve; });
+  let gate = pause();
+  await page.route("https://neglegere.com/api/pos", async route => {
+    const { action } = route.request().postDataJSON();
+    if (action === "read") {
+      reads++;
+      await gate;
+    }
+    const json = action === "account" ? { owner: false, stores: [store], members: [], invitations: [] } : {
+      role: store.role, version: reads,
+      data: { products: [product], sales: [], saleItems: [], categories: [], productImages: [], paymentQrs: [] },
+    };
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+  });
+  await page.goto("/");
+  await expect.poll(() => reads).toBe(1);
+  const add = page.getByRole("button", { name: "商品一覧から追加", exact: true });
+  await expect(add).toBeHidden();
+  const toast = () => page.evaluate(() => sessionStorage.getItem("syncToast"));
+  expect.soft(await toast()).toBeNull();
+  release();
+  await add.click();
+  await page.getByText(product.name, { exact: true }).click();
+  const checkout = page.getByRole("button", { name: "会計へ進む", exact: true });
+  await expect(checkout).toBeEnabled();
+  gate = pause();
+  // Simulate another tab invalidating the cursor before a full refresh.
+  await page.evaluate(id => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open("neglegere-pos-remote-" + id);
+    request.onsuccess = () => {
+      const database = request.result;
+      const tx = database.transaction("sharedSync", "readwrite");
+      tx.objectStore("sharedSync").clear();
+      tx.onabort = () => reject(tx.error);
+      tx.oncomplete = () => {
+        database.close();
+        document.dispatchEvent(new Event("visibilitychange"));
+        resolve();
+      };
+    };
+  }), store.id);
+  await expect.poll(() => reads).toBe(2);
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "pos.remote" })));
+  await expect.poll(async () => checkout.isEnabled({ timeout: 300 }).catch(() => false), { timeout: 2000 }).toBeFalsy();
+  release();
+  await expect(checkout).toBeEnabled();
+  await expect(page.getByText(product.name, { exact: true })).toBeVisible();
+  expect(await toast()).toBeNull();
+});

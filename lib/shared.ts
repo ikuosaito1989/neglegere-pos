@@ -72,6 +72,9 @@ export const useShared = create(() => ({
   account: null as Account | null,
   archived: null as string | null,
   active: null as SharedShop | null,
+  // Publish each usable catalog even when account and permissions are unchanged.
+  catalogVersion: 0,
+  refreshing: false,
   error: "",
   offline: false,
   pendingCount: 0,
@@ -250,7 +253,9 @@ async function offlineCache(error: unknown) {
       cache.tokenHash === await sessionHash(token)) {
     try {
       capturedTime(cache);
+      if (localStorage.getItem("pos.session") !== token) return;
       useShared.setState({
+        catalogVersion: useShared.getState().catalogVersion + 1,
         active: cache.shop,
         account: null,
         offline: true,
@@ -507,7 +512,7 @@ async function collectSnapshot(
 export function refresh() {
   return withSharedOperation(async () => {
     try {
-      useShared.setState({ archived: sharedDestination(currentShopId) });
+      useShared.setState({ refreshing: Boolean(remoteId), archived: sharedDestination(currentShopId) });
       const token = localStorage.getItem("pos.session");
       if (!token) {
         if (remoteId) throw Error("再ログインしてください");
@@ -569,13 +574,15 @@ export function refresh() {
           // Expired grants cannot make a missing snapshot usable.
         }
       }
+      if (token !== localStorage.getItem("pos.session")) throw new SharedNetworkError("ログイン状態が変更されました");
       if ((expected && sameScope(expected, active, tokenHash)) || validCachedCatalog) {
         useShared.setState({
+          catalogVersion: useShared.getState().catalogVersion + 1,
           active, account, offline: false, error: "", syncingInitial: false, syncProgress: null,
           pendingCount: queued.length,
         });
-      } else if (!useShared.getState().active) {
-        useShared.setState({ syncingInitial: true, syncProgress: null, error: "" });
+      } else {
+        useShared.setState({ active: null, syncingInitial: true, syncProgress: null, error: "" });
       }
       const fetchRead = async (base?: SharedSync, snapshot?: { token: string; collection?: string; offset?: number; complete?: true }, pageForced?: string[]): Promise<ReadRequest> => {
         const startedAt = Date.now();
@@ -670,15 +677,17 @@ export function refresh() {
         // rendering local rows under the losing response's permissions.
         throw new SharedNetworkError("共有店舗を再同期しています");
       }
+      if (pendingCount && cache && sameScope(cache, shop, tokenHash)) capturedTime(cache);
       if (pendingCount && (!cache || !sameScope(cache, shop, tokenHash)))
         throw Error("未同期の会計があります。元のアカウントで再ログインしてください");
       if (token !== localStorage.getItem("pos.session"))
         throw Error("ログイン状態が変更されました");
       useShared.setState({
+        catalogVersion: useShared.getState().catalogVersion + 1,
         active: shop,
         account,
         offline: false,
-        pendingCount: await db.pendingSales.count(),
+        pendingCount,
         syncError,
         error: "",
         syncingInitial: false,
@@ -703,6 +712,8 @@ export function refresh() {
         }
       }
       throw error;
+    } finally {
+      useShared.setState({ refreshing: false });
     }
   });
 }

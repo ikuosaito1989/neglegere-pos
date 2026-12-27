@@ -88,7 +88,8 @@ export default function App() {
   const cartEpoch = useCartDrafts(state => state.epoch);
   const loadedCartEpoch = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (external || (!sharedId && archived) || (sharedId && !active?.id)) {
+    if (sharedId === undefined) return; // Wait for the client shop selection after hydration.
+    if (external || (!sharedId && archived) || (sharedId && active?.id !== sharedId)) {
       if (useCartDrafts.getState().ready) invalidateCartDrafts();
       return;
     }

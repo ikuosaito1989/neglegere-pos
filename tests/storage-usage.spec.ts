@@ -31,7 +31,7 @@ async function fixture(page: Page, role: "owner" | "staff" | "cashier" = "owner"
     else if(action==="read")json={role,version:1,data:{products:[],productImages:[],categories:[],sales:[],saleItems:[],paymentQrs:[]}};
     else if(action==="accountStorageUsage"){
       calls.push(store === undefined ? "account" : store);
-      json={stores:mismatch?[stores[0].id]:stores.map(s=>s.id).sort(),databaseBytes:800000,databaseAtLeast:false,imageBytes:100000000,imageAtLeast:true,measuredAt:"2026-12-26T00:00:00.000Z"};
+      json={stores:empty?[]:mismatch?[stores[0].id]:stores.map(s=>s.id).sort(),databaseBytes:empty?20000:800000,databaseAtLeast:false,imageBytes:100000000,imageAtLeast:true,measuredAt:"2026-12-26T00:00:00.000Z"};
     } else if(action==="accountHelpUsage"){
       helpCalls.push(store === undefined ? "account" : store);
       expect(route.request().headers()["authorization"]).toBe("Bearer "+"a".repeat(64));
@@ -158,9 +158,9 @@ test("ログイン中の所有者は端末内店舗でも全共有店舗の合�
         await expect(card.getByRole("progressbar",{name:"共有店舗の使用状況"})).toHaveAttribute("aria-valuenow","0");
         await expect(card.getByRole("progressbar",{name:"共有スタッフの使用状況"})).toHaveAttribute("aria-valuenow","0");
         await expect(card.locator(".storage-usage-actual-limit")).toHaveCount(0);
-        await expect(card.getByRole("progressbar",{name:"店舗データの使用状況"})).toHaveAttribute("aria-valuenow","0");
+        await expect(card.getByRole("progressbar",{name:"店舗データの使用状況"})).toHaveAttribute("aria-valuenow","2");
         await expect(card.getByText("4 / 10問",{exact:true})).toBeVisible();
-        expect(calls).toEqual([]);
+        expect(calls).toEqual(["account"]);
         expect(helpCalls).toEqual(["account"]);
       }else{
         await expect(card.getByRole("progressbar",{name:"店舗データの使用状況"})).toHaveAttribute("aria-valuenow","80");

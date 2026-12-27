@@ -118,7 +118,7 @@ function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, store
   const [help, setHelp] = useState<{session:string; value:HelpUsage|null}>();
   const title = useId();
   useEffect(() => {
-    if (!storageEnabled || !storeCount || !session) return;
+    if (!storageEnabled || !session) return;
     let active = true;
     void requestUsage(scope, session).then(value => {
       if (active) setResult({session,value});
@@ -159,7 +159,7 @@ function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, store
     };
   }, [session, scope, helpEnabled, staffCount]);
   const visible = storageEnabled && result?.session === session ? result.value : null;
-  const loading = storageEnabled && storeCount > 0 && result?.session !== session;
+  const loading = storageEnabled && result?.session !== session;
   const daily = helpEnabled && help?.session === session ? help.value : null;
   const dailyLoading = helpEnabled && help?.session !== session;
   const empty = enabled && storeCount === 0;
@@ -167,7 +167,7 @@ function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, store
   const staffUsed = enabled ? daily?.staffCount ?? staffCount : null;
   return <section className="shared-storage-usage" aria-labelledby={title}>
     <h2 id={title}>ご利用状況</h2>
-    <Gauge label="店舗データ" icon={Database} value={empty ? 0 : visible?.databaseBytes ?? null} benchmark={freePlan.databaseBytes} loading={loading}/>
+    <Gauge label="店舗データ" icon={Database} value={visible?.databaseBytes ?? null} benchmark={freePlan.databaseBytes} loading={loading}/>
     <Gauge label="画像データ" icon={ImageIcon} value={empty ? 0 : visible?.imageBytes ?? null} benchmark={freePlan.imageBytes} loading={loading}/>
     <Gauge label="共有店舗" icon={House} value={storesUsed} benchmark={freePlan.stores} loading={false} showCount
       countLabel={formatCount(storesUsed, freePlan.stores, "店舗")}/>
@@ -176,7 +176,7 @@ function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, store
     <Gauge label="AIチャット（本日）" icon={Sparkles} value={daily?.used ?? null} benchmark={freePlan.aiQuestions} loading={dailyLoading} showCount
       countLabel={formatCount(daily?.used ?? null, freePlan.aiQuestions, "問")}/>
     {daily && daily.limit !== freePlan.aiQuestions && <small className="storage-usage-actual-limit">現在のAI利用枠：{daily.limit.toLocaleString("ja-JP")}問／日（残り{daily.remaining.toLocaleString("ja-JP")}問）</small>}
-    <small>無料枠の目安です。所有する共有店舗の合計で、スタッフは重複を除き、管理者を含めて3人が目安です。AIチャットは日本時間で毎日リセットされます。目安を超えても現在の利用は制限されません。</small>
+    <small>無料枠の目安です。店舗データには所有する全共有店舗のチャット履歴と本人の個人用履歴も含みます。スタッフは重複を除き、管理者を含めて3人が目安です。AIチャットは日本時間で毎日リセットされます。目安を超えても現在の利用は制限されません。</small>
   </section>;
 }
 
