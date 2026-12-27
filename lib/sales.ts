@@ -331,7 +331,12 @@ export function summarize(sales: Sale[], items: Item[], mode: string) {
     row.value += sign * l.net;
     map.set(key, row);
   }
-  return [...map.values()];
+  const rows = [...map.values()];
+  // IndexedDB item IDs and refund movements do not imply chronological order.
+  // ISO date/month labels sort lexicographically, before UI pagination.
+  if (mode === "日別" || mode === "月別")
+    rows.sort((a, b) => b.label.localeCompare(a.label));
+  return rows;
 }
 
 export function includedTax(amount: number, rate: number) {

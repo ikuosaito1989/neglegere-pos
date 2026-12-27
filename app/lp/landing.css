@@ -488,3 +488,8 @@ html:has(.pos-lp):has(.lp-scan-camera[open]),body:has(.pos-lp):has(.lp-scan-came
   .pos-lp .lp-start-cost-row dt{font-size:13px;}
   .pos-lp .lp-start-cost-growth li>span{width:36px;height:36px;border-radius:12px;}
 }
+
+/* Approved narrative order: scenes, problem, practical demo, features, reassurance. */
+.pos-lp .lp-uses + .lp-pain{padding-top:clamp(34px,5vw,65px);padding-bottom:clamp(20px,3vw,36px);}
+.pos-lp .lp-features .lp-qr-payment{padding-block:28px 42px;}
+.pos-lp .lp-team-group{padding-block:0;}

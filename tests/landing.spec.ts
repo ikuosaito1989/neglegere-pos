@@ -95,6 +95,16 @@ test("LPのヒーローは背景を切り抜いた人物と小さく離れた実
   }
 });
 
+test("LPは利用シーンから体験、費用、安心、始め方の順に掲載する", async ({page}) => {
+  await page.goto("/lp/");
+  const selectors = [".lp-hero", ".lp-uses", ".lp-pain", ".lp-promo", ".lp-feature-visual-register", ".lp-qr-payment", ".lp-feature-visual-print", ".lp-feature-visual-products", ".lp-extras", ".lp-feature-team", ".lp-ai-help", ".lp-free", ".lp-start-cost", ".lp-assurance", ".lp-security", ".lp-how", ".lp-faq", ".lp-final"];
+  expect(await page.evaluate(selectors => selectors.every((selector, i) => {
+    const element = document.querySelector(selector);
+    const previous = i ? document.querySelector(selectors[i - 1]) : null;
+    return !!element && (!previous || !!(previous.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING));
+  }), selectors)).toBe(true);
+});
+
 test("LPのカメラから商品認識まで実画面で順に表示",async({page},testInfo)=>{
  await page.goto("/lp/");
  const visual=page.locator(".lp-feature-visual-register");

@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { LegalLinks } from "../../components/legal-links";
 import type { Metadata, Viewport } from "next";
 import Image from "next/image";
@@ -95,7 +96,26 @@ export default function LandingPage() {
         <div><Printer aria-hidden="true"/><span><strong>値札を印刷</strong><small>家庭・コンビニでも</small></span></div>
         <div><Users aria-hidden="true"/><span><strong>店舗を共有</strong><small>複数人でお店番</small></span></div>
       </div>
-      <PromoVideo />
+      <section className="lp-section lp-uses">
+        <div className="lp-section-heading"><p className="lp-kicker">FOR YOUR SHOP</p><h2>こんな販売に、ぴったり。</h2><p>売る場所も、スタイルも。<br/>「ぽす」なら、あなたのお店に合わせられます。</p></div>
+        <div className="lp-use-grid">
+          <article>
+            <Image src="/lp/market-groundsheet.webp" width={1536} height={512} alt="公園のブルーシートに雑貨を並べて座る出店者" unoptimized loading="lazy"/>
+            <h3><span>01</span>フリーマーケット</h3>
+            <p>手作り雑貨や不用品の販売に。<br/>1日だけのお店も、気軽にはじめられます。</p>
+          </article>
+          <article>
+            <Image src="/lp/festival-boy-girl.webp" width={1536} height={512} alt="文化祭の模擬店で接客する制服姿の生徒たち" unoptimized loading="lazy"/>
+            <h3><span>02</span>学園祭・地域イベント</h3>
+            <p>仲間と商品や売上を共有。<br/>複数人でスムーズにお店番。</p>
+          </article>
+          <article>
+            <Image src="/lp/coffee-truck-scene.webp" width={768} height={512} alt="キッチンカーからコーヒーを手渡す店主" unoptimized loading="lazy"/>
+            <h3><span>03</span>小さなお店・移動販売</h3>
+            <p>少ない荷物で、会計から売上管理まで。<br/>キッチンカーや小さなお店にも。</p>
+          </article>
+        </div>
+      </section>
       <section className="lp-section lp-pain" aria-label="売りたい値段で売る">
         <div className="lp-pain-panel">
           <p className="lp-kicker">YOUR PRICE, YOUR SHOP</p>
@@ -112,9 +132,10 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
+      <PromoVideo />
       <section className="lp-section lp-features" id="features">
         <div className="lp-section-heading"><p className="lp-kicker">FEATURES</p><h2>売ることに、<br className="lp-mobile-break"/>もっと集中できる。</h2><p>お店の準備から会計、売上の記録まで。<br/>難しい設定は必要ありません。</p></div>
-        {features.map((feature,i)=><article key={feature.index} className={"lp-feature"+(i%2?" lp-feature-reverse":"")}>
+        {features.map((feature,i)=><Fragment key={feature.index}><article className={"lp-feature"+(i%2?" lp-feature-reverse":"")}>
           <div className="lp-feature-content">
             <div className="lp-feature-index"><span>{feature.index}</span><feature.icon size={25} aria-hidden="true"/></div>
             <h3>{feature.title}</h3><p>{feature.description}</p>
@@ -132,17 +153,7 @@ export default function LandingPage() {
             {feature.screen!=="print"&&<div className="lp-screen-notes" aria-label="画面のポイント">{(feature.screen==="register"?["カメラでQR・バーコード読取","合計金額・値引きを確認"]:["商品をすぐ登録","在庫と価格を一覧で確認"]).map(note=><span key={note}><Check size={15} aria-hidden="true"/>{note}</span>)}</div>}
           </div>
           {feature.screen==="register"&&<ScanDemo />}
-        </article>)}
-        <article className="lp-feature lp-feature-reverse lp-feature-team">
-          <div className="lp-feature-content"><div className="lp-feature-index"><span>04</span><Users size={25} aria-hidden="true"/></div>
-            <h3>ひとりでも、みんなでも。</h3><p>ひとりで使うなら登録不要。複数人で販売するときは共有店舗を作成し、スタッフを招待。別々のスマホから同じ店舗の商品と売上を扱えます。</p>
-            <ul className="lp-feature-points"><li><Check size={18} aria-hidden="true"/>管理者・スタッフの権限設定</li><li><Check size={18} aria-hidden="true"/>同期済み端末なら通信断中も一時的に会計可能</li></ul>
-
-          </div>
-          <div className="lp-feature-visual lp-team-photo"><Image className="lp-team-scene" src="/lp/team.webp" width={1000} height={750} alt="イベントの屋台で協力して販売する成人スタッフ" unoptimized loading="lazy"/><figure className="lp-sharing-snippet"><div><Image src="/lp/sharing-v3.webp" width={780} height={1688} alt="スタッフ・レジのみの権限編集と招待発行を表示する実際の画面" unoptimized loading="lazy"/></div></figure></div>
-        </article>
-      </section>
-      <section className="lp-section lp-qr-payment" aria-labelledby="lp-qr-payment-title">
+        </article>{feature.screen==="register"&&<section className="lp-qr-payment" aria-labelledby="lp-qr-payment-title">
         <div className="lp-qr-panel">
           <div className="lp-qr-copy">
             <p className="lp-kicker">QR PAYMENT</p>
@@ -165,6 +176,7 @@ export default function LandingPage() {
 
           </div>
         </div>
+      </section>}</Fragment>)}
       </section>
       <section className="lp-section lp-extras" aria-labelledby="lp-extras-title">
         <div className="lp-section-heading"><p className="lp-kicker">LITTLE DETAILS</p><h2 id="lp-extras-title">小さなお店に、<br className="lp-mobile-break"/>あるとうれしい機能。</h2><p>準備からお支払いまで、使いやすく。</p></div>
@@ -181,6 +193,16 @@ export default function LandingPage() {
           <article className="lp-extra"><div className="lp-extra-copy"><Percent size={26} aria-hidden="true"/><h3>商品ごとの税率。</h3><p>税込価格で登録し、税率は設定なし・10％・8％から選択。税率別の売上や内税額を確認できます。</p></div><div className="lp-extra-screens lp-extra-single"><Phone name="product-tax" alt="税率（内税）を設定する実際の商品登録画面" caption="商品登録（サンプル）"/></div><div className="lp-tax-tags" aria-label="税率の例"><span>設定なし</span><span>10％</span><span>8％</span></div></article>
           <article className="lp-extra"><div className="lp-extra-copy"><ReceiptText size={26} aria-hidden="true"/><h3>領収書の書き方も。</h3><p>決済事業者のサービスで入金を確認したら、会計を記録。領収書の見本は手書きするときの参考に。会計後は領収書を発行・印刷できます。</p></div><div className="lp-extra-screens lp-extra-single"><Phone name="receipt-demo" alt="手書き領収書の参考になる実際の見本画面" caption="領収書の見本"/></div></article>
         </div>
+      </section>
+      <section className="lp-section lp-team-group" aria-label="店舗を共有">
+        <article className="lp-feature lp-feature-reverse lp-feature-team">
+          <div className="lp-feature-content"><div className="lp-feature-index"><span>04</span><Users size={25} aria-hidden="true"/></div>
+            <h3>ひとりでも、みんなでも。</h3><p>ひとりで使うなら登録不要。複数人で販売するときは共有店舗を作成し、スタッフを招待。別々のスマホから同じ店舗の商品と売上を扱えます。</p>
+            <ul className="lp-feature-points"><li><Check size={18} aria-hidden="true"/>管理者・スタッフの権限設定</li><li><Check size={18} aria-hidden="true"/>同期済み端末なら通信断中も一時的に会計可能</li></ul>
+
+          </div>
+          <div className="lp-feature-visual lp-team-photo"><Image className="lp-team-scene" src="/lp/team.webp" width={1000} height={750} alt="イベントの屋台で協力して販売する成人スタッフ" unoptimized loading="lazy"/><figure className="lp-sharing-snippet"><div><Image src="/lp/sharing-v3.webp" width={780} height={1688} alt="スタッフ・レジのみの権限編集と招待発行を表示する実際の画面" unoptimized loading="lazy"/></div></figure></div>
+        </article>
       </section>
       <section className="lp-section lp-ai-help" aria-labelledby="lp-ai-help-title">
         <div className="lp-ai-panel">
@@ -201,26 +223,6 @@ export default function LandingPage() {
             <Phone name="ai-help" alt="実際のAIヘルプ画面で値札の作り方を質問した回答イメージ" />
             <span className="lp-ai-note">いつでも気軽に<br/>質問できる。</span>
           </div>
-        </div>
-      </section>
-      <section className="lp-section lp-uses">
-        <div className="lp-section-heading"><p className="lp-kicker">FOR YOUR SHOP</p><h2>こんな販売に、ぴったり。</h2><p>売る場所も、スタイルも。<br/>「ぽす」なら、あなたのお店に合わせられます。</p></div>
-        <div className="lp-use-grid">
-          <article>
-            <Image src="/lp/market-groundsheet.webp" width={1536} height={512} alt="公園のブルーシートに雑貨を並べて座る出店者" unoptimized loading="lazy"/>
-            <h3><span>01</span>フリーマーケット</h3>
-            <p>手作り雑貨や不用品の販売に。<br/>1日だけのお店も、気軽にはじめられます。</p>
-          </article>
-          <article>
-            <Image src="/lp/festival-boy-girl.webp" width={1536} height={512} alt="文化祭の模擬店で接客する制服姿の生徒たち" unoptimized loading="lazy"/>
-            <h3><span>02</span>学園祭・地域イベント</h3>
-            <p>仲間と商品や売上を共有。<br/>複数人でスムーズにお店番。</p>
-          </article>
-          <article>
-            <Image src="/lp/coffee-truck-scene.webp" width={768} height={512} alt="キッチンカーからコーヒーを手渡す店主" unoptimized loading="lazy"/>
-            <h3><span>03</span>小さなお店・移動販売</h3>
-            <p>少ない荷物で、会計から売上管理まで。<br/>キッチンカーや小さなお店にも。</p>
-          </article>
         </div>
       </section>
       <section className="lp-section lp-free" id="free">
@@ -263,6 +265,26 @@ export default function LandingPage() {
 
         </div>
       </section>
+      <section className="lp-section lp-assurance">
+        <article><WifiOff size={26} aria-hidden="true"/><h3>通信が途切れても。</h3><p>端末内店舗は事前に読み込んであればオフライン利用が可能。共有店舗も初回同期済み・認証期限内なら一時的に会計を続け、通信復旧後に同期。初回同期など一部操作はオンラインが必要です。</p></article>
+        <article><ClipboardList size={26} aria-hidden="true"/><h3>売上も、きちんと記録。</h3><p>売上や在庫、レジ締め、帳票をまとめて管理。</p></article>
+      </section>
+      <section className="lp-section lp-security" aria-labelledby="lp-security-title">
+        <div className="lp-section-heading">
+          <p className="lp-kicker">SAFE AND SIMPLE</p>
+          <h2 id="lp-security-title">あなたのお店を、<br className="lp-mobile-break"/>安心して始めよう。</h2>
+          <p>必要なものだけ。大切なデータは、<br className="lp-mobile-break"/>あなたの手元から。</p>
+        </div>
+        <div className="lp-security-grid">
+          <article><UserRoundCheck size={28} aria-hidden="true"/><h3>会員登録不要</h3><p>ひとりなら個人情報の入力なしですぐに使えます。</p></article>
+          <article><Smartphone size={28} aria-hidden="true"/><h3>端末内で管理</h3><p>商品・売上を自分のスマホに保存可能。</p></article>
+          <article><KeyRound size={28} aria-hidden="true"/><h3>Googleログイン</h3><p>専用のパスワードを作らずログイン。</p></article>
+          <article><Users size={28} aria-hidden="true"/><h3>スタッフ権限</h3><p>共有店舗の操作範囲を設定。</p></article>
+          <article className="lp-security-encryption"><LockKeyhole size={28} aria-hidden="true"/><div><h3>暗号化された通信</h3><p>サービスとの通信をHTTPSで保護します。</p></div></article>
+        </div>
+        <article className="lp-security-payment"><ShieldCheck size={32} aria-hidden="true"/><div><h3>決済はいつものサービスで。</h3><p>スマホレジ「ぽす」は決済資金やクレジットカード情報を預からず、会計と売上の管理をお手伝いします。</p></div></article>
+
+      </section>
       <section className="lp-section lp-how" id="usage">
         <div className="lp-section-heading"><p className="lp-kicker">GET STARTED</p><h2>始め方は、3ステップ。</h2><p>スマホひとつで、今日から。<br/>3ステップで販売をスタート。</p></div>
         <ol className="lp-steps">
@@ -285,26 +307,6 @@ export default function LandingPage() {
           <div><Smartphone size={23} aria-hidden="true"/><b>スマートフォンアプリ</b><small>提供予定</small></div>
         </div>
         <div className="lp-how-actions"><Start/></div>
-      </section>
-      <section className="lp-section lp-assurance">
-        <article><WifiOff size={26} aria-hidden="true"/><h3>通信が途切れても。</h3><p>端末内店舗は事前に読み込んであればオフライン利用が可能。共有店舗も初回同期済み・認証期限内なら一時的に会計を続け、通信復旧後に同期。初回同期など一部操作はオンラインが必要です。</p></article>
-        <article><ClipboardList size={26} aria-hidden="true"/><h3>売上も、きちんと記録。</h3><p>売上や在庫、レジ締め、帳票をまとめて管理。</p></article>
-      </section>
-      <section className="lp-section lp-security" aria-labelledby="lp-security-title">
-        <div className="lp-section-heading">
-          <p className="lp-kicker">SAFE AND SIMPLE</p>
-          <h2 id="lp-security-title">あなたのお店を、<br className="lp-mobile-break"/>安心して始めよう。</h2>
-          <p>必要なものだけ。大切なデータは、<br className="lp-mobile-break"/>あなたの手元から。</p>
-        </div>
-        <div className="lp-security-grid">
-          <article><UserRoundCheck size={28} aria-hidden="true"/><h3>会員登録不要</h3><p>ひとりなら個人情報の入力なしですぐに使えます。</p></article>
-          <article><Smartphone size={28} aria-hidden="true"/><h3>端末内で管理</h3><p>商品・売上を自分のスマホに保存可能。</p></article>
-          <article><KeyRound size={28} aria-hidden="true"/><h3>Googleログイン</h3><p>専用のパスワードを作らずログイン。</p></article>
-          <article><Users size={28} aria-hidden="true"/><h3>スタッフ権限</h3><p>共有店舗の操作範囲を設定。</p></article>
-          <article className="lp-security-encryption"><LockKeyhole size={28} aria-hidden="true"/><div><h3>暗号化された通信</h3><p>サービスとの通信をHTTPSで保護します。</p></div></article>
-        </div>
-        <article className="lp-security-payment"><ShieldCheck size={32} aria-hidden="true"/><div><h3>決済はいつものサービスで。</h3><p>スマホレジ「ぽす」は決済資金やクレジットカード情報を預からず、会計と売上の管理をお手伝いします。</p></div></article>
-
       </section>
       <section className="lp-section lp-faq" id="questions">
         <div className="lp-section-heading"><p className="lp-kicker">FAQ</p><h2>よくある質問</h2></div>

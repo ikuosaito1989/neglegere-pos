@@ -79,6 +79,18 @@ it("duplicate submission, stock and cancellation", async () => {
     summarize(await db.sales.toArray(), await db.saleItems.toArray(), "日別"),
   ).toEqual([]);
 });
+it("日別・月別集計は明細の取得順に関係なく新しい日付から表示する", async () => {
+  await buy();
+  const sale = (await db.sales.get("a"))!;
+  const line = (await db.saleItems.toArray())[0];
+  const dates = [new Date(2026, 11, 20, 12), new Date(2026, 10, 30, 12), new Date(2026, 11, 27, 12), new Date(2026, 11, 24, 12)];
+  const sales = dates.map((date, i) => ({ ...sale, id: "date-" + i, createdAt: +date }));
+  const items = sales.map((entry, i) => ({ ...line, id: "item-" + i, saleId: entry.id }));
+  const daily = summarize(sales, items, "日別");
+  expect(daily.map(row => row.label)).toEqual(["2026-12-27", "2026-12-24", "2026-12-20", "2026-11-30"]);
+  expect(daily.map(row => row.value)).toEqual([290, 290, 290, 290]);
+  expect(summarize(sales, items, "月別").map(row => [row.label, row.value])).toEqual([["2026-12", 870], ["2026-11", 290]]);
+});
 it("atomic rollback on second item shortage", async () => {
   await expect(
     checkout("bad", [...lines, ...lines], 0, 600, "現金"),
