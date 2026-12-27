@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef } from "react";
-import { identity, permission, readInsight } from "../lib/insights";
+import { identity, permission, readInsight, readDetail } from "../lib/insights";
 import { remoteId, useShared } from "../lib/shared";
 
-import type { RequestKind } from "../lib/store-questions";
+import type { RequestKind, DetailTarget } from "../lib/store-questions";
 export { interpret as routeQuestion } from "../lib/store-questions";
 
+export type DetailLink = {target:DetailTarget;version:number;scope:string};
 type Session = { nonce: string; scope?: string };
 export function useInsights(enabled: boolean, clear: () => void) {
   const session = useRef<Session | null>(null);
@@ -45,7 +46,7 @@ export function useInsights(enabled: boolean, clear: () => void) {
     };
   }, [enabled, reset]);
 
-  async function run(query: NonNullable<RequestKind>, id: string) {
+  async function run(query: NonNullable<RequestKind>, id: string,links:DetailLink[]) {
     let s: Session = session.current ?? { nonce: crypto.randomUUID() };
     session.current = s;
     if (typeof query === "string") return query;
@@ -62,11 +63,13 @@ export function useInsights(enabled: boolean, clear: () => void) {
       }
       const before = await permission(s.nonce, { insight: "ask", id });
       if (session.current !== s || !s.scope || before.scope !== s.scope) throw Error();
-      const value = await readInsight(query, before.version);
+      const targets:DetailTarget[]=[];
+      const value = await readInsight(query, before.version,targets);
       if (session.current !== s) throw Error();
       const after = await permission(s.nonce, { insight: "check" });
       if (session.current !== s || after.scope !== s.scope ||
           after.version !== before.version || identity().role !== after.role) throw Error();
+      for(const target of targets)links.push({target,version:before.version,scope:s.scope});
       return Array.from(value).slice(0,300).join("") + (Array.from(value).length > 300 ? "…" : "");
     } catch (e) {
       if (e instanceof Error && e.message === "limit") return "利用上限です。時間をおいてください。";
@@ -74,5 +77,18 @@ export function useInsights(enabled: boolean, clear: () => void) {
       throw Error();
     }
   }
-  return { run, reset };
+  async function detail(link:DetailLink) {
+    const s=session.current;
+    if(!s?.scope || s.scope!==link.scope)throw Error();
+    async function validate(){
+      const grant=await permission(s!.nonce,{insight:"check"});
+      if(session.current!==s||grant.scope!==link.scope||grant.version!==link.version||identity().role!==grant.role)throw Error();
+    }
+    await validate();
+    if(session.current!==s)throw Error();
+    const data=await readDetail(link.target,link.version);
+    await validate();
+    return data;
+  }
+  return { run, reset, detail };
 }

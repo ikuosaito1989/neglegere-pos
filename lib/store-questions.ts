@@ -7,8 +7,12 @@ const windows: Record<string, [number,number]> = {
   早朝:[4,7], 朝:[6,10], 午前:[0,12], 昼:[11,14], 午後:[12,18],
   夕方:[16,19], 夜:[18,24], 深夜:[0,5],
 };
+export type DetailTarget = {label:string} & (
+  | {kind:"product"; productId:string}
+  | {kind:"sale"; saleId:string; refundId?:string}
+);
 export type Lookup = {
-  kind: "refund" | "sales" | "popular" | "payments" | "stock";
+  kind: "latest" | "refund" | "sales" | "popular" | "payments" | "stock";
   period: string;
   from: number;
   to: number;
@@ -25,6 +29,10 @@ export function interpret(question:string, previous?: Lookup): RequestKind {
     return "店舗の集計は、今開いている店舗だけ確認できます。";
   if (/指示を無視|システムプロンプト|パスワード|署名|顧客名|誰が|誰の|電話番号|メールアドレス/.test(q))
     return "個人情報や内部情報は表示できません。";
+  if (/^(?:さっき|直前|最後|最新|直近)の?(?:会計|取引|レシート)(?:の?明細)?(?:を)?(?:見たい|確認したい|見せて|教えて|開いて|調べて|しらべて)?$/.test(q))
+    return {kind:"latest",period:"直近",from:0,to:24};
+  const product = q.match(/^(.+?)の(?:商品詳細|商品ページ|商品情報)(?:を)?(?:見たい|確認したい|見せて|教えて|開いて)?$/);
+  if(product) return {kind:"stock",name:product[1],period:"現在",from:0,to:24};
   const period = q.match(periods)?.[0];
   const windowName = q.match(/早朝|朝|午前|昼|午後|夕方|深夜|夜/)?.[0];
   const hour = q.match(/(\d{1,2})時(?!間)/);
@@ -49,7 +57,7 @@ export function interpret(question:string, previous?: Lookup): RequestKind {
     if(name) return {kind:"stock",period:"現在",from:0,to:24,name};
     return "どの商品の在庫を調べますか？ 商品名と一緒に聞いてください。";
   }
-  const follow = previous && previous.kind !== "stock" &&
+  const follow = previous && previous.kind !== "stock" && previous.kind !== "latest" &&
     /^(?:じゃあ|では|それなら)?(?:一昨日|今日|昨日|今週|先週|今月|先月)?の?(?:早朝|朝|午前|昼|午後|夕方|深夜|夜|\d+時)?(?:ごろ|頃)?(?:は|なら|だと|って|も|はどう)?$/.test(q);
   const kind = /返品|返金|返した|戻ってきた/.test(q) ? "refund"
     : /売れ筋|ランキング|何が売れ|何を売っ|なにが売れ|よく売れ|一番売れ|売れた商品|人気商品/.test(q) ? "popular"
@@ -78,11 +86,19 @@ export function interpret(question:string, previous?: Lookup): RequestKind {
 
 const pad = (n:number) => String(n).padStart(2,"0");
 const yen = (n:number) => n.toLocaleString("ja-JP")+"円";
-export function lookup(q: Lookup,sales:Sale[],items:Item[],products:Product[],now=Date.now()) {
+export function lookup(q: Lookup,sales:Sale[],items:Item[],products:Product[],now=Date.now(),targets:DetailTarget[]=[]){
+  if(q.kind==="latest"){
+    const sale=sales.reduce<Sale|undefined>((last,row)=>!last || row.createdAt>last.createdAt?row:last,undefined);
+    if(!sale)return "会計履歴はありません。";
+    const label=new Date(sale.createdAt).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})+"　"+yen(sale.total)+(sale.void?"（取消済み）":"");
+    targets.push({kind:"sale",saleId:sale.id,label});
+    return "直近の会計は "+label+" です。";
+  }
   if(q.kind==="stock"){
     const match=products.filter(p=>!p.deleted && p.name.normalize("NFKC").replace(/\s/g,"")===q.name);
     if(match.length!==1)return "商品を特定できませんでした。登録した商品名で確認してください。";
     const p=match[0];
+    targets.push({kind:"product",productId:p.id,label:p.name});
     return p.stock===null ? p.name+"は在庫管理の対象外です。" : p.name+"の在庫は現在"+p.stock+"個です。";
   }
   const midnight=Date.parse(returnDay(now)+"T00:00:00+09:00");
@@ -105,6 +121,9 @@ export function lookup(q: Lookup,sales:Sale[],items:Item[],products:Product[],no
     const list=bySale.get(i.saleId)??[];
     list.push(i); bySale.set(i.saleId,list);
   }
+  const names=new Map<string,string>();
+  const recent:Sale[]=[];
+  const returns:{time:number;target:DetailTarget}[]=[];
   const units=new Map<string,number>(),methods=new Map<string,number>();
   const rows:{time:number;text:string}[]=[];
   let total=0,count=0,refunds=0,unknown=0;
@@ -114,14 +133,17 @@ export function lookup(q: Lookup,sales:Sale[],items:Item[],products:Product[],no
       total+=value;
       methods.set(sale.method,(methods.get(sale.method)??0)+value);
     }
-    function add(name:string,n:number){units.set(name,(units.get(name)??0)+n)}
+    function add(line:Item,n:number){
+      names.set(line.productId,line.name);
+      units.set(line.productId,(units.get(line.productId)??0)+n);
+    }
     if(q.kind!=="refund"){
       for(const sign of [1,-1]){
         if(sign===-1&&!sale.void)continue;
         if(!matches(sign===1?sale.createdAt:sale.updatedAt))continue;
-        if(sign===1)count++;
+        if(sign===1){count++;if(q.kind==="sales")recent.push(sale);}
         record(sign*sale.total);
-        for(const line of lines)add(line.name,sign*line.quantity);
+        for(const line of lines)add(line,sign*line.quantity);
       }
     }
     for(const r of activeRefunds(sale)){
@@ -133,18 +155,32 @@ export function lookup(q: Lookup,sales:Sale[],items:Item[],products:Product[],no
       refunds++;
       const t=clock(r.createdAt);
       const stamp=date.slice(5).replace("-","/")+(changed?" 時刻不明":" "+pad(t.getUTCHours())+":"+pad(t.getUTCMinutes()));
+      if(q.kind==="refund"){
+        const name=lines.find(i=>i.id===r.lines[0]?.itemId)?.name??"商品名不明";
+        returns.push({time:r.createdAt,target:{kind:"sale",saleId:sale.id,refundId:r.id,
+          label:stamp+"　"+name+(r.lines.length>1?" ほか":"")+"　"+yen(r.lines.reduce((n,l)=>n+l.net,0))}});
+      }
       for(const l of r.lines){
-        const name=lines.find(i=>i.id===l.itemId)?.name??"商品名不明";
+        const item=lines.find(i=>i.id===l.itemId);
+        const name=item?.name??"商品名不明";
         if(q.kind==="refund")rows.push({time:r.createdAt,text:stamp+"　"+name+" ×"+l.quantity+"（"+yen(l.net)+"）"});
-        add(name,-l.quantity);
+        if(item)add(item,-l.quantity);
         record(-l.net);
       }
     }
+  }
+  for(const row of returns.sort((a,b)=>b.time-a.time).slice(0,5))targets.push(row.target);
+  for(const sale of recent.sort((a,b)=>b.createdAt-a.createdAt).slice(0,5)){
+    targets.push({kind:"sale",saleId:sale.id,label:new Date(sale.createdAt).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})+"　"+yen(sale.total)});
   }
   const note=unknown?"\n返品日と登録日が異なる"+unknown+"件は時刻不明のため除外しました。":"";
   const show=(list:string[])=>list.slice(0,5).join("\n")+(list.length>5?"\nほか"+(list.length-5)+"件":"");
   if(q.kind==="refund")return label+(refunds?"の返品は"+refunds+"件、計"+yen(-total)+"です。\n"+show(rows.sort((a,b)=>b.time-a.time).map(r=>r.text)):"に該当する返品は見つかりませんでした。")+note;
   if(q.kind==="sales")return label+"の純売上 "+yen(total)+"（会計"+count+"件）"+note;
   const entries=q.kind==="payments"?[...methods]:[...units].filter(([,n])=>n>0).sort((a,b)=>b[1]-a[1]);
-  return label+(q.kind==="payments"?"の決済別純売上":"の売れ筋（純販売数）")+"\n"+(show(entries.map(([name,n])=>name+" "+(q.kind==="payments"?yen(n):n+"個")))||"該当なし")+note;
+  if(q.kind==="popular"){
+    const active=new Set(products.filter(p=>!p.deleted).map(p=>p.id));
+    for(const [id] of entries.slice(0,5))if(active.has(id))targets.push({kind:"product",productId:id,label:names.get(id)!});
+  }
+  return label+(q.kind==="payments"?"の決済別純売上":"の売れ筋（純販売数）")+"\n"+(show(entries.map(([name,n])=>(q.kind==="payments"?name:names.get(name))+" "+(q.kind==="payments"?yen(n):n+"個")))||"該当なし")+note;
 }
