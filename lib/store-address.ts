@@ -2,27 +2,27 @@ import { z } from "zod";
 
 const origin = "https://opendata.neglegere.com";
 const postalBase = "/v1/town-postal-codes";
-const prefecturePath = "/v1/prefectures.json";
+const prefecturePath = "/v1/prefectures/all";
+const cityPath = "/v1/cities/all";
 const code6=z.string().regex(/^\d{6}$/);
 const postcode=z.string().regex(/^\d{7}$/);
-const part=z.object({path:z.string().regex(/^\/v1\/town-postal-codes\/\d{6}\/\d+\.json$/),start:z.int().nonnegative(),count:z.int().positive()});
-const shard=z.object({first:postcode,last:postcode,path:z.string().regex(/^\/v1\/town-postal-codes\/related\/post-code\/\d+\.json$/)});
 const area=z.object({lg_code:code6,pref:z.string().min(1),county:z.string().optional(),city:z.string().optional(),ward:z.string().optional()});
 const postalRow=area.extend({post_code:postcode,kyoto_st:z.string().optional(),oaza_cho:z.string().optional(),chome:z.string().optional(),koaza:z.string().optional()});
 export type AddressChoice={prefecture:string;municipality:string;town:string;lgCode:string};
 export type PrefectureChoice={code:string;name:string};
 export type MunicipalityChoice={code:string;name:string};
 const maxResponse=24*1024*1024;
-const maxPages=64;
-const maxParts=512;
+const maxMunicipalities=16;
+const localIndexPath=/^\/postal-index\/[0-9]\.json$/;
 
 export const normalizePostalCode=(input:string)=>input.normalize("NFKC").replace(/[\s\-‐‑–—−]/g,"");
 
 async function json(path:string,signal?:AbortSignal){
-  const url=new URL(path,origin);
-  if(url.origin!==origin||!url.pathname.startsWith("/v1/")||url.search||url.hash)throw Error("住所データの参照先が不正です");
+  const local=localIndexPath.test(path);
+  const url=local?path:new URL(path,origin);
+  if(typeof url!=="string"&&(url.origin!==origin||!url.pathname.startsWith("/v1/")||url.search||url.hash))throw Error("住所データの参照先が不正です");
   const timeout=AbortSignal.timeout(8000);
-  const response=await fetch(url.href,{method:"GET",credentials:"omit",redirect:"error",signal:signal?AbortSignal.any([signal,timeout]):timeout});
+  const response=await fetch(typeof url==="string"?url:url.href,{method:"GET",credentials:"omit",redirect:"error",signal:signal?AbortSignal.any([signal,timeout]):timeout});
   if(!response.ok||!response.body)throw Error("住所検索を利用できません");
   if(Number(response.headers.get("content-length")??0)>maxResponse){await response.body.cancel();throw Error("住所データが大きすぎます");}
   const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});
@@ -42,32 +42,27 @@ export async function addressPrefectures(signal?:AbortSignal):Promise<Prefecture
 }
 export async function addressMunicipalities(code:string,signal?:AbortSignal):Promise<MunicipalityChoice[]>{
   code6.parse(code);
-  const rows=area.array().parse(await json("/v1/prefectures/"+code+"/cities.json",signal));
+  const rows=area.array().parse(await json(cityPath,signal));
   const distinct=new Map<string,MunicipalityChoice>();
-  for(const row of rows){if(row.lg_code.slice(0,2)!==code.slice(0,2))throw Error("市区町村データを確認できません");const name=municipality(row);if(name&&!distinct.has(name))distinct.set(name,{code:row.lg_code,name});}
+  for(const row of rows){if(row.lg_code.slice(0,2)!==code.slice(0,2))continue;const name=municipality(row);if(name&&!distinct.has(name))distinct.set(name,{code:row.lg_code,name});}
   return [...distinct.values()];
 }
 export async function lookupPostalAddress(input:string,signal?:AbortSignal):Promise<AddressChoice[]>{
   const code=postcode.parse(normalizePostalCode(input));
-  const index=z.object({shards:shard.array().max(1000)}).parse(await json(postalBase+"/related/post-code.json",signal));
-  const matching=index.shards.filter(s=>s.first<=code&&s.last>=code);
-  if(!matching.length)return [];
-  if(matching.length!==1)throw Error("郵便番号の索引を確認できません");
-  const bucket=z.record(z.string(),part.array().max(maxParts)).parse(await json(matching[0].path,signal));
-  const parts=bucket[code]??[];
-  const paths=[...new Set(parts.map(p=>p.path))];
-  if(paths.length>maxPages)throw Error("候補が多いため住所を手入力してください");
-  const pages=new Map<string,z.infer<typeof postalRow>[]>();
-  for(let i=0;i<paths.length;i+=4){
-    const batch=paths.slice(i,i+4);
-    await Promise.all(batch.map(async path=>{pages.set(path,postalRow.array().parse(await json(path,signal)));}));
-  }
+  // The public OpenData ABR API exposes exact municipality keys, not postal-code
+  // lookup. This small generated lookup table contains only postal→municipality
+  // IDs; actual address rows are read live from the verified public API.
+  const bucket=z.record(postcode,code6.array().min(1).max(maxMunicipalities)).parse(await json("/postal-index/"+code[0]+".json",signal));
+  const codes=[...new Set(bucket[code]??[])];
   const distinct=new Map<string,AddressChoice>();
-  for(const p of parts){
-    const rows=pages.get(p.path);
-    if(!rows||p.start+p.count>rows.length)throw Error("郵便番号データを確認できません");
-    for(const row of rows.slice(p.start,p.start+p.count)){
-      if(row.post_code!==code)throw Error("郵便番号データが一致しません");
+  for(let i=0;i<codes.length;i+=4){
+    const group=await Promise.all(codes.slice(i,i+4).map(async lgCode=>{
+      const rows=postalRow.array().parse(await json(postalBase+"/by-key/"+lgCode,signal));
+      if(rows.some(row=>row.lg_code!==lgCode))throw Error("住所データの自治体が一致しません");
+      return rows;
+    }));
+    for(const row of group.flat()){
+      if(row.post_code!==code)continue;
       const choice={prefecture:row.pref,municipality:municipality(row),town:[row.kyoto_st,row.oaza_cho,row.chome,row.koaza].filter(Boolean).join(""),lgCode:row.lg_code};
       if(!choice.municipality)continue;
       distinct.set(JSON.stringify(choice),choice);

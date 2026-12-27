@@ -16,7 +16,9 @@ if (landingImages.length < 8) throw new Error("Missing POS landing page artwork.
 const manualData = "/manual-content/ja.json";
 const manual = JSON.parse(readFileSync(assets + manualData, "utf8"));
 const manualShots = [...new Set(manual.articles.map(article => article.figure.src))].filter(path => !landingImages.includes(path));
-const paths = [manualData, ...manualShots, "/BUILD_ID", "/sw.js", ...chunks, ...landingImages];
+const postalIndex = readdirSync(join(assets, "postal-index")).filter(name=>name.endsWith(".json")).map(name=>"/postal-index/"+name);
+if (postalIndex.length !== 11) throw new Error("Missing postal index assets.");
+const paths = [...postalIndex, manualData, ...manualShots, "/BUILD_ID", "/sw.js", ...chunks, ...landingImages];
 const expected = new Map(paths.map((path) => [path, hash(readFileSync(assets + path))]));
 if (readFileSync(assets + "/BUILD_ID", "utf8").trim() !== buildId) {
   throw new Error("Worker and Next build IDs differ.");
@@ -65,13 +67,13 @@ async function verify() {
   console.log("Public POS release " + release + " / BUILD_ID " + buildId +
     ": root, LP, help and manual HTTP 200, " + paths.length + " matching asset SHA-256 hashes.");
 }
-for (let attempt = 1; attempt <= 5; attempt++) {
+for (let attempt = 1; attempt <= 12; attempt++) {
   try {
     await verify();
     break;
   } catch (error) {
     console.warn("Public verification attempt " + attempt + ": " + error.message);
-    if (attempt === 5) {
+    if (attempt === 12) {
       throw new Error("Wrangler deploy completed but public POS release verification failed.");
     }
     await new Promise((resolve) => setTimeout(resolve, 10000));
