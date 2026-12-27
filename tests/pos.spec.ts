@@ -5305,11 +5305,12 @@ test("端末容量の警告と会計保存失敗から安全に再試行",async(
 test("階層遷移は共通の右進入・右退出を使い、タブや動きを減らす設定では発火しない",async({page})=>{
   await page.addInitScript(()=>{
     const w=window as unknown as {slides:string[]};w.slides=[];
-    const original=document.startViewTransition?.bind(document);
-    if(original)document.startViewTransition=((...args:Parameters<Document["startViewTransition"]>)=>{
-      w.slides.push(document.documentElement.dataset.posDetailSlide??"");
-      return original(...args);
-    }) as Document["startViewTransition"];
+    new MutationObserver(records=>{
+      if(records.some(record=>record.attributeName==="data-pos-detail-slide")){
+        const direction=document.documentElement.dataset.posDetailSlide;
+        if(direction&&w.slides.at(-1)!==direction)w.slides.push(direction);
+      }
+    }).observe(document.documentElement,{attributes:true,attributeFilter:["data-pos-detail-slide"]});
   });
   await page.goto("/");
   const button=(name:string)=>page.getByRole("button",{name,exact:true});

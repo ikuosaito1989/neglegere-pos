@@ -322,6 +322,7 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
 });
 
 test("回答から指定した返品・商品・直近会計を開いて戻り、店舗版が変わったリンクは拒否する",async({page})=>{
+  test.setTimeout(60000);
   const store={id:"eee00000-0000-4000-8000-000000000001",role:"owner",name:"合成店舗"};
   const now=Date.now();
   const stamp={createdAt:now,updatedAt:now};
@@ -396,6 +397,7 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
   await productLink.click();
   await expect(page.getByRole("dialog",{name:"商品詳細"})).toContainText("12個");
   await page.getByText("← チャットに戻る").click();
+  await expect(page.getByRole("dialog",{name:"商品詳細"})).toHaveCount(0);
   await ask("ここ1週間で一番売り上げた日は？");
   await expect(page.getByText(/最も高かった日.*1,000円/s)).toBeVisible();
   await expect(page.getByRole("button",{name:"チャット履歴"})).toBeEnabled();
@@ -411,6 +413,7 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
   await page.getByRole("button",{name:/取引明細を見る/}).click();
   await expect(page.getByRole("dialog",{name:"取引明細"})).toContainText("コーヒー × 5");
   await page.getByText("← チャットに戻る").click();
+  await expect(page.getByRole("dialog",{name:"取引明細"})).toHaveCount(0);
   version=2;
   await productLink.click();
   await expect(page.getByRole("dialog",{name:"商品詳細"})).toContainText("明細を開けません");

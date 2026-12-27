@@ -2230,24 +2230,5 @@ body[data-swiping="settle"] .back-preview {
 .device-storage-danger-icon{color:var(--red);margin:0 auto;}
 .device-storage-dialog button{width:100%;}
 
-/* Shared iOS/Android hierarchical navigation. Keep the fixed chrome still. */
+/* Hierarchical detail slides leave the main scroll container in place. */
 :root[data-pos-detail-slide] { overflow-x: clip; }
-:root[data-pos-detail-slide] body > main { view-transition-name: pos-detail-main; }
-:root[data-pos-detail-slide] body > header { view-transition-name: pos-detail-header; }
-:root[data-pos-detail-slide] body > nav { view-transition-name: pos-detail-nav; }
-:root[data-pos-detail-slide]::view-transition-old(root),:root[data-pos-detail-slide]::view-transition-new(root),
-:root[data-pos-detail-slide]::view-transition-old(pos-detail-header),:root[data-pos-detail-slide]::view-transition-new(pos-detail-header),
-:root[data-pos-detail-slide]::view-transition-old(pos-detail-nav),:root[data-pos-detail-slide]::view-transition-new(pos-detail-nav) { animation:none;mix-blend-mode:normal; }
-:root[data-pos-detail-slide]::view-transition-group(pos-detail-header),:root[data-pos-detail-slide]::view-transition-group(pos-detail-nav) { z-index:3;animation-duration:260ms; }
-:root[data-pos-detail-slide]::view-transition-group(pos-detail-main) { animation-duration:260ms;animation-timing-function:cubic-bezier(.22,.76,.23,1);overflow:clip; }
-:root[data-pos-detail-slide="forward"]::view-transition-old(pos-detail-main) { animation: pos-slide-old-forward 260ms cubic-bezier(.22,.76,.23,1) both;mix-blend-mode:normal; }
-:root[data-pos-detail-slide="forward"]::view-transition-new(pos-detail-main) { animation: pos-slide-new-forward 260ms cubic-bezier(.22,.76,.23,1) both;mix-blend-mode:normal; }
-:root[data-pos-detail-slide="back"]::view-transition-old(pos-detail-main) { animation: pos-slide-old-back 260ms cubic-bezier(.22,.76,.23,1) both;mix-blend-mode:normal;z-index:2; }
-:root[data-pos-detail-slide="back"]::view-transition-new(pos-detail-main) { animation: pos-slide-new-back 260ms cubic-bezier(.22,.76,.23,1) both;mix-blend-mode:normal; }
-@keyframes pos-slide-old-forward {to{transform:translateX(-25%)}}
-@keyframes pos-slide-new-forward {from{transform:translateX(100%)}to{transform:translateX(0)}}
-@keyframes pos-slide-old-back {to{transform:translateX(100%)}}
-@keyframes pos-slide-new-back {from{transform:translateX(-25%)}to{transform:translateX(0)}}
-@media(prefers-reduced-motion:reduce){
-  ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation-duration:0s!important;}
-}
