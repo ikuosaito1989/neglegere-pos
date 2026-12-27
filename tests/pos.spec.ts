@@ -5157,6 +5157,11 @@ test("領収書は希望時だけ発行、売上履歴から再発行できる",
  await add();await b("会計を完了").click();
  await expect(page.getByText(/会計完了/)).toBeVisible();await expect(page.getByRole("dialog",{name:"領収書の発行"})).toHaveCount(0);
  await add();await b("領収書（見本・発行）").click();
+ await page.getByLabel("宛名（任意）").fill("宛名サンプル");await page.getByLabel("発行者名",{exact:true}).fill("お店サンプル");
+ await b("発行者情報を保存").click();await expect(page.getByText("発行者情報をこの端末に保存しました")).toBeVisible();
+ await b("閉じる").click();await b("領収書（見本・発行）").click();
+ await expect(page.getByLabel("発行者名",{exact:true})).toHaveValue("お店サンプル");await expect(page.getByLabel("宛名（任意）")).toHaveValue("");
+ expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith("pos.receiptIssuer.")).map(k=>localStorage.getItem(k)).join())).not.toContain("宛名サンプル");
  await page.getByLabel("宛名（任意）").fill("宛名サンプル");
  await b("明細レシート").click();await b("会計完了後に発行する").click();
  await expect(page.getByText("発行予定")).toBeVisible();

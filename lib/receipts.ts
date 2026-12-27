@@ -3,7 +3,7 @@ import { db } from "./db";
 import { remoteId,useShared,api,withSharedOperation,type Role } from "./shared";
 import { currentShopId,localShopSelectionStamp,localShops,sharedDestination } from "./shops";
 import { sessionHash } from "./shared-offline";
-import { checkReceiptSale,receiptContent,receiptContentHash,receiptFields,type ReceiptFields,type ReceiptSnapshot } from "./receipt-model";
+import { checkReceiptSale,defaultReceiptFields,receiptContent,receiptContentHash,receiptFields,type ReceiptFields,type ReceiptSnapshot } from "./receipt-model";
 export type ReceiptScope={store:null;stamp:string}|{store:string;token:string;role:Role};
 export function captureReceiptScope():ReceiptScope{
  if(!remoteId&&!sharedDestination(currentShopId))return {store:null,stamp:localShopSelectionStamp()};
@@ -54,3 +54,21 @@ async function localReceipt(s:ReceiptScope,saleId:string,fields?:ReceiptFields,i
 }
 export const readReceipt=(s:ReceiptScope,saleId:string)=>s.store===null?localReceipt(s,saleId):sharedReceipt(s,saleId);
 export const issueReceipt=(s:ReceiptScope,saleId:string,fields:ReceiptFields,issueId:string)=>s.store===null?localReceipt(s,saleId,receiptFields.parse(fields),issueId):sharedReceipt(s,saleId,receiptFields.parse(fields),issueId);
+
+const issuerPreset=receiptFields.pick({issuer:true,address:true,phone:true,registration:true});
+async function issuerStorageKey(s:ReceiptScope){
+ assertScope(s);
+ const key="pos.receiptIssuer."+db.name+"."+ (s.store===null?"local":await sessionHash(s.token));
+ assertScope(s);return key;
+}
+export async function receiptDefault(s:ReceiptScope,storeName:string):Promise<ReceiptFields>{
+ const base=defaultReceiptFields(storeName),key=await issuerStorageKey(s);
+ try{const stored=issuerPreset.safeParse(JSON.parse(localStorage.getItem(key)??"null"));return stored.success?{...base,...stored.data}:base;}catch{return base;}
+}
+export async function saveReceiptIssuer(s:ReceiptScope,fields:ReceiptFields){
+ const key=await issuerStorageKey(s),value=issuerPreset.parse(fields);
+ assertScope(s);localStorage.setItem(key,JSON.stringify(value));
+}
+export async function forgetReceiptIssuer(s:ReceiptScope){
+ const key=await issuerStorageKey(s);assertScope(s);localStorage.removeItem(key);
+}
