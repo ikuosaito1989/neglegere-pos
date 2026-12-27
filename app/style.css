@@ -2120,10 +2120,12 @@ body[data-swiping="settle"] .back-preview {
 .held-carts-changes { padding-left: 20px; list-style: disc; }
 .held-carts-content > small { color: var(--sub); text-align: center; }
 
-/* Shared-store usage is informational only; never present a hard quota. */
+/* Storage gauges are informational; daily AI usage shows the real existing limit. */
 .shared-storage-usage { gap: 16px; }
 .storage-usage-row { display: grid; gap: 8px; min-width: 0; }
 .storage-usage-label { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--brand-ink); }
+.storage-usage-count { margin-left: auto; padding-left: 6px; color: var(--brand-ink); font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 15px; }
+.storage-count-row { padding-block: 3px; }
 .storage-usage-track {
   height: 16px;
   border-radius: 999px;

@@ -46,6 +46,7 @@ export type Account = {
   receipts?: boolean;
   storageUsage?: boolean;
   accountStorageUsage?: boolean;
+  accountHelpUsage?: boolean;
   owner: boolean;
   name: string;
   stores: SharedShop[];
