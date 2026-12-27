@@ -23,7 +23,7 @@ function Fields({value,change,scope,locked=false}:{value:ReceiptFields;change:(v
    <label>登録番号<input value={value.registration} maxLength={14} disabled={locked} placeholder="Tから始まる13桁" onChange={e=>set("registration",e.target.value)}/></label>
    <small>登録番号を入力するだけで、適格請求書の要件を満たすことを保証するものではありません。</small>
   </details>
-  {scope&&!locked&&<><div className="row"><Button type="button" variant="outline" onClick={()=>void saveIssuer()}>発行者情報を保存</Button><Button type="button" variant="ghost" onClick={()=>void removeIssuer()}>保存を解除</Button></div><small>発行者情報のみ、同じ店舗・利用者の次回発行に使用します（この端末内）。</small>{presetStatus&&<small role="status">{presetStatus}</small>}</>}
+  {scope&&!locked&&<><div className="row"><Button type="button" variant="outline" onClick={()=>void saveIssuer()}>発行者情報を保存</Button><Button type="button" variant="ghost" onClick={()=>void removeIssuer()}>保存を解除</Button></div><small>発行者情報のみ、同じ店舗・利用者の次回発行に使用します（この端末内）。店舗情報を設定済みの場合は店舗情報が優先されます。</small>{presetStatus&&<small role="status">{presetStatus}</small>}</>}
   <div className="row" aria-label="発行する書類">
    <Button variant={value.kind==="receipt"?"default":"outline"} aria-pressed={value.kind==="receipt"} disabled={locked} onClick={()=>set("kind","receipt")}>領収書</Button>
    <Button variant={value.kind==="itemized"?"default":"outline"} aria-pressed={value.kind==="itemized"} disabled={locked} onClick={()=>set("kind","itemized")}>明細レシート</Button>

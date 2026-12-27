@@ -1227,3 +1227,29 @@ it("device storage estimates are advisory and nested quota errors are recognized
   expect(isStorageQuotaError({failures:[new DOMException("full","QuotaExceededError")]})).toBe(true);
   expect(isStorageQuotaError(new Error("QuotaExceededError"))).toBe(false);
 });
+
+
+it("postal lookup follows only the published index and retains all exact address candidates", async () => {
+  const {lookupPostalAddress,normalizePostalCode}=await import("../lib/store-address");
+  expect(normalizePostalCode("２２５－００１１")).toBe("2250011");
+  const page="/v1/town-postal-codes/141178/1.json";
+  const bucket="/v1/town-postal-codes/related/post-code/1.json";
+  const row={lg_code:"141178",pref:"神奈川県",city:"横浜市",ward:"青葉区",oaza_cho:"あざみ野",post_code:"2250011"};
+  const responses:Record<string,unknown>={
+    "/v1/town-postal-codes/related/post-code.json":{shards:[{first:"2250000",last:"2259999",path:bucket}]},
+    [bucket]:{"2250011":[{path:page,start:1,count:2}]},
+    [page]:[{...row,post_code:"2250000"},row,{...row,oaza_cho:"別候補"}]
+  };
+  const fetch=vi.fn(async (url:string)=>Response.json(responses[new URL(url).pathname]));
+  vi.stubGlobal("fetch",fetch);
+  try{
+    expect(await lookupPostalAddress("225-0011")).toEqual([
+      {prefecture:"神奈川県",municipality:"横浜市青葉区",town:"あざみ野",lgCode:"141178"},
+      {prefecture:"神奈川県",municipality:"横浜市青葉区",town:"別候補",lgCode:"141178"}
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(await lookupPostalAddress("0010000")).toEqual([]);
+    responses[bucket]={"2250011":[{path:"https://other.invalid/customer",start:0,count:1}]};
+    await expect(lookupPostalAddress("2250011")).rejects.toThrow();
+  }finally{vi.unstubAllGlobals();}
+});

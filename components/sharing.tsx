@@ -552,7 +552,9 @@ export function Sharing() {
     await assertNoCartDrafts(db);
     if (await db.cashSessions.count() && !(await api<Account>("account")).cashClosing)
       throw Error("共有店舗のレジ締め機能を更新してから共有してください");
-    const name = shops().find((s) => s.id === currentShopId)!.name;
+    const localStore = shops().find((s) => s.id === currentShopId)!;
+    const name=localStore.name;
+    if(localStore.profile&&!(await api<Account>("account")).storeProfiles)throw Error("店舗情報の共有に対応するまで端末内に保存します。");
     const transferToken = localStorage.getItem("pos.session");
     const transferStamp = localShopSelectionStamp();
     if(!transferToken) throw Error("管理者でログインしてください");
@@ -583,10 +585,11 @@ export function Sharing() {
       source,
       name,
       data: {...data,version:5},
+      ...(localStore.profile?{storeProfile:localStore.profile}:{}),
       ...(refundSignatures.length ? {refundSignatures,refundSignaturesConfirmed:true} : {}),
       ...(issuedReceipts.length?{issuedReceipts}:{}),
     },undefined,20000,undefined,transferToken);
-    if(localShopSelectionStamp() !== transferStamp) throw Error("店舗の選択状態が変更されました。元の店舗で共有状況を確認してください。");
+    if(localShopSelectionStamp() !== transferStamp||JSON.stringify(shops().find(s=>s.id===currentShopId))!==JSON.stringify(localStore)) throw Error("店舗の選択状態または情報が変更されました。元の店舗で共有状況を確認してください。");
     await assertNoCartDrafts(db);
     if(JSON.stringify(await db.receiptRecords.toArray())!==JSON.stringify(receipts))throw Error("領収書発行履歴が変更されました。元の店舗で共有状況を確認してください");
     if(JSON.stringify(await db.refundSignatures.toArray()) !== JSON.stringify(localSignatures)) throw Error("受領サインが変更されました。店舗は端末内に残ります。元の店舗で共有状況を確認してください。");

@@ -873,7 +873,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   await button("全データを保存").click();
   const buffer = await readFile(await (await download).path());
   const data = JSON.parse(buffer.toString());
-  expect(data.version).toBe(10);
+  expect(data.version).toBe(12);
   expect(data.stores.map((store: { name: string }) => store.name)).toEqual([
     "本店",
     "支店",
@@ -981,6 +981,7 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
   await page.goto("/");
   await page.getByRole("button", { name: "設定", exact: true }).click();
   await expect(page.locator("main section h2")).toHaveText([
+    "店舗情報",
     "画面テーマ",
     "決済方法の設定",
     "スキャン音",
@@ -5328,4 +5329,70 @@ test("階層遷移は共通の右進入・右退出を使い、タブや動き�
   await page.getByRole("button",{name:/レジ締め/}).click();
   await expect(page.getByRole("heading",{name:"レジ締め",exact:true})).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>(window as unknown as {slides:string[]}).slides)).toEqual(["forward","back"]);
+});
+
+
+test("店舗情報の手入力を保存して選択中店舗の領収書に反映する",async({page})=>{
+  await page.route("https://opendata.neglegere.com/**",route=>route.abort());
+  await page.goto("/");
+  const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  await button("設定").click();
+  await button("店舗情報を編集する").click();
+  const pane=page.locator(".store-info-screen");
+  await expect(pane.getByRole("heading",{name:"店舗情報",exact:true})).toBeVisible();
+  await pane.getByLabel("店舗名",{exact:true}).fill("住所テスト店");
+  await pane.getByLabel(/郵便番号/).fill("225-0011");
+  await pane.getByLabel(/都道府県/).fill("神奈川県");
+  await pane.getByLabel(/市区町村/).fill("横浜市青葉区");
+  await pane.getByLabel(/町名・番地/).fill("あざみ野1-2");
+  await pane.getByLabel(/電話番号/).fill("0450000000");
+  await pane.getByRole("button",{name:"保存する"}).click();
+  await expect(page.getByText("店舗情報を保存しました")).toBeVisible();
+  await page.reload();
+  await button("設定").click();
+  await button("店舗情報を編集する").click();
+  await expect(pane.getByLabel(/町名・番地/)).toHaveValue("あざみ野1-2");
+  await expect(pane.getByLabel("店舗名",{exact:true})).toHaveValue("住所テスト店");
+  await button("戻る").click();
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名",{exact:true}).fill("住所テスト商品");
+  await page.getByLabel("価格（円）").fill("300");
+  await button("保存する").click();
+  await button("レジ").click();
+  await button("商品一覧から追加").click();
+  await page.getByRole("button",{name:/住所テスト商品/}).click();
+  await button("会計へ進む").click();
+  await button("領収書（見本・発行）").click();
+  const dialog=page.getByRole("dialog",{name:"領収書",exact:true});
+  await expect(dialog.getByLabel("発行者名",{exact:true})).toHaveValue("住所テスト店");
+  await dialog.getByText("発行者の追加情報（任意）").click();
+  await expect(dialog.getByLabel("住所",{exact:true})).toHaveValue("〒225-0011 神奈川県横浜市青葉区あざみ野1-2");
+  await expect(dialog.getByLabel("電話番号",{exact:true})).toHaveValue("0450000000");
+});
+
+
+test("店舗情報は郵便番号の複数候補と都道府県・市区町村APIを利用できる",async({page})=>{
+  const pref=Array.from({length:47},(_,i)=>({lg_code:String(i+1).padStart(2,"0")+"0000",pref:i===13?"神奈川県":"都道府県"+(i+1)}));
+  const city={lg_code:"141178",pref:"神奈川県",city:"横浜市",ward:"青葉区"};
+  const index="/v1/town-postal-codes/related/post-code/1.json";
+  const path="/v1/town-postal-codes/141178/1.json";
+  const responses:Record<string,unknown>={
+    "/v1/prefectures.json":pref,
+    "/v1/prefectures/140000/cities.json":[city],
+    "/v1/town-postal-codes/related/post-code.json":{shards:[{first:"2250000",last:"2259999",path:index}]},
+    [index]:{"2250011":[{path,start:0,count:2}]},
+    [path]:[{...city,post_code:"2250011",oaza_cho:"あざみ野"},{...city,post_code:"2250011",oaza_cho:"あざみ野二丁目"}]
+  };
+  await page.route("https://opendata.neglegere.com/**",route=>route.fulfill({headers:{"access-control-allow-origin":"*"},json:responses[new URL(route.request().url()).pathname]??[]}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"設定",exact:true}).click();
+  await page.getByRole("button",{name:"店舗情報を編集する"}).click();
+  const pane=page.locator(".store-info-screen");
+  await pane.getByLabel(/郵便番号/).fill("2250011");
+  await pane.getByRole("button",{name:"住所を検索",exact:true}).click();
+  await pane.getByRole("button",{name:"神奈川県横浜市青葉区あざみ野二丁目",exact:true}).click();
+  await expect(pane.getByLabel(/町名・番地/)).toHaveValue("あざみ野二丁目");
+  await expect(pane.locator("select").first()).toHaveValue("神奈川県");
+  await expect(pane.locator("select").nth(1)).toHaveValue("横浜市青葉区");
 });

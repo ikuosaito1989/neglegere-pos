@@ -45,6 +45,7 @@ export type Account = {
   productBulkImport?: boolean;
   refundSignatures?: boolean;
   receipts?: boolean;
+  storeProfiles?: boolean;
   storageUsage?: boolean;
   accountStorageUsage?: boolean;
   accountHelpUsage?: boolean;
@@ -131,7 +132,7 @@ export async function api<T = void>(
   authorization?: CheckoutAuthorization,
   expectedToken?: string,
 ): Promise<T> {
-  if (["logout", "leave", "deleteStore", "renameStore", "access", "invite", "revoke", "share", "product", "importProductsCsv", "payment", "cashClosing", "cancel", "returnProducts", "cancelRefund"].includes(action))
+  if (["logout", "leave", "deleteStore", "renameStore", "access", "invite", "revoke", "share", "product", "importProductsCsv", "payment", "cashClosing", "cancel", "returnProducts", "cancelRefund"].includes(action)||(action==="storeProfile"&&typeof payload==="object"&&payload!==null&&"op" in payload&&payload.op==="set"))
     await assertOnlineMutation();
   if (!navigator.onLine) throw new SharedNetworkError("共有店舗に接続できませんでした");
   if(expectedToken !== undefined && localStorage.getItem("pos.session") !== expectedToken) throw new SharedNetworkError("ログイン状態が変更されました");

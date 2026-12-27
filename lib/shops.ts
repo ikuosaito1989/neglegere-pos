@@ -1,3 +1,4 @@
+import {storeProfile,type StoreProfile} from "./store-profile-model";
 import { z } from "zod";
 
 const legacyPrefix = "neglegere-pos:shop:";
@@ -6,6 +7,7 @@ const initial = { id: "default", name: "店舗1" };
 export const shop = z.object({
   id: z.union([z.literal("default"), z.uuid()]),
   name: z.string().trim().min(1).max(40),
+  profile:storeProfile.optional(),
 });
 export type Shop = z.infer<typeof shop>;
 
@@ -40,7 +42,7 @@ export function publishShops(
 const deletedKey = (id: string) => prefix + "deleted:" + id;
 
 export function shops() {
-  const list = new Map(
+  const list = new Map<string, Shop>(
     (registry?.stores ?? [initial]).map((item) => [item.id, item]),
   );
   for (const key of Object.keys(localStorage)) {
@@ -86,8 +88,9 @@ export function sharedDestination(id: string) {
 export function localShops() {
   return shops().filter((s) => !sharedDestination(s.id));
 }
-export function saveShop(name: string, id: string = crypto.randomUUID()) {
-  const item = shop.parse({ name, id });
+export function saveShop(name: string, id: string = crypto.randomUUID(),profile?:StoreProfile) {
+  const prior=shops().find(s=>s.id===id);
+  const item = shop.parse({ ...prior, name, id, ...(profile===undefined?{}:{profile}) });
   if (
     shops().some(
       (other) =>
@@ -97,6 +100,7 @@ export function saveShop(name: string, id: string = crypto.randomUUID()) {
   )
     throw Error("同じ店舗名が登録済みです");
   localStorage.setItem(prefix + id, JSON.stringify(item));
+  window.dispatchEvent(new Event("pos:shop-profile-changed"));
   return item;
 }
 export function clearSharedSelection() {

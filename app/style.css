@@ -2254,3 +2254,14 @@ body[data-swiping="settle"] .back-preview {
 
 /* Only the visual snapshot animates; once the new DOM exists, allow a gesture to cancel the transition. */
 :root[data-pos-detail-ready]::view-transition { pointer-events:none; }
+
+.store-info-screen .store-postcode-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px;align-items:center;}
+.store-info-screen .store-postcode-row input{width:100%;min-width:0;}
+.store-info-screen .store-postcode-row button{min-height:44px;white-space:nowrap;}
+.store-info-screen .store-address-candidates{display:grid;gap:8px;min-width:0;border:1px solid var(--line);border-radius:15px;padding:12px;}
+.store-info-screen .store-address-candidates button{justify-content:flex-start;text-align:left;white-space:normal;}
+.store-address-success{color:#16715c;display:flex;align-items:center;gap:6px;}
+[data-theme="dark"] .store-address-success{color:#7ee0be;}
+.store-info-screen details{border-top:1px solid var(--line);padding-top:12px;}
+.store-info-screen details summary{font-weight:700;min-height:44px;display:flex;align-items:center;}
+@media(max-width:340px){.store-info-screen .store-postcode-row button{font-size:13px;padding-inline:10px}}

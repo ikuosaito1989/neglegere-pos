@@ -33,7 +33,8 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
     }
     refresh();
     window.addEventListener("storage", refresh);
-    return () => window.removeEventListener("storage", refresh);
+    window.addEventListener("pos:shop-profile-changed",refresh);
+    return () => {window.removeEventListener("storage", refresh);window.removeEventListener("pos:shop-profile-changed",refresh);};
   }, [account, archived]);
   useEffect(() => {
     function dismiss(event: PointerEvent) {
