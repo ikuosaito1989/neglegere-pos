@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { Product } from "./db";
+import { posBrowserMonitoringEnabled, shouldReportHandledError } from "./pos-error-monitoring";
 export type Line = { p: Product; q: number };
 export const usePOS = create(() => ({
   message: "",
@@ -18,6 +19,11 @@ export function notify(message: string) {
   timer = setTimeout(() => usePOS.setState({ message: "" }), 2600);
 }
 export function fail(e: unknown) {
+  if (posBrowserMonitoringEnabled() && shouldReportHandledError(e)) {
+    void import("@sentry/nextjs").then(Sentry => {
+      Sentry.captureException(e, { tags: { pos_source: "handled" } });
+    }).catch(() => undefined);
+  }
   notify(
     e instanceof Error && e.message.length < 70
       ? e.message
