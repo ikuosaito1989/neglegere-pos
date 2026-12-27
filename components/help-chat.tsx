@@ -1,7 +1,7 @@
 "use client";
-import {InsightPanel} from "./insight-panel"
+import {routeQuestion, useInsights} from "./insight-panel"
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Send, BookOpen } from "lucide-react";
 import manual from "../public/manual-content/ja.json";
 import "../app/help/help.css";
@@ -11,6 +11,7 @@ const offline = "オフラインです。接続後にもう一度お試しくだ
 type Message = {
   id: string;
   q: string;
+  private?: boolean;
   answer?: string;
   article?: string;
   error?: string;
@@ -33,7 +34,7 @@ async function version() {
   ).join("");
 }
 export default function HelpChat({ active = true, onClose }: { active?: boolean; onClose?: () => void }) {
-  const [analysis,showAnalysis]=useState(false);
+
   const [retry, setRetry] = useState(0);
   const [messages, set] = useState<Message[]>([]),
     [draft, edit] = useState(""),
@@ -43,6 +44,11 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
     log = useRef<HTMLDivElement>(null),
     chat = useRef<HTMLDivElement>(null),
     lock = useRef(false);
+  const clearPrivate = useCallback(() => {
+    set(prev => prev.filter(m => !m.private));
+    edit("");
+  }, []);
+  const insights = useInsights(active && status === "ready", clearPrivate);
   const length = Array.from(draft).length;
   useEffect(() => {
     if (!active) return;
@@ -114,15 +120,16 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
     send(true);
     const q = draft.trim();
     const id = crypto.randomUUID();
-    const context = [...messages]
+    const query = routeQuestion(q);
+    const context = messages.filter(m => !m.private)
       .reverse()
       .find((message) => message.answer)?.article;
     const recentQuestions = messages
-      .filter((message) => message.answer && message.article)
+      .filter((message) => !message.private && message.answer && message.article)
       .slice(-3)
       .map((message) => message.q);
     edit("");
-    set((prev) => [...prev, { id, q }]);
+    set((prev) => [...prev, { id, q, private: Boolean(query) }]);
     function finish(result: Pick<Message, "answer" | "article" | "error">) {
       set((prev) =>
         prev.map((message) =>
@@ -131,6 +138,16 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
       );
     }
     try {
+      if (query) {
+        try {
+          finish({ answer: await insights.run(query, id) });
+        } catch {
+          set(prev => prev.flatMap(m => m.id === id
+            ? [{...m, error: "接続・同期とログイン、店舗権限を確認してください。"}]
+            : m.private ? [] : [m]));
+        }
+        return;
+      }
       const r = await request({
         question: q,
         id,
@@ -188,10 +205,11 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
           <ArrowLeft />
         </Link>}
         <b>AIヘルプ</b>
-        {!analysis && messages.length > 0 && (
+        {messages.length > 0 && (
           <button
             disabled={busy}
             onClick={() => {
+              insights.reset();
               set([]);
               edit("");
             }}
@@ -204,7 +222,6 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
           操作マニュアル
         </a>
       </header>
-      {analysis && active && status==="ready" ? <InsightPanel close={()=>showAnalysis(false)} /> : <>
       <div ref={log} role="log" className="conversation">
         <strong>
           <span className="star" aria-hidden="true">
@@ -213,17 +230,18 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
           「ぽす」AIヘルプ
         </strong>
         <div className="reply">
-          こんにちは。スマホレジ「ぽす」の使い方について、気軽に聞いてください。
+          こんにちは。「ぽす」の使い方や、この店舗の売上・在庫を質問できます。
           <br />
           質問は通常1日10回まで（日本時間）です。
         </div>
-        {onClose && status === "ready" && <div className="examples"><button disabled={busy} onClick={() => showAnalysis(true)}>店舗分析（売上・在庫）</button></div>}
         {!messages.length && (
           <div className="examples">
             <small>よくある質問</small>
             {[
               "商品を登録するには？",
+              "今日の売上は？",
               "返品の方法は？",
+              "在庫5個以下",
               "レジ締めの手順は？",
             ].map((q) => (
               <button
@@ -243,7 +261,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
           <div key={id}>
             <p className="mine">{q}</p>
             {answer !== undefined ? (
-              <div className="reply">
+              <div className="reply" style={{whiteSpace:"pre-line"}}>
                 {answer}
                 {article && (
                   <a href={"/manual#article=" + encodeURIComponent(article)} target={onClose ? "_blank" : undefined} rel={onClose ? "noopener noreferrer" : undefined}>
@@ -288,7 +306,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
             }}
           >
             <small>
-              個人情報や取引内容は入力しないでください。質問と直近の質問は必要に応じてOpenAIに送信されます。{" "}<a href="https://neglegere.com/privacy#pos" target="_blank" rel="noopener noreferrer">送信内容の詳細</a>
+              個人情報や取引内容は入力しないでください。操作の質問と履歴は必要に応じてOpenAIに送信されます。店舗集計は端末内で行います。{" "}<a href="https://neglegere.com/privacy#pos" target="_blank" rel="noopener noreferrer">送信内容の詳細</a>
             </small>
             <div>
               <textarea
@@ -296,7 +314,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
                 rows={2}
                 aria-label="質問"
                 value={draft}
-                placeholder="使い方を質問する"
+                placeholder="使い方・売上・在庫を質問"
                 onChange={(e) => edit(e.target.value)}
                 onKeyDown={(e) => {
                   if (
@@ -335,7 +353,6 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
           </>
         )}
       </footer>
-      </>}
     </div>
   );
 }
