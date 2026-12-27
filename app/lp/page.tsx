@@ -21,9 +21,9 @@ export const metadata: Metadata = {
   alternates: { canonical: "/lp" },
   openGraph: {
     title, description, url: "/lp", siteName: "neglegere POS", locale: "ja_JP", type: "website",
-    images: [{url:"/pos-social.jpg",width:1200,height:630,alt:"neglegere ぽす"}],
+    images: [{url:"/lp/ogp-v1.jpg",width:1200,height:630,alt:"無料のスマホレジ「ぽす」 スマホひとつで、今日からお店。"}],
   },
-  twitter: { card:"summary_large_image", title, description, images:["/pos-social.jpg"] },
+  twitter: { card:"summary_large_image", title, description, images:["/lp/ogp-v1.jpg"] },
 };
 export const viewport: Viewport = {
   width: "device-width", initialScale: 1, maximumScale: 5, userScalable: true,
