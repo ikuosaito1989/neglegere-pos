@@ -1044,6 +1044,44 @@ it("自然な返品質問は日本時間で処理し、取消と後日登録を�
   expect(typeof interpret("他店の昨日の返品")).toBe("string");
 });
 
+it("直近1週間で一番売上げた日を日本時間の純売上で答える（明細の羅列をしない）", async()=>{
+  const {interpret,lookup}=await import("../lib/store-questions");
+  await buy();
+  const [original]=await db.sales.toArray();
+  const now=Date.parse("2026-12-27T19:00:00+09:00");
+  const at=(d:string)=>Date.parse(d+"T12:00:00+09:00");
+  const sale=(id:string,d:string,total:number)=>({...original,id,total,createdAt:at(d),updatedAt:at(d),void:false,refunds:[]});
+  const refunded={...sale("a","2026-12-22",3000),refunds:[
+    {id:"r",restock:false,createdAt:at("2026-12-27"),returnDate:"2026-12-22",lines:[{itemId:"i",quantity:1,net:1000}]},
+    {id:"cancelled",restock:false,createdAt:at("2026-12-22"),cancelledAt:at("2026-12-23"),lines:[{itemId:"i",quantity:1,net:900}]},
+  ]};
+  const records=[sale("outside","2026-12-20",99999),sale("boundary","2026-12-21",500),refunded,
+    sale("b","2026-12-25",1400),sale("c","2026-12-25",1200),
+    {...sale("voided","2026-12-26",5000),void:true},sale("today","2026-12-27",700),
+    {...sale("jst","2026-12-25",200),createdAt:Date.parse("2026-12-24T15:01:00Z")}];
+  const parsed=interpret("ここ1週間で一番売り上げた日は？");
+  expect(parsed).toMatchObject({kind:"peak-day",period:"直近7日間"});
+  if(!parsed||typeof parsed==="string"||!("kind" in parsed))throw Error();
+  const targets:import("../lib/store-questions").DetailTarget[]=[];
+  const answer=lookup(parsed,records,[],[],now,targets);
+  expect(answer).toContain("2026/12/21〜2026/12/27");
+  expect(answer).toContain("2026/12/25：2,800円（会計3件）");
+  expect(answer).not.toContain("99,999");
+  expect(targets).toEqual([]);
+  expect(interpret("じゃあ先週は？",parsed)).toMatchObject({kind:"peak-day",period:"先週"});
+  for(const q of ["直近7日間の売上が一番高かった日は？","この一週間で最も売上が多かった日を教えて","過去７日で最高売上の日は？"]){
+    expect(interpret(q)).toMatchObject({kind:"peak-day",period:"直近7日間"});
+  }
+  expect(lookup(parsed,[sale("a","2026-12-24",500),sale("b","2026-12-25",500)],[],[],now)).toContain("同額で2日");
+  expect(lookup(parsed,[],[],[],now)).toContain("記録はありません");
+  expect(interpret("ここ2週間の売上は？")).toMatchObject({kind:"sales",period:"直近14日間"});
+  expect(interpret("ここ1週間の日別売上")).toMatchObject({kind:"daily-sales",period:"直近7日間"});
+  expect(typeof interpret("ここ3年の売上")).toBe("string");
+  expect(typeof interpret("ここ1週間の平均売上は？")).toBe("string");
+  expect(interpret("今月の売上明細を見せて")).toMatchObject({kind:"sales",details:true});
+  expect(interpret("今月の売上は？")).toMatchObject({kind:"sales",period:"今月"});
+});
+
 it("receipt issuance uses immutable finalized sale, stable number, and rejects changed content or returns",async()=>{
  const {defaultReceiptFields,receiptBreakdown,receiptContentHash}=await import("../lib/receipt-model");
  const {readReceipt,issueReceipt}=await import("../lib/receipts");

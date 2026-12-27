@@ -365,6 +365,10 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
   await productLink.click();
   await expect(page.getByRole("dialog",{name:"商品詳細"})).toContainText("12個");
   await page.getByText("← チャットに戻る").click();
+  await ask("ここ1週間で一番売り上げた日は？");
+  await expect(page.getByText(/直近7日間.*最も高かった日は.*1,000円/)).toBeVisible();
+  await expect(page.getByRole("button",{name:/取引明細を見る/})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"チャット履歴"})).toBeEnabled();
   await ask("さっきの会計を確認したい");
   await page.getByRole("button",{name:/取引明細を見る/}).click();
   await expect(page.getByRole("dialog",{name:"取引明細"})).toContainText("コーヒー × 5");
@@ -372,7 +376,7 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
   version=2;
   await productLink.click();
   await expect(page.getByRole("dialog",{name:"商品詳細"})).toContainText("明細を開けません");
-  expect(asks).toBe(3);
+  expect(asks).toBe(4);
 });
 
 test("本人の履歴を再開・検索・改名・削除し、返信と最新へ戻るボタンを表示する",async({page})=>{
@@ -445,4 +449,50 @@ test("本人の履歴を再開・検索・改名・削除し、返信と最新�
  viewer="b".repeat(64);rows.clear();
  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
  await expect(page.getByText(/^返信/)).toHaveCount(0);
+});
+
+test("長い新着回答は先頭が画面内に表示され、手動で読む位置を維持する",async({page})=>{
+  await page.setViewportSize({width:320,height:540});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  let unblock:()=>void=()=>{};
+  const gate=new Promise<void>(resolve=>{unblock=resolve});
+  let asks=0;
+  await page.route("https://neglegere.com/api/pos/help",async route=>{
+    const body=route.request().postDataJSON();
+    const headers=cors(new URL(page.url()).origin);
+    if(body.check)return route.fulfill({headers,json:{remaining:10-asks,limit:10}});
+    asks++;
+    if(asks===2)await gate;
+    return route.fulfill({headers,json:{answer:"回答"+asks+"の先頭です。\n"+("長い明細の表示を確認します。\n").repeat(19),article:"return"}});
+  });
+  await page.goto("/help");
+  const input=page.getByRole("textbox",{name:"質問"});
+  const submit=page.getByRole("button",{name:"送信"});
+  const log=page.getByRole("log");
+  await input.fill("返品の方法は？");
+  await submit.click();
+  const first=log.locator(".reply").last();
+  await expect(first).toContainText("回答1の先頭です。");
+  // The first line, not merely some portion of the tall bubble, must be visible.
+  const topDelta=()=>log.evaluate(n=>{
+    const last=n.querySelector(".reply:last-child");
+    const all=n.querySelectorAll(".reply");
+    const reply=all[all.length-1]??last;
+    return reply?reply.getBoundingClientRect().top-n.getBoundingClientRect().top:-999;
+  });
+  await expect.poll(topDelta).toBeGreaterThanOrEqual(-1);
+  await expect.poll(topDelta).toBeLessThan(24);
+  await expect(page.getByRole("button",{name:"最新の返信へ"})).toBeVisible();
+  await expect(input).toBeInViewport();
+  await input.fill("値札の作り方は？");
+  await submit.click();
+  await expect(page.getByRole("status",{name:"AIが回答を入力中"})).toBeVisible();
+  await log.evaluate(n=>{n.scrollTop=0});
+  await expect.poll(()=>log.evaluate(n=>n.scrollTop)).toBe(0);
+  await expect(page.getByRole("button",{name:"最新の返信へ"})).toBeVisible();
+  unblock();
+  await expect(log.getByText(/回答2の先頭です/)).toBeVisible();
+  await expect.poll(()=>log.evaluate(n=>n.scrollTop)).toBe(0);
+  await page.getByRole("button",{name:"最新の返信へ"}).click();
+  await expect.poll(()=>log.evaluate(n=>n.scrollHeight-n.clientHeight-n.scrollTop)).toBeLessThan(3);
 });

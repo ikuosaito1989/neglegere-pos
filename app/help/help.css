@@ -91,6 +91,7 @@ body:has(.help-chat[data-active]) {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  overflow-anchor: none;
   overflow-wrap: anywhere;
 }
 .help-chat .examples button,
