@@ -1,3 +1,4 @@
+import {permission} from "../lib/insights"
 import { assertNoCartDrafts, withCartWriteLock } from "../lib/cart-drafts";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
@@ -427,6 +428,13 @@ function Management({ account, store }: { account: Account; store: SharedShop })
         <>
           <strong>{members.find((m) => m.staff === person)?.name}</strong>
           <RolePicker roles={assign} set={change} stores={stores} />
+          {members.some(m=>m.staff===person&&m.role==="staff") && assign[store.id]==="staff" && <Button variant="outline" onClick={async()=>{
+            const code=prompt("本人の店舗分析画面にある16桁のコードを入力してください。空欄で許可を解除します。")?.trim().toLowerCase();
+            if(code===undefined)return;
+            if(code&&!/^[0-9a-f]{16}$/.test(code))return notify("コードを確認してください");
+            if(store.id!==remoteId||!await confirmAction(store.name+" の店舗分析を"+(code?"10分間許可":"解除")+"しますか？"))return;
+            try{const r=await permission(crypto.randomUUID(),{insight:"permit",staff:person,code:code||null});if(!r.updated)throw Error();notify(code?"許可を登録しました":"許可を解除しました")}catch{notify("管理者のログインと接続を確認してください")}
+          }}>店舗分析の許可・解除</Button>}
           <Button onClick={() => withLoading("権限を保存中…", save).catch(fail)}>権限を保存</Button>
           <Button variant="ghost" onClick={() => edit("")}>
             戻る
