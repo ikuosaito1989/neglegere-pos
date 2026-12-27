@@ -164,7 +164,7 @@ async function writeStore(database: typeof db, data: z.infer<typeof schema>) {
 
 const archive = z.object({
   format: z.literal("neglegere-pos"),
-  version: z.union([z.literal(2), z.literal(4), z.literal(6), z.literal(8), z.literal(10)]),
+  version: z.union([z.literal(2), z.literal(4), z.literal(6), z.literal(8), z.literal(10), z.literal(12)]),
   active: z.string(),
   stores: z.array(shop.extend({ data: schema })).min(1),
 });
@@ -180,7 +180,7 @@ export async function backupDevice() {
   }
   return JSON.stringify({
     format: "neglegere-pos",
-    version: 10,
+    version: 12,
     active: currentShopId,
     stores,
   });
@@ -226,7 +226,7 @@ export async function restoreDevice(
     await ensureNoDrafts();
     publishShops(
       generation,
-      stores.map(({ id, name }) => ({ id, name })),
+      stores.map(({ id, name, profile }) => ({ id, name, ...(profile?{profile}:{}) })),
       active,
     );
   } catch (error) {
