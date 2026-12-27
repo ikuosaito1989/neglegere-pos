@@ -1,3 +1,4 @@
+import {profileAddress,storeProfileRecord} from "./store-profile-model";
 import { withCartWriteLock } from "./cart-drafts";
 import { db } from "./db";
 import { remoteId,useShared,api,withSharedOperation,type Role } from "./shared";
@@ -63,6 +64,14 @@ async function issuerStorageKey(s:ReceiptScope){
 }
 export async function receiptDefault(s:ReceiptScope,storeName:string):Promise<ReceiptFields>{
  const base=defaultReceiptFields(storeName),key=await issuerStorageKey(s);
+ if(s.store===null){
+  const shop=localShops().find(item=>item.id===currentShopId);
+  if(shop?.profile)return {...base,issuer:shop.name,address:profileAddress(shop.profile),phone:shop.profile.phone,registration:shop.profile.registration};
+ }else if(useShared.getState().account?.storeProfiles){
+  const record=storeProfileRecord.parse(await api("storeProfile",{op:"get"},s.store,20000,undefined,s.token));
+  assertScope(s);
+  if(record.revision>0)return {...base,issuer:record.name,address:profileAddress(record.profile),phone:record.profile.phone,registration:record.profile.registration};
+ }
  try{const stored=issuerPreset.safeParse(JSON.parse(localStorage.getItem(key)??"null"));return stored.success?{...base,...stored.data}:base;}catch{return base;}
 }
 export async function saveReceiptIssuer(s:ReceiptScope,fields:ReceiptFields){

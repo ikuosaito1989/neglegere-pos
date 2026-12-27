@@ -49,7 +49,7 @@ export function StoreInfoScreen({onBack}:{onBack:()=>void}){
     }).catch(()=>undefined);
     return()=>controller.abort();
   },[prefCode]);
-  const cities=cityData?.code===prefCode?cityData.list:[];
+  const cities=cityData&&cityData.code===prefCode?cityData.list:[];
   function edit<K extends keyof StoreProfile>(key:K,value:StoreProfile[K]){
     if(key==="postalCode"){searchRef.current?.abort();setSearching(false);setChoices([]);setPostalNotice("");}
     setFields(prev=>({...prev,[key]:value}));
