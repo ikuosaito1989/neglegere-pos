@@ -3,6 +3,8 @@ test("設定→目次→記事、検索履歴・ページ位置を保って戻�
  await page.goto("/");await page.getByRole("button",{name:"設定",exact:true}).click();await page.getByRole("link",{name:/操作マニュアル/}).click();
  await expect(page.getByRole("heading",{name:"操作マニュアル",exact:true})).toBeVisible();
  await page.getByRole("link",{name:/商品 登録・在庫/}).click();
+ await expect(page.getByRole("heading",{name:"商品",exact:true})).toBeVisible();
+ await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide", /.+/);
  const q=page.getByRole("searchbox",{name:"機能名・操作で検索"});await q.fill("CSV");
  const link=page.getByRole("link",{name:/商品CSVを一括で取り込む/});await link.scrollIntoViewIfNeeded();await link.click();
  await expect(page.getByRole("heading",{name:"商品CSVを一括で取り込む"})).toBeVisible();await expect(page.getByRole("heading",{name:"操作手順"})).toBeVisible();

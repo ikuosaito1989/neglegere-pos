@@ -1,67 +1,59 @@
 import { flushSync } from "react-dom";
 
 type Direction = "forward" | "back";
-const duration = 240;
-const easing = "cubic-bezier(.22,.76,.23,1)";
-let suppressed = 0;
-let cancelCurrent: (() => void) | undefined;
+const duration=260;
+const easing="cubic-bezier(.22,.76,.23,1)";
+let suppressed=0;
+let active:{apply:()=>void;transition:ViewTransition}|undefined;
 
-function reduced() {
+function reduced(){
   return document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 /** A completed interactive swipe already moved the outgoing screen. */
-export function withoutDetailTransition(action: () => void) {
-  cancelCurrent?.();
+export function withoutDetailTransition(action:()=>void){
   suppressed++;
   try { action(); } finally { suppressed--; }
 }
 
-/** Commit navigation synchronously. Animate the visible content, not its
- * scroll container, so the original edge-swipe and scroll restoration remain
- * interactive even if a user starts a new gesture before the animation ends. */
-export async function detailTransition(direction: Direction, update: () => void) {
-  if (typeof document === "undefined") { update(); return; }
-  cancelCurrent?.();
-  if (suppressed || reduced() || document.body.hasAttribute("data-swiping") || document.querySelector(".scanner.active")) {
-    update(); return;
+/** Presentation only: never put persistence, camera permission, or network
+ * requests inside the callback. The callback is guaranteed to run once. */
+export async function detailTransition(direction:Direction,update:()=>void){
+  if(typeof document==="undefined"||suppressed||reduced()||document.body.hasAttribute("data-swiping")||document.querySelector(".scanner.active")){
+    update();return;
   }
-  const pane = document.querySelector<HTMLElement>("body > main");
-  if (!pane) { update(); return; }
-  flushSync(update);
-  const next = document.querySelector<HTMLElement>("body > main");
-  if (!next || next !== pane || next.querySelector(".scanner.active")) return;
-  const root = document.documentElement;
-  root.dataset.posDetailSlide = direction;
-  const animations: Animation[] = [];
-  let timer: number | undefined;
-  const clear = () => {
-    if (cancelCurrent !== clear) return;
-    cancelCurrent = undefined;
-    clearTimeout(timer);
-    for (const animation of animations) animation.cancel();
-    window.removeEventListener("pointerdown", clear, true);
-    window.removeEventListener("touchstart", clear, true);
-    window.removeEventListener("keydown", clear, true);
-    root.removeAttribute("data-pos-detail-slide");
-  };
-  cancelCurrent = clear;
-  // All visible children move together; the main hit target and bottom tabs
-  // keep their layout. Do not duplicate forms, store records, or dialog DOM.
-  for (const node of Array.from(next.children)) {
-    if (!(node instanceof HTMLElement) || node.matches(".pull-refresh,.loading-overlay,dialog,script") || !node.getClientRects().length) continue;
-    try {
-      animations.push(node.animate(
-        [{transform: direction === "forward" ? "translate3d(100%,0,0)" : "translate3d(-25%,0,0)"}, {transform:"translate3d(0,0,0)"}],
-        {duration,easing}
-      ));
-    } catch { /* A browser without WAAPI still navigates normally. */ }
+  const pane=document.querySelector<HTMLElement>("body > main");
+  if(!pane){update();return;}
+  if(active){active.apply();active.transition.skipTransition();active=undefined;}
+  let applied=false;
+  const apply=()=>{if(!applied){applied=true;flushSync(update);root.setAttribute("data-pos-detail-ready","");}};
+  const root=document.documentElement;
+  root.removeAttribute("data-pos-detail-ready");
+  root.dataset.posDetailSlide=direction;
+  if(typeof document.startViewTransition==="function"){
+    let transition:ViewTransition;
+    try { transition=document.startViewTransition(apply); }
+    catch { apply();root.removeAttribute("data-pos-detail-slide");root.removeAttribute("data-pos-detail-ready");return; }
+    const entry={apply,transition};active=entry;
+    const cancel=()=>{if(active===entry&&applied)transition.skipTransition();};
+    window.addEventListener("pointerdown",cancel,{capture:true,passive:true});
+    window.addEventListener("touchstart",cancel,{capture:true,passive:true});
+    void transition.ready.catch(()=>undefined);
+    void transition.finished.catch(()=>undefined).finally(()=>{
+      window.removeEventListener("pointerdown",cancel,true);
+      window.removeEventListener("touchstart",cancel,true);
+      if(active===entry){active=undefined;root.removeAttribute("data-pos-detail-slide");root.removeAttribute("data-pos-detail-ready");}
+    });
+    await transition.updateCallbackDone;
+    return;
   }
-  window.addEventListener("pointerdown", clear, {capture:true,passive:true});
-  window.addEventListener("touchstart", clear, {capture:true,passive:true});
-  window.addEventListener("keydown", clear, true);
-  timer = window.setTimeout(clear, duration + 40);
-  void Promise.allSettled(animations.map(animation => animation.finished)).then(clear);
+  // Older WebViews: keep navigation and state fully functional and animate
+  // the arriving pane only. No duplicated DOM, hidden focus or snapshots.
+  apply();
+  try{
+    const animation=pane.animate([{transform:direction==="forward"?"translateX(100%)":"translateX(-25%)"},{transform:"translateX(0)"}],{duration,easing});
+    void animation.finished.catch(()=>undefined).finally(()=>{if(!active){root.removeAttribute("data-pos-detail-slide");root.removeAttribute("data-pos-detail-ready");}});
+  }catch{root.removeAttribute("data-pos-detail-slide");root.removeAttribute("data-pos-detail-ready");}
 }
 
 /** Full-page dialogs remain genuine dialogs; do not animate confirmation

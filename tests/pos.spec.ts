@@ -1070,6 +1070,7 @@ test("指に追従する戻り先とキャンセル、下部メニューのド�
   await button("商品を登録").click();
   await page.getByLabel("商品名").fill("編集中");
   await page.getByLabel("商品名").blur();
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide", /.+/);
   await touch("touchStart", 12);
   await touch("touchMove", 168);
   const preview = page.locator(".back-preview");
@@ -3357,6 +3358,7 @@ for (const standalone of [false, true]) {
     const heading = page.getByRole("heading", { name: "商品を編集" });
     await expect(heading).toBeVisible();
     await expect.poll(position).toBeLessThanOrEqual(1);
+    await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide", /.+/);
     const headingBox = (await heading.boundingBox())!;
     const x = Math.min(150, headingBox.x + headingBox.width * .75);
     const y = headingBox.y + headingBox.height / 2;
@@ -5310,7 +5312,7 @@ test("階層遷移は共通の右進入・右退出を使い、タブや動き�
         const direction=document.documentElement.dataset.posDetailSlide;
         if(direction&&w.slides.at(-1)!==direction)w.slides.push(direction);
       }
-    }).observe(document.documentElement,{attributes:true,attributeFilter:["data-pos-detail-slide"]});
+    }).observe(document,{subtree:true,attributes:true,attributeFilter:["data-pos-detail-slide"]});
   });
   await page.goto("/");
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
