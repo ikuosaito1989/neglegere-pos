@@ -443,3 +443,12 @@ html:has(.pos-lp):has(.lp-scan-camera[open]),body:has(.pos-lp):has(.lp-scan-came
 .pos-lp .lp-scan-camera:not([open]){display:none!important;}
 
 .pos-lp .lp-scan-camera .scanTop svg{color:white;width:24px;height:24px;}
+
+/* A phone screenshot is an explanation, not a tiny decorative mock. On
+   small screens present the scan and recognition separately at readable size. */
+@media (max-width:500px) {
+  .pos-lp .lp-register-pair{grid-template-columns:minmax(0,1fr);justify-items:center;gap:22px;}
+  .pos-lp .lp-register-pair>.lp-phone{width:min(100%,244px);max-width:none;}
+  .pos-lp .lp-register-pair .lp-phone-bezel{border-width:5px;border-radius:24px;}
+  .pos-lp .lp-feature-visual-register>.lp-payment-snippet{width:min(100%,225px);}
+}
