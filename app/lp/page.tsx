@@ -263,7 +263,7 @@ export default function LandingPage() {
         <div className="lp-questions">{faq.map(({question,answer})=><details key={question}><summary><span>{question}</span><ChevronDown size={20} aria-hidden="true"/></summary><p>{answer}</p></details>)}</div>
       </section>
       <section className="lp-final">
-        <Image className="lp-final-photo" src="/lp/cta-scene.webp" width={768} height={512} alt="店員がお客さまに紙袋を手渡す様子" unoptimized loading="lazy"/>
+        <Image className="lp-final-photo" src="/lp/cta-scene-v2.webp" width={1536} height={1024} alt="店員がお客さまに紙袋を手渡す様子" unoptimized loading="lazy"/>
         <Image className="lp-final-logo" src="/lp/brand.webp" width={114} height={78} alt="neglegere ぽす" unoptimized loading="lazy"/>
         <p className="lp-kicker">YOUR LITTLE SHOP</p><h2>さあ、あなたのお店を<br/>はじめましょう。</h2><p>スマホひとつで、新しい「売る」を。</p><Start light/>
         <small>ひとりなら登録不要・専用レジ端末不要</small><p>今すぐ、あなたのスマホで。</p>
