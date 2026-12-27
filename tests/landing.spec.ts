@@ -125,10 +125,10 @@ test("LPは上部の重複CTAを除き、栗色・生成りと実画面で機能
  await expect(page.locator(".lp-pain")).toContainText("会計が面倒で、全部100円にしたり、本当はもっと高く売りたいものまで値段をそろえていませんか？");
  await expect(page.locator(".lp-pain")).toContainText("売りたい値段で売れる。");
  await expect(page.locator(".lp-features")).toContainText("新しい値札を印刷する必要はありません。");
- await expect(page.locator(".lp-features")).toContainText("JAN・EAN・UPC");
+ await expect(page.locator(".lp-features")).toContainText("登録済みの商品QR・バーコードに対応");
  await expect(page.locator(".lp-extras")).toContainText("事業者"); // FAQ also explains merchant QR provenance; card itself must name the external service condition.
  await expect(page.locator(".lp-extras")).toContainText("手書き");
- await expect(page.locator(".lp-extras")).toContainText("自動発行・決済処理は行いません。");
+ await expect(page.locator(".lp-extras")).toContainText("会計後は領収書を発行・印刷できます。");
  await expect(page.locator(".lp-assurance")).toContainText("認証期限内");
  const security=page.locator(".lp-security");
  await expect(security.getByRole("heading",{name:"会員登録不要"})).toBeVisible();
@@ -179,8 +179,8 @@ test("LPのQR決済は実画面とぽすの支払い不可の見本を表示す�
   const section=page.getByRole("region",{name:/いつものQR決済も、\s*もっとスムーズに。/});
   await expect(section).toBeVisible();
   await expect(section).toContainText("入金を確認して会計完了");
-  await expect(section).toContainText("決済・入金確認は、ご利用の決済サービスで行います。");
-  await expect(section).toContainText("掲載のQRコードでは決済できません。");
+  await expect(section).toContainText("ご契約の決済サービスのQR画像を登録するだけ。");
+  await expect(section).not.toContainText("掲載のQRコードでは決済できません。");
   await expect(page.locator(".pos-lp")).not.toContainText(/PayPay/i);
   const actual=section.locator('.lp-qr-scene-display');
   const sample=section.locator('.lp-qr-detail img');
@@ -374,7 +374,7 @@ test("AIヘルプの実画面と条件をLPに表示",async ({page}) => {
   await expect(panel).toContainText("昨日の昼の返品は？");
   await expect(panel).toContainText("今月一番売れた商品は？");
   await expect(page.locator(".lp-platforms")).toContainText("提供予定");
-  await expect(page.locator(".lp-steps img").nth(1)).toHaveAttribute("src","/lp/new-product-v3.webp");
+  await expect(page.locator(".lp-steps img").nth(1)).toHaveAttribute("src","/lp/new-product-v4.webp");
   const screenshot = panel.locator("img");
   await screenshot.scrollIntoViewIfNeeded();
   await expect.poll(()=>screenshot.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth===780)).toBe(true);
@@ -392,7 +392,7 @@ test("商品背景の単色・任意画像・テンプレートと実際の編�
   const panel=page.locator(".lp-photo-custom");
   for(const name of ["単色","好きな画像","テンプレート"]) await expect(panel.getByText(name,{exact:true})).toBeVisible();
   await expect(panel.locator(".lp-bg-example img")).toHaveCount(3);
-  await expect(panel.locator('img[src="/lp/product-photo-v3.webp"]')).toBeVisible();
+  await expect(panel.locator('img[src="/lp/product-photo-v4.webp"]')).toBeVisible();
   for (const width of [320,390,768,1440]) {
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
@@ -449,21 +449,21 @@ test("LPの最後の写真は高精細でモバイル・PCの画面内に収ま�
   }
 });
 
-test("LPの初年度比較は構成例・無料選択肢・出典と移行条件を示す", async ({page},testInfo)=>{
+test("LPの初年度予算試算は仮定の条件とCSV移行を示す", async ({page},testInfo)=>{
   await page.goto("/lp/");
   const cost=page.locator("#cost"), card=cost.locator(".lp-start-cost-card");
   await expect(cost.getByRole("heading",{name:/まずは、売ることに\s*お金を使おう。/})).toBeVisible();
   await expect(card).toContainText("0円");
-  await expect(card).toContainText("521,510円");
-  await expect(card).toContainText("336,710円");
-  await expect(card).toContainText("15,400円");
-  await expect(card).toContainText("約52万円");
-  await expect(card).toContainText("無料プランもあり");
-  await expect(card).toContainText("同じ機能・構成の比較ではありません");
+  await expect(card).toContainText("480,000円");
+  await expect(card).toContainText("30万円");
+  await expect(card).toContainText("1.5万円");
+  await expect(card).toContainText("約50万円");
+  await expect(card).toContainText("専用レジ導入（仮定）");
+  await expect(card).toContainText("導入から1年間の予算シミュレーション");
   await expect(cost).toContainText("商品・売上データをCSV出力");
-  await expect(cost).toContainText("CSVの加工が必要な場合");
+  await expect(cost).toContainText("仮定の予算による試算");
   await expect(cost).not.toContainText("スマレジ");
-  await expect(cost.getByRole("link",{name:/比較対象の公式料金/})).toHaveAttribute("href","https://smaregi.jp/price/");
+  await expect(cost.locator('a[href*="smaregi.jp"]')).toHaveCount(0);
   for(const width of [320,375,768,1440]){
     await page.setViewportSize({width,height:900});
     await cost.scrollIntoViewIfNeeded();
@@ -480,4 +480,18 @@ test("LPの初年度比較は構成例・無料選択肢・出典と移行条件
       await cost.screenshot({path,animations:"disabled"});await testInfo.attach("actual-start-cost-"+width,{path,contentType:"image/png"});
     }
   }
+});
+
+test("LPの重複した補足・規格名・特定企業の費用比較を省略する", async ({page})=>{
+  await page.goto("/lp/");
+  const lp=page.locator(".pos-lp");
+  for(const text of [
+    "JAN・EAN・UPC", "QR・JAN対応", "カメラは読み取り成功時や画面を離れた時に停止します。",
+    "実際の操作画面（サンプル店舗）", "共有店舗のスタッフ・招待画面（サンプル・抜粋）",
+    "掲載のQRコードでは決済できません。", "背景変更には通信が必要です。",
+    "実際のAIヘルプ画面（回答イメージ）", "出典：比較対象の公式料金・導入費用例",
+    "某POSレジ", "端末内のデータは定期的なバックアップをおすすめします。"
+  ]) await expect(lp).not.toContainText(text);
+  await expect(lp.locator(".lp-qr-payment")).toContainText("ご契約の決済サービス");
+  await expect(lp.locator("#cost")).toContainText("仮定の予算による試算");
 });

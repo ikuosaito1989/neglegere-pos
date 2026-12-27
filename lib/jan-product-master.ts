@@ -19,14 +19,14 @@ export type ProductMasterCandidate = {
 };
 
 export const productMasterLabels: Record<ProductMasterSource, string> = {
-  "open-facts-jan": "Open Facts 日本JAN商品情報 API",
-  "madb-game-jan": "ゲームパッケージ 日本JAN商品情報 API（メディア芸術データベース）",
-  "madb-anime-jan": "アニメビデオパッケージ 日本JAN商品情報 API（メディア芸術データベース）",
-  "gamepres-jan": "ゲーム保存協会 日本JAN商品情報 API",
-  "datakick-jan": "Datakick 日本JAN商品情報 API",
-  "wikidata-jan": "Wikidata 日本JAN商品情報 API",
-  "usda-branded-jan": "USDA Branded Foods 日本JAN商品情報 API",
-  "musicbrainz-release-jan": "MusicBrainz 日本JAN音楽ソフト商品情報 API",
+  "open-facts-jan": "Open Facts 日本バーコード商品情報 API",
+  "madb-game-jan": "ゲームパッケージ 日本バーコード商品情報 API（メディア芸術データベース）",
+  "madb-anime-jan": "アニメビデオパッケージ 日本バーコード商品情報 API（メディア芸術データベース）",
+  "gamepres-jan": "ゲーム保存協会 日本バーコード商品情報 API",
+  "datakick-jan": "Datakick 日本バーコード商品情報 API",
+  "wikidata-jan": "Wikidata 日本バーコード商品情報 API",
+  "usda-branded-jan": "USDA Branded Foods 日本バーコード商品情報 API",
+  "musicbrainz-release-jan": "MusicBrainz 日本バーコード音楽ソフト商品情報 API",
 };
 
 export const productMasterShortLabels: Record<ProductMasterSource, string> = {

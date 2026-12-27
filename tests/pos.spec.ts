@@ -2304,7 +2304,7 @@ test("登録バーコード・Google検索・店舗独自コード・成功音",
   await expect(camera.locator(".searchFrame")).toHaveCount(1);
   await expect(camera.locator(".checkoutAim")).toHaveCount(0);
   await expect(camera.locator(".target")).toHaveCSS("aspect-ratio", "1.55 / 1");
-  const invalid = "有効な商品バーコード（JAN・EAN・UPC）のみ登録できます";
+  const invalid = "有効な商品バーコードのみ登録できます";
   await photo.setInputFiles({ name: "url.png", mimeType: "image/png", buffer: await QR.toBuffer("https://www.elleair.jp/") });
   await expect(notice).toHaveText(invalid);
   await expect(camera).toBeVisible();
@@ -2429,7 +2429,7 @@ test("不正チェック桁を拒否し、重複応答でも成功音を一度�
   await page.getByRole("button", { name: "商品を登録", exact: true }).click();
   await page.getByRole("button", { name: /商品バーコードをスキャン/ }).click();
   const camera = page.locator(".scanner[data-full=true]");
-  await expect(camera.locator(".scanNotice")).toHaveText("有効な商品バーコード（JAN・EAN・UPC）のみ登録できます");
+  await expect(camera.locator(".scanNotice")).toHaveText("有効な商品バーコードのみ登録できます");
   await expect(camera).toBeVisible();
   expect(requests).toBe(0);
   expect(await tones()).toHaveLength(0);
@@ -2493,9 +2493,9 @@ test("補完データのJAN候補を原本の出典で表示しユーザーが�
   const name = page.getByLabel("商品名", { exact: true });
   await expect(name).toHaveValue("Mini/Pocket Mechanical Pencil, TS-3");
   await expect(page.getByRole("link", { name: /^\d+ で検索$/ })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Datakick 日本JAN商品情報 API", exact: true })).toHaveAttribute("href", "https://opendata.neglegere.com/apis/datakick-jan/");
-  await expect(page.getByRole("link", { name: "Datakick 日本JAN商品情報 API", exact: true })).toHaveText("Datakick");
-  await expect(page.getByRole("link", { name: "Datakick 日本JAN商品情報 API 原本", exact: true })).toHaveAttribute("href", "https://gtinsearch.org/download");
+  await expect(page.getByRole("link", { name: "Datakick 日本バーコード商品情報 API", exact: true })).toHaveAttribute("href", "https://opendata.neglegere.com/apis/datakick-jan/");
+  await expect(page.getByRole("link", { name: "Datakick 日本バーコード商品情報 API", exact: true })).toHaveText("Datakick");
+  await expect(page.getByRole("link", { name: "Datakick 日本バーコード商品情報 API 原本", exact: true })).toHaveAttribute("href", "https://gtinsearch.org/download");
   await expect(page.locator(".productMasterApply")).toHaveCount(0);
   await name.fill("手入力した名前");
   await expect(name).toHaveValue("手入力した名前");

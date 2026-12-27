@@ -120,7 +120,7 @@
         "product-image"
       ],
       "figure": {
-        "src": "/manual-shots/new-product.webp",
+        "src": "/manual-shots/new-product-current.webp",
         "alt": "サンプルの名前・価格・在庫を入力した新規商品画面",
         "step": 2
       },
@@ -129,7 +129,7 @@
     {
       "id": "product-code",
       "category": "products",
-      "title": "JAN・EAN・UPCを商品に割り当てる",
+      "title": "バーコードを商品に割り当てる",
       "purpose": "市販品は独自の値札を印刷しなくても、外装のバーコードで会計できます。",
       "steps": [
         "商品の登録・編集画面で「商品バーコードをスキャン」を押し、バーコードを枠に合わせます。",
@@ -168,7 +168,7 @@
         "find-product"
       ],
       "figure": {
-        "src": "/lp/product-tax.webp",
+        "src": "/lp/product-tax-current.webp",
         "alt": "商品フォームの内税設定",
         "step": 2
       },
@@ -190,7 +190,7 @@
         "new-product"
       ],
       "figure": {
-        "src": "/lp/product-emoji.webp",
+        "src": "/lp/product-emoji-current.webp",
         "alt": "商品画像に使う絵文字の選択画面",
         "step": 2
       },
@@ -212,7 +212,7 @@
         "new-product"
       ],
       "figure": {
-        "src": "/lp/product-photo.webp",
+        "src": "/lp/product-photo-current.webp",
         "alt": "商品フォームに写真を設定した例",
         "step": 1
       },

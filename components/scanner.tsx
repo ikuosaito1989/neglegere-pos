@@ -552,7 +552,7 @@ export function Scanner({
               <>
                 {scanCode ? <Barcode size={28} /> : <ScanLine size={28} />}
                 <span className="productScanText">
-                  {scanCode ? <><small>{isRegistrationCodeText(scanCode) ? "読み取った商品バーコード" : "登録済みの商品コード"}</small><b>{scanCode}</b></> : <><b>商品バーコードをスキャン</b><small>JAN・EAN・UPC対応</small></>}
+                  {scanCode ? <><small>{isRegistrationCodeText(scanCode) ? "読み取った商品バーコード" : "登録済みの商品コード"}</small><b>{scanCode}</b></> : <><b>商品バーコードをスキャン</b><small>市販品のバーコードに対応</small></>}
                 </span>
                 {scanCode && <span className="productRescan">再スキャン</span>}
               </>
