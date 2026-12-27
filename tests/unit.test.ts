@@ -1229,27 +1229,52 @@ it("device storage estimates are advisory and nested quota errors are recognized
 });
 
 
-it("postal lookup follows only the published index and retains all exact address candidates", async () => {
-  const {lookupPostalAddress,normalizePostalCode}=await import("../lib/store-address");
+it("postal lookup follows generated municipality IDs and matches only exact live public address rows", async () => {
+  const {lookupPostalAddress,normalizePostalCode,addressPrefectures,addressMunicipalities}=await import("../lib/store-address");
   expect(normalizePostalCode("２２５－００１１")).toBe("2250011");
-  const page="/v1/town-postal-codes/141178/1.json";
-  const bucket="/v1/town-postal-codes/related/post-code/1.json";
+  const page="/v1/town-postal-codes/by-key/141178";
+  const bucket="/postal-index/2.json";
   const row={lg_code:"141178",pref:"神奈川県",city:"横浜市",ward:"青葉区",oaza_cho:"あざみ野",post_code:"2250011"};
+  const pref=Array.from({length:47},(_,i)=>({lg_code:String(i+1).padStart(2,"0")+"0000",pref:i===13?"神奈川県":"都道府県"+(i+1)}));
   const responses:Record<string,unknown>={
-    "/v1/town-postal-codes/related/post-code.json":{shards:[{first:"2250000",last:"2259999",path:bucket}]},
-    [bucket]:{"2250011":[{path:page,start:1,count:2}]},
-    [page]:[{...row,post_code:"2250000"},row,{...row,oaza_cho:"別候補"}]
+    [bucket]:{"2250011":["141178"]},
+    "/postal-index/0.json":{},
+    [page]:[{...row,post_code:"2250000"},row,{...row,oaza_cho:"別候補"}],
+    "/v1/prefectures/all":pref,
+    "/v1/cities/all":[row,{lg_code:"011001",pref:"北海道",city:"札幌市"}]
   };
-  const fetch=vi.fn(async (url:string)=>Response.json(responses[new URL(url).pathname]));
+  const fetch=vi.fn(async (url:string)=>Response.json(responses[new URL(url,"https://pos.neglegere.com").pathname]));
   vi.stubGlobal("fetch",fetch);
   try{
     expect(await lookupPostalAddress("225-0011")).toEqual([
       {prefecture:"神奈川県",municipality:"横浜市青葉区",town:"あざみ野",lgCode:"141178"},
       {prefecture:"神奈川県",municipality:"横浜市青葉区",town:"別候補",lgCode:"141178"}
     ]);
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(2);
     expect(await lookupPostalAddress("0010000")).toEqual([]);
-    responses[bucket]={"2250011":[{path:"https://other.invalid/customer",start:0,count:1}]};
+    expect((await addressPrefectures()).length).toBe(47);
+    expect(await addressMunicipalities("140000")).toEqual([{code:"141178",name:"横浜市青葉区"}]);
+    responses[bucket]={"2250011":["https://other.invalid/customer"]};
+    await expect(lookupPostalAddress("2250011")).rejects.toThrow();
+    responses[bucket]={"2250011":["141178"]};
+    responses[page]=[{...row,lg_code:"011001"}];
     await expect(lookupPostalAddress("2250011")).rejects.toThrow();
   }finally{vi.unstubAllGlobals();}
+});
+
+it("the shipped public postal index matches its verified OpenData manifest",async()=>{
+ const {readFile}=await import("node:fs/promises");
+ const {createHash}=await import("node:crypto");
+ const manifest=JSON.parse(await readFile("public/postal-index/manifest.json","utf8"));
+ expect(manifest.buckets).toHaveLength(10);
+ expect(manifest.sourceFiles.reduce((n:number,x:{rowCount:number})=>n+x.rowCount,0)).toBe(manifest.rowCount);
+ let codes=0;
+ for(const [i,bucket] of manifest.buckets.entries()){
+   const bytes=await readFile("public"+bucket.path);
+   expect(createHash("sha256").update(bytes).digest("hex")).toBe(bucket.sha256);
+   const entries=Object.entries(JSON.parse(bytes.toString("utf8")));
+   expect(entries.length).toBe(bucket.postalCodeCount);codes+=entries.length;
+   expect(entries.every(([code,ids])=>code[0]===String(i)&&/^\d{7}$/.test(code)&&Array.isArray(ids)&&ids.length>0&&ids.every(id=>typeof id==="string"&&/^\d{6}$/.test(id)))).toBe(true);
+ }
+ expect(codes).toBe(manifest.postalCodeCount);
 });

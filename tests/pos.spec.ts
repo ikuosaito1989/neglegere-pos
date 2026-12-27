@@ -5375,15 +5375,15 @@ test("店舗情報の手入力を保存して選択中店舗の領収書に反�
 test("店舗情報は郵便番号の複数候補と都道府県・市区町村APIを利用できる",async({page})=>{
   const pref=Array.from({length:47},(_,i)=>({lg_code:String(i+1).padStart(2,"0")+"0000",pref:i===13?"神奈川県":"都道府県"+(i+1)}));
   const city={lg_code:"141178",pref:"神奈川県",city:"横浜市",ward:"青葉区"};
-  const index="/v1/town-postal-codes/related/post-code/1.json";
-  const path="/v1/town-postal-codes/141178/1.json";
+  const index="/postal-index/2.json";
+  const path="/v1/town-postal-codes/by-key/141178";
   const responses:Record<string,unknown>={
-    "/v1/prefectures.json":pref,
-    "/v1/prefectures/140000/cities.json":[city],
-    "/v1/town-postal-codes/related/post-code.json":{shards:[{first:"2250000",last:"2259999",path:index}]},
-    [index]:{"2250011":[{path,start:0,count:2}]},
+    "/v1/prefectures/all":pref,
+    "/v1/cities/all":[city,{lg_code:"011001",pref:"北海道",city:"札幌市"}],
+    [index]:{"2250011":["141178"]},
     [path]:[{...city,post_code:"2250011",oaza_cho:"あざみ野"},{...city,post_code:"2250011",oaza_cho:"あざみ野二丁目"}]
   };
+  await page.route("**/postal-index/2.json",route=>route.fulfill({json:responses[index]}));
   await page.route("https://opendata.neglegere.com/**",route=>route.fulfill({headers:{"access-control-allow-origin":"*"},json:responses[new URL(route.request().url()).pathname]??[]}));
   await page.goto("/");
   await page.getByRole("button",{name:"設定",exact:true}).click();
