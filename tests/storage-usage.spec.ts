@@ -58,27 +58,36 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   await expect(db).toHaveAttribute("aria-valuetext","使用量が目安に近づいています");
   await expect(images).toHaveAttribute("aria-valuetext","使用量が目安に達しています");
   await expect(card.getByRole("heading",{name:"ご利用状況"})).toBeVisible();
-  await expect(card.locator(".storage-count-row").nth(0)).toContainText("2店舗");
-  await expect(card.locator(".storage-count-row").nth(1)).toContainText("2人");
+  const stores = card.getByRole("progressbar",{name:"共有店舗の使用状況"});
+  const staff = card.getByRole("progressbar",{name:"共有スタッフの使用状況"});
+  await expect(card.getByRole("progressbar")).toHaveCount(5);
+  await expect(stores).toHaveAttribute("aria-valuenow","100");
+  await expect(staff).toHaveAttribute("aria-valuenow","100");
+  await expect(card.getByText("2 / 1店舗",{exact:true})).toBeVisible();
+  await expect(card.getByText("2 / 2人",{exact:true})).toBeVisible();
   expect(await db.locator("xpath=..").innerText()).not.toMatch(/%|％|MB|D1|R2|\d/);
   expect(await images.locator("xpath=..").innerText()).not.toMatch(/%|％|MB|D1|R2|\d/);
   const ai=card.getByRole("progressbar",{name:"AIチャット（本日）の使用状況"});
-  await expect(ai).toHaveAttribute("aria-valuenow","23");
-  await expect(card.getByText("7 / 30問",{exact:true})).toBeVisible();
+  await expect(ai).toHaveAttribute("aria-valuenow","70");
+  await expect(card.getByText("7 / 10問",{exact:true})).toBeVisible();
+  await expect(card.getByText("現在のAI利用枠：30問／日（残り23問）",{exact:true})).toBeVisible();
   expect(helpCalls).toEqual(["account"]);
   setUsage({staffCount:2,used:31,limit:30,remaining:0});
   await page.evaluate(()=>window.dispatchEvent(new Event("pos:help-usage-changed")));
-  await expect(card.getByText("31 / 30問",{exact:true})).toBeVisible();
+  await expect(card.getByText("31 / 10問",{exact:true})).toBeVisible();
+  await expect(card.getByText("現在のAI利用枠：30問／日（残り0問）",{exact:true})).toBeVisible();
   await expect(ai).toHaveAttribute("aria-valuenow","100");
-  await expect(card.getByText("本日の利用枠に達しています")).toBeVisible();
+  await expect(ai.locator("xpath=..").getByText("使用量が目安に達しています")).toBeVisible();
   expect(helpCalls).toEqual(["account","account"]);
   await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(217, 119, 6)");
   await expect(images).toHaveCSS("height","16px");
   for(const width of [320,375,390]){
     await page.setViewportSize({width,height:667});
     await card.scrollIntoViewIfNeeded();
-    const [a,b]=await Promise.all([db.boundingBox(),images.boundingBox()]);
-    expect(a&&b&&a.width>=200&&b.width>=200&&a.x>=0&&a.x+a.width<=width).toBeTruthy();
+    for(const bar of await card.getByRole("progressbar").all()){
+      const a=await bar.boundingBox();
+      expect(a&&a.width>=200&&a.x>=0&&a.x+a.width<=width).toBeTruthy();
+    }
   }
   await page.emulateMedia({colorScheme:"dark"});
   await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(246, 172, 81)");
@@ -109,7 +118,7 @@ test("旧API、異なる所有店舗集合の応答、通信断では使用量�
       const card=page.locator(".shared-storage-usage");
       await expect(card.getByText("現在確認できません")).toHaveCount(3);
       expect(helpCalls).toHaveLength(0);
-      await expect(card.locator(".storage-usage-fill")).toHaveCount(0);
+      await expect(card.locator(".storage-usage-fill")).toHaveCount(2);
       expect(calls.length).toBe(supported?1:0);
     }finally{await page.close();}
   }
@@ -144,8 +153,11 @@ test("ログイン中の所有者は端末内店舗でも全共有店舗の合�
       const card=page.locator(".shared-storage-usage");
       if(empty){
         await expect(card).toBeVisible();
-        await expect(card.locator(".storage-count-row").nth(0)).toContainText("0店舗");
-        await expect(card.locator(".storage-count-row").nth(1)).toContainText("0人");
+        await expect(card.getByText("0 / 1店舗",{exact:true})).toBeVisible();
+        await expect(card.getByText("0 / 2人",{exact:true})).toBeVisible();
+        await expect(card.getByRole("progressbar",{name:"共有店舗の使用状況"})).toHaveAttribute("aria-valuenow","0");
+        await expect(card.getByRole("progressbar",{name:"共有スタッフの使用状況"})).toHaveAttribute("aria-valuenow","0");
+        await expect(card.locator(".storage-usage-actual-limit")).toHaveCount(0);
         await expect(card.getByRole("progressbar",{name:"店舗データの使用状況"})).toHaveAttribute("aria-valuenow","2");
         await expect(card.getByText("4 / 10問",{exact:true})).toBeVisible();
         expect(calls).toEqual(["account"]);
