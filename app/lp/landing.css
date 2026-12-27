@@ -333,7 +333,7 @@ body .pos-lp,body .pos-lp *{-webkit-user-select:text;user-select:text;-webkit-to
   .pos-lp .lp-qr-visual .lp-phone .lp-phone-bezel{border-width:5px;border-radius:21px;}
 }
 
-/* The LP-only movie does not download either MP4 until it enters view or is played. */
+/* Both player URLs serve the same landscape CM and poster at every breakpoint. */
 .pos-lp .lp-promo{padding-top:22px;padding-bottom:clamp(40px,6vw,75px);}
 .pos-lp .lp-promo .lp-section-heading{margin-bottom:26px;}
 .pos-lp .lp-promo-frame{position:relative;isolation:isolate;margin:auto;width:min(100%,1000px);aspect-ratio:16/9;overflow:hidden;border:1px solid var(--lp-line);border-radius:24px;background:#2e241c;box-shadow:0 18px 45px #5b432d1a;}
@@ -344,7 +344,7 @@ body .pos-lp,body .pos-lp *{-webkit-user-select:text;user-select:text;-webkit-to
 .pos-lp .lp-promo-caption a{text-decoration:underline;text-underline-offset:3px;font-weight:650;}
 @media(max-width:767px){
   .pos-lp .lp-promo{padding-top:12px;padding-bottom:42px;}
-  .pos-lp .lp-promo-frame{width:min(100%,360px);aspect-ratio:9/16;border-radius:20px;}
+  .pos-lp .lp-promo-frame{border-radius:16px;}
   .pos-lp .lp-promo-caption{flex-direction:column;}
 }
 
