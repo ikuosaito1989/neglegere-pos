@@ -67,6 +67,7 @@ test("LPのヒーローは人物写真を切らず小さな実画面だけ左下
     const [photoBox,phoneBox,visualBox,noteBox,proofBox]=await Promise.all([photo.boundingBox(),phone.boundingBox(),visual.boundingBox(),note.boundingBox(),page.locator(".lp-proof").boundingBox()]);
     if(!photoBox||!phoneBox||!visualBox||!noteBox||!proofBox) throw Error("Hero geometry missing");
     expect(Math.abs(photoBox.width/photoBox.height-1.5)).toBeLessThan(.02);
+    if(width<=390) expect(photoBox.y).toBeLessThan(350);
     expect(phoneBox.width/photoBox.width).toBeGreaterThanOrEqual(.24);
     expect(phoneBox.width/photoBox.width).toBeLessThanOrEqual(.28);
     expect(phoneBox.x).toBeGreaterThanOrEqual(photoBox.x);
@@ -138,8 +139,10 @@ test("LPは上部の重複CTAを除き、栗色・生成りと実画面で機能
   const boxes=await security.locator(".lp-security-grid article").all();
   for(const card of boxes){const b=await card.boundingBox();expect(b!.x).toBeGreaterThanOrEqual(0);expect(b!.x+b!.width).toBeLessThanOrEqual(width+1);}
   for(const img of await extra.locator("img").all()){
-   await img.scrollIntoViewIfNeeded();await expect.poll(()=>img.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth===780)).toBe(true);
-   const box=await img.boundingBox();expect(box!.width).toBeGreaterThan(75);
+   await img.scrollIntoViewIfNeeded();
+   const cutout=(await img.getAttribute("src"))==="/lp/cookie-cutout.webp";
+   await expect.poll(()=>img.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth>0)).toBe(true);
+   const box=await img.boundingBox();expect(box!.width).toBeGreaterThan(cutout?50:75);
   }
   if(width===375||width===1440){for(const [name,loc] of [["hero",page.locator(".lp-hero")],["pain",page.locator(".lp-pain")],["extras",extra]] as const){
    const path=testInfo.outputPath("lp-revised-"+name+"-"+width+".jpg");await loc.screenshot({path,type:"jpeg",quality:75,animations:"disabled"});await testInfo.attach("actual-"+name+"-"+width,{path,contentType:"image/jpeg"});
@@ -150,7 +153,7 @@ test("LPは上部の重複CTAを除き、栗色・生成りと実画面で機能
 
 test("A4の正確な枚数と実際の値札を無変形で荷札に重ねる",async({page},testInfo)=>{
  await page.goto("/lp/");
- await expect(page.locator(".lp-label-cost")).toContainText("70枚");await expect(page.locator(".lp-label-cost")).toContainText("40×20mm");await expect(page.locator(".lp-label-cost")).toContainText("50×30mm以上");await expect(page.locator(".lp-label-cost")).toContainText("50円÷70枚");
+ await expect(page.locator(".lp-label-cost")).toContainText("70枚");await expect(page.locator(".lp-label-cost")).toContainText("約0.14円");await expect(page.locator(".lp-label-cost")).toContainText("10円と仮定");
  const figure=page.locator(".lp-tag-example"),scene=figure.locator(".lp-tag-scene"),label=figure.locator(".lp-tag-label");
  await expect(label).toHaveAttribute("src","/lp/horizontal.webp");
  for(const width of [320,375,390,768,1440]){
@@ -173,11 +176,12 @@ test("LPのQR決済は実画面とぽすの支払い不可の見本を表示す�
   await expect(section).toContainText("決済・入金確認は、ご利用の決済サービスで行います。");
   await expect(section).toContainText("掲載のQRコードでは決済できません。");
   await expect(page.locator(".pos-lp")).not.toContainText(/PayPay/i);
-  const actual=section.locator('img[src="/lp/payment-qr-demo.webp"]');
-  const sample=section.locator('img[src="/lp/qr-payment-sample.webp"]');
+  const actual=section.locator('.lp-qr-scene-display');
+  const sample=section.locator('.lp-qr-detail img');
+  const scene=section.locator('.lp-qr-scene-photo');
   for(const width of [320,375,390,768,1024,1440]){
     await page.setViewportSize({width,height:960});
-    for(const img of [actual,sample]){
+    for(const img of [scene,actual,sample]){
       await img.scrollIntoViewIfNeeded();
       await expect.poll(()=>img.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth>0)).toBe(true);
       const b=(await img.boundingBox())!;
@@ -185,7 +189,12 @@ test("LPのQR決済は実画面とぽすの支払い不可の見本を表示す�
       expect(b.x+b.width).toBeLessThanOrEqual(width+1);
     }
     const b=(await sample.boundingBox())!;
-    expect(Math.abs(b.width/b.height-2/3)).toBeLessThan(.02);
+    expect(Math.abs(b.width/b.height-390/844)).toBeLessThan(.02);
+    const sceneBox=(await scene.boundingBox())!, screenBox=(await actual.boundingBox())!;
+    expect(Math.abs((screenBox.x-sceneBox.x)/sceneBox.width-.186)).toBeLessThan(.01);
+    expect(Math.abs(screenBox.width/sceneBox.width-.2265)).toBeLessThan(.01);
+    expect(screenBox.y+screenBox.height).toBeLessThan(sceneBox.y+sceneBox.height);
+    await expect(actual).toHaveCSS("transform","matrix(-1, 0, 0, -1, 0, 0)");
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
     if(width===390||width===1440){
       const screenshot=testInfo.outputPath("lp-qr-"+width+".jpg");
@@ -207,6 +216,7 @@ test("LP紹介動画はスマホ縦版、自動再生は表示中のみ、音声
   const video=frame.locator("video");
   await expect(video).toHaveAttribute("src","/lp/video/cm-9x16.mp4");
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>el.readyState>=2)).toBe(true);
+  expect(await video.evaluate((el:HTMLVideoElement)=>el.duration)).toBeCloseTo(30,0);
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>!el.paused&&el.currentTime>0)).toBe(true);
   expect(await video.evaluate((el:HTMLVideoElement)=>el.muted&&el.playsInline&&el.controls)).toBe(true);
   expect(requests.every(url=>url.endsWith("cm-9x16.mp4"))).toBe(true);
@@ -249,12 +259,12 @@ test("LPのカメラ体験は実WASMでQRとJANを読み、結果以外を保存
     const getUserMedia=async()=>{
       const img=new Image();
       const isQR=streams.length===0; img.src=isQR?qr:bar; await img.decode();
-      const canvas=document.createElement("canvas");canvas.width=960;canvas.height=540;
+      const canvas=document.createElement("canvas");canvas.width=780;canvas.height=1688;
       const ctx=canvas.getContext("2d")!;
       function draw(){
-        ctx.fillStyle="white";ctx.fillRect(0,0,960,540);
-        if(isQR)ctx.drawImage(img,405,195,150,150);
-        else ctx.drawImage(img,330,215,300,110);
+        ctx.fillStyle="white";ctx.fillRect(0,0,780,1688);
+        if(isQR)ctx.drawImage(img,270,555,240,240);
+        else ctx.drawImage(img,170,610,440,130);
       }
       draw();const stream=canvas.captureStream(15);streams.push(stream);
       const timer=setInterval(()=>{if(stream.getTracks().some(t=>t.readyState==="live"))draw();else clearInterval(timer)},50);
@@ -267,6 +277,7 @@ test("LPのカメラ体験は実WASMでQRとJANを読み、結果以外を保存
   const section=page.getByRole("region",{name:"スマホで、ピッ。"});
   const states=()=>page.evaluate(()=>((window as unknown as {scanDemoStreams:MediaStream[]}).scanDemoStreams).map(s=>s.getTracks().map(t=>t.readyState)));
   await section.scrollIntoViewIfNeeded();
+  await expect(section.locator(".lp-scan-camera")).not.toBeVisible();
   expect(await states()).toEqual([]);
   await section.getByRole("button",{name:"カメラを起動する"}).click();
   await expect(section.getByRole("status")).toContainText("読み取り成功！");
@@ -321,7 +332,7 @@ test("LPのカメラ拒否は再試行可能で勝手に成功表示しない",a
   await expect(section.locator(".lp-scan-result")).toHaveCount(0);
 });
 
-test("LPの体験カメラは画面の外にスクロールすると停止する",async({page})=>{
+test("LPの体験カメラは全画面で、ブラウザの戻る操作で停止する",async({page})=>{
   await page.addInitScript(()=>{
     Object.defineProperty(navigator,"mediaDevices",{value:{getUserMedia:async()=>{
       const canvas=document.createElement("canvas");canvas.width=960;canvas.height=540;
@@ -335,7 +346,13 @@ test("LPの体験カメラは画面の外にスクロールすると停止する
   const section=page.getByRole("region",{name:"スマホで、ピッ。"});
   await section.getByRole("button",{name:"カメラを起動する"}).click();
   await expect(section.locator("video")).toHaveAttribute("data-camera-ready","");
-  await page.evaluate(()=>window.scrollTo(0,0));
+  const camera=page.getByRole("dialog",{name:"スキャン体験"});
+  await expect(camera).toBeVisible();
+  const box=await camera.boundingBox();
+  expect(box?.width).toBe(390);
+  expect(box?.height).toBe(844);
+  await page.goBack();
+  await expect(camera).not.toBeVisible();
   await expect(section.getByRole("button",{name:"カメラを起動する"})).toBeVisible();
   expect(await page.evaluate(()=>(window as unknown as {activeDemoStream:MediaStream}).activeDemoStream.getTracks().map(t=>t.readyState))).toEqual(["ended"]);
   await expect(section.locator(".lp-scan-result")).toHaveCount(0);
@@ -346,8 +363,11 @@ test("AIヘルプの実画面と条件をLPに表示",async ({page}) => {
   const panel = page.locator(".lp-ai-help");
   await expect(page.locator(".lp-footer nav")).toHaveCSS("position","static");
   await expect(page.locator(".lp-footer nav")).toHaveCSS("pointer-events","auto");
-  await expect(panel.getByRole("heading", {name:"AIに聞くだけ。"})).toBeVisible();
+  await expect(panel.getByRole("heading", {name:/お店のことも、.*AIに聞くだけ。/})).toBeVisible();
   await expect(panel).toContainText("ログイン後、無料で1日10問");
+  await expect(panel).toContainText("昨日の昼の返品は？");
+  await expect(panel).toContainText("今月一番売れた商品は？");
+  await expect(page.locator(".lp-platforms")).toContainText("提供予定");
   const screenshot = panel.locator("img");
   await screenshot.scrollIntoViewIfNeeded();
   await expect.poll(()=>screenshot.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth===780)).toBe(true);
@@ -356,5 +376,20 @@ test("AIヘルプの実画面と条件をLPに表示",async ({page}) => {
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
     const [img, block] = await Promise.all([screenshot.boundingBox(), panel.boundingBox()]);
     expect(img!.width).toBeLessThan(block!.width*.65);
+  }
+});
+
+
+test("商品背景の単色・任意画像・テンプレートと実際の編集画面を表示",async({page})=>{
+  await page.goto("/lp/");
+  const panel=page.locator(".lp-photo-custom");
+  for(const name of ["単色","好きな画像","テンプレート"]) await expect(panel.getByText(name,{exact:true})).toBeVisible();
+  await expect(panel.locator(".lp-bg-example img")).toHaveCount(3);
+  await expect(panel.locator('img[src="/lp/product-photo.webp"]')).toBeVisible();
+  for (const width of [320,390,768,1440]) {
+    await page.setViewportSize({width,height:900});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
+    const boxes=await panel.locator(".lp-bg-example").evaluateAll(els=>els.map(el=>el.getBoundingClientRect().width));
+    expect(boxes.every(w=>w>50)).toBe(true);
   }
 });

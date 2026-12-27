@@ -379,3 +379,67 @@ body .pos-lp,body .pos-lp *{-webkit-user-select:text;user-select:text;-webkit-to
 .pos-lp .lp-ai-note{background:#fffdf7;border:1px solid var(--lp-line);border-radius:14px;padding:12px 10px;line-height:1.45;font-weight:750;font-size:12px;color:var(--lp-chestnut);align-self:flex-start;margin-top:24%;white-space:nowrap}
 @media(max-width:670px){.pos-lp .lp-ai-panel{grid-template-columns:minmax(0,1fr);padding:24px 20px;border-radius:22px;gap:24px}.pos-lp .lp-ai-visual .lp-phone{width:min(58%,205px)}.pos-lp .lp-ai-note{font-size:11px;padding:9px 7px}}
 @media(max-width:340px){.pos-lp .lp-ai-note{font-size:10px;padding:7px 5px}}
+
+/* Put the shop scene immediately after the headline on phones. */
+@media(max-width:670px){
+  .pos-lp .lp-header-inner{min-height:58px;}
+  .pos-lp .lp-hero{padding-top:12px;gap:12px;}
+  .pos-lp .lp-hero-content{display:contents;}
+  .pos-lp .lp-eyebrow{order:1;}
+  .pos-lp .lp-hero h1{order:2;line-height:1.16;}
+  .pos-lp .lp-hero-visual{order:3;margin-block:3px 5px;}
+  .pos-lp .lp-hero-lead{order:4;}
+  .pos-lp .lp-hero-sub{order:5;}
+  .pos-lp .lp-hero .lp-cta{order:6;width:100%;}
+  .pos-lp .lp-hero .lp-checks{order:7;}
+}
+.pos-lp .lp-label-cost{padding:15px 18px;background:#f5eadc;text-align:left;}
+.pos-lp .lp-label-cost p{font-weight:650;font-size:15px;line-height:1.45;color:var(--lp-chestnut);}
+.pos-lp .lp-label-cost strong{display:inline;font-size:25px;line-height:1.3;margin:0;font-weight:800;color:var(--lp-chestnut);}
+.pos-lp .lp-label-cost small{font-size:10px;line-height:1.5;}
+/* The LP demo uses the register's full-screen camera layout. No document
+   scrolling or background interaction while capture is active. */
+html:has(.pos-lp):has(.lp-scan-camera[open]),body:has(.pos-lp):has(.lp-scan-camera[open]){overflow:hidden;overscroll-behavior:none;}
+.pos-lp .lp-scan-camera{position:fixed;inset:0;width:min(100%,510px);max-width:none;height:100dvh;max-height:none;margin:auto;border:0;border-radius:0;padding:0;background:#020617;isolation:isolate;overflow:hidden;color:white;animation:none;}
+.pos-lp .lp-scan-camera::backdrop{background:#020617;}
+.pos-lp .lp-scan-camera .scanTop{z-index:2;}
+.pos-lp .lp-scan-camera .scanTop h2{display:flex;align-items:center;font-size:18px;color:white;gap:8px;}
+.pos-lp .lp-scan-camera .scanTop button{min-width:44px;min-height:44px;color:white;display:inline-flex;align-items:center;justify-content:center;gap:6px;}
+.pos-lp .lp-scan-camera .scanFoot{z-index:2;}
+.pos-lp .lp-scan-camera .scanNotice{color:white;font-size:13px;text-align:center;}
+.pos-lp .lp-scan-camera video{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:100%;height:100%;object-fit:cover;max-width:none;max-height:none;pointer-events:none;}
+.pos-lp .lp-scan-camera video[hidden]{display:none;}
+
+.pos-lp .lp-ai-examples{display:flex;flex-wrap:wrap;gap:7px;margin-top:18px;}
+.pos-lp .lp-ai-examples span{background:#fffdf7;border-radius:12px 12px 3px 12px;border:1px solid var(--lp-line);padding:7px 11px;font-size:12px;font-weight:650;color:var(--lp-chestnut);}
+.pos-lp .lp-platforms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:22px 0;}
+.pos-lp .lp-platforms>div{display:grid;justify-items:center;gap:5px;text-align:center;border:1px solid var(--lp-line);border-radius:14px;padding:15px 7px;background:#fffdf8;color:var(--lp-chestnut);min-width:0;}
+.pos-lp .lp-platforms b{font-size:13px;line-height:1.35;}
+.pos-lp .lp-platforms small{font-size:11px;color:var(--lp-muted);}
+@media(max-width:400px){.pos-lp .lp-platforms{gap:7px}.pos-lp .lp-platforms b{font-size:11px}.pos-lp .lp-platforms small{font-size:10px}}
+
+.pos-lp .lp-qr-visual{display:grid;grid-template-columns:minmax(0,1fr);gap:15px;align-items:center;width:100%;}
+.pos-lp .lp-qr-scene{position:relative;aspect-ratio:4/3;overflow:hidden;width:100%;border-radius:16px;isolation:isolate;line-height:0;}
+.pos-lp .lp-qr-scene-photo{width:100%;height:100%;display:block;object-fit:cover;}
+.pos-lp .lp-qr-scene-display{position:absolute;left:18.6%;top:15.85%;width:22.65%;height:64.62%;border-radius:7%;object-fit:fill;transform:rotate(180deg);}
+.pos-lp .lp-qr-detail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.55fr);align-items:center;gap:15px;padding:4px 7px;}
+.pos-lp .lp-qr-detail .lp-phone{width:min(100%,150px);}
+.pos-lp .lp-qr-detail .lp-phone-bezel{border-width:4px;border-radius:18px;}
+.pos-lp .lp-qr-detail .lp-phone img{transform:rotate(180deg);}
+.pos-lp .lp-qr-detail strong{font-size:16px;color:var(--lp-chestnut);line-height:1.4;}
+.pos-lp .lp-qr-detail p{font-size:12px;line-height:1.6;color:var(--lp-muted);margin-top:6px;}
+
+.pos-lp .lp-bg-examples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px;}
+.pos-lp .lp-bg-examples figure{display:grid;gap:5px;min-width:0;}
+.pos-lp .lp-bg-example{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;display:grid;place-items:center;isolation:isolate;}
+.pos-lp .lp-bg-example img{width:85%;height:85%;object-fit:contain;position:relative;filter:drop-shadow(0 5px 6px #25191133);}
+.pos-lp .lp-bg-example-0{background:#dce7dc;}
+.pos-lp .lp-bg-example-1::before,.pos-lp .lp-bg-example-2::before{content:"";position:absolute;inset:0;background-size:cover;background-position:center;}
+.pos-lp .lp-bg-example-1::before{background-image:url("/lp/market.webp");filter:blur(6px);transform:scale(1.1);}
+.pos-lp .lp-bg-example-2::before{background-image:url("/lp/kraft-tag.webp");background-size:220%;background-position:70% 85%;}
+.pos-lp .lp-bg-examples figcaption{font-size:11px;font-weight:700;text-align:center;color:var(--lp-chestnut);line-height:1.3;}
+.pos-lp .lp-photo-custom .lp-bg-caption{font-size:11px;line-height:1.6;color:var(--lp-muted);}
+
+.pos-lp .lp-scan-camera:not([open]){display:none!important;}
+
+.pos-lp .lp-scan-camera .scanTop svg{color:white;width:24px;height:24px;}

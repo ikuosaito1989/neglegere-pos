@@ -4,7 +4,7 @@ import Image from "next/image";
 import {
   ArrowDown, ArrowRight, Barcode, Check, ChevronDown, Wallet,
   ClipboardList, Printer, ScanLine, Smartphone, Users, WifiOff, ImageIcon, ReceiptText, Percent,
-  UserRoundCheck, KeyRound, LockKeyhole, ShieldCheck,
+  UserRoundCheck, KeyRound, LockKeyhole, ShieldCheck, Globe, House,
 } from "lucide-react";
 import { Logo } from "../../components/logo";
 import "./landing.css";
@@ -105,7 +105,7 @@ export default function LandingPage() {
             <div className="lp-feature-index"><span>{feature.index}</span><feature.icon size={25} aria-hidden="true"/></div>
             <h3>{feature.title}</h3><p>{feature.description}</p>
             <ul className="lp-feature-points">{feature.points.map(point=><li key={point}><Check size={18} aria-hidden="true"/>{point}</li>)}</ul>
-            {feature.screen==="print"&&<div className="lp-label-cost"><strong>A4に小サイズの値札70枚</strong><p>40×20mmの値札を、50×30mm以上の市販の荷札などに貼って使えます。A4用紙・インク代を50円とすると、印刷ラベル1枚あたり約0.7円（50円÷70枚）です。</p><small>余白5mm・小サイズの場合。荷札本体・糸は別途。費用や印刷枚数は用紙・設定により変わります。</small></div>}
+            {feature.screen==="print"&&<div className="lp-label-cost"><p>A4に<strong>70枚。</strong></p><p>値札1枚あたり <strong>約0.14円</strong></p><small>A4用紙・インク代を10円と仮定。小サイズ・余白5mm、荷札代別。</small></div>}
           </div>
           <div className={"lp-feature-visual lp-feature-visual-"+feature.screen}>
             {feature.screen==="print"&&<div className="lp-label-art">
@@ -113,7 +113,7 @@ export default function LandingPage() {
               <figure className="lp-label-vertical"><Image src="/lp/vertical.webp" alt="「ぽす」で出力した縦長のQR付き値札タグ" width={360} height={720} unoptimized loading="lazy"/><figcaption>縦長タグ</figcaption></figure>
               <p>実際の印刷データ（サンプル）</p>
             </div>}
-            {feature.screen==="register"?<><div className="lp-register-pair"><Phone name="camera" alt="実際のカメラで商品QRを読み取る画面（サンプル）" caption="① カメラで読み取り"/><Phone name="scan-result" alt="QR認識後に商品名・価格・カート追加を表示する実際の画面（サンプル）" caption="② 商品と価格を確認"/></div><figure className="lp-payment-snippet"><div><Image src="/lp/payment.webp" alt="お会計金額とお客さま向け表示の実際の画面" width={780} height={1688} unoptimized loading="lazy"/></div><figcaption>③ お支払い画面（抜粋）</figcaption></figure></>:<Phone name={feature.screen==="products"?"product-search":feature.screen} alt={feature.alt}/> }
+            {feature.screen==="register"?<><div className="lp-register-pair"><Phone name="camera" alt="実際のスキャン画面に商品写真と値札を使用した読み取りイメージ" caption="① カメラで読み取り"/><Phone name="scan-result" alt="実際のスキャン結果画面（サンプル商品）" caption="② 商品と価格を確認"/></div><figure className="lp-payment-snippet"><div><Image src="/lp/payment.webp" alt="お会計金額とお客さま向け表示の実際の画面" width={780} height={1688} unoptimized loading="lazy"/></div><figcaption>③ お支払い画面（抜粋）</figcaption></figure></>:<Phone name={feature.screen==="products"?"product-search":feature.screen} alt={feature.alt}/> }
             {feature.screen==="print"&&<figure className="lp-tag-example"><div className="lp-tag-photo"><Image className="lp-tag-scene" src="/lp/kraft-tag.webp" alt="布小物に糸で結んだクラフト荷札" width={1000} height={750} unoptimized loading="lazy"/><Image className="lp-tag-label" src="/lp/horizontal.webp" width={720} height={360} alt="実際に「ぽす」から出力したQR付き横長値札" unoptimized loading="lazy"/></div><figcaption>荷札に貼り付けたイメージ（実際の値札デザイン）</figcaption></figure>}
             {feature.screen!=="print"&&<div className="lp-screen-notes" aria-label="画面のポイント">{(feature.screen==="register"?["カメラでQR・バーコード読取","合計金額・値引きを確認"]:["商品をすぐ登録","在庫と価格を一覧で確認"]).map(note=><span key={note}><Check size={15} aria-hidden="true"/>{note}</span>)}</div>}
           </div>
@@ -143,8 +143,11 @@ export default function LandingPage() {
             <p className="lp-qr-note">決済・入金確認は、ご利用の決済サービスで行います。<br/>「ぽす」は支払い方法と売上を記録します。</p>
           </div>
           <div className="lp-qr-visual">
-            <Phone name="payment-qr-demo" alt="ぽすのサンプル決済QRカードを表示した実際の会計画面" caption="実際の操作画面（サンプル）"/>
-            <figure className="lp-qr-card"><Image src="/lp/qr-payment-sample.webp" alt="ぽすのブラウンとロゴを使用したサンプルQR決済カード（支払い不可）" width={1024} height={1536} unoptimized loading="lazy"/><figcaption>決済QRの見本</figcaption></figure>
+            <figure className="lp-qr-scene">
+              <Image className="lp-qr-scene-photo" src="/lp/qr-payment-scene.webp" width={1448} height={1086} alt="お店のスマホに向けてお客さまが自身のスマホでQRを読み取る手元のイメージ" unoptimized loading="lazy"/>
+              <Image className="lp-qr-scene-display" src="/lp/customer-qr.webp" width={780} height={1688} alt="実際のお客さま向け会計表示（サンプル）" unoptimized loading="lazy"/>
+            </figure>
+            <div className="lp-qr-detail"><Phone name="customer-qr" alt="お客さまから見た実際の会計金額とQR決済の全画面表示" caption="実際のお客さま向け画面"/><div><strong>お客さま向けの表示</strong><p>金額と決済QRを大きく表示。<br/>実際の画面を写真イメージに配置しています。</p></div></div>
             <p className="lp-qr-sample-note">掲載のQRコードでは決済できません。</p>
           </div>
         </div>
@@ -152,7 +155,15 @@ export default function LandingPage() {
       <section className="lp-section lp-extras" aria-labelledby="lp-extras-title">
         <div className="lp-section-heading"><p className="lp-kicker">LITTLE DETAILS</p><h2 id="lp-extras-title">小さなお店に、<br className="lp-mobile-break"/>あるとうれしい機能。</h2><p>準備からお支払いまで、使いやすく。実際の操作画面（サンプル店舗）</p></div>
         <div className="lp-extras-grid">
-          <article className="lp-extra"><div className="lp-extra-copy"><ImageIcon size={26} aria-hidden="true"/><h3>商品画像も、自分らしく。</h3><p>商品写真を登録し、背景を単色や木目・大理石などのテンプレートに変更できます。写真がなくても、絵文字でわかりやすく。背景変更には通信が必要です。</p></div><div className="lp-extra-screens"><Phone name="product-photo" alt="背景を変更できる実際の商品画像設定" caption="写真・背景変更"/><Phone name="product-emoji" alt="商品画像として絵文字を選ぶ実際の画面" caption="絵文字の選択"/></div></article>
+          <article className="lp-extra lp-photo-custom">
+            <div className="lp-extra-copy"><ImageIcon size={26} aria-hidden="true"/><h3>商品写真を、もっと魅力的に。</h3><p>好きな色も、好きな画像も。木目・大理石などのテンプレートも選べます。背景を変えるだけで、お店らしい商品写真に。</p></div>
+            <div className="lp-bg-examples" aria-label="商品画像の背景変更イメージ">
+              {["単色","好きな画像","テンプレート"].map((name,i)=><figure key={name}><div className={"lp-bg-example lp-bg-example-"+i}><Image src="/lp/cookie-cutout.webp" alt={name+"の背景で商品の見え方を変えたイメージ"} width={768} height={512} unoptimized loading="lazy"/></div><figcaption>{name}</figcaption></figure>)}
+            </div>
+            <small className="lp-bg-caption">背景変更後の仕上がりイメージ。背景変更には通信が必要です。</small>
+            <div className="lp-extra-screens"><Phone name="product-photo" alt="実際の商品写真・背景変更の設定画面" caption="写真・背景変更"/><Phone name="product-emoji" alt="商品画像として絵文字を選ぶ実際の画面" caption="絵文字の選択"/></div>
+            <p className="lp-bg-caption">写真がなくても、絵文字で登録できます。</p>
+          </article>
           <article className="lp-extra"><div className="lp-extra-copy"><Percent size={26} aria-hidden="true"/><h3>商品ごとの税率。</h3><p>税込価格で登録し、税率は設定なし・10％・8％から選択。税率別の売上や内税額を確認できます。</p></div><div className="lp-extra-screens lp-extra-single"><Phone name="product-tax" alt="税率（内税）を設定する実際の商品登録画面" caption="商品登録（サンプル）"/></div><div className="lp-tax-tags" aria-label="税率の例"><span>設定なし</span><span>10％</span><span>8％</span></div></article>
           <article className="lp-extra"><div className="lp-extra-copy"><ReceiptText size={26} aria-hidden="true"/><h3>領収書の書き方も。</h3><p>決済事業者のサービスで入金を確認したら、会計を記録。領収書の見本は手書きするときの参考にできます。自動発行・決済処理は行いません。</p></div><div className="lp-extra-screens lp-extra-single"><Phone name="receipt-demo" alt="手書き領収書の参考になる実際の見本画面" caption="領収書の見本"/></div></article>
         </div>
@@ -161,15 +172,16 @@ export default function LandingPage() {
         <div className="lp-ai-panel">
           <div className="lp-ai-copy">
             <p className="lp-kicker">AI HELP</p>
-            <p className="lp-ai-eyebrow">使い方に迷ったら</p>
-            <h2 id="lp-ai-help-title">AIに聞くだけ。</h2>
-            <p>はじめてのレジでも、わからないことはチャットで気軽に相談。操作マニュアルをもとに回答します。</p>
+            <p className="lp-ai-eyebrow">操作も、店舗の分析も</p>
+            <h2 id="lp-ai-help-title">お店のことも、<br/>AIに聞くだけ。</h2>
+            <p>使い方に迷ったときも、売上や在庫を知りたいときも。同じチャットで気軽に質問できます。</p>
+            <div className="lp-ai-examples"><span>昨日の昼の返品は？</span><span>今月一番売れた商品は？</span><span>在庫が少ない商品は？</span></div>
             <ul className="lp-feature-points">
-              <li><Check size={18} aria-hidden="true"/>操作に迷ったらすぐ質問</li>
-              <li><Check size={18} aria-hidden="true"/>関連マニュアルで詳しく確認</li>
+              <li><Check size={18} aria-hidden="true"/>操作マニュアルに沿った案内</li>
+              <li><Check size={18} aria-hidden="true"/>売上・返品・商品・在庫を分析</li>
               <li><Check size={18} aria-hidden="true"/>ログイン後、無料で1日10問</li>
             </ul>
-            <small>AIヘルプの利用にはインターネット接続とログインが必要です。</small>
+            <small>利用には通信とログインが必要です。店舗分析は利用権限のある共有店舗のみ。店舗データの集計は端末内で行います。</small>
           </div>
           <div className="lp-ai-visual">
             <Phone name="ai-help" alt="実際のAIヘルプ画面で値札の作り方を質問した回答イメージ" caption="実際のAIヘルプ画面（回答イメージ）"/>
@@ -208,7 +220,7 @@ export default function LandingPage() {
         <ol className="lp-steps">
           <li>
             <Image src="/lp/register.webp" width={390} height={844} alt="QR・バーコードの読み取りを開始できるレジ画面" unoptimized loading="lazy"/>
-            <div><span>STEP 01</span><h3>「ぽす」を開く</h3><p>登録不要。ブラウザで無料スタート。ホーム画面に追加すると、アプリ感覚で使えます。</p><small>実際の操作画面</small></div>
+            <div><span>STEP 01</span><h3>「ぽす」を開く</h3><p>ブラウザで無料スタート。ホーム画面に追加すれば、アプリのように使えます。</p><small>実際の操作画面</small></div>
           </li>
           <li>
             <Image src="/manual-shots/new-product.webp" width={390} height={844} alt="商品名や価格を入力する新規商品登録画面" unoptimized loading="lazy"/>
@@ -219,6 +231,11 @@ export default function LandingPage() {
             <div><span>STEP 03</span><h3>スキャンして会計</h3><p>QR・バーコードを読み取り、商品をカートに追加。金額を確認してお会計。</p><small>実際の操作画面</small></div>
           </li>
         </ol>
+        <div className="lp-platforms" aria-label="利用できる環境">
+          <div><Globe size={23} aria-hidden="true"/><b>ブラウザ版</b><small>今すぐ使える</small></div>
+          <div><House size={23} aria-hidden="true"/><b>ホーム画面版（PWA）</b><small>アプリ感覚で使える</small></div>
+          <div><Smartphone size={23} aria-hidden="true"/><b>スマートフォンアプリ</b><small>提供予定</small></div>
+        </div>
         <div className="lp-how-actions"><Start/><p>専用のレジ端末は不要。スマホで完結。</p></div>
       </section>
       <section className="lp-section lp-assurance">
