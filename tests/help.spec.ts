@@ -35,7 +35,7 @@ test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを
     }
     count++;
     expect(body.version).toMatch(/^[a-f0-9]{64}$/);
-    expect(body.mode).toBe("tool");
+    expect(body.mode).toBe("query");
     expect(body.analysisNonce).toMatch(/^[0-9a-f-]{36}$/);
     expect(Object.keys(body).sort()).toEqual(
       count === 1
@@ -273,7 +273,7 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
     }
     if(body.check)return route.fulfill({headers,json:{limit:30,remaining:27-count}});
     if(body.question){
-      expect(body.mode).toBe("tool");
+      expect(body.mode).toBe("query");
       expect(Object.keys(body).every(k=>["id","mode","analysisNonce","version","context","question","history"].includes(k))).toBeTruthy();
       expect((body.history??[]).every((q:unknown)=>typeof q==="string")).toBeTruthy();
       if(body.question==="返品の方法は？")return route.fulfill({headers,json:{answer:"返品の操作案内",article:"return"}});
@@ -359,7 +359,7 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
     expect(JSON.stringify(body)).not.toMatch(/refund2|P0000000000000001|line1/);
     if(body.question){
       asks++;
-      expect(body.mode).toBe("tool");
+      expect(body.mode).toBe("query");
       expect(Object.keys(body).every(k=>["id","mode","analysisNonce","version","context","question","history"].includes(k))).toBeTruthy();
       expect((body.history??[]).every((q:unknown)=>typeof q==="string")).toBeTruthy();
       return reply({analysis:{role:store.role,scope,version,plan:mockPlan(body.question)}});
@@ -565,4 +565,36 @@ test("起動時は認証・履歴取得を同一ローディングで覆い既�
  await expect(page.locator(".welcome")).toHaveCount(0);
  await expect(input).toBeEnabled();
  await expect(page.locator(".reply-enter")).toHaveCount(0);
+});
+
+test("LunaのJSONクエリで現行商品の最高価格を取得し実データは質問に送らない",async({page})=>{
+ const store={id:"eee00000-0000-4000-8000-000000000009",role:"owner",name:"合成店舗"};
+ const stamp={createdAt:Date.now(),updatedAt:Date.now()};
+ const products=[{...stamp,id:"P0000000000000001",name:"秘密の商品A",price:43210,stock:10,taxRate:10,category:"分類A"},{...stamp,id:"P0000000000000002",name:"秘密の商品B",price:120,stock:20,taxRate:10,category:"分類B"}];
+ await page.addInitScript(id=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","a".repeat(64));},store.id);
+ await page.route("https://neglegere.com/api/pos",route=>route.fulfill({headers:{"access-control-allow-origin":"*"},json:route.request().postDataJSON().action==="account"?{owner:true,stores:[store],members:[],invitations:[]}:{role:"owner",version:1,data:{products,sales:[],saleItems:[],categories:[],productImages:[],paymentQrs:[]}}}));
+ let askCount=0;
+ const query={from:"products",select:[{field:"name",aggregate:"none"},{field:"price",aggregate:"none"}],where:[],groupBy:[],orderBy:1,direction:"desc",limit:1,includeTies:true,confirm:false};
+ await page.route("https://neglegere.com/api/pos/help",route=>{
+   const body=route.request().postDataJSON(),headers=cors(new URL(page.url()).origin),scope="f".repeat(64);
+   if(body.check)return route.fulfill({headers,json:{limit:10,remaining:9}});
+   if(body.question){
+     expect(body.mode).toBe("query");
+     expect(JSON.stringify(body)).not.toMatch(/秘密の商品|43210|P0000000000000001|分類A/);
+     askCount++;
+     return route.fulfill({headers,json:{analysis:{role:"owner",scope,version:1,query:askCount===1?query:{...query,storeId:"other"}}}});
+   }
+   expect(body.insight).toBe("check");
+   return route.fulfill({headers,json:{role:"owner",scope,version:1}});
+ });
+ await page.goto("/");
+ await expect(page.locator(".shop-select")).toContainText(store.name);
+ await page.getByRole("button",{name:"AIヘルプ",exact:true}).click();
+ const input=page.getByRole("textbox",{name:"質問"});
+ await input.fill("一番高いしょうは商品は？");await page.getByRole("button",{name:"送信"}).click();
+ await expect(page.getByText(/秘密の商品A ／ 43,210円/)).toBeVisible();
+ await expect(page.getByRole("button",{name:/秘密の商品A.*商品詳細を見る/})).toBeVisible();
+ await input.fill("一番高い商品は？");await page.getByRole("button",{name:"送信"}).click();
+ await expect(page.getByText(/条件を正確に特定できなかったため/)).toBeVisible();
+ expect(askCount).toBe(2);
 });

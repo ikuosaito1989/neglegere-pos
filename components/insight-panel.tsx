@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef } from "react";
-import { identity, permission, readToolInsight, readDetail } from "../lib/insights";
+import { identity, permission, readToolInsight, readDetail, readStoreQuery } from "../lib/insights";
 import { remoteId, useShared } from "../lib/shared";
 
 import type { DetailTarget } from "../lib/store-questions";
 import { validateToolPlan } from "../lib/tool-analysis-plan";
+import { validateStoreQuery } from "../lib/store-query";
+import { describeStoreQuery } from "../lib/query-runtime";
 import { describeTool } from "../lib/tool-aggregate";
 
 export type DetailLink = {
@@ -93,6 +95,17 @@ export function useInsights(enabled: boolean, clear: () => void) {
     try{
       await verify();
       s.scope=scope;
+      if(raw.query!==undefined){
+        const query=validateStoreQuery(raw.query,question,history);
+        if(!query)return {answer:"質問の条件を正確に特定できなかったため、回答できません。",authorized:true};
+        if(query.confirm)return {answer:"条件を確認させてください。もしかして「"+describeStoreQuery(query).slice(0,220)+"」という意味ですか？",authorized:true};
+        const targets:DetailTarget[]=[];
+        const answer=await readStoreQuery(query,version,targets);
+        await verify();
+        for(const target of targets)links.push({target,version,scope});
+        return {answer:Array.from(answer).slice(0,300).join(""),authorized:true};
+      }
+      // Legacy read-only function path retained only for compatibility and specialized operations.
       // The model provides a typed function call, never text to be parsed into a query.
       // The validation checks allowed arguments and product input, without question patterns.
       const plan=validateToolPlan(raw.plan,question,history);
