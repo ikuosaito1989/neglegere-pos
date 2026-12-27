@@ -221,6 +221,8 @@ html[data-ios-standalone] body:has(.pos-lp)::before{display:none;}
 .pos-lp .lp-pain-arrow{display:block;line-height:1;font-size:24px;font-weight:700;color:#977250;}
 .pos-lp .lp-pain-solution{width:100%;}
 .pos-lp .lp-pain-answer{margin:0;}
+.pos-lp .lp-pain-explanation{font-size:clamp(14px,1.6vw,17px);line-height:1.8;color:var(--lp-muted);margin:15px 0 0;text-align:left;}
+.pos-lp .lp-pain-solution .lp-pain-answer{line-height:1.75;}
 @media(min-width:900px){.pos-lp .lp-pain-panel>.lp-kicker{margin-bottom:28px;}.pos-lp .lp-pain-body{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:clamp(18px,3vw,50px);align-items:center;}.pos-lp .lp-pain-arrow{transform:rotate(-90deg);}.pos-lp .lp-pain-person{width:62%;}.pos-lp .lp-pain-bubble{font-size:15px;}.pos-lp .lp-pain-solution h2{font-size:clamp(25px,3vw,37px);}}
 .pos-lp .lp-pain-panel h2{color:var(--lp-chestnut);margin-bottom:10px;}
 .pos-lp .lp-pain-answer{font-size:clamp(14px,1.85vw,20px);font-weight:650;color:var(--lp-ink);}
