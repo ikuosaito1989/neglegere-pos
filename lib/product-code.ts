@@ -25,7 +25,7 @@ export function isJanBarcode({ code, format }: ScannedCode) {
 }
 
 // Register valid EAN/UPC regardless of country, but do not look up restricted codes.
-export const registrationBarcodeNotice = "有効な商品バーコード（JAN・EAN・UPC）のみ登録できます";
+export const registrationBarcodeNotice = "有効な商品バーコードのみ登録できます";
 
 // GS1 General Specifications: UPC-E is a zero-suppressed GTIN-12.
 export function expandUpce(code: string) {

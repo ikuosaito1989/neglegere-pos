@@ -367,9 +367,6 @@ export function ScanDemo() {
             {notice}
           </p>
         )}
-        <p className="lp-scan-footnote">
-          カメラは読み取り成功時や画面を離れた時に停止します。
-        </p>
       </div>
     </section>
   );
