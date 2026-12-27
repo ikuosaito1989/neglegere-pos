@@ -2,8 +2,9 @@
 import { useThreads, type Message } from "./use-threads";
 import { HistoryDrawer } from "./history-drawer";
 import { HelpDetail } from "./help-detail";
-import { routeQuestion, useInsights, type DetailLink } from "./insight-panel";
-import { remoteId } from "../lib/shared";
+import { useInsights, type DetailLink } from "./insight-panel";
+import { remoteId, useShared } from "../lib/shared";
+import { protectStoreText } from "../lib/help-privacy";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -310,106 +311,61 @@ export default function HelpChat({
     const q = draft.trim();
     const id = crypto.randomUUID();
     pendingStart.current = id;
-    const previousLookup=messages.at(-1)?.lookup;
-    const query = routeQuestion(q, previousLookup) ??
-      (messages.at(-1)?.private && /^(じゃあ|では|それなら|それで|他には|はい|そう|うん|その通り|お願い)/.test(q) ? "直前の店舗分析を確認します" : null);
-    const analysisHistory=messages.filter(m=>m.private&&m.answer).slice(-3).map(m=>m.q);
-    const context = messages
-      .filter((m) => !m.private)
-      .reverse()
-      .find((message) => message.answer)?.article;
-    const recentQuestions = messages
-      .filter(
-        (message) => !message.private && message.answer && message.article,
-      )
-      .slice(-3)
-      .map((message) => message.q);
+    const nonce=insights.prepare();
+    // Only questions written by the user are model context; never send
+    // assistant answers, transaction links, product records, or store data.
+    const stores=useShared.getState().account?.stores??[];
+    const protectedQuestion=protectStoreText(q,stores,remoteId);
+    const history=messages.filter(m=>m.answer).slice(-3).map(m=>protectStoreText(m.q,stores,remoteId)).filter(m=>!m.other).map(m=>m.text);
+    const context=messages.filter(m=>!m.private).reverse().find(m=>m.answer&&m.article)?.article;
     edit("");
-    const message = { id, q, private: Boolean(query) };
-    set((prev) => [...prev, message]);
-    const save = historyUI.begin(message);
-    let authorized = false;
-    let saved: Promise<void> | undefined;
-    function finish(
-      result: Pick<
-        Message,
-        "links" | "lookup" | "answer" | "article" | "error"
-      >,
-    ) {
-      if (!query || authorized) saved = save.finish(result);
-      set((prev) =>
-        prev.map((message) =>
-          message.id === id ? { ...message, ...result } : message,
-        ),
-      );
+    set(prev=>[...prev,{id,q,private:true}]);
+    let saved:Promise<void>|undefined;
+    function finish(result:Pick<Message,"answer"|"article"|"links"|"error">,privateResult:boolean,saveAllowed:boolean){
+      if(saveAllowed&&result.answer){
+        const save=historyUI.begin({id,q,private:privateResult});
+        if(privateResult)save.start();
+        saved=save.finish(result);
+      }
+      set(prev=>prev.map(m=>m.id===id?{...m,...result,private:privateResult}:m));
     }
-    try {
-      if (query) {
-        try {
-          const links: DetailLink[] = [];
-          const result = await insights.run(query, id, q, analysisHistory, previousLookup, links, () => {
-            authorized = true;
-            save.start();
-          });
-          finish({ ...result, links });
-        } catch {
-          set((prev) =>
-            prev.flatMap((m) =>
-              m.id === id
-                ? [
-                    {
-                      ...m,
-                      error:
-                        "接続・同期とログイン、店舗権限を確認してください。",
-                    },
-                  ]
-                : m.private
-                  ? []
-                  : [m],
-            ),
-          );
+    try{
+      if(protectedQuestion.other){
+        finish({answer:"店舗の集計は、今開いている店舗だけ確認できます。"},true,false);
+        return;
+      }
+      const response=await request({question:protectedQuestion.text,id,version:await version(),mode:"tool",analysisNonce:nonce,
+        ...(context?{context}:{}),...(history.length?{history}:{})});
+      if(response.status===401){
+        auth("login");
+        finish({error:"ログインしてから、もう一度お試しください。"},true,false);
+        return;
+      }
+      const data=await response.json();
+      if(!response.ok){
+        finish({error:typeof data.error==="string"?data.error:"送信できませんでした"},true,false);
+        return;
+      }
+      if(data.analysis!==undefined){
+        try{
+          const links:DetailLink[]=[];
+          const result=await insights.run(data.analysis,nonce,q,history,links);
+          finish({answer:result.answer,links},true,result.authorized);
+        }catch{
+          set(prev=>prev.flatMap(m=>m.id===id?[{...m,error:"接続・同期とログイン、店舗権限を確認してください。"}]:m.private?[]:[m]));
         }
         return;
       }
-      const r = await request({
-        question: q,
-        id,
-        version: await version(),
-        ...(context ? { context } : {}),
-        ...(recentQuestions.length ? { history: recentQuestions } : {}),
-      });
-      if (r.status === 401) {
-        auth("login");
-        finish({ error: "ログインしてから、もう一度お試しください。" });
-        return;
-      }
-      const data = await r.json();
-      if (!r.ok) {
-        finish({
-          error:
-            typeof data.error === "string"
-              ? data.error
-              : "送信できませんでした",
-        });
-        return;
-      }
-      if (typeof data.answer !== "string" || !data.answer.trim()) throw Error();
-      finish({
-        answer: data.answer,
-        article: typeof data.article === "string" ? data.article : undefined,
-      });
-    } catch {
-      finish({
-        error: navigator.onLine
-          ? "応答を確認できません。時間をおいてお試しください。"
-          : offline,
-      });
-    } finally {
-      await (saved ?? save.finish());
+      if(typeof data.answer!=="string"||!data.answer.trim())throw Error();
+      finish({answer:data.answer,article:typeof data.article==="string"?data.article:undefined},false,true);
+    }catch{
+      finish({error:navigator.onLine?"応答を確認できません。時間をおいてお試しください。":offline},true,false);
+    }finally{
+      await saved;
       refreshBalance.current?.();
       window.dispatchEvent(new Event("pos:help-usage-changed"));
       send(false);
-      lock.current = false;
+      lock.current=false;
     }
   }
   return (

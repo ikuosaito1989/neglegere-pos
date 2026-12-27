@@ -8,15 +8,16 @@ const cors = (origin: string) => ({
 // The server returns an allowlisted model intent. The fixture never sees
 // store records; question text is the only new input to analysis ask.
 function mockPlan(question:string){
-  const empty={kind:"clarify",period:"none",days:0,from:0,to:24,name:"",limit:0,details:false};
-  if(question==="今日の売上は？")return {...empty,kind:"sales",period:"today"};
-  if(question==="昨日の昼頃何を返品したっけ？")return {...empty,kind:"refund",period:"yesterday",from:11,to:14};
-  if(question==="じゃあ夕方は？")return {...empty,kind:"refund",period:"yesterday",from:16,to:19};
-  if(question==="今月の売れ筋")return {...empty,kind:"popular",period:"this-month"};
-  if(question==="今日の返品しらべて")return {...empty,kind:"refund",period:"today"};
-  if(question==="コーヒーの在庫は？")return {...empty,kind:"stock",name:"コーヒー"};
-  if(question==="ここ1週間で一番売り上げた日は？")return {...empty,kind:"peak-day",period:"rolling",days:7};
-  if(question==="さっきの会計を確認したい")return {...empty,kind:"latest"};
+  const empty={action:"clarify",metric:"none",group:"none",period:"none",days:0,start:"",end:"",from:0,to:24,product:"",payment:"all",order:"natural",limit:5,stockLimit:-1,comparison:"none",includeEmpty:false,confirm:false};
+  if(question==="今日の売上は？")return {...empty,action:"aggregate",metric:"net-sales",group:"total",period:"today"};
+  if(question==="昨日の昼頃何を返品したっけ？")return {...empty,action:"refund-details",period:"yesterday",from:11,to:14};
+  if(question==="じゃあ夕方は？")return {...empty,action:"refund-details",period:"yesterday",from:16,to:19};
+  if(question==="今月の売れ筋")return {...empty,action:"aggregate",metric:"net-units",group:"product",period:"this-month",order:"highest"};
+  if(question==="今日の返品しらべて")return {...empty,action:"refund-details",period:"today"};
+  if(question==="コーヒーの在庫は？")return {...empty,action:"inventory",metric:"stock",group:"product",product:"コーヒー"};
+  if(question==="ここ1週間で一番売り上げた日は？"||question==="7日間で一番稼げた日って？")return {...empty,action:"aggregate",metric:"net-sales",group:"day",period:"rolling",days:7,order:"highest",limit:1};
+  if(question==="一番良かった日は？")return {...empty,action:"aggregate",metric:"net-sales",group:"day",period:"rolling",days:7,order:"highest",limit:1,confirm:true};
+  if(question==="さっきの会計を確認したい")return {...empty,action:"latest"};
   return empty;
 }
 
@@ -34,10 +35,12 @@ test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを
     }
     count++;
     expect(body.version).toMatch(/^[a-f0-9]{64}$/);
+    expect(body.mode).toBe("tool");
+    expect(body.analysisNonce).toMatch(/^[0-9a-f-]{36}$/);
     expect(Object.keys(body).sort()).toEqual(
       count === 1
-        ? ["id", "question", "version"]
-        : ["context", "history", "id", "question", "version"],
+        ? ["analysisNonce","id","mode","question","version"]
+        : ["analysisNonce","context","history","id","mode","question","version"],
     );
     if (count > 1) {
       expect(body.context).toBe("return");
@@ -269,19 +272,19 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
       expect(route.request().headers()["x-pos-session"]).toBe("a".repeat(64));
     }
     if(body.check)return route.fulfill({headers,json:{limit:30,remaining:27-count}});
-    if(body.question&&!body.insight){
-      expect(body.question).toBe("返品の方法は？");
-      expect(body.history??[]).toEqual(count===3 ? ["返品の方法は？","返品の方法は？"] : count ? ["返品の方法は？"] : []);
-      return route.fulfill({headers,json:{answer:"返品の操作案内",article:"return"}});
+    if(body.question){
+      expect(body.mode).toBe("tool");
+      expect(Object.keys(body).every(k=>["id","mode","analysisNonce","version","context","question","history"].includes(k))).toBeTruthy();
+      expect((body.history??[]).every((q:unknown)=>typeof q==="string")).toBeTruthy();
+      if(body.question==="返品の方法は？")return route.fulfill({headers,json:{answer:"返品の操作案内",article:"return"}});
+      if(body.question==="他店の在庫を教えて")return route.fulfill({headers,json:{answer:"店舗の集計は、今開いている店舗だけ確認できます。"}});
+      count++;
+      return route.fulfill({headers,json:{analysis:role==="cashier"?{unavailable:true}:{role,version:1,scope:"a".repeat(64),plan:mockPlan(body.question)}}});
     }
     checks++;expect(body.store).toBe(store.id);
-    expect(Object.keys(body).every(k=>["id","insight","nonce","store","question","history"].includes(k))).toBeTruthy();
-    if(body.insight==="ask"){
-      count++;
-      expect(typeof body.question).toBe("string");
-      expect(body.history.every((q:unknown)=>typeof q==="string")).toBeTruthy();
-    } else expect(body.question).toBeUndefined();
-    return route.fulfill({headers,json:{role,version:1,scope:(count===4&&body.insight==="check"?"b":"a").repeat(64),...(body.insight==="ask"?{plan:mockPlan(body.question)}:{})}});
+    expect(body.insight).toBe("check");
+    expect(body.question).toBeUndefined();
+    return route.fulfill({headers,json:{role,version:1,scope:(count===4?"b":"a").repeat(64)}});
 
   });
   await page.goto("/");
@@ -302,7 +305,7 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
     await expect(page.getByText(/店舗権限を確認して/)).toBeVisible();
     expect(checks).toBe(0);return;
   }
-  await expect(page.getByText(/純売上 0円/)).toBeVisible();
+  await expect(page.getByText(/純売上.*0円/)).toBeVisible();
   await ask("返品の方法は？");
   await expect(page.getByText("返品の操作案内")).toHaveCount(2);
   await ask("昨日の昼頃何を返品したっけ？");
@@ -354,13 +357,17 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
       return reply({...meta,revision:++revision});
     }
     expect(JSON.stringify(body)).not.toMatch(/refund2|P0000000000000001|line1/);
-    expect(Object.keys(body).every(k=>["id","insight","nonce","store","question","history"].includes(k))).toBeTruthy();
-    if(body.insight==="ask"){
+    if(body.question){
       asks++;
-      expect(typeof body.question).toBe("string");
-      expect(body.history.every((q:unknown)=>typeof q==="string")).toBeTruthy();
-    } else expect(body.question).toBeUndefined();
-    return reply({role:store.role,scope,version,...(body.insight==="ask"?{plan:mockPlan(body.question)}:{})});
+      expect(body.mode).toBe("tool");
+      expect(Object.keys(body).every(k=>["id","mode","analysisNonce","version","context","question","history"].includes(k))).toBeTruthy();
+      expect((body.history??[]).every((q:unknown)=>typeof q==="string")).toBeTruthy();
+      return reply({analysis:{role:store.role,scope,version,plan:mockPlan(body.question)}});
+    }
+    expect(body.insight).toBe("check");
+    expect(body.question).toBeUndefined();
+    return reply({role:store.role,scope,version});
+
   });
   await page.goto("/");
   await expect(page.locator(".shop-select")).toContainText(store.name);
@@ -390,7 +397,14 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
   await expect(page.getByRole("dialog",{name:"商品詳細"})).toContainText("12個");
   await page.getByText("← チャットに戻る").click();
   await ask("ここ1週間で一番売り上げた日は？");
-  await expect(page.getByText(/直近7日間.*最も高かった日は.*1,000円/)).toBeVisible();
+  await expect(page.getByText(/最も高かった日.*1,000円/s)).toBeVisible();
+  await expect(page.getByRole("button",{name:"チャット履歴"})).toBeEnabled();
+  await ask("7日間で一番稼げた日って？");
+  await expect(page.getByText(/最も高かった日.*1,000円/s)).toHaveCount(2);
+  await expect(page.getByRole("button",{name:"チャット履歴"})).toBeEnabled();
+  await ask("一番良かった日は？");
+  await expect(page.getByText(/もしかして.*純売上/)).toBeVisible();
+  await expect(page.getByRole("button",{name:"チャット履歴"})).toBeEnabled();
   await expect(page.getByRole("button",{name:/取引明細を見る/})).toHaveCount(0);
   await expect(page.getByRole("button",{name:"チャット履歴"})).toBeEnabled();
   await ask("さっきの会計を確認したい");
@@ -400,7 +414,7 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
   version=2;
   await productLink.click();
   await expect(page.getByRole("dialog",{name:"商品詳細"})).toContainText("明細を開けません");
-  expect(asks).toBe(4);
+  expect(asks).toBe(6);
 });
 
 test("本人の履歴を再開・検索・改名・削除し、返信と最新へ戻るボタンを表示する",async({page})=>{

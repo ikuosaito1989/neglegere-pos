@@ -1,4 +1,6 @@
 import { lookup, type Lookup, type DetailTarget } from "./store-questions";
+import { aggregateTool, toolRange } from "./tool-aggregate";
+import type { ToolAnalysisPlan } from "./tool-analysis-plan";
 import { db, type Product, type Sale, type Item } from "./db";
 import { day } from "./sales";
 import { salesDocuments } from "./sales-documents";
@@ -286,4 +288,22 @@ export async function readInsight(query: RegExpExecArray | Lookup, version: numb
       );
     },
   );
+}
+
+export async function readToolInsight(plan:ToolAnalysisPlan,version:number,targets:DetailTarget[]=[]){
+  if(plan.confirm||plan.action==="clarify")throw Error();
+  if(plan.action==="cash"||plan.action==="reorder"){
+    const query=parseInsight(plan.action==="cash"?"レジ締め":"発注候補");
+    if(!query)throw Error();
+    return readInsight(query,version,targets);
+  }
+  if(plan.action==="latest")return readInsight({kind:"latest",period:"直近",from:0,to:24},version,targets);
+  if(plan.action==="refund-details"){
+    const range=toolRange(plan);
+    if(!range)return "期間の指定を正確に確認できないため、回答できません。";
+    const labels={today:"今日",yesterday:"昨日","day-before-yesterday":"一昨日","this-week":"今週","last-week":"先週","this-month":"今月","last-month":"先月",rolling:"直近"+plan.days+"日間",range:"指定期間",none:"指定期間"} as const;
+    return readInsight({kind:"refund",period:labels[plan.period],range:[range.start,range.end],from:plan.from,to:plan.to},version,targets);
+  }
+  if(plan.action!=="inventory"&&plan.action!=="product-info"&&plan.action!=="aggregate")throw Error();
+  return withSnapshot(version,false,async()=>aggregateTool(plan,plan.action!=="aggregate"?[]:await db.sales.toArray(),plan.action!=="aggregate"?[]:await db.saleItems.toArray(),await db.products.toArray(),Date.now(),targets));
 }
