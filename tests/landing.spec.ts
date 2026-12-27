@@ -448,3 +448,36 @@ test("LPの最後の写真は高精細でモバイル・PCの画面内に収ま�
     await testInfo.attach("actual-final-photo-"+width,{path,contentType:"image/png"});
   }
 });
+
+test("LPの初年度比較は構成例・無料選択肢・出典と移行条件を示す", async ({page},testInfo)=>{
+  await page.goto("/lp/");
+  const cost=page.locator("#cost"), card=cost.locator(".lp-start-cost-card");
+  await expect(cost.getByRole("heading",{name:/まずは、売ることに\s*お金を使おう。/})).toBeVisible();
+  await expect(card).toContainText("0円");
+  await expect(card).toContainText("521,510円");
+  await expect(card).toContainText("336,710円");
+  await expect(card).toContainText("15,400円");
+  await expect(card).toContainText("約52万円");
+  await expect(card).toContainText("無料プランもあり");
+  await expect(card).toContainText("同じ機能・構成の比較ではありません");
+  await expect(cost).toContainText("商品・売上データをCSV出力");
+  await expect(cost).toContainText("CSVの加工が必要な場合");
+  await expect(cost).not.toContainText("スマレジ");
+  await expect(cost.getByRole("link",{name:/比較対象の公式料金/})).toHaveAttribute("href","https://smaregi.jp/price/");
+  for(const width of [320,375,768,1440]){
+    await page.setViewportSize({width,height:900});
+    await cost.scrollIntoViewIfNeeded();
+    const box=await card.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x+box!.width).toBeLessThanOrEqual(width+1);
+    expect(await cost.evaluate(el=>el.scrollWidth)).toBeLessThanOrEqual(width+1);
+    for(const row of await card.locator(".lp-start-cost-row").all()){
+      const label=await row.locator("dt").boundingBox(), price=await row.locator(".lp-start-cost-amount").boundingBox();
+      expect(label!.x+label!.width).toBeLessThanOrEqual(price!.x);
+    }
+    if(width===375||width===1440){
+      const path=testInfo.outputPath("lp-start-cost-"+width+".png");
+      await cost.screenshot({path,animations:"disabled"});await testInfo.attach("actual-start-cost-"+width,{path,contentType:"image/png"});
+    }
+  }
+});
