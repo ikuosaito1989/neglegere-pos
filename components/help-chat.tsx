@@ -19,6 +19,21 @@ type Message = {
   article?: string;
   error?: string;
 };
+// A stable ref runs once when the answer replaces the typing indicator.
+function popReply(node: HTMLDivElement | null) {
+  if (!node || document.hidden || !node.closest("[data-active]") ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const stop = () => {
+    node.classList.remove("reply-enter");
+    node.removeEventListener("animationend", stop);
+    node.removeEventListener("animationcancel", stop);
+  };
+  node.addEventListener("animationend", stop);
+  node.addEventListener("animationcancel", stop);
+  node.classList.add("reply-enter");
+  return stop;
+}
+
 async function request(body: object) {
   const headers: Record<string,string> = { "Content-Type": "application/json" };
   const selected = localStorage.getItem("pos.remote") || null;
@@ -293,7 +308,7 @@ export default function HelpChat({ active = true, onClose }: { active?: boolean;
           <div key={id}>
             <p className="mine">{q}</p>
             {answer !== undefined ? (
-              <div className="reply" style={{whiteSpace:"pre-line"}}>
+              <div key="answer" ref={popReply} className="reply" style={{whiteSpace:"pre-line"}}>
                 {answer}
                 {article && (
                   <a href={"/manual#article=" + encodeURIComponent(article)} target={onClose ? "_blank" : undefined} rel={onClose ? "noopener noreferrer" : undefined}>
