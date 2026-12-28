@@ -1,6 +1,8 @@
 import { build } from "esbuild";
 import {createHash} from "node:crypto";
 import { copyFileSync, readdirSync, readFileSync } from "node:fs";
+import { assertCloudManual } from "./scripts/manual-cloud-contract.mjs";
+assertCloudManual(readFileSync("public/manual-content/ja.json","utf8"));
 const bundle = (entry, out, define = {}) =>
   build({
     entryPoints: [entry],
