@@ -13,6 +13,7 @@ copyFileSync(
   "public/reader.wasm",
 );
 await bundle("lib/reader.ts", "reader");
+await build({entryPoints:["lib/local-ai-worker.ts"],bundle:true,minify:true,format:"esm",platform:"browser",outfile:"public/local-ai-worker.js"});
 if (process.argv.includes("--sw")) {
   const revision = readFileSync(".next/BUILD_ID", "utf8").trim();
   const manual = JSON.parse(readFileSync("public/manual-content/ja.json", "utf8"));
@@ -24,6 +25,8 @@ if (process.argv.includes("--sw")) {
     "/",
     "/reader.js",
     "/reader.wasm",
+    "/local-ai-worker.js",
+    "/ai-model-license.txt",
     "/manifest.webmanifest",
     "/pos-logo.webp",
     ...readdirSync("public/launch").map((name) => "/launch/" + name),

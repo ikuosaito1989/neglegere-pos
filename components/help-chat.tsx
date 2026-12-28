@@ -1,4 +1,6 @@
 "use client";
+import LocalHelpChat from "./local-help-chat";
+import {mode,subscribeMode} from "../lib/local-ai-model";
 import { useThreads, type Message } from "./use-threads";
 import { HistoryDrawer } from "./history-drawer";
 import { HelpDetail } from "./help-detail";
@@ -6,7 +8,7 @@ import { useInsights, type DetailLink } from "./insight-panel";
 import { remoteId, useShared } from "../lib/shared";
 import { protectStoreText } from "../lib/help-privacy";
 import Link from "next/link";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowLeft,
   Send,
@@ -80,7 +82,7 @@ async function version() {
     (n) => n.toString(16).padStart(2, "0"),
   ).join("");
 }
-export default function HelpChat({
+function CloudHelpChat({
   active = true,
   onClose,
 }: {
@@ -418,6 +420,7 @@ export default function HelpChat({
           </Link>
         )}
         <b>AIヘルプ</b>
+        {status==="ready"&&<span className="local-ai-mode-badge cloud">クラウドAI</span>}
         {(historyUI.available && status === "ready") || status === "checking" ? (
           <>
             <button
@@ -709,4 +712,12 @@ export default function HelpChat({
       )}
     </div>
   );
+}
+
+// Unmount the cloud implementation in local mode, so it cannot issue quota,
+// authorization, history or inference requests containing local chat data.
+export default function HelpChat(props:{active?:boolean;onClose?:()=>void}){
+ const selected=useSyncExternalStore(subscribeMode,mode,()=>"initial" as "initial"|"cloud"|"local");
+ if(selected==="initial")return null;
+ return selected==="local"?(props.active===false?null:<LocalHelpChat {...props}/>):<CloudHelpChat {...props}/>;
 }

@@ -50,6 +50,7 @@ import { SalesExport } from "./sales-export";
 import { isStorageQuotaError } from "../lib/device-storage";
 import { SharedStorageUsage, canSeeSharedStorageUsage } from "./shared-storage-usage";
 import { Button } from "./button";
+import { LocalAiSettings } from "./local-ai-settings";
 export function Reports() {
   const [showAll, setShowAll] = useState(false);
   const [cashScreen, setCashScreen] = useState(false);
@@ -414,6 +415,7 @@ export function Preferences({ preview = false, onHelp }: { preview?: boolean; on
       </div>}
       <div className="settings-group" role="group" aria-label="サポート・情報">
         <h2 className="settings-group-title">サポート・情報</h2>
+        <LocalAiSettings preview={preview}/>
         <section aria-label="サポート">
           <h2>サポート</h2>
           <a className="settings-manual-entry" href="/manual">

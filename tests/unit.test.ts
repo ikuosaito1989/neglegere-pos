@@ -1278,3 +1278,16 @@ it("the shipped public postal index matches its verified OpenData manifest",asyn
  }
  expect(codes).toBe(manifest.postalCodeCount);
 });
+
+import {parseLocalSql,localPlan,manualCandidates} from "../lib/local-ai-planner";
+it("端末内AIのSQL風条件を既存の許可済みクエリへ変換し、自由SQLは実行できない",()=>{
+ const q=parseLocalSql("SELECT name,price FROM products ORDER BY price DESC LIMIT 1;","一番高い商品は？",[]);
+ expect(q).toMatchObject({from:"products",select:[{field:"name",aggregate:"none"},{field:"price",aggregate:"none"}],orderBy:1,direction:"desc",limit:1,includeTies:true});
+ expect(parseLocalSql("SELECT SUM(net_amount) FROM sales WHERE date='2026-12-28';","今日の売上",[])?.where).toEqual([{field:"date",op:"eq",value:"2026-12-28"}]);
+ expect(parseLocalSql("SELECT name,SUM(net_quantity) FROM sale_lines GROUP BY name ORDER BY SUM(net_quantity) DESC LIMIT 1;","一番売れた商品",[])?.groupBy).toEqual(["name"]);
+ for(const sql of ["DELETE FROM products","SELECT name FROM products; DELETE FROM products","SELECT name FROM products JOIN sales ON 1=1","SELECT name FROM other_store","SELECT name FROM products WHERE name='他店舗商品'","SELECT * FROM sales","SELECT name FROM products LIMIT 100","SELECT name FROM products WHERE price>0 OR price<1"]){
+  expect(parseLocalSql(sql,"商品を確認",[])).toBeNull();
+ }
+ expect(localPlan("MANUAL","返品の方法は？",[])).toEqual({kind:"manual"});
+ expect(manualCandidates("返品の方法").length).toBeGreaterThan(0);
+});
