@@ -196,8 +196,6 @@ export function Register({
           />
           <PaymentAmountEditor cart={cart} discount={discount} discountMode={discountMode} subtotal={subtotal} total={total}
             disabled={busy || cartLocked || !valid || !cart.length} />
-          {checkoutNotesAvailable && <CheckoutNotesEditor disabled={busy || cartLocked || !cart.length}/>}
-          <ReceiptPreview cart={cart} subtotal={subtotal} total={total} checkoutId={checkoutId} choice={receiptChoice} onChoice={setReceiptChoice} enabled={receiptAvailable&&!busy&&!cartLocked&&valid&&!!cart.length}/>
           <dialog
             ref={customerView}
             className="customer-view"
@@ -222,6 +220,18 @@ export function Register({
               ))}
             </select>
           </label>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => customerView.current?.showModal()}
+          >
+            お客さま向けに反転
+          </Button>
+          {qrPayment && (
+            <small>
+              決済QRはお客さま向け画面に表示されます。決済アプリで入金を確認してから会計を完了してください。
+            </small>
+          )}
           {method === "現金" && (
             <>
               <label>
@@ -235,7 +245,7 @@ export function Register({
                   }
                 />
               </label>
-              <div className="row">
+              <div className="cash-tender-buttons">
                 {[total, 1000, 5000, 10000].map((v, i) => (
                   <Button
                     key={i}
@@ -253,18 +263,8 @@ export function Register({
               </div>
             </>
           )}
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => customerView.current?.showModal()}
-          >
-            お客さま向けに反転
-          </Button>
-          {qrPayment && (
-            <small>
-              決済QRはお客さま向け画面に表示されます。決済アプリで入金を確認してから会計を完了してください。
-            </small>
-          )}
+          {checkoutNotesAvailable && <CheckoutNotesEditor disabled={busy || cartLocked || !cart.length}/>}
+          <ReceiptPreview cart={cart} subtotal={subtotal} total={total} checkoutId={checkoutId} choice={receiptChoice} onChoice={setReceiptChoice} enabled={receiptAvailable&&!busy&&!cartLocked&&valid&&!!cart.length}/>
           <Button disabled={busy || cartLocked || adHocBlocked || !valid || !cart.length || received < total} onClick={() => void finish()}>
             会計を完了
           </Button>

@@ -14,6 +14,22 @@ test("会計メモ・値引き理由は会計履歴とCSVへ保存、顧客表�
   await button("商品一覧から追加").click();
   await page.getByText("内部メモ試験商品",{exact:true}).click();
   await button("会計へ進む").click();
+  const methods = page.getByLabel("支払い方法");
+  const reverse = button("お客さま向けに反転");
+  const memo = page.getByRole("button",{name:/会計メモ・値引き理由/});
+  const receipt = page.getByRole("button",{name:/領収書（見本・発行）/});
+  async function assertPaymentOrder() {
+    const elements=[methods,reverse,memo,receipt,button("会計を完了")];
+    const rects=await Promise.all(elements.map(el=>el.boundingBox()));
+    for(let i=1;i<rects.length;i++){
+      expect(rects[i]).not.toBeNull();
+      expect(rects[i]!.y).toBeGreaterThanOrEqual(rects[i-1]!.y+rects[i-1]!.height);
+    }
+  }
+  await assertPaymentOrder();
+  await methods.selectOption("QR決済");
+  await assertPaymentOrder();
+  await methods.selectOption("現金");
   await page.getByRole("button",{name:/会計メモ・値引き理由/}).click();
   const dialog=page.getByRole("dialog",{name:"会計メモ・値引き理由"});
   await dialog.getByLabel("会計メモ（任意）").fill("🙂".repeat(301));

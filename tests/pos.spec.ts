@@ -5477,15 +5477,22 @@ test("店舗情報の短い詳細画面と戻る遷移は不透明なビュー�
 });
 
 test("商品番号をスキャン画面内で照合し商品確認・カートへ追加できる", async ({page}) => {
+  await page.setViewportSize({ width: 375, height: 667 });
   await page.addInitScript(() => {
+    Object.defineProperty(navigator, "standalone", { value: true, configurable: true });
+    const streams: MediaStream[] = [];
+    Object.assign(window, { scannerTestStreams: streams });
     navigator.mediaDevices.getUserMedia = async () => {
       const c = document.createElement("canvas");
-      c.width = 480; c.height = 360;
+      // Alternate aspect ratios on reopening, as iOS can change orientation.
+      c.width = streams.length % 2 ? 360 : 480;
+      c.height = streams.length % 2 ? 480 : 360;
       const ctx = c.getContext("2d")!;
       const stream = c.captureStream(15);
+      streams.push(stream);
       const timer = setInterval(() => {
         if (!stream.active) clearInterval(timer);
-        ctx.fillStyle = "white"; ctx.fillRect(0,0,480,360);
+        ctx.fillStyle = "white"; ctx.fillRect(0,0,c.width,c.height);
       },60);
       return stream;
     };
@@ -5513,25 +5520,71 @@ test("商品番号をスキャン画面内で照合し商品確認・カート�
   await button("カートに入れる").click();
   await expect(button("カートを見る")).toBeVisible();
   const camera = page.locator(".scanner[data-full=true]");
-  await expect(camera.locator("video")).toHaveAttribute("data-camera-ready","");
-  await page.evaluate(() => {
-    const v = document.querySelector<HTMLVideoElement>(".scanner[data-full=true] video")!;
-    Object.defineProperty(document,"hidden",{value:true,configurable:true});
-    document.dispatchEvent(new Event("visibilitychange"));
-    v.style.width="100px"; v.style.height="150px";
-    // Model iOS suspending/ending the camera when the app is backgrounded.
-    (v.srcObject as MediaStream).getTracks().forEach(track => track.stop());
-    Object.defineProperty(document,"hidden",{value:false,configurable:true});
-    document.dispatchEvent(new Event("visibilitychange"));
+  const video = camera.locator("video");
+  async function cover() {
+    await expect(video).toHaveAttribute("data-camera-ready", "");
+    await expect.poll(() => camera.evaluate(el => {
+      const v = el.querySelector("video")!;
+      const p = el.getBoundingClientRect(), b = v.getBoundingClientRect();
+      const cart = el.querySelector(".scanCart")!.getBoundingClientRect();
+      const number = el.querySelector(".scanNumber")!.getBoundingClientRect();
+      const checkout = el.querySelector(".scanCart button:last-child")!.getBoundingClientRect();
+      const hit = document.elementFromPoint(checkout.x + checkout.width / 2, checkout.bottom - 2);
+      return el.parentElement === document.body &&
+        p.top === 0 && Math.abs(p.bottom - innerHeight) < 1 &&
+        el.contains(document.elementFromPoint(p.x + 2, p.y + 2)) &&
+        el.contains(document.elementFromPoint(p.x + 2, p.bottom - 2)) &&
+        number.top >= p.top && cart.bottom <= p.bottom &&
+        Boolean(hit?.closest(".scanCart button:last-child")) &&
+        b.left <= p.left + 1 && b.right >= p.right - 1 &&
+        b.top <= p.top + 1 && b.bottom >= p.bottom - 1 &&
+        Math.abs(b.width / b.height - v.videoWidth / v.videoHeight) < .005 &&
+        (v.srcObject as MediaStream).getVideoTracks().some(t => t.readyState === "live");
+    })).toBe(true);
+  }
+  await cover();
+  // Model WebKit clipping fixed descendants to the scrolling pane's layer.
+  // The fullscreen surface is outside that clipped pane, including its controls.
+  await page.locator("main").evaluate(el => {
+    el.style.transform = "translateZ(0)";
+    el.style.overflow = "hidden";
   });
-  await expect(camera.locator("video")).toHaveAttribute("data-camera-ready","");
-  await expect.poll(() => camera.evaluate(el => {
-    const v = el.querySelector("video")!;
-    return v.clientWidth >= el.clientWidth && v.clientHeight >= el.clientHeight &&
-      (v.srcObject as MediaStream).getVideoTracks().some(t=>t.readyState==="live");
-  })).toBe(true);
+  await cover();
+  for (const event of ["visibility", "focus", "visibility"]) {
+    await page.evaluate(event => {
+      const v = document.querySelector<HTMLVideoElement>(".scanner[data-full=true] video")!;
+      v.dataset.testPrevious = "yes";
+      // Simulate the old portrait rectangle and a still-live camera track.
+      // The old native layer must be destroyed, not merely restyled.
+      v.style.width = "100px"; v.style.height = "150px";
+      if (event === "focus") window.dispatchEvent(new Event("blur"));
+      else {
+        Object.defineProperty(document, "hidden", { value: true, configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }
+    }, event);
+    await expect(video).not.toHaveAttribute("data-camera-ready", "");
+    await page.evaluate(event => {
+      if (event === "focus") window.dispatchEvent(new Event("focus"));
+      else {
+        Object.defineProperty(document, "hidden", { value: false, configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }
+    }, event);
+    await expect(camera.locator("video[data-test-previous]")).toHaveCount(0);
+    await cover();
+  }
+  expect(await page.evaluate(() => {
+    const streams = (window as unknown as { scannerTestStreams: MediaStream[] }).scannerTestStreams;
+    return streams.map(s => s.getTracks().every(t => t.readyState === "ended"));
+  })).toEqual([true, true, true, false]);
   await expect(button("カートを見る")).toBeVisible();
   await expect(button("同じ商品を再スキャン")).toHaveCount(0);
+  // Verify the user-facing path works after returning from the camera.
+  await button("カートを見る").click();
+  await expect(camera).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "カート" })).toBeInViewport();
+  expect(await page.evaluate(() => (window as unknown as { scannerTestStreams: MediaStream[] }).scannerTestStreams.every(s => !s.active))).toBe(true);
 });
 
 test("任意の原価・メモを編集し、原価率と粗利が入力中に更新される", async ({ page }) => {

@@ -37,9 +37,9 @@ export function AdHocItemEntry({disabled, add}: {disabled:boolean; add:(line:Lin
     setName("");setPrice("");setQuantity("1");setTax(0);setError("");setOpened(true);dialog.current?.showModal();
   }
   return <>
-    <Button variant="outline" disabled={disabled||!available} onClick={open}><Plus size={20}/>未登録商品を追加</Button>
+    <Button variant="outline" disabled={disabled||!available} aria-haspopup="dialog" onClick={open}><Plus size={20}/>未登録商品を追加</Button>
     {selected && !available && <small>共有店舗で未登録商品を会計するには、オンラインで利用できる状態にしてください。</small>}
-    <dialog ref={dialog} className="receipt-editor" aria-label="未登録商品を追加" onClose={()=>setOpened(false)} onCancel={e=>{if(busy)e.preventDefault();}}>{opened&&<>
+    <dialog ref={dialog} className="receipt-preview receipt-editor ad-hoc-editor" aria-label="未登録商品を追加" onClose={()=>setOpened(false)} onCancel={e=>{if(busy)e.preventDefault();}}>{opened&&<>
       <div className="between"><h2>未登録商品を追加</h2><Button variant="ghost" size="icon" aria-label="閉じる" disabled={busy} onClick={()=>dialog.current?.close()}><X/></Button></div>
       <p className="muted text-sm">今回の会計だけに追加します。商品登録・在庫管理は行いません。</p>
       <form className="stack" onSubmit={submit}>
