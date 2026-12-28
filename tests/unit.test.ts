@@ -8,7 +8,7 @@ import { salesDocuments } from "../lib/sales-documents";
 import { it, expect, beforeEach, vi } from "vitest";
 import { findProductName, isJapanJan, isJanBarcode, isRegistrationBarcode, registrationMasterKey, expandUpce } from "../lib/product-code";
 import { lookupProductMaster, lookupMasterSource, productMasterSources } from "../lib/jan-product-master";
-import { blank, db, lookup, save, remove } from "../lib/db";
+import { blank, db, lookup, lookupProductNumber, save, remove } from "../lib/db";
 import { amount, includedTax, cancel, cancelRefund, checkout, returnProducts, summarize } from "../lib/sales";
 import { signatureData, signatureDimensions, signatureMessage, chooseSignatureTransport, readSignatureResult, signatureRejectCode, validateSignatureResult, type SignatureMessage } from "../lib/refund-signature";
 import { refundLine } from "../lib/refunds";
@@ -221,6 +221,7 @@ it("reports sales at checkout date and returns at cancellation date", async () =
     p.taxRate,
     "現金",
     "返品",
+    "",
   ]);
   const bytes = new Uint8Array(
     await reportCsv(refundReport.売上明細表).arrayBuffer(),
@@ -973,7 +974,7 @@ it("署名付き返品は画像と売上明細を原子的に保持、取消と�
     await cancelRefund("a",request.id);
     const saved=await backup();
     const parsed=JSON.parse(saved);
-    expect(parsed.version).toBe(9);
+    expect(parsed.version).toBe(11);
     expect(validate(saved).refundSignatures).toHaveLength(1);
     await expect(restore(JSON.stringify({...parsed,refundSignatures:[]}),()=>true)).rejects.toThrow();
     await restore(saved,()=>true);
@@ -1277,4 +1278,53 @@ it("the shipped public postal index matches its verified OpenData manifest",asyn
    expect(entries.every(([code,ids])=>code[0]===String(i)&&/^\d{7}$/.test(code)&&Array.isArray(ids)&&ids.length>0&&ids.every(id=>typeof id==="string"&&/^\d{6}$/.test(id)))).toBe(true);
  }
  expect(codes).toBe(manifest.postalCodeCount);
+});
+
+it("allocates stable store product numbers, never reuses deletions and records receipt item number", async () => {
+  expect((await lookupProductNumber("001"))?.id).toBe(p.id);
+  expect((await lookupProductNumber("１"))?.id).toBe(p.id);
+  expect(await lookupProductNumber("1x")).toBeUndefined();
+  await buy();
+  expect((await db.saleItems.toArray())[0]?.productNumber).toBe(1);
+  await remove(p.id);
+  expect(await lookupProductNumber("001")).toBeUndefined();
+  const next = { ...blank(), name: "新商品", productNumber: 1 };
+  await save(next);
+  expect((await lookupProductNumber("002"))?.id).toBe(next.id);
+  await importRows("商品名,価格,商品番号\nりんご,120,2");
+  expect((await lookupProductNumber("003"))?.name).toBe("りんご");
+  const current = (await lookup(next.id))!;
+  await save({...current, productNumber: 999},true);
+  expect((await lookup(next.id))?.productNumber).toBe(2);
+  expect((await db.saleItems.toArray())[0]?.productNumber).toBe(1);
+});
+
+it("optional product cost and 300-character Unicode memo survive CSV and backup; historical cost is immutable", async () => {
+  const { productMargins } = await import("../lib/product-details");
+  const memo = "🙂".repeat(298) + "\n茶";
+  await save({ ...(await lookup(p.id))!, cost: 0, memo }, true);
+  let current = (await lookup(p.id))!;
+  expect(current.cost).toBe(0);
+  expect(current.memo).toBe(memo);
+  await checkout("cost-sale", [{ p: current, q: 1 }], 0, 150, "現金");
+  await save({ ...(await lookup(p.id))!, cost: 90 }, true);
+  expect((await db.saleItems.toArray())[0].cost).toBe(0);
+  expect(productMargins(150, 90)).toEqual({ gross: 60, costRate: 60, grossRate: 40 });
+  expect(productMargins(0, 90)).toEqual({ gross: -90, costRate: null, grossRate: null });
+  expect(productMargins(100, null)).toBeUndefined();
+  current = (await lookup(p.id))!;
+  const exported = csv(productRows([current]));
+  await importRows(exported);
+  expect(await lookup(p.id)).toMatchObject({ cost: 90, memo });
+  await importRows(csv([{ ID: p.id, 商品名: p.name, 価格: 150, 在庫: 2 }]));
+  expect(await lookup(p.id)).toMatchObject({ cost: 90, memo });
+  const text = await backup();
+  expect(validate(text).saleItems[0].cost).toBe(0);
+  await restore(text, () => true);
+  expect(await lookup(p.id)).toMatchObject({ cost: 90, memo });
+  await expect(save({ ...(await lookup(p.id))!, memo: memo + "a" }, true)).rejects.toThrow("300文字");
+  await expect(save({ ...(await lookup(p.id))!, cost: -1 }, true)).rejects.toThrow();
+  await importRows(csv([{ ID: p.id, 商品名: p.name, 価格: 150, 原価: "", メモ: "" }]));
+  expect(await lookup(p.id)).toMatchObject({ cost: null, memo: "" });
+  expect((await db.saleItems.toArray())[0].cost).toBe(0);
 });

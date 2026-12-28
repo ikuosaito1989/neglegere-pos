@@ -4,7 +4,7 @@ import type { Period, ReportName, ReportTable } from "./sales-documents";
 const widths: Record<ReportName, number[]> = {
   売上報告書: [0.5, 0.5],
   商品別売上表: [0.18, 0.24, 0.12, 0.1, 0.14, 0.14, 0.08],
-  売上明細表: [0.15, 0.12, 0.11, 0.13, 0.08, 0.065, 0.075, 0.08, 0.06, 0.07, 0.06],
+  売上明細表: [0.13, 0.11, 0.10, 0.12, 0.075, 0.06, 0.07, 0.075, 0.055, 0.065, 0.055, 0.085],
 };
 
 export async function reportPdf(

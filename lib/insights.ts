@@ -1,6 +1,7 @@
 import { lookup, type Lookup, type DetailTarget } from "./store-questions";
 import { executeStoreQuery, QUERY_MAX_ROWS } from "./query-runtime";
 import type { StoreQuery } from "./store-query";
+import type { QueryPresentation } from "./query-presentation";
 import { aggregateTool, toolRange } from "./tool-aggregate";
 import type { ToolAnalysisPlan } from "./tool-analysis-plan";
 import { db, type Product, type Sale, type Item } from "./db";
@@ -312,7 +313,7 @@ export async function readToolInsight(plan:ToolAnalysisPlan,version:number,targe
 
 
 // Only the currently authorized, complete shared-store snapshot is queried.
-export async function readStoreQuery(query:StoreQuery,version:number,targets:DetailTarget[]=[]){
+export async function readStoreQuery(query:StoreQuery,version:number,targets:DetailTarget[]=[],onPresentation?:(result:QueryPresentation)=>void){
   return withSnapshot(version,false,async()=>{
     const products=query.from==="products";
     const sales=!products;
@@ -323,7 +324,7 @@ export async function readStoreQuery(query:StoreQuery,version:number,targets:Det
       return "データ量が集計の安全上限を超えたため回答できません。";
     try{
       return executeStoreQuery(query,products?await db.products.toArray():[],
-        sales?await db.sales.toArray():[],items?await db.saleItems.toArray():[],targets);
+        sales?await db.sales.toArray():[],items?await db.saleItems.toArray():[],targets,onPresentation);
     }catch{
       targets.length=0;
       return "クエリを安全かつ正確に実行できなかったため、回答できません。";

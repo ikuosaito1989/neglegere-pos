@@ -596,6 +596,14 @@ test("LunaのJSONクエリで現行商品の最高価格を取得し実データ
  const input=page.getByRole("textbox",{name:"質問"});
  await input.fill("一番高いしょうは商品は？");await page.getByRole("button",{name:"送信"}).click();
  await expect(page.getByText(/秘密の商品A ／ 43,210円/)).toBeVisible();
+ await expect(page.getByText(/税込販売価格の大きい順/)).toBeVisible();
+ const conditions=page.locator(".chat-answer-details");
+ await expect(conditions).toHaveCount(1);
+ await expect(conditions.locator("p")).not.toBeVisible();
+ await conditions.getByText("集計条件を見る",{exact:true}).click();
+ await expect(conditions.locator("p")).toContainText("並び順：現在の税込販売価格 降順");
+ await expect(conditions.locator("p")).toBeVisible();
+
  await expect(page.getByRole("button",{name:/秘密の商品A.*商品詳細を見る/})).toBeVisible();
  await input.fill("一番高い商品は？");await page.getByRole("button",{name:"送信"}).click();
  await expect(page.getByText(/条件を正確に特定できなかったため/)).toBeVisible();

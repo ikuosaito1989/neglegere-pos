@@ -143,7 +143,16 @@ function install(scope: Scope, draft?: CartDraft) {
 function newDraft(scope: Scope, item: CartValues, previous?: CartDraft): CartDraft {
   return {
     id: activeKey(scope.key), scope: scope.key, status: "active",
-    checkoutId: item.id || crypto.randomUUID(), cart: item.cart, discount: item.discount,
+    checkoutId: item.id || crypto.randomUUID(),
+    // Checkout reads the current authoritative product cost at the moment
+    // of sale. Internal details are never needed in a durable cashier cart.
+    cart: item.cart.map(({p, q}) => {
+      const product = {...p};
+      delete product.cost;
+      delete product.memo;
+      return {p: product, q};
+    }),
+    discount: item.discount,
     revision: crypto.randomUUID(), createdAt: previous?.createdAt ?? Date.now(), updatedAt: Date.now(),
   };
 }

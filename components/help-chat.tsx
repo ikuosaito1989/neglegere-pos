@@ -2,6 +2,8 @@
 import { useThreads, type Message } from "./use-threads";
 import { HistoryDrawer } from "./history-drawer";
 import { ChatModelPicker,type ModelProps } from "./ai-chat-model";
+import { ChatAnswer } from "./chat-answer";
+import { popQuestion, popReply, useConversationScroll } from "./chat-motion";
 import { HelpDetail } from "./help-detail";
 import { useInsights, type DetailLink } from "./insight-panel";
 import { remoteId, useShared } from "../lib/shared";
@@ -27,26 +29,6 @@ import "../app/help/help.css";
 const endpoint = "https://neglegere.com/api/pos/help";
 const login = "https://neglegere.com/login?callbackUrl=%2Fapi%2Fpos%2Fhelp";
 const offline = "オフラインです。接続後にもう一度お試しください。";
-// A stable ref runs once when the answer replaces the typing indicator.
-function popReply(node: HTMLDivElement | null) {
-  if (
-    !node ||
-    document.hidden ||
-    !node.closest("[data-active]") ||
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  )
-    return;
-  const stop = () => {
-    node.classList.remove("reply-enter");
-    node.removeEventListener("animationend", stop);
-    node.removeEventListener("animationcancel", stop);
-  };
-  node.addEventListener("animationend", stop);
-  node.addEventListener("animationcancel", stop);
-  node.classList.add("reply-enter");
-  return stop;
-}
-
 export async function requestCloudHelp(body: object) {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -95,19 +77,20 @@ export default function HelpChat({
     [busy, send] = useState(false),
     [status, auth] = useState("checking");
   const input = useRef<HTMLTextAreaElement>(null),
-    log = useRef<HTMLDivElement>(null),
     chat = useRef<HTMLDivElement>(null),
     lock = useRef(false);
   const [detail, showDetail] = useState<DetailLink>();
-  const pendingStart = useRef<string | null>(null);
   const [animatedReply, setAnimatedReply] = useState<string | null>(null);
+  const [animatedQuestion, setAnimatedQuestion] = useState<string | null>(null);
+  const {log,away,startTurn,restoreTurns,bottom,onScroll,interrupt}=useConversationScroll(active,messages);
   const replace = useCallback((rows: Message[]) => {
     showDetail(undefined);
     setAnimatedReply(null);
-    pendingStart.current = rows.at(-1)?.id ?? null;
+    setAnimatedQuestion(null);
+    restoreTurns(rows.at(-1)?.id);
     set(rows);
     edit("");
-  }, []);
+  }, [restoreTurns]);
   const invalidateRef = useRef<() => void>(() => {});
   const clearPrivate = useCallback(() => {
     invalidateRef.current();
@@ -130,27 +113,11 @@ export default function HelpChat({
   useEffect(() => {
     invalidateRef.current = invalidate;
   }, [invalidate]);
-  const [away, jump] = useState(false);
-  const follow = useRef(true),
-    previousTop = useRef(0);
-  const bottom = useCallback(() => {
-    const node = log.current;
-    if (node) {
-      node.scrollTop = node.scrollHeight;
-      previousTop.current = node.scrollTop;
-      follow.current = true;
-      jump(false);
-    }
-  }, []);
   const resizeComposer = useCallback(() => {
     resizeChatComposer(input.current);
   }, []);
   useLayoutEffect(() => {
     resizeComposer();
-    if (follow.current && log.current) {
-      log.current.scrollTop = log.current.scrollHeight;
-      previousTop.current = log.current.scrollTop;
-    }
   }, [draft, composeVisible, resizeComposer]);
   const length = Array.from(draft).length;
   useEffect(() => {
@@ -227,17 +194,10 @@ export default function HelpChat({
         if (!el) return;
         const height = viewport?.height ?? innerHeight;
         const top = viewport?.offsetTop ?? 0;
-        const list = log.current;
-        const atBottom =
-          list && list.scrollHeight - list.clientHeight - list.scrollTop < 40;
         el.style.setProperty("--help-height", height + "px");
         el.style.setProperty("--help-top", top + "px");
         el.toggleAttribute("data-compact", height < 520 || innerHeight-height>140);
         resizeComposer();
-        if (atBottom && list && follow.current) {
-          list.scrollTop = list.scrollHeight;
-          previousTop.current = list.scrollTop;
-        }
       });
     }
     resize();
@@ -274,55 +234,6 @@ export default function HelpChat({
       window.removeEventListener("offline", disconnected);
     };
   }, [active, retry, connect, invalidate, resizeComposer,reportCloudQuota]);
-  useEffect(() => {
-    const current = log.current;
-    if (!active || !current) return;
-    const node = current;
-    if (!messages.length) {
-      node.scrollTop = 0;
-      previousTop.current = 0;
-      follow.current = true;
-      pendingStart.current = null;
-      return;
-    }
-    let frame = 0;
-    function align() {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const turn = node.lastElementChild as HTMLElement | null;
-        const reply = turn?.dataset.turnId === pendingStart.current
-          ? turn?.querySelector<HTMLElement>(".reply:not(.help-typing)")
-          : null;
-        if (reply) {
-          // A newly delivered answer is read from its beginning, not its last
-          // transaction card. Once positioned, stop following so the user can
-          // scroll naturally without a subsequent resize snapping to the tail.
-          pendingStart.current = null;
-          if (follow.current) {
-            const replyTop = reply.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop;
-            const end = Math.max(0, node.scrollHeight - node.clientHeight);
-            if (replyTop < end + 8) {
-              node.scrollTop = Math.max(0, replyTop - 8);
-              previousTop.current = node.scrollTop;
-              follow.current = false;
-              jump(end - node.scrollTop > 40);
-              return;
-            }
-          }
-        }
-        if (follow.current) bottom();
-        else jump(node.scrollHeight - node.clientHeight - node.scrollTop > 40);
-      });
-    }
-    align();
-    const observer = new ResizeObserver(align);
-    observer.observe(node);
-    if (node.lastElementChild) observer.observe(node.lastElementChild);
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-    };
-  }, [messages, busy, active, bottom]);
   async function ask() {
     if (
       historyUI.loading ||
@@ -333,12 +244,12 @@ export default function HelpChat({
       status !== "ready"
     )
       return;
-    follow.current = true;
     lock.current = true;
     send(true);
     const q = draft.trim();
     const id = crypto.randomUUID();
-    pendingStart.current = id;
+    startTurn(id);
+    setAnimatedQuestion(id);
     setAnimatedReply(null);
     const nonce=insights.prepare();
     // Only questions written by the user are model context; never send
@@ -347,10 +258,11 @@ export default function HelpChat({
     const protectedQuestion=protectStoreText(q,stores,remoteId);
     const history=messages.filter(m=>m.answer).slice(-3).map(m=>protectStoreText(m.q,stores,remoteId)).filter(m=>!m.other).map(m=>m.text);
     const context=messages.filter(m=>!m.private).reverse().find(m=>m.answer&&m.article)?.article;
+    if (document.documentElement.hasAttribute("data-pos-touch-focus")) input.current?.blur();
     edit("");
     set(prev=>[...prev,{id,q,private:true}]);
     let saved:Promise<void>|undefined;
-    function finish(result:Pick<Message,"answer"|"article"|"links"|"error">,privateResult:boolean,saveAllowed:boolean){
+    function finish(result:Pick<Message,"answer"|"article"|"links"|"error"|"presentation">,privateResult:boolean,saveAllowed:boolean){
       if(saveAllowed&&result.answer){
         const save=historyUI.begin({id,q,private:privateResult});
         if(privateResult)save.start();
@@ -380,7 +292,7 @@ export default function HelpChat({
         try{
           const links:DetailLink[]=[];
           const result=await insights.run(data.analysis,nonce,q,history,links);
-          finish({answer:result.answer,links},true,result.authorized);
+          finish({answer:result.answer,links,presentation:result.presentation},true,result.authorized);
         }catch{
           set(prev=>prev.flatMap(m=>m.id===id?[{...m,error:"接続・同期とログイン、店舗権限を確認してください。"}]:m.private?[]:[m]));
         }
@@ -470,17 +382,9 @@ export default function HelpChat({
         role="log"
         className="conversation"
         aria-busy={conversationLoading}
-        onScroll={(e) => {
-          const n = e.currentTarget;
-          const far = n.scrollHeight - n.clientHeight - n.scrollTop > 48;
-          // A reply growing underneath the viewport also changes the distance
-          // to the end. Only a real upward scroll should interrupt following.
-          if (!far) follow.current = true;
-          else if (n.scrollTop < previousTop.current - 1)
-            follow.current = false;
-          previousTop.current = n.scrollTop;
-          jump(far && !follow.current);
-        }}
+        onScroll={e=>onScroll(e.currentTarget)}
+        onWheel={interrupt}
+        onTouchStart={interrupt}
       >
         {conversationLoading ? (
           <div className="help-skeleton" role="status" aria-label="チャットを読み込み中">
@@ -534,9 +438,9 @@ export default function HelpChat({
             ))}
           </div>
         )}
-        {!conversationLoading && messages.map(({ id, q, answer, article, error, links }) => (
+        {!conversationLoading && messages.map(({ id, q, answer, article, error, links, presentation, private: privateResult }) => (
           <div key={id} data-turn-id={id}>
-            <p className="mine">{q}</p>
+            <p className="mine" ref={animatedQuestion===id ? popQuestion : undefined}>{q}</p>
             {answer !== undefined ? (
               <div
                 key="answer"
@@ -544,7 +448,7 @@ export default function HelpChat({
                 className="reply"
                 style={{ whiteSpace: "pre-line" }}
               >
-                {answer}
+                <ChatAnswer answer={answer} presentation={presentation} privateResult={privateResult} />
                 {links?.map((link, index) => (
                   <button
                     key={index}
@@ -607,7 +511,7 @@ export default function HelpChat({
           <button
             className="jump-latest"
             aria-label="最新の返信へ"
-            onClick={bottom}
+            onClick={() => bottom()}
           >
             <ArrowDown size={19} />
           </button>
@@ -619,7 +523,6 @@ export default function HelpChat({
             current={historyUI.thread?.id}
             load={historyUI.load}
             select={async (id) => {
-              follow.current = true;
               await historyUI.select(id);
             }}
             modify={historyUI.modify}

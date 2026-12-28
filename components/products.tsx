@@ -1,3 +1,6 @@
+import { formatProductNumber } from "../lib/product-number";
+import { ProductPriceFields, ProductMemoField } from "./product-details-fields";
+import { parseProductCost } from "../lib/product-details";
 import {detailTransition} from "../lib/detail-transition";
 import { ProductSwipeRows } from "./product-swipe-rows";
 import { confirmAction } from "./confirmation-dialog";
@@ -76,7 +79,7 @@ export function List({
     const filtered = products.filter(
       (p) =>
         (category === undefined || p.category === category) &&
-        [p.name, p.category, p.id, p.scanCode]
+        [p.name, p.category, p.id, p.scanCode, p.productNumber?.toString(), formatProductNumber(p.productNumber)]
           .join(" ")
           .toLowerCase()
           .includes(query.toLowerCase()),
@@ -87,7 +90,7 @@ export function List({
     <>
       {!hideSearch && (
         <ClearableInput
-          placeholder="商品名・カテゴリー・商品コードで検索"
+          placeholder="商品名・カテゴリー・商品番号・コードで検索"
           type="search"
           value={query}
           onValueChange={set}
@@ -116,7 +119,7 @@ export function List({
           <div className="flex-1">
             <b>{p.name}</b>
             <p>
-              {p.category}{" "}
+              {p.productNumber !== undefined && <>No.{formatProductNumber(p.productNumber)}{"　"}</>}{p.category}{" "}
               {p.stock === null ? "在庫管理なし" : "在庫 " + p.stock}
             </p>
           </div>
@@ -193,6 +196,9 @@ export function Products({
   previewView?: ProductListView;
   onReturnView?: (view?: ProductListView) => void;
 }) {
+  const canUseDetails = useShared(state => !remoteId || Boolean(state.account?.productDetails === true &&
+    state.active?.id === remoteId && (state.active.role === "owner" || state.active.role === "staff") &&
+    state.account.stores.some(shop => shop.id === remoteId && shop.role === state.active?.role)));
   const canDelete = useShared((state) => !remoteId || (state.active?.id === remoteId && state.active.role !== "cashier" && !state.offline && !state.pendingCount));
   const rateOneActive = useRateOneActive();
   const canRateOne = useShared((state) => !remoteId || state.account?.taxRateOne === true);
@@ -481,9 +487,9 @@ export function Products({
           <details>
             <summary>CSV 入出力</summary>
             <p>
-              商品名,価格,在庫,カテゴリー,ID,読取コード,税率（UTF-8）
+              商品番号,商品名,価格,在庫,カテゴリー,ID,読取コード,税率,原価,メモ（UTF-8）
               <br />
-              在庫の空欄は管理なし。{canBulkImport && "同じIDは上書きします。"}
+              在庫の空欄は管理なし、原価の空欄は未設定。{canBulkImport && "同じIDは上書きします。"}
               {remoteId && canBulkImport && <>
                 <br />最大10,000件・4MB。全件を確認して一括取り込みします。
               </>}
@@ -571,6 +577,7 @@ export function Products({
                 ? String(f.get("newCategory")).trim()
                 : p.category,
               price: Number(f.get("price")),
+              ...(canUseDetails ? { cost: parseProductCost(String(f.get("cost") ?? "")), memo: String(f.get("memo") ?? "") } : {}),
               taxRate: p.taxRate,
               stock: p.stock === null ? null : Number(f.get("stock")),
             },
@@ -600,6 +607,7 @@ export function Products({
             set(undefined);
           }}
         />
+        {p.productNumber !== undefined && <p className="text-sm text-[var(--sub)]">商品番号 No.{formatProductNumber(p.productNumber)}</p>}
         <Scanner onCapture={capture} scanCode={p.scanCode} disabled={busy || !canScanProducts} />
         {!canScanProducts && <p>共有店舗の商品コード登録機能を更新しています。</p>}
         {p.scanCode && (
@@ -663,30 +671,7 @@ export function Products({
               </>}
           </div>
         )}
-        <div className="row">
-          <label>
-            価格（円）
-            <ClearableInput
-              name="price"
-              required
-              inputMode="numeric"
-              pattern="[0-9]{1,8}"
-              placeholder="0"
-              defaultValue={edit || p.price ? p.price : ""}
-            />
-          </label>
-          <label>
-            在庫数
-            <ClearableInput
-              name="stock"
-              required
-              disabled={p.stock === null}
-              inputMode="numeric"
-              pattern="[0-9]{1,8}"
-              defaultValue={p.stock ?? 1}
-            />
-          </label>
-        </div>
+        <ProductPriceFields product={p} edit={edit} details={canUseDetails} />
         <label>
           <input
             type="checkbox"
@@ -695,6 +680,7 @@ export function Products({
           />{" "}
           在庫を管理しない
         </label>
+        {canUseDetails && <ProductMemoField initial={p.memo} />}
         <div className="stack product-image-field">
           <p className="product-image-label"><b>商品画像</b> <small>（任意）</small></p>
           <input

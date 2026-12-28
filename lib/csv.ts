@@ -1,4 +1,6 @@
+import { nextProductNumber } from "./product-number";
 import Papa from "papaparse";
+import { parseProductCost } from "./product-details";
 import { db, blank, stamp, product, productNameKey, type Product } from "./db";
 import { download } from "./store";
 import { assertTaxRateAvailable } from "./tax-rate";
@@ -14,6 +16,7 @@ export function exportRows(rows: object[], name: string) {
 }
 export const productRows = (products: Product[]) =>
   products.map((p) => ({
+    商品番号: p.productNumber ?? "",
     商品名: p.name,
     価格: p.price,
     在庫: p.stock ?? "",
@@ -21,6 +24,8 @@ export const productRows = (products: Product[]) =>
     ID: p.id,
     読取コード: p.scanCode ?? "",
     税率: p.taxRate ?? 0,
+    原価: p.cost ?? "",
+    メモ: p.memo ?? "",
   }));
 
 // Export a single completed local snapshot, never the filtered/paginated UI
@@ -60,7 +65,7 @@ export async function exportSharedProductCsv() {
 
 export const maxSharedCsvBytes = 4 * 1024 * 1024;
 const maxSharedCsvRows = 10000;
-const sharedHeaders = new Set(["商品名", "価格", "在庫", "カテゴリー", "ID", "読取コード", "税率"]);
+const sharedHeaders = new Set(["商品番号", "商品名", "価格", "在庫", "カテゴリー", "ID", "読取コード", "税率", "原価", "メモ"]);
 
 type CsvRow = Record<string, string>;
 function parseRows(data: string, limited = Boolean(remoteId)) {
@@ -93,6 +98,8 @@ function makeProduct(row: CsvRow, old?: Product) {
     ...(row.読取コード !== undefined ? { scanCode: row.読取コード || null } : {}),
     name: row.商品名,
     price: Number(row.価格),
+    ...(row.原価 !== undefined ? { cost: parseProductCost(row.原価) } : {}),
+    ...(row.メモ !== undefined ? { memo: row.メモ } : {}),
     taxRate: row.税率 === undefined ? base.taxRate ?? 0 : Number(row.税率),
     stock: row.在庫 === "" ? null : Number(row.在庫 ?? 1),
     category: row.カテゴリー ?? "",
@@ -122,6 +129,7 @@ function planImport(rows: CsvRow[], products: Product[], limited = Boolean(remot
   const seen = new Set<string>();
   const categories = new Set<string>();
   const counts: CsvImportCounts = { rows: rows.length, inserted: 0, updated: 0 };
+  let highest = products.reduce((n,p) => Math.max(n,p.productNumber ?? 0),0);
   const now = Date.now();
   const supported = !limited || useShared.getState().account?.taxRateOne === true;
   // Preserve the existing sequential CSV semantics without one lookup and
@@ -129,6 +137,7 @@ function planImport(rows: CsvRow[], products: Product[], limited = Boolean(remot
   for (const row of rows) {
     const old = row.ID ? byId.get(row.ID) : undefined;
     const p = makeProduct(row, old);
+    if (!limited) p.productNumber = old?.productNumber ?? (highest = nextProductNumber(highest));
     assertTaxRateAvailable(p.taxRate, now, supported);
     if (limited && seen.has(p.id)) throw Error("同じIDがCSV内で重複しています");
     seen.add(p.id);

@@ -225,26 +225,6 @@ body:has(.help-chat[data-active]) {
 .help-chat .help-typing span:nth-child(3) {
   animation-delay: 0.3s;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .help-chat[data-active] .reply-enter {
-    transform-origin: left bottom;
-    animation: help-reply-pop 260ms cubic-bezier(.22, .75, .32, 1);
-  }
-}
-@keyframes help-reply-pop {
-  0% {
-    opacity: 0;
-    transform: translateY(8px) scale(.93);
-  }
-  62% {
-    opacity: 1;
-    transform: translateY(-1px) scale(1.014);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
 @keyframes help-typing-dot {
   0%,
   60%,
@@ -427,3 +407,54 @@ body:has(.help-chat[data-active]) {
 @media(max-width:360px){.help-chat header{gap:4px;padding-inline:8px}.chat-model-picker select{font-size:15px}}
 
 .chat-quota-notice{margin:0;padding:8px 12px;background:var(--bg);color:var(--sub);font-size:12px;line-height:1.45;text-align:left!important}
+
+/* Assistant replies read like chat, not transaction log cards. Keep reply
+   markup free of transforms in layout so the scroll controller can anchor
+   the first line, and use a subtle paint-only entry motion. */
+.help-chat .conversation { position: relative; }
+.help-chat .conversation > div[data-turn-id] { display: flow-root; }
+.help-chat .mine {
+  max-width: min(86%, 24rem);
+  padding: 10px 14px;
+  border-radius: 19px 19px 5px 19px;
+}
+.help-chat .reply:not(.help-typing) {
+  max-width: 100%;
+  margin: 14px 0 20px;
+  border: none;
+  background: transparent;
+  border-radius: 0;
+  padding: 3px 4px 9px;
+  line-height: 1.78;
+  white-space: normal;
+}
+.chat-answer-text { white-space: pre-line; }
+.chat-answer-lead { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.65; }
+.chat-answer-rows {
+  list-style: none;
+  margin: 11px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.chat-answer-rows li { padding: 8px 0; border-bottom: 1px solid var(--line); white-space: pre-wrap; }
+.chat-answer-note { margin: 8px 0 0; color: var(--sub); font-size: 13px; white-space: pre-wrap; }
+.chat-answer-details { margin-top: 10px; color: var(--sub); font-size: 13px; }
+.chat-answer-details summary { cursor: pointer; width: fit-content; padding: 5px 0; text-decoration: underline; text-underline-offset: 3px; }
+.chat-answer-details p { white-space: pre-wrap; margin: 4px 0 0; padding: 9px 11px; border-left: 2px solid var(--line); line-height: 1.55; }
+.chat-manual-title { font-size: 17px; font-weight: 600; margin: 0 0 5px; }
+.chat-manual-purpose { margin: 0 0 9px; white-space: pre-wrap; }
+.chat-manual-steps { list-style: decimal; padding-left: 1.55em; margin: 8px 0; }
+.chat-manual-steps li { padding-left: 3px; margin: 7px 0; white-space: pre-wrap; }
+@media (prefers-reduced-motion: no-preference) {
+  .help-chat[data-active] .question-enter { animation: help-question-in 170ms ease-out; }
+  .help-chat[data-active] .reply-enter { animation: help-reply-pop 200ms ease-out; }
+  .help-chat .help-typing { animation: help-question-in 140ms ease-out; }
+}
+@keyframes help-question-in {
+  from { opacity: .5; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes help-reply-pop {
+  from { opacity: .35; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}

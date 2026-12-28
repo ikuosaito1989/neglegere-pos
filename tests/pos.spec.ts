@@ -149,9 +149,8 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("レジ").click();
   await button("会計へ進む").click();
   await page.getByLabel("支払い方法").selectOption("PayPay");
-  await expect(
-    page.getByRole("img", { name: "PayPayの決済QRコード" }),
-  ).toBeVisible();
+  await expect(page.getByAltText("PayPayの決済QRコード")).toBeHidden();
+  await expect(page.getByText(/決済QRはお客さま向け画面に表示/)).toBeVisible();
   await button("お客さま向けに反転").click();
   const customerView = page.getByRole("dialog", {
     name: "お客さま向け会計表示",
@@ -563,6 +562,8 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await button("カートに入れる").click();
   await page.waitForTimeout(1100);
   await expect(button("カートに入れる")).toHaveCount(0);
+  await expect(button("同じ商品を再スキャン")).toHaveCount(0);
+  await expect(button("同じ商品を再スキャン")).toBeVisible();
   await button("同じ商品を再スキャン").click();
   await expect(panel.getByText("在庫が不足しています")).toBeVisible();
   await expect(button("カートに入れる")).toHaveCount(0);
@@ -873,7 +874,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   await button("全データを保存").click();
   const buffer = await readFile(await (await download).path());
   const data = JSON.parse(buffer.toString());
-  expect(data.version).toBe(12);
+  expect(data.version).toBe(14);
   expect(data.stores.map((store: { name: string }) => store.name)).toEqual([
     "本店",
     "支店",
@@ -3127,7 +3128,7 @@ test("商品メイン一覧を絞込後に全件並べ替え、ページを先�
   const rows = page.locator("main section button.line.text-left");
   const nameOf = (index: number) => rows.nth(index).locator("b").first();
   const count = page.getByText("25件の商品", { exact: true });
-  const search = page.getByPlaceholder("商品名・カテゴリー・商品コードで検索");
+  const search = page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
   await expect(sort).toHaveValue("updated-new");
   await expect(sort.locator("option")).toHaveText(["更新日（新）","更新日（旧）","登録日（新）","登録日（旧）","名前順","名前逆順","安い順","高い順"]);
   await expect(page.getByRole("button",{name:"商品を登録",exact:true})).toBeEnabled();
@@ -3308,7 +3309,7 @@ for (const standalone of [false, true]) {
     }));
     await page.reload();
     if (standalone) await expect(page.locator("html")).toHaveAttribute("data-ios-standalone", "");
-    const search = page.getByPlaceholder("商品名・カテゴリー・商品コードで検索");
+    const search = page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
     const category = page.getByRole("combobox", { name: "カテゴリーで絞り込む" });
     const sort = page.getByRole("combobox", { name: "並べ替え" });
     await search.fill("対象");
@@ -3429,7 +3430,7 @@ test("共有店舗の商品CSVは最後の完全同期の全件を出力し、�
   await expect(button("QR・バーコードをスキャン")).toBeEnabled();
   await button("商品").click();
   await expect(page.getByText("30件の商品", { exact: true })).toBeVisible();
-  await page.getByPlaceholder("商品名・カテゴリー・商品コードで検索").fill("共通");
+  await page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索").fill("共通");
   await page.getByRole("combobox", { name: "カテゴリーで絞り込む" }).selectOption("category:食品");
   await page.getByRole("combobox", { name: "並べ替え" }).selectOption("price-desc");
   await expect(page.getByText("15件の商品", { exact: true })).toBeVisible();
@@ -3446,14 +3447,14 @@ test("共有店舗の商品CSVは最後の完全同期の全件を出力し、�
   expect([...file.subarray(0, 3)]).toEqual([239, 187, 191]); // UTF-8 BOM
   const parsed = Papa.parse<Record<string, string>>(file.toString("utf8"), { header: true, skipEmptyLines: true });
   expect(parsed.errors).toEqual([]);
-  expect(parsed.meta.fields).toEqual(["商品名", "価格", "在庫", "カテゴリー", "ID", "読取コード", "税率"]);
+  expect(parsed.meta.fields).toEqual(["商品番号", "商品名", "価格", "在庫", "カテゴリー", "ID", "読取コード", "税率", "原価", "メモ"]);
   expect(parsed.data).toHaveLength(30);
   expect(new Set(parsed.data.map(row => row.ID))).toEqual(new Set(products.filter(p => !p.deleted).map(p => p.id)));
   expect(parsed.data.find(row => row.ID === products[0].id)).toEqual({
-    商品名: "'=SUM(1,2)", 価格: "10", 在庫: "", カテゴリー: "文具", ID: products[0].id, 読取コード: "0123456789012", 税率: "10",
+    商品番号: "", 商品名: "'=SUM(1,2)", 価格: "10", 在庫: "", カテゴリー: "文具", ID: products[0].id, 読取コード: "0123456789012", 税率: "10", 原価: "", メモ: "",
   });
   expect(parsed.data.find(row => row.ID === products[1].id)).toEqual({
-    商品名: "共通商品1", 価格: "11", 在庫: "2", カテゴリー: "食品", ID: products[1].id, 読取コード: "", 税率: "8",
+    商品番号: "", 商品名: "共通商品1", 価格: "11", 在庫: "2", カテゴリー: "食品", ID: products[1].id, 読取コード: "", 税率: "8", 原価: "", メモ: "",
   });
   expect(requests).toBe(requestCount); // all rows came from completed local snapshot
 
@@ -4218,7 +4219,7 @@ test("お支払いの鉛筆で金額だけを変更し現金・領収書・反�
   await button("売上").click();
   await expect(page.getByText("¥399",{exact:true}).first()).toBeVisible();
   await button("商品").click();
-  for (const rate of rates) await expect(page.getByRole("button",{name:new RegExp("^商品"+rate+" 在庫 4 ¥100(?: 税込)?$")})).toBeVisible();
+  for (const rate of rates) await expect(page.getByRole("button",{name:new RegExp("^商品"+rate+" No[.]\\d+\\s+在庫 4 ¥100(?: 税込)?$")})).toBeVisible();
 });
 
 test("商品画像の中央プレビュー・写真絵文字シート・44px削除は下書きだけを編集する", async ({ page }) => {
@@ -4388,7 +4389,7 @@ test("商品登録ボタンは一覧カードの外、短いネイティブソ�
     await sort.selectOption(value);
     await expect.poll(()=>rows.evaluateAll(elements=>elements.map(el=>el.querySelector(".product-swipe-content b")?.textContent))).toEqual(order.map(i=>names[i]));
   }
-  const search=page.getByPlaceholder("商品名・カテゴリー・商品コードで検索");
+  const search=page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
   await search.fill("あめ2");
   await expect(rows).toHaveCount(1);
   await create.click();
@@ -5473,4 +5474,97 @@ test("店舗情報の短い詳細画面と戻る遷移は不透明なビュー�
   await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
   await b("戻る").click();
   await expect(b("店舗情報を編集する")).toBeVisible();
+});
+
+test("商品番号をスキャン画面内で照合し商品確認・カートへ追加できる", async ({page}) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const c = document.createElement("canvas");
+      c.width = 480; c.height = 360;
+      const ctx = c.getContext("2d")!;
+      const stream = c.captureStream(15);
+      const timer = setInterval(() => {
+        if (!stream.active) clearInterval(timer);
+        ctx.fillStyle = "white"; ctx.fillRect(0,0,480,360);
+      },60);
+      return stream;
+    };
+  });
+  await page.goto("/");
+  const button = (name:string) => page.getByRole("button",{name,exact:true});
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名",{exact:true}).fill("番号テスト");
+  await page.getByLabel("価格（円）").fill("200");
+  await button("保存する").click();
+  await expect(page.getByText("番号テスト",{exact:true})).toBeVisible();
+  await button("レジ").click();
+  await button("QR・バーコードをスキャン").click();
+  const input = page.getByLabel("商品番号",{exact:true});
+  await input.fill("999");
+  await button("照合").click();
+  await expect(page.getByRole("dialog",{name:"スキャン結果"})).toContainText("一致する商品番号がありません");
+  await button("閉じる").click();
+  await input.fill("001");
+  await button("照合").click();
+  const result = page.getByRole("dialog",{name:"スキャン結果"});
+  await expect(result).toContainText("No.001");
+  await expect(result).toContainText("番号テスト");
+  await button("カートに入れる").click();
+  await expect(button("カートを見る")).toBeVisible();
+  const camera = page.locator(".scanner[data-full=true]");
+  await expect(camera.locator("video")).toHaveAttribute("data-camera-ready","");
+  await page.evaluate(() => {
+    const v = document.querySelector<HTMLVideoElement>(".scanner[data-full=true] video")!;
+    Object.defineProperty(document,"hidden",{value:true,configurable:true});
+    document.dispatchEvent(new Event("visibilitychange"));
+    v.style.width="100px"; v.style.height="150px";
+    // Model iOS suspending/ending the camera when the app is backgrounded.
+    (v.srcObject as MediaStream).getTracks().forEach(track => track.stop());
+    Object.defineProperty(document,"hidden",{value:false,configurable:true});
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(camera.locator("video")).toHaveAttribute("data-camera-ready","");
+  await expect.poll(() => camera.evaluate(el => {
+    const v = el.querySelector("video")!;
+    return v.clientWidth >= el.clientWidth && v.clientHeight >= el.clientHeight &&
+      (v.srcObject as MediaStream).getVideoTracks().some(t=>t.readyState==="live");
+  })).toBe(true);
+  await expect(button("カートを見る")).toBeVisible();
+  await expect(button("同じ商品を再スキャン")).toHaveCount(0);
+});
+
+test("任意の原価・メモを編集し、原価率と粗利が入力中に更新される", async ({ page }) => {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/");
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名").fill("原価確認商品");
+  await page.getByLabel("価格（円）").fill("150");
+  const cost = page.locator('input[name="cost"]');
+  const memo = page.locator('textarea[name="memo"]');
+  await expect(page.getByText("原価率・粗利・粗利率：未設定")).toBeVisible();
+  await cost.fill("90");
+  await expect(page.locator(".product-margin-summary")).toContainText("60％");
+  await expect(page.locator(".product-margin-summary")).toContainText("60円");
+  await expect(page.locator(".product-margin-summary")).toContainText("40％");
+  await page.getByLabel("価格（円）").fill("0");
+  await expect(page.locator(".product-margin-summary")).toContainText("-90円");
+  await expect(page.locator(".product-margin-summary")).not.toContainText("NaN");
+  await page.getByLabel("価格（円）").fill("150");
+  await cost.fill("0");
+  const notes = "😀".repeat(298) + "\n茶";
+  await memo.fill(notes + "a");
+  await expect(memo).toHaveJSProperty("validationMessage", "メモは300文字以内にしてください");
+  await memo.fill(notes);
+  await expect(memo).toHaveJSProperty("validationMessage", "");
+  await button("保存する").click();
+  await page.getByRole("button", { name: /原価確認商品/ }).click();
+  await expect(cost).toHaveValue("0");
+  await expect(memo).toHaveValue(notes);
+  await cost.fill("");
+  await button("保存する").click();
+  await page.getByRole("button", { name: /原価確認商品/ }).click();
+  await expect(cost).toHaveValue("");
+  await expect(page.getByText("原価率・粗利・粗利率：未設定")).toBeVisible();
 });

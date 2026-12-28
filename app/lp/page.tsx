@@ -76,7 +76,7 @@ export default function LandingPage() {
       <div className="lp-hero-band">
         <section className="lp-hero">
           <div className="lp-hero-content">
-            <p className="lp-eyebrow">小さなお店のための、無料スマホレジ</p>
+            <p className="lp-eyebrow">小さなお店のための、無料スマホレジ <span className="lp-beta-badge">ベータ版</span></p>
             <h1><span className="lp-title-line">スマホひとつで、</span><span className="lp-title-line">今日からお店。</span></h1>
             <p className="lp-hero-lead">バーコードで会計。値札も、売上管理も。<br/>手持ちのスマホで、ぜんぶできる。</p>
           </div>
@@ -86,6 +86,7 @@ export default function LandingPage() {
           </div>
           <div className="lp-hero-actions">
             <Start />
+            <p className="lp-beta-note">現在はベータ版です。開発中のため、予期しない不具合が発生する場合があります。</p>
             <ul className="lp-checks"><li><Check size={17} aria-hidden="true"/>ひとりなら登録不要</li><li><Check size={17} aria-hidden="true"/>専用端末不要</li></ul>
           </div>
         </section>

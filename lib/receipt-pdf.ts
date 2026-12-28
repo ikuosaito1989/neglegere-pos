@@ -1,3 +1,4 @@
+import { formatProductNumber } from "./product-number";
 import { PDFDocument } from "pdf-lib";
 import { receiptBreakdown,receiptDate,type ReceiptFields,type ReceiptSnapshot } from "./receipt-model";
 import { yen } from "./store";
@@ -23,7 +24,7 @@ export async function receiptPdf(snapshot:ReceiptSnapshot,fields:ReceiptFields){
  await paragraph("上記正に領収いたしました。");await paragraph("内訳",16,true);
  for(const tax of receiptBreakdown(items)){await row(tax.rate?tax.rate+"％対象（税込）":"税設定なし",yen(tax.value));if(tax.rate)await row("内消費税額",yen(tax.tax));}
  await paragraph("お支払い方法："+sale.method);
- if(fields.kind==="itemized"){await need(64);rule();await paragraph("商品明細",18,true);for(const item of items){await paragraph(item.name,16,true);await paragraph(yen(item.price)+" × "+item.quantity+"点　"+(item.taxRate?item.taxRate+"%対象":"税設定なし"));await row("値引き後",yen(item.net));await need(12);rule();}if(sale.discount)await row("値引き合計",yen(sale.discount));}
+ if(fields.kind==="itemized"){await need(64);rule();await paragraph("商品明細",18,true);for(const item of items){await paragraph((item.productNumber !== undefined ? "No."+formatProductNumber(item.productNumber)+"　" : "")+item.name,16,true);await paragraph(yen(item.price)+" × "+item.quantity+"点　"+(item.taxRate?item.taxRate+"%対象":"税設定なし"));await row("値引き後",yen(item.net));await need(12);rule();}if(sale.discount)await row("値引き合計",yen(sale.discount));}
  await need(60);rule();await paragraph(fields.issuer,19,true);if(fields.address)await paragraph(fields.address,14);if(fields.phone)await paragraph("電話 "+fields.phone,14);if(fields.registration)await paragraph("登録番号 "+fields.registration,14);
  await finish();return new File([new Uint8Array(await doc.save())],title+"_"+new Intl.DateTimeFormat("ja-JP",{timeZone:"Asia/Tokyo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(sale.createdAt).replace(/[^0-9]+/g,"-").replace(/-$/,"")+".pdf",{type:"application/pdf"});
 }

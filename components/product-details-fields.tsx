@@ -1,0 +1,53 @@
+import { useState } from "react";
+import { ClearableInput } from "./clearable-input";
+import type { Product } from "../lib/db";
+import { maxProductMemoLength, productMargins } from "../lib/product-details";
+
+const percent = (value: number | null | undefined) => value == null
+  ? "—" : value.toLocaleString("ja-JP", { maximumFractionDigits: 1 }) + "％";
+
+export function ProductPriceFields({ product, edit, details }: {product: Product; edit: boolean; details: boolean}) {
+  const [price, setPrice] = useState(edit || product.price ? String(product.price) : "");
+  const [cost, setCost] = useState(product.cost == null ? "" : String(product.cost));
+  const margins = /^[0-9]{1,8}$/.test(price) && /^[0-9]{1,8}$/.test(cost)
+    ? productMargins(Number(price), Number(cost)) : undefined;
+  return <>
+    <div className="row">
+      <label>価格（円）
+        <ClearableInput name="price" required inputMode="numeric" pattern="[0-9]{1,8}" placeholder="0"
+          value={price} onValueChange={setPrice} />
+      </label>
+      <label>在庫数
+        <ClearableInput name="stock" required disabled={product.stock === null} inputMode="numeric" pattern="[0-9]{1,8}"
+          defaultValue={product.stock ?? 1} />
+      </label>
+    </div>
+    {details && <>
+      <label>原価（円・任意）
+        <ClearableInput name="cost" inputMode="numeric" pattern="[0-9]{1,8}" placeholder="未設定"
+          value={cost} onValueChange={setCost} />
+        <small>販売価格と同じ税込金額で入力してください。</small>
+      </label>
+      {cost === "" ? <small>原価率・粗利・粗利率：未設定</small> : margins && <div className="product-margin-summary" aria-live="polite">
+        <div><small>原価率</small><b>{percent(margins.costRate)}</b></div>
+        <div><small>粗利（参考）</small><b>{margins.gross.toLocaleString("ja-JP")}円</b></div>
+        <div><small>粗利率</small><b>{percent(margins.grossRate)}</b></div>
+        <small>税込販売価格と税込原価の差額・割合です。会計上の税抜粗利とは異なる場合があります。</small>
+      </div>}
+    </>}
+  </>;
+}
+
+export function ProductMemoField({ initial = "" }: {initial?: string}) {
+  const [memo, setMemo] = useState(initial);
+  const length = [...memo].length;
+  return <label>メモ（任意）
+    <textarea name="memo" rows={3} className="product-memo" value={memo} placeholder="商品の補足や管理用メモ"
+      onChange={event => {
+        const value = event.target.value;
+        setMemo(value);
+        event.target.setCustomValidity([...value].length <= maxProductMemoLength ? "" : "メモは300文字以内にしてください");
+      }} />
+    <small className={length > maxProductMemoLength ? "danger" : undefined}>{length}/{maxProductMemoLength}（改行・絵文字可）</small>
+  </label>;
+}

@@ -1,3 +1,4 @@
+import { assignProductNumbers } from "./product-number";
 import { receiptRecord } from "./receipt-model";
 import { assertNoCartDrafts, withCartWriteLock } from "./cart-drafts";
 import { shop, localShops, currentShopId, publishShops } from "./shops";
@@ -17,7 +18,7 @@ import {
 } from "./db";
 const schema = z.object({
   format: z.literal("neglegere-pos"),
-  version: z.union([z.literal(1), z.literal(3), z.literal(5), z.literal(7), z.literal(9)]),
+  version: z.union([z.literal(1), z.literal(3), z.literal(5), z.literal(7), z.literal(9), z.literal(11)]),
   products: product.array(),
   sales: sale.array(),
   saleItems: item.array(),
@@ -38,7 +39,7 @@ export function backup(database = db) {
   return database.transaction("r", tables, async () =>
     JSON.stringify({
       format: "neglegere-pos",
-      version: 9,
+      version: 11,
       ...Object.fromEntries(
         await Promise.all(
           tables.map(async (t) => [t.name, await t.toArray()]),
@@ -51,6 +52,12 @@ export function validate(text: string) {
   return validateStore(schema.parse(JSON.parse(text)));
 }
 function validateStore(data: z.infer<typeof schema>) {
+  assignProductNumbers(data.products);
+  const numbers = new Map(data.products.map(p => [p.id,p.productNumber]));
+  for (const line of data.saleItems) {
+    if (line.productNumber === undefined) line.productNumber = numbers.get(line.productId);
+    else if (line.productNumber !== numbers.get(line.productId)) throw Error("バックアップの商品番号が一致しません");
+  }
   const products = new Set(data.products.map((p) => p.id)),
     sales = new Set(data.sales.map((s) => s.id));
   const invalid = () => {
@@ -164,7 +171,7 @@ async function writeStore(database: typeof db, data: z.infer<typeof schema>) {
 
 const archive = z.object({
   format: z.literal("neglegere-pos"),
-  version: z.union([z.literal(2), z.literal(4), z.literal(6), z.literal(8), z.literal(10), z.literal(12)]),
+  version: z.union([z.literal(2), z.literal(4), z.literal(6), z.literal(8), z.literal(10), z.literal(12), z.literal(14)]),
   active: z.string(),
   stores: z.array(shop.extend({ data: schema })).min(1),
 });
@@ -180,7 +187,7 @@ export async function backupDevice() {
   }
   return JSON.stringify({
     format: "neglegere-pos",
-    version: 12,
+    version: 14,
     active: currentShopId,
     stores,
   });
@@ -191,7 +198,7 @@ export async function restoreDevice(
   confirmRestore: (all: boolean) => boolean | Promise<boolean>,
 ) {
   const input = JSON.parse(text);
-  if (input?.version === 1 || input?.version === 3 || input?.version === 5 || input?.version === 7 || input?.version === 9)
+  if (input?.version === 1 || input?.version === 3 || input?.version === 5 || input?.version === 7 || input?.version === 9 || input?.version === 11)
     return (await restore(text, () => confirmRestore(false))) ? "shop" : false;
   const { stores, active } = archive.parse(input);
   const ids = new Set(stores.map((store) => store.id));

@@ -542,3 +542,9 @@ html:has(.pos-lp):has(.lp-scan-camera[open]),body:has(.pos-lp):has(.lp-scan-came
 .pos-lp .lp-trial-total>strong{font-size:25px;}
 .pos-lp .lp-scan-reset{display:flex;justify-content:center;gap:8px;align-items:center;color:var(--lp-chestnut);font-weight:700;min-height:44px;background:none;border:0;}
 @media(max-width:420px){.pos-lp .lp-trial-line{grid-template-columns:42px minmax(0,1fr) auto;gap:7px;}.pos-lp .lp-trial-line img,.pos-lp .lp-trial-image-placeholder{width:42px;height:42px;}.pos-lp .lp-trial-line b,.pos-lp .lp-trial-line strong{font-size:13px;}}
+.lp-beta-badge {
+  display: inline-block; margin-left: 6px; padding: 3px 8px;
+  border-radius: 999px; background: #efe4d0; color: #614a2d;
+  font-size: .75em; font-weight: 700; white-space: nowrap;
+}
+.lp-beta-note { color: #6b5e50; font-size: .78rem; margin: 8px 0; line-height: 1.5; }

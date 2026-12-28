@@ -110,6 +110,7 @@ export function salesDocuments(sales: Sale[], items: Item[], period: Period, wee
         rate,
         sale.method,
         sign > 0 ? "販売" : "返品",
+        line.cost ?? "",
       ]);
     }
   }
@@ -146,6 +147,7 @@ export function salesDocuments(sales: Sale[], items: Item[], period: Period, wee
         ...productHeadings,
         "決済方法",
         "区分",
+        "販売時原価（単価）",
       ],
       rows: details,
     },

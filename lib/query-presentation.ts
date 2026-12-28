@@ -1,0 +1,176 @@
+import { queryColumn, type StoreQuery } from "./store-query";
+
+// View-only result description. Canonical answer strings remain unchanged for
+// older clients and server-side history. Never send this to the model or API.
+export type QueryPresentation = {
+  lead: string;
+  rows: string[];
+  notes: string[];
+  details: string;
+};
+
+const titles = ["登録商品（現在）", "会計・返品・取消", "商品別取引明細"];
+const fieldNames: Record<string, string> = {
+  name: "商品名", price: "税込販売価格", stock: "在庫数",
+  category: "カテゴリー", date: "計上日", month: "計上月",
+  weekday: "曜日", hour: "計上時刻", clock: "計上時刻",
+  payment: "支払い方法", event: "取引種類", net_amount: "純売上",
+  sale_amount: "会計時の売上", refund_amount: "返品・取消金額",
+  checkout_count: "会計件数", refund_count: "返品・取消件数",
+  net_quantity: "純販売数量", sale_quantity: "販売数量",
+  refund_quantity: "返品・取消数量", tax_rate: "内税率",
+};
+function friendlyColumn(q: StoreQuery, index: number) {
+  const { field, aggregate } = q.select[index];
+  if (field === "*") return q.from === "products" ? "商品数" :
+    q.from === "sales" ? "取引件数（会計・返品・取消）" : "商品明細件数";
+  const title = fieldNames[field] ?? queryColumn(q.from, field)!.label;
+  if (aggregate === "none") return title;
+  if (aggregate === "sum") return /^(net_amount|sale_amount|refund_amount|checkout_count|refund_count|net_quantity|sale_quantity|refund_quantity)$/.test(field)
+    ? title : title + "の合計";
+  if (aggregate === "avg") return title + "の平均";
+  if (aggregate === "min") return title + "の最小値";
+  if (aggregate === "max") return title + "の最大値";
+  return title + (aggregate === "count_distinct" ? "の種類数" : "の件数");
+}
+const showDate = (s: string) => s.replaceAll("-", "/");
+function rangeLabel(start: string, end: string) {
+  if (!start || !end) return "";
+  return start === end ? showDate(start) : showDate(start) + "〜" + showDate(end);
+}
+
+function scopeLabel(q: StoreQuery) {
+  const dates = q.where.filter(w => w.field === "date");
+  let start = "", end = "";
+  for (const f of dates) {
+    if (f.op === "eq") {
+      start = start > f.value ? start : f.value;
+      end = end && end < f.value ? end : f.value;
+    } else if (f.op === "gte" && start < f.value) start = f.value;
+    else if (f.op === "lte" && (!end || end > f.value)) end = f.value;
+    else if (!["gte", "lte"].includes(f.op)) return "指定条件";
+  }
+  const range = start <= end ? rangeLabel(start, end) : "";
+  if (range) return range + (dates.length === q.where.length ? "" : "（指定条件）");
+  if (q.where.length) return "指定条件";
+  return q.from === "products" ? "現在の登録商品" : "全期間";
+}
+export function presentQueryResult(
+  q: StoreQuery, details: string, rows: string[][], notes: string[]
+): QueryPresentation {
+  const scope = scopeLabel(q);
+  const names = q.select.map((_, i) => friendlyColumn(q, i));
+  const result = { rows: rows.map(r => r.join(" ／ ")), notes, details };
+  if (!rows.length) return { ...result, lead: scope + "に該当する結果はありませんでした。" };
+  if (rows.length === 1 && rows[0].length === 1 && (q.select[0].aggregate !== "none" || queryColumn(q.from, q.select[0].field)?.type === "number") && !notes.some(n => /ほか\d+件/.test(n))) {
+    const value = rows[0][0];
+    return {
+      ...result, rows: [],
+      lead: scope + "の" + names[0] + "は、" +
+        (value === "未設定・該当なし" ? value + "です。" : value + "でした。"),
+    };
+  }
+  const order = q.orderBy >= 0 ? names[q.orderBy] : "";
+  const numerical = q.orderBy >= 0 && (
+    q.select[q.orderBy].aggregate !== "none" ||
+    queryColumn(q.from, q.select[q.orderBy].field)?.type === "number"
+  );
+  const dailySales = q.groupBy.length === 1 && q.groupBy[0] === "date" &&
+    q.select.some(s => s.field === "net_amount" && s.aggregate === "sum");
+  const lead = dailySales && numerical && q.limit === 1
+    ? scope + "で純売上が最も" + (q.direction === "desc" ? "高かった" : "低かった") + "日は、次のとおりです。"
+    : dailySales && !numerical
+    ? scope + "の取引があった日ごとの純売上です。"
+    : order && numerical
+    ? scope + "の結果を、" + order + "の" +
+      (q.direction === "desc" ? "大きい" : "小さい") + "順に表示します。"
+    : scope + "の" + names.join("・") + "です。";
+  return { ...result, lead };
+}
+
+// Reopened history still carries the original server-compatible text. Only
+// recognize the fixed headings and unambiguous scalar/numeric table shapes.
+// Any unfamiliar line (such as a product name with embedded newlines or
+// separators) stays visible in its original canonical answer.
+export function presentStoredQueryAnswer(answer: string): QueryPresentation | undefined {
+  const lines = answer.split("\n");
+  const heading = lines.shift() ?? "";
+  const boundary = heading.indexOf("：");
+  if (boundary < 0 || !titles.includes(heading.slice(0, boundary))) return;
+  const source = heading.slice(0, boundary);
+  const notes: string[] = [];
+  const withoutTie = (line: string) => {
+    const tie = /（(同率[1-9]\d*件)）$/.exec(line);
+    return { line: tie ? line.slice(0, -tie[0].length) : line, tie: tie?.[1] };
+  };
+  const first = withoutTie(heading);
+  const selection = first.line.slice(boundary + 1);
+  const name = ({
+    "純売上合計": "純売上",
+    "会計時の売上合計": "会計時の売上",
+    "返品・取消金額合計": "返品・取消金額",
+    "現在庫": "在庫数",
+    "現在の税込販売価格": "税込販売価格",
+    "件数": source === titles[0] ? "商品数" : "取引明細件数",
+  } as Record<string, string>)[selection];
+  const table = ({
+    "日本時間の計上日・純売上合計": ["日本時間の計上日", "純売上合計", "純売上"],
+    "現在の商品名・現在の税込販売価格": ["現在の商品名", "現在の税込販売価格", "税込販売価格"],
+    "現在の商品名・現在庫": ["現在の商品名", "現在庫", "在庫数"],
+    "会計時の商品名・純販売数量合計": ["会計時の商品名", "純販売数量合計", "純販売数量"],
+    "会計時の商品名・純売上合計": ["会計時の商品名", "純売上合計", "純売上"],
+  } as Record<string, string[]>)[selection];
+  if (!name && !table) return;
+  const details = [first.line];
+  if (first.tie) notes.push(first.tie);
+  let scope = source === titles[0] ? "現在の登録商品" : "全期間";
+  if (lines[0]?.startsWith("条件：")) {
+    const { line, tie } = withoutTie(lines[0]);
+    const date = "日本時間の計上日";
+    const bounds = new RegExp("^条件：" + date + "(\\d{4}-\\d{2}-\\d{2})以上、" + date + "(\\d{4}-\\d{2}-\\d{2})以下$").exec(line);
+    const equal = new RegExp("^条件：" + date + "＝(\\d{4}-\\d{2}-\\d{2})$").exec(line);
+    if (bounds && bounds[1] <= bounds[2]) scope = rangeLabel(bounds[1], bounds[2]);
+    else if (equal) scope = showDate(equal[1]);
+    else return;
+    details.push(line); lines.shift();
+    if (tie) notes.push(tie);
+  }
+  // A sort line must exactly match one of the known selected columns, so an
+  // arbitrary value cannot be accidentally hidden as metadata.
+  let numericalOrder: "asc" | "desc" | undefined;
+  if (lines[0]?.startsWith("並び順：")) {
+    const { line, tie } = withoutTie(lines[0]);
+    const sortColumns = table ? table.slice(0, 2) : [selection];
+    const column = sortColumns.find(s => line === "並び順：" + s + " 昇順" ||
+      line === "並び順：" + s + " 降順");
+    if (!column) return;
+    if (table && column === table[1]) numericalOrder = line.endsWith("降順") ? "desc" : "asc";
+    details.push(line); lines.shift();
+    if (tie) notes.push(tie);
+  }
+  const noteLines: string[] = [];
+  while (lines.length && /^(?:時刻不明の返品は除外。|条件一致のほか[1-9]\d*件|ほか[1-9]\d*件)$/.test(lines.at(-1)!))
+    noteLines.unshift(lines.pop()!);
+  notes.push(...noteLines);
+  const common = { details: details.join("\n"), notes };
+  if (name && lines.length === 1 && !notes.some(n => /ほか\d+件/.test(n)) &&
+      /^(?:約)?-?[\d,.]+(?:円|件|商品|個|%|時台)$/.test(lines[0])) {
+    return { ...common, lead: scope + "の" + name + "は、" + lines[0] + "でした。", rows: [] };
+  }
+  if (lines.length === 1 && lines[0] === "該当なし。")
+    return { ...common, lead: scope + "に該当する結果はありませんでした。", rows: [] };
+  if (table && lines.length && lines.every(l => {
+    const cells = l.split(" ／ ");
+    return cells.length === 2 && cells[0].length > 0 && !/^(?:条件：|並び順：|集計条件)/.test(cells[0]) &&
+      (table[0] !== "日本時間の計上日" || /^\d{4}-\d{2}-\d{2}$/.test(cells[0])) &&
+      /^(?:(?:約)?-?[\d,.]+(?:円|個)|未設定・該当なし)$/.test(cells[1]);
+  })) {
+    const lead = numericalOrder
+      ? scope + "の結果を、" + table[2] + "の" +
+        (numericalOrder === "desc" ? "大きい" : "小さい") + "順に表示します。"
+      : table[0] === "日本時間の計上日"
+      ? scope + "の取引があった日ごとの純売上です。"
+      : scope + "の商品ごとの" + table[2] + "です。";
+    return { ...common, lead, rows: table[0] === "日本時間の計上日" ? lines : [lines.join("\n")] };
+  }
+}
