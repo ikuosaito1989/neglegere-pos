@@ -1,12 +1,15 @@
 // A separate versioned cache; never delete POS data or the PWA cache.
-export const LOCAL_AI_MODEL = "onnx-community/Qwen3.5-0.8B-ONNX-OPT";
-export const LOCAL_AI_REVISION = "9a4c21d8f724176b0a7edaaed36303044451886e";
-export const LOCAL_AI_CACHE = "pos-local-ai-qwen35-08b-" + LOCAL_AI_REVISION;
+export const LOCAL_AI_MODEL = "LiquidAI/LFM2.5-350M-GGUF";
+export const LOCAL_AI_REVISION = "657e078c94084481950a2d555a941481f715536b";
+export const LOCAL_AI_CACHE = "pos-local-ai-lfm25-350m-" + LOCAL_AI_REVISION;
 export const LOCAL_AI_READY = "pos.localAi.ready";
 export const LOCAL_AI_MODE = "pos.localAi.mode";
 export const LOCAL_AI_CHANGE = "pos:local-ai-changed";
-export const LOCAL_AI_ESTIMATED_BYTES = 1150 * 1024 * 1024;
-export const LOCAL_AI_REQUIRED_FREE = 1600 * 1024 * 1024;
+export const LOCAL_AI_MODEL_FILE = "LFM2.5-350M-QAD-Q4_0.gguf";
+export const LOCAL_AI_MODEL_BYTES = 219312832;
+export const LOCAL_AI_RUNTIME_FILES = ["/local-ai-wllama-4.1.0.wasm", "/local-ai-wllama-compat-4.1.0.wasm"] as const;
+export const LOCAL_AI_ESTIMATED_BYTES = LOCAL_AI_MODEL_BYTES + 10126184 + 16841276;
+export const LOCAL_AI_REQUIRED_FREE = 400 * 1024 * 1024;
 export type AiMode = "cloud" | "local";
 export type ModelBackend = "wasm" | "webgpu";
 export type ModelProgress = { file: string; loaded: number; total: number };
@@ -19,7 +22,6 @@ export function localReady(): ModelBackend | undefined {
   try {
     const v=localStorage.getItem(LOCAL_AI_READY);
     if(v===LOCAL_AI_REVISION+":wasm")return "wasm";
-    if(v===LOCAL_AI_REVISION+":webgpu")return "webgpu";
   }catch{}
 }
 export function setMode(value:AiMode){
@@ -31,14 +33,32 @@ export function subscribeMode(fn:()=>void){
   window.addEventListener("storage",fn);
   return ()=>{window.removeEventListener(LOCAL_AI_CHANGE,fn);window.removeEventListener("storage",fn);};
 }
+// OPFS holds the single model file; only the small runtime binaries use Cache Storage.
+export async function modelDirectory(create=false) {
+  const root=await navigator.storage.getDirectory();
+  return root.getDirectoryHandle(LOCAL_AI_CACHE,{create});
+}
 export async function checkModelCache() {
-  if(!localReady()||!globalThis.caches)return false;
+  if(!localReady()||!globalThis.caches||!navigator.storage?.getDirectory)return false;
   try {
-    const c=await caches.open(LOCAL_AI_CACHE);
-    const keys=await c.keys();
-    // Require both large external weight files, not merely the model metadata.
-    return ["decoder_model_merged_q4.onnx_data",localReady()==="wasm"?"embed_tokens_fp16.onnx_data":"embed_tokens_q4.onnx_data"].every(s=>keys.some(k=>k.url.endsWith("/"+s)));
+    const dir=await modelDirectory();
+    const model=await (await dir.getFileHandle(LOCAL_AI_MODEL_FILE)).getFile();
+    if(model.size!==LOCAL_AI_MODEL_BYTES)return false;
+    const cache=await caches.open(LOCAL_AI_CACHE);
+    return (await Promise.all(LOCAL_AI_RUNTIME_FILES.map(p=>cache.match(p)))).every(Boolean);
   }catch{return false;}
+}
+export async function deleteLocalModel(){
+  if(globalThis.caches){
+    const names=await caches.keys();
+    // Only our old Qwen model cache and current local inference cache.
+    await Promise.all(names.filter(n=>n===LOCAL_AI_CACHE||n==="pos-local-ai-qwen35-08b-9a4c21d8f724176b0a7edaaed36303044451886e").map(n=>caches.delete(n)));
+  }
+  if(navigator.storage?.getDirectory){
+    const root=await navigator.storage.getDirectory();
+    try{await root.removeEntry(LOCAL_AI_CACHE,{recursive:true});}
+    catch(e){if(!(e instanceof DOMException&&e.name==="NotFoundError"))throw e;}
+  }
 }
 export function clearReady(){
   localStorage.removeItem(LOCAL_AI_READY);

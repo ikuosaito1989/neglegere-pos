@@ -13,6 +13,8 @@ copyFileSync(
   "public/reader.wasm",
 );
 await bundle("lib/reader.ts", "reader");
+copyFileSync("node_modules/@wllama/wllama/esm/wasm/wllama.wasm","public/local-ai-wllama-4.1.0.wasm");
+copyFileSync("node_modules/@wllama/wllama-compat/wasm/wllama.wasm","public/local-ai-wllama-compat-4.1.0.wasm");
 await build({entryPoints:["lib/local-ai-worker.ts"],bundle:true,minify:true,format:"esm",platform:"browser",outfile:"public/local-ai-worker.js"});
 if (process.argv.includes("--sw")) {
   const revision = readFileSync(".next/BUILD_ID", "utf8").trim();
