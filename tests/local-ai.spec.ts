@@ -1,10 +1,10 @@
 import {test,expect} from "@playwright/test";
-import {LOCAL_AI_CACHE,LOCAL_AI_REVISION,LOCAL_AI_MODE,LOCAL_AI_READY} from "../lib/local-ai-model";
+import {LOCAL_AI_CACHE,LOCAL_AI_REVISION,LOCAL_AI_MODE,LOCAL_AI_READY,LOCAL_AI_MODEL_BYTES,LOCAL_AI_MODEL_FILE,LOCAL_AI_RUNTIME_FILES} from "../lib/local-ai-model";
 
 test("端末内AIは任意選択・端末内履歴・安全な集計をオフラインで実行しクラウドに送らない", async({page})=>{
  let external=0;
  await page.route("https://neglegere.com/api/pos/help",r=>{external++;return r.abort();});
- await page.addInitScript(({cache,revision,mode,ready})=>{
+ await page.addInitScript(({cache,revision,mode,ready,modelFile,modelBytes,runtimeFiles})=>{
   const Original=window.Worker;
   class MockWorker {
    onmessage:((event:{data:object})=>void)|null=null;
@@ -25,11 +25,17 @@ test("端末内AIは任意選択・端末内履歴・安全な集計をオフラ
   localStorage.setItem("test-local-ai-started","1");
   localStorage.setItem(mode,"local");
   localStorage.setItem(ready,revision+":wasm");
-  void caches.open(cache).then(async c=>{
-    for(const f of ["decoder_model_merged_q4.onnx_data","embed_tokens_fp16.onnx_data"])await c.put("/test-model/"+f,new Response("synthetic"));
-  });
- },{cache:LOCAL_AI_CACHE,revision:LOCAL_AI_REVISION,mode:LOCAL_AI_MODE,ready:LOCAL_AI_READY});
+  void (async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle(cache,{create:true});
+    const file=await (await dir.getFileHandle(modelFile,{create:true})).createWritable();
+    await file.truncate(modelBytes);await file.close();
+    const c=await caches.open(cache);for(const f of runtimeFiles)await c.put(f,new Response("synthetic"));
+    localStorage.setItem("test-local-ai-cache-ready","1");
+  })();
+ },{cache:LOCAL_AI_CACHE,revision:LOCAL_AI_REVISION,mode:LOCAL_AI_MODE,ready:LOCAL_AI_READY,modelFile:LOCAL_AI_MODEL_FILE,modelBytes:LOCAL_AI_MODEL_BYTES,runtimeFiles:LOCAL_AI_RUNTIME_FILES});
  await page.goto("/");
+ await page.waitForFunction(()=>localStorage.getItem("test-local-ai-cache-ready")==="1");
  await page.getByRole("button",{name:"商品",exact:true}).click();
  await page.getByRole("button",{name:"商品を登録",exact:true}).click();
  await page.getByLabel("商品名").fill("端末内テスト商品");
@@ -64,7 +70,7 @@ test("共有店舗のスタッフがモデルから売上クエリを返され�
   await route.fulfill({headers:cors,json:action==="account"?{owner:false,stores:[store],members:[],invitations:[]}:
    {role:store.role,version:1,data:{products:[],categories:[],productImages:[],sales:[{id:"secret-sale",createdAt:1700000000000,updatedAt:1700000000000,total:998877,paid:998877,discount:0,method:"現金",void:false}],saleItems:[],paymentQrs:[]}}});
  });
- await page.addInitScript(({store,cache,revision,mode,ready})=>{
+ await page.addInitScript(({store,cache,revision,mode,ready,modelFile,modelBytes,runtimeFiles})=>{
   localStorage.setItem("pos.remote",store.id);localStorage.setItem("pos.session","b".repeat(64));
   localStorage.setItem(mode,"local");localStorage.setItem(ready,revision+":wasm");
   const Orig=window.Worker;
@@ -75,9 +81,17 @@ test("共有店舗のスタッフがモデルから売上クエリを返され�
    terminate(){}
   }
   window.Worker=new Proxy(Orig,{construct(target,args){return String(args[0]).includes("local-ai-worker.js")?new MockWorker():Reflect.construct(target,args);}}) as typeof Worker;
-  void caches.open(cache).then(async c=>{for(const f of ["decoder_model_merged_q4.onnx_data","embed_tokens_fp16.onnx_data"])await c.put("/test-model/"+f,new Response("synthetic"));});
- },{store,cache:LOCAL_AI_CACHE,revision:LOCAL_AI_REVISION,mode:LOCAL_AI_MODE,ready:LOCAL_AI_READY});
+  void (async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle(cache,{create:true});
+    const file=await (await dir.getFileHandle(modelFile,{create:true})).createWritable();
+    await file.truncate(modelBytes);await file.close();
+    const c=await caches.open(cache);for(const f of runtimeFiles)await c.put(f,new Response("synthetic"));
+    localStorage.setItem("test-local-ai-cache-ready","1");
+  })();
+ },{store,cache:LOCAL_AI_CACHE,revision:LOCAL_AI_REVISION,mode:LOCAL_AI_MODE,ready:LOCAL_AI_READY,modelFile:LOCAL_AI_MODEL_FILE,modelBytes:LOCAL_AI_MODEL_BYTES,runtimeFiles:LOCAL_AI_RUNTIME_FILES});
  await page.goto("/");
+ await page.waitForFunction(()=>localStorage.getItem("test-local-ai-cache-ready")==="1");
  await expect(page.locator(".shop-select")).toContainText("スタッフ店舗");
  await page.getByRole("button",{name:"AIヘルプ",exact:true}).click();
  await expect(page.getByLabel("質問",{exact:true})).toBeEnabled({timeout:15000});
