@@ -1,6 +1,6 @@
-Qwen3.5-0.8B Q4_K_M (Apache License 2.0)
-Official base: https://huggingface.co/Qwen/Qwen3.5-0.8B
-GGUF: https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/tree/c780444ba27c6b3f71a6353e1f504639e0c7ea5d
+Qwen3-0.6B Q4_K_M (Apache License 2.0)
+Official base: https://huggingface.co/Qwen/Qwen3-0.6B
+GGUF: https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/tree/806a22a434e7998d9a23f2b219608f537fac4ea4
 Unmodified GGUF; downloaded directly to the device.
 
 Apache License
