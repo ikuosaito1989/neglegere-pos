@@ -13,7 +13,7 @@ test("設定→目次→記事、検索履歴・ページ位置を保って戻�
  await page.goBack();await expect(page.getByRole("heading",{name:"機能別ガイド"})).toBeVisible();
  await q.fill("ぜったいにない検索語");await expect(page.getByRole("status",{name:""}).filter({hasText:"該当する記事はありません"})).toBeVisible();
  await page.getByRole("button",{name:"検索をクリア"}).click();await expect(q).toHaveValue("");
- await page.getByRole("link",{name:"戻る",exact:true}).click();await expect(page.getByRole("heading",{name:"サポート"})).toBeVisible();
+ await page.getByRole("link",{name:"戻る",exact:true}).click();await expect(page.getByRole("heading",{name:"サポート",exact:true})).toBeVisible();
 });
 test("初回準備済みならオフライン・小画面でも記事と画像を開ける",async({page,context})=>{
  await page.goto("/");await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));

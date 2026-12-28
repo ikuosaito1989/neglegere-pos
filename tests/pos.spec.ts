@@ -980,18 +980,30 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "設定", exact: true }).click();
+  await expect(page.locator("main .settings-group-title")).toHaveText([
+    "店舗・アカウント", "レジ設定", "端末・画面", "データ管理", "サポート・情報",
+  ]);
   await expect(page.locator("main section h2")).toHaveText([
     "店舗情報",
-    "画面テーマ",
-    "決済方法の設定",
-    "スキャン音",
-    "バックアップ",
-    "サポート",
-    "端末の保存状況",
     "アカウント管理",
     "店舗に参加する",
+    "決済方法の設定",
+    "画面テーマ",
+    "スキャン音",
+    "端末の保存状況",
+    "バックアップ",
+    "サポート",
     "お問い合わせ・運営",
   ]);
+  for (const [group, heading] of [
+    ["店舗・アカウント", "店舗情報"],
+    ["レジ設定", "決済方法の設定"],
+    ["端末・画面", "スキャン音"],
+    ["データ管理", "バックアップ"],
+    ["サポート・情報", "サポート"],
+  ]) {
+    await expect(page.getByRole("group", { name: group, exact: true }).getByRole("heading", { name: heading, exact: true })).toBeVisible();
+  }
   await expect(page.getByText("バックアップ", { exact: true })).toHaveCSS(
     "user-select",
     "none",

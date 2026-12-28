@@ -333,104 +333,121 @@ export function Preferences({ preview = false, onHelp }: { preview?: boolean; on
   const profileReady=useShared(s=>!remoteId||Boolean(s.account?.storeProfiles&&!s.offline&&!s.error));
   if(storeInfoOpen&&admin&&!preview)return <StoreInfoScreen onBack={()=>setStoreInfoOpen(false)}/>;
   return (
-    <div className="split">
-      {admin&&<section><h2>店舗情報</h2><p>住所・電話番号などを登録できます。</p><Button variant="outline" disabled={preview||!profileReady} onClick={()=>void detailTransition("forward",()=>setStoreInfoOpen(true))}>店舗情報を編集する<ChevronRight size={18}/></Button>{!profileReady&&<small>共有店舗に再接続してください。</small>}</section>}
-      <ThemeSettings />
-      {admin && <PaymentQrSettings />}
-      <SoundSettings />
-      {!remoteId && (
-        <section>
-          <h2>バックアップ</h2>
-          <p>端末内の全店舗が対象です。共有店舗は含みません。受領サイン画像も含まれます。保存ファイルの取り扱いにご注意ください。</p>
-          <Button
-            disabled={backupBusy}
-            onClick={() => {
-              setBackupBusy(true);
-              void withLoading("バックアップを作成中…", backupDevice)
-                .then((data) =>
-                  download(
-                    new Blob([data], { type: "application/json" }),
-                    "POS-全店舗-" + day(Date.now()) + ".json",
-                  ),
-                )
-                .catch(fail)
-                .finally(() => setBackupBusy(false));
-            }}
-          >
-            全データを保存
-          </Button>
-          <label>
-            ファイルから復元
-            <input
-              type="file"
-              accept=".json"
-              disabled={backupBusy}
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (!file) return;
-                setBackupBusy(true);
-                const stop = startLoading("バックアップを復元中…");
-                try {
-                  const result = await restoreDevice(await file.text(), (all) =>
-                    confirmAction(
-                      all
-                        ? "このPOSの全店舗とカートを置き換えます。他のタブを閉じてから復元してください。"
-                        : "単一店舗のバックアップです。選択中の店舗のデータとカートを置き換えますか？",
-                    ),
-                  );
-                  if (result === "device") window.location.reload();
-                  else if (result) {
-                    usePOS.setState({ cart: [], id: "", discount: "" });
-                    notify("復元しました");
-                  }
-                } catch (error) {
-                  if(isStorageQuotaError(error)) fail(error);
-                  else notify("復元できません。形式・バージョン・空き容量を確認してください");
-                } finally {
-                  stop();
-                  setBackupBusy(false);
-                }
-              }}
-            />
-          </label>
-        </section>
-      )}
-      <section aria-label="サポート">
-        <h2>サポート</h2>
-        <a className="settings-manual-entry" href="/manual">
-          <BookOpen aria-hidden="true" size={22} /><span><b>操作マニュアル</b><small>「ぽす」の使い方を調べる</small></span><ChevronRight aria-hidden="true" size={18} />
-        </a>
-        <a className="settings-manual-entry" href="/help" onClick={onHelp ? (event) => { event.preventDefault(); onHelp(); } : undefined}><MessageCircle aria-hidden="true" size={22}/><span><b>AIヘルプ</b><small>「ぽす」の使い方を質問する</small></span><ChevronRight aria-hidden="true" size={18}/></a>
-      </section>
-      <DeviceStorageCard preview={preview}/>
-      <SharedStorageUsage preview={preview} />
-      <Sharing />
-      <section>
-        <h2>お問い合わせ・運営</h2>
-        <div className="settings-links">
-          <LegalLinks />
-          <a
-            href="https://neglegere.com/contact"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            お問い合わせ
-          </a>
-          <a
-            href="https://festive-yonath-a04e1e.netlify.app/"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            運営
-          </a>
+    <div className="split settings-groups">
+      <div className="settings-group" role="group" aria-label="店舗・アカウント">
+        <h2 className="settings-group-title">店舗・アカウント</h2>
+        {admin&&<section><h2>店舗情報</h2><p>住所・電話番号などを登録できます。</p><Button variant="outline" disabled={preview||!profileReady} onClick={()=>void detailTransition("forward",()=>setStoreInfoOpen(true))}>店舗情報を編集する<ChevronRight size={18}/></Button>{!profileReady&&<small>共有店舗に再接続してください。</small>}</section>}
+        <Sharing />
+      </div>
+      {admin && (
+        <div className="settings-group" role="group" aria-label="レジ設定">
+          <h2 className="settings-group-title">レジ設定</h2>
+          <PaymentQrSettings />
         </div>
-      </section>
-      <footer className="col-span-full py-3 text-center">
-        <p>neglegere POS</p>
-        <small>バージョン {release.version}</small>
-        <UpdateSettings />
-      </footer>
+      )}
+      <div className="settings-group" role="group" aria-label="端末・画面">
+        <h2 className="settings-group-title">端末・画面</h2>
+        <ThemeSettings />
+        <SoundSettings />
+      </div>
+      <div className="settings-group" role="group" aria-label="データ管理">
+        <h2 className="settings-group-title">データ管理</h2>
+        <SharedStorageUsage preview={preview} />
+        <DeviceStorageCard preview={preview}/>
+        {!remoteId && (
+          <section>
+            <h2>バックアップ</h2>
+            <p>端末内の全店舗が対象です。共有店舗は含みません。受領サイン画像も含まれます。保存ファイルの取り扱いにご注意ください。</p>
+            <Button
+              disabled={backupBusy}
+              onClick={() => {
+                setBackupBusy(true);
+                void withLoading("バックアップを作成中…", backupDevice)
+                  .then((data) =>
+                    download(
+                      new Blob([data], { type: "application/json" }),
+                      "POS-全店舗-" + day(Date.now()) + ".json",
+                    ),
+                  )
+                  .catch(fail)
+                  .finally(() => setBackupBusy(false));
+              }}
+            >
+              全データを保存
+            </Button>
+            <label>
+              ファイルから復元
+              <input
+                type="file"
+                accept=".json"
+                disabled={backupBusy}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  setBackupBusy(true);
+                  const stop = startLoading("バックアップを復元中…");
+                  try {
+                    const result = await restoreDevice(await file.text(), (all) =>
+                      confirmAction(
+                        all
+                          ? "このPOSの全店舗とカートを置き換えます。他のタブを閉じてから復元してください。"
+                          : "単一店舗のバックアップです。選択中の店舗のデータとカートを置き換えますか？",
+                      ),
+                    );
+                    if (result === "device") window.location.reload();
+                    else if (result) {
+                      usePOS.setState({ cart: [], id: "", discount: "" });
+                      notify("復元しました");
+                    }
+                  } catch (error) {
+                    if(isStorageQuotaError(error)) fail(error);
+                    else notify("復元できません。形式・バージョン・空き容量を確認してください");
+                  } finally {
+                    stop();
+                    setBackupBusy(false);
+                  }
+                }}
+              />
+            </label>
+          </section>
+        )}
+      </div>
+      <div className="settings-group" role="group" aria-label="サポート・情報">
+        <h2 className="settings-group-title">サポート・情報</h2>
+        <section aria-label="サポート">
+          <h2>サポート</h2>
+          <a className="settings-manual-entry" href="/manual">
+            <BookOpen aria-hidden="true" size={22} /><span><b>操作マニュアル</b><small>「ぽす」の使い方を調べる</small></span><ChevronRight aria-hidden="true" size={18} />
+          </a>
+          <a className="settings-manual-entry" href="/help" onClick={onHelp ? (event) => { event.preventDefault(); onHelp(); } : undefined}><MessageCircle aria-hidden="true" size={22}/><span><b>AIヘルプ</b><small>「ぽす」の使い方を質問する</small></span><ChevronRight aria-hidden="true" size={18}/></a>
+        </section>
+        <section>
+          <h2>お問い合わせ・運営</h2>
+          <div className="settings-links">
+            <LegalLinks />
+            <a
+              href="https://neglegere.com/contact"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              お問い合わせ
+            </a>
+            <a
+              href="https://festive-yonath-a04e1e.netlify.app/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              運営
+            </a>
+          </div>
+        </section>
+        <footer className="col-span-full py-3 text-center">
+          <p>neglegere POS</p>
+          <small>バージョン {release.version}</small>
+          <UpdateSettings />
+        </footer>
+      </div>
     </div>
   );
 }
