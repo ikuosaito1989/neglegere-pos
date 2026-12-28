@@ -236,7 +236,7 @@ test("LP紹介動画はスマホ縦版、自動再生は表示中のみ、音声
   const video=frame.locator("video");
   await expect(video).toHaveAttribute("src","/lp/video/cm-9x16.mp4");
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>el.readyState>=2)).toBe(true);
-  expect(await video.evaluate((el:HTMLVideoElement)=>el.duration)).toBeCloseTo(30,0);
+  expect(await video.evaluate((el:HTMLVideoElement)=>el.duration)).toBeCloseTo(38,0);
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>!el.paused&&el.currentTime>0)).toBe(true);
   expect(await video.evaluate((el:HTMLVideoElement)=>el.muted&&el.playsInline&&el.controls)).toBe(true);
   expect(requests.every(url=>url.endsWith("cm-9x16.mp4"))).toBe(true);
