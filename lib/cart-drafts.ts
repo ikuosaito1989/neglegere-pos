@@ -4,7 +4,10 @@ import { db, type Product } from "./db";
 import { remoteId, SharedNetworkError, useShared, type CheckoutAuthorization } from "./shared";
 import { capturedTime, sessionHash } from "./shared-offline";
 import { usePOS, type Line } from "./store";
+import { cartTotals, discountLines, lineDiscounts, type DiscountMode } from "./checkout-discounts";
 import { assertTaxRateAvailable } from "./tax-rate";
+import { adHocId, validateAdHocLine } from "./ad-hoc-item";
+import { normalizeCheckoutNotes, type CheckoutNotes } from "./checkout-notes";
 import { sharedDestination, currentShopId, localShopSelectionStamp } from "./shops";
 
 export type CartPayment = { paid: number; method: string; cashPayment: boolean };
@@ -18,12 +21,14 @@ export type CartDraft = {
   updatedAt: number;
   cart: Line[];
   discount: string;
+  discountMode?: DiscountMode;
+  notes?: CheckoutNotes;
   payment?: CartPayment;
   leaseUntil?: number;
 };
-type CartValues = { cart: Line[]; discount: string; id: string };
+type CartValues = { cart: Line[]; discount: string; discountMode?:DiscountMode; notes?:CheckoutNotes; id: string };
 type Scope = { key: string; role?: string; token?: string; actor?: string; store: string | null; selectionStamp?: string };
-const empty: CartValues = { cart: [], discount: "", id: "" };
+const empty = { cart: [] as Line[], discount: "", discountMode:"yen" as DiscountMode, notes:undefined as CheckoutNotes|undefined, id: "" };
 const localSelection = () => typeof window === "undefined" ? "" : localShopSelectionStamp();
 export const useCartDrafts = create(() => ({
   ready: false,
@@ -130,11 +135,11 @@ async function resolveScope(): Promise<Scope> {
   return scope;
 }
 function values(draft?: CartDraft): CartValues {
-  return draft ? { cart: draft.cart, discount: draft.discount, id: draft.checkoutId } : empty;
+  return draft ? { cart: draft.cart, discount: draft.discount, discountMode:draft.discountMode??"yen" as DiscountMode, notes:draft.notes, id: draft.checkoutId } : empty;
 }
 function install(scope: Scope, draft?: CartDraft) {
   verifyScope(scope);
-  usePOS.setState(values(draft));
+  usePOS.setState({...values(draft),discountMode:draft?.discountMode??"yen"});
   useCartDrafts.setState({
     ready: true, scope: scope.key, revision: draft?.revision,
     payment: draft?.status === "committing" ? draft.payment : undefined,
@@ -146,25 +151,33 @@ function newDraft(scope: Scope, item: CartValues, previous?: CartDraft): CartDra
     checkoutId: item.id || crypto.randomUUID(),
     // Checkout reads the current authoritative product cost at the moment
     // of sale. Internal details are never needed in a durable cashier cart.
-    cart: item.cart.map(({p, q}) => {
-      const product = {...p};
+    cart: item.cart.map((line) => {
+      const product = {...line.p};
       delete product.cost;
       delete product.memo;
-      return {p: product, q};
+      return {...line,p: product};
     }),
     discount: item.discount,
+    discountMode:item.discountMode??"yen",
+    notes: normalizeCheckoutNotes(item.notes),
     revision: crypto.randomUUID(), createdAt: previous?.createdAt ?? Date.now(), updatedAt: Date.now(),
   };
 }
 function checkValues(item: CartValues, allowInvalidDiscount = false) {
   if (!item.cart.length) return;
+  normalizeCheckoutNotes(item.notes);
   if (new Set(item.cart.map(({p}) => p.id)).size !== item.cart.length ||
       item.cart.some(({p,q}) => !Number.isSafeInteger(q) || q <= 0 || !Number.isSafeInteger(p.price) || p.price < 0))
     throw Error("商品と数量を確認してください");
-  const gross = item.cart.reduce((sum, {p,q}) => sum + p.price * q, 0);
-  const discount = Number(item.discount);
-  if (!Number.isSafeInteger(gross) || !Number.isSafeInteger(discount) || discount < 0 ||
-      (!allowInvalidDiscount && discount > gross)) throw Error("会計金額を確認してください");
+  for (const line of item.cart) {
+    if (line.adHoc) validateAdHocLine(line);
+    else if(adHocId.test(line.p.id)) throw Error("未登録商品の入力内容を確認してください");
+  }
+  const {subtotal}=lineDiscounts(discountLines(item.cart));
+  const discount = Number(item.discount),mode=item.discountMode??"yen";
+  if (!Number.isSafeInteger(discount) || discount < 0 || !["yen","percent"].includes(mode) ||
+      (mode==="percent" && discount>100) ||
+      (!allowInvalidDiscount && mode==="yen" && discount > subtotal)) throw Error("会計金額を確認してください");
 }
 async function currentActive(scope: Scope) {
   verifyScope(scope);
@@ -246,14 +259,21 @@ async function getHeld(scope: Scope, id: string) {
 async function latestLines(draft: CartDraft) {
   const changes: string[] = [];
   const cart: Line[] = [];
-  for (const { p, q } of draft.cart) {
+  for (const line of draft.cart) {
+    const { p, q } = line;
+    if (line.adHoc) {
+      validateAdHocLine(line);
+      assertTaxRateAvailable(p.taxRate ?? 0);
+      cart.push(line);
+      continue;
+    }
     const latest = await db.products.get(p.id);
     if (!latest || latest.deleted) throw Error(p.name + " は現在利用できません");
     if (latest.stock !== null && latest.stock < q) throw Error(latest.name + " の在庫が不足しています");
     assertTaxRateAvailable(latest.taxRate ?? 0);
     if (p.price !== latest.price || (p.taxRate ?? 0) !== (latest.taxRate ?? 0) || p.name !== latest.name)
       changes.push(p.name + "：" + p.price + "円→" + latest.price + "円（税率" + (p.taxRate ?? 0) + "%→" + (latest.taxRate ?? 0) + "%）");
-    cart.push({ p: latest, q });
+    cart.push({ ...line, p: latest, ...(p.price!==latest.price?{discount:undefined}:{}) });
   }
   return { cart, changes };
 }
@@ -281,7 +301,7 @@ export function resumeHeldCart(plan: ResumePlan, mode: "empty" | "hold" | "disca
       const latest = await latestLines(target);
       if (JSON.stringify(latest.cart) !== plan.fingerprint)
         throw Error("商品が更新されました。再開内容を確認し直してください");
-      const item = { id: target.checkoutId, cart: latest.cart, discount: latest.changes.length ? "" : target.discount };
+      const item = { id: target.checkoutId, cart: latest.cart, discount: latest.changes.length ? "" : target.discount, discountMode:latest.changes.length?"yen" as const:target.discountMode, notes:target.notes };
       checkValues(item);
       if (current?.cart.length && mode === "hold") {
         checkValues(values(current));
@@ -328,7 +348,7 @@ export async function checkoutCartDraft(payment: CartPayment, execute: (draft: C
       checkValues(values(active));
       const latest = await latestLines(active);
       if (latest.changes.length) throw Error("商品価格・税率が変更されました。カートを確認してください");
-      const total = active.cart.reduce((sum, {p,q}) => sum + p.price * q, 0) - Number(active.discount);
+      const total = cartTotals(active.cart,active.discount,active.discountMode).total;
       if (!Number.isSafeInteger(payment.paid) || payment.paid < total) throw Error("お預かり金額を確認してください");
       const next: CartDraft = { ...active, status: "committing", payment, leaseUntil: Date.now() + 180000, revision: crypto.randomUUID(), updatedAt: Date.now() };
       await db.cartDrafts.put(next);

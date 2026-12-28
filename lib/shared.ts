@@ -41,6 +41,9 @@ export type Account = {
   cashClosing?: boolean;
   productScanCodes?: boolean;
   productDetails?: boolean;
+  checkoutDiscounts?: boolean;
+  adHocCheckout?: boolean;
+  checkoutNotes?: boolean;
   offlineCheckout?: boolean;
   deltaSync?: boolean;
   productBulkImport?: boolean;
@@ -80,6 +83,8 @@ export const useShared = create(() => ({
   refreshing: false,
   error: "",
   offline: false,
+  cachedCheckoutDiscounts:false,
+  cachedCheckoutNotes: false,
   pendingCount: 0,
   syncError: "",
   syncingInitial: false,
@@ -186,8 +191,8 @@ const dataTables = (db: typeof shopDatabase) => db.tables.filter((table) =>
 );
 
 async function forgetSnapshot(db: typeof shopDatabase) {
-  useShared.setState({ active: null });
-  usePOS.setState({ cart: [], discount: "", id: "" });
+  useShared.setState({ active: null, cachedCheckoutNotes:false,cachedCheckoutDiscounts:false });
+  usePOS.setState({ cart: [], discount: "", discountMode:"yen",notes:undefined, id: "" });
   await db.transaction("rw", db.tables, async () => {
     for (const table of dataTables(db)) await table.clear();
     await db.refundSignatures.clear();
@@ -262,6 +267,8 @@ async function offlineCache(error: unknown) {
         active: cache.shop,
         account: null,
         offline: true,
+        cachedCheckoutDiscounts:cache.checkoutDiscounts===true,
+        cachedCheckoutNotes: cache.checkoutNotes === true,
         pendingCount,
         error: "",
         syncError: "",
@@ -271,13 +278,13 @@ async function offlineCache(error: unknown) {
       // A stale authorization can never enable cached checkout.
     }
   }
-  useShared.setState({ active: null, account: null, offline: true, pendingCount, error: message });
+  useShared.setState({ active: null, account: null, offline: true, cachedCheckoutNotes: false,cachedCheckoutDiscounts:false, pendingCount, error: message });
 }
 
 export function sharedDisconnected() {
   if (remoteId)
     void offlineCache(new SharedNetworkError("再接続してください"))
-      .catch(() => useShared.setState({ active: null, account: null, offline: true, error: "再接続してください" }));
+      .catch(() => useShared.setState({ active: null, account: null, offline: true, cachedCheckoutNotes: false,cachedCheckoutDiscounts:false, error: "再接続してください" }));
 }
 
 type SharedRead = {
@@ -319,7 +326,7 @@ function canApplyDelta(request: ReadRequest, shop: SharedShop, tokenHash: string
 
 async function applyRead(
   db: typeof shopDatabase, request: ReadRequest, shop: SharedShop, tokenHash: string,
-  token: string, expected: SharedSync | undefined,
+  token: string, expected: SharedSync | undefined, checkoutNotes: boolean, checkoutDiscounts:boolean,
 ) {
   const { result } = request;
   return db.transaction("rw", db.tables, async () => {
@@ -399,8 +406,10 @@ async function applyRead(
       }
       const cache: SharedCache = {
         id: "catalog", shop, tokenHash,
+        checkoutNotes: checkoutNotes ? true : undefined,
         receivedAt: result.serverTime === undefined ? Date.now() : request.startedAt,
         serverTime: result.serverTime,
+        checkoutDiscounts:checkoutDiscounts?true:undefined,
         grant,
       };
       await db.sharedCache.put(cache);
@@ -658,6 +667,10 @@ export function refresh() {
           if (!entry.deferred && !navigator.locks &&
               Date.now() - entry.startedAt < 30000) break;
           try {
+            if((entry.payload.memo || entry.payload.discountReason)&&!account.checkoutNotes)
+              throw Error("会計メモに対応するまで未同期会計を保存します");
+            if((entry.payload.cartDiscount || entry.payload.lines.some(line=>line.discount))&&!account.checkoutDiscounts)
+              throw Error("割引機能に対応するまで未同期会計を保存します");
             await api("checkout", checkoutReplayPayload(entry), remoteId);
             await settleCheckout(db, entry.id);
           } catch (error) {
@@ -675,7 +688,7 @@ export function refresh() {
       const pendingCount = await db.pendingSales.count();
       const shop = { ...active, role: result.role };
       let snapshot: SharedSync | undefined;
-      if (!pendingCount) snapshot = await applyRead(db, request, shop, tokenHash, token, expected);
+      if (!pendingCount) snapshot = await applyRead(db, request, shop, tokenHash, token, expected, account.checkoutNotes === true,account.checkoutDiscounts===true);
       if (!pendingCount && !snapshot) {
         // A different tab committed a newer snapshot; retry rather than
         // rendering local rows under the losing response's permissions.
@@ -691,6 +704,8 @@ export function refresh() {
         active: shop,
         account,
         offline: false,
+        cachedCheckoutDiscounts:false,
+        cachedCheckoutNotes: false,
         pendingCount,
         syncError,
         error: "",
@@ -750,6 +765,20 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
   const state = useShared.getState();
   if (!remoteId || !state.active) throw Error("共有店舗に接続してください");
   if (authorization) assertCheckoutAuthorization(authorization);
+  // Ad hoc lines have no signed product proof. They may only use strict,
+  // server-canonical checkout, even in a mixed cart. A dropped response keeps
+  // the committing cart's exact UUID for idempotent retry; no fake grant.
+  if(payload.lines.some(line=>line.adHoc)) {
+    if(!state.account?.adHocCheckout || state.offline || !navigator.onLine)
+      throw Error("未登録商品を含む会計はオンラインで確定してください");
+    if(await db.pendingSales.count())throw Error("未同期会計を同期してから未登録商品を会計してください");
+    for (const line of payload.lines) assertTaxRateAvailable(line.taxRate, Date.now(), state.account?.taxRateOne === true);
+    await withSharedOperation(async () => {
+      if (authorization) assertCheckoutAuthorization(authorization);
+      await api("checkout", payload, remoteId, 20000, authorization);
+    }).finally(() => refresh().catch(() => notify("再接続してください")));
+    return;
+  }
   // A legacy server is still usable online. Never send deferred sales until
   // the new server has issued a signed catalog for this exact store/session.
   const cached = await db.sharedCache.get("catalog");
@@ -780,6 +809,11 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
         (authorization && (cache.shop.role !== authorization.role || cache.grant.actor !== authorization.actor)))
       throw Error("再接続して商品マスタを取得してください");
     const deferred = !navigator.onLine || useShared.getState().offline;
+    const account=useShared.getState().account;
+    if((payload.cartDiscount||payload.lines.some(line=>line.discount))&&!(deferred?cache.checkoutDiscounts:account?.checkoutDiscounts))
+      throw Error("割引機能に対応するまで会計内容を保存します");
+    if((payload.memo||payload.discountReason)&&!(deferred?cache.checkoutNotes:account?.checkoutNotes))
+      throw Error("会計メモに対応するまで会計内容を保存します");
     const { entry, created } = await stageCheckout(db, cache, payload, deferred, names,
       authorization ? () => assertCheckoutAuthorization(authorization) : undefined);
     useShared.setState({ pendingCount: await db.pendingSales.count() });

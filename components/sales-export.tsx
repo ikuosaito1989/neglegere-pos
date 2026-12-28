@@ -5,11 +5,13 @@ import {
   reportCsv,
   reportNames,
   salesDocuments,
+  salesDetailCsvTable,
   type ReportName,
 } from "../lib/sales-documents";
 import { reportPdf } from "../lib/report-pdf";
 import { download, fail } from "../lib/store";
 import { Button } from "./button";
+import { remoteId, useShared } from "../lib/shared";
 
 export function SalesExport({
   sales,
@@ -56,11 +58,13 @@ export function SalesExport({
     if (!valid || busy) return;
     setBusy(true);
     try {
+      const state = useShared.getState();
+      const includeNotes = !remoteId || Boolean(state.active && state.active.role !== "cashier" && !state.offline && !state.error && state.account?.stores.some(store => store.id === remoteId && store.role === state.active?.role));
       const table = salesDocuments(sales, items, period)[name];
       const blob =
         format === "pdf"
           ? await reportPdf(name, period, table)
-          : reportCsv(table);
+          : reportCsv(name === "売上明細表" && includeNotes ? salesDetailCsvTable(table, sales) : table);
       download(
         blob,
         name + "_" + period.start + "_" + period.end + "." + format,

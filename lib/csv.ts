@@ -1,3 +1,4 @@
+import { csvFormulaPrefix } from "./csv-safety";
 import { nextProductNumber } from "./product-number";
 import Papa from "papaparse";
 import { parseProductCost } from "./product-details";
@@ -7,7 +8,7 @@ import { assertTaxRateAvailable } from "./tax-rate";
 import { remoteId, useShared, canExportSharedProducts, withSharedOperation, previewSharedCsv, importSharedCsv, type CsvImportCounts, type SharedCsvPreview } from "./shared";
 import { sessionHash } from "./shared-offline";
 export const csv = (rows: object[]) =>
-  Papa.unparse(rows, { escapeFormulae: true });
+  Papa.unparse(rows, { escapeFormulae: csvFormulaPrefix });
 export function exportRows(rows: object[], name: string) {
   download(
     new Blob(["\ufeff", csv(rows)], { type: "text/csv;charset=utf-8" }),

@@ -9,7 +9,9 @@ import type { PendingCheckout, SharedCache, SharedSync, PendingProductImport } f
 import type { CartDraft } from "./cart-drafts";
 import { z } from "zod";
 import { assignProductNumbers, nextProductNumber, parseProductNumber } from "./product-number";
+import { discountSpecSchema } from "./checkout-discounts";
 import { productCost, productMemo } from "./product-details";
+import { checkoutNote } from "./checkout-notes";
 import { isInternalCode, scanCodeSchema } from "./product-code";
 export const taxRate = z
   .union([z.literal(0), z.literal(1), z.literal(8), z.literal(10)])
@@ -57,6 +59,9 @@ export const sale = meta.extend({
   total: integer,
   paid: integer,
   discount: integer,
+  cartDiscount: discountSpecSchema.optional(),
+  memo: checkoutNote,
+  discountReason: checkoutNote,
   method: z.string().min(1),
   void: z.boolean(),
   refunds: refund.array().optional(),
@@ -64,6 +69,7 @@ export const sale = meta.extend({
 export const item = meta.extend({
   saleId: z.string(),
   productId: z.string(),
+  adHoc: z.literal(true).optional(),
   productNumber: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
   name: z.string(),
   taxRate,
@@ -72,6 +78,7 @@ export const item = meta.extend({
   quantity: integer.positive(),
   tracked: z.boolean(),
   net: integer,
+  lineDiscount: discountSpecSchema.optional(),
 });
 export const photo = meta.extend({
   src: z.string().regex(/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/),
