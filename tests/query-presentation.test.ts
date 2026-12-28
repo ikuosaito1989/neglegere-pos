@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { Sale, Product } from "../lib/db";
 import { executeStoreQuery } from "../lib/query-runtime";
-import { presentStoredQueryAnswer, type QueryPresentation } from "../lib/query-presentation";
+import { presentStoredQueryAnswer, presentQueryConfirmation, type QueryPresentation } from "../lib/query-presentation";
 import type { StoreQuery } from "../lib/store-query";
 
 const base: StoreQuery = {
@@ -60,4 +60,20 @@ it("does not present an omitted overlong record as no results", () => {
   const result = answer({ ...base, from: "products", select: [{ field: "name", aggregate: "none" }], where: [] }, [], products);
   expect(result.raw).toContain("条件一致のほか1件");
   expect(result.presentation).toBeUndefined();
+});
+
+
+it("asks in ordinary Japanese without losing the confirmed query's conditions", () => {
+  const best: StoreQuery = {...base,where:[],select:[{field:"date",aggregate:"none"},...base.select],groupBy:["date"],orderBy:1,direction:"desc",includeTies:true,confirm:true};
+  expect(presentQueryConfirmation(best)).toBe("これまでで、1日の売上（返品・取消を差し引いた金額）が最も高かった日と、その金額を知りたいですか？ 同額の日も表示します。");
+  expect(presentQueryConfirmation({...best,where:[...base.where,{field:"payment",op:"eq",value:"現金"}],direction:"asc"})).toContain("2026/12/21〜2026/12/27で（支払い方法が「現金」）、1日の売上（返品・取消を差し引いた金額）が最も低かった日");
+  expect(presentQueryConfirmation({...base,from:"products",select:[{field:"name",aggregate:"none"},{field:"stock",aggregate:"none"}],where:[{field:"stock",op:"lte",value:"3"}],orderBy:1,limit:5})).toContain("在庫数が3個以下");
+});
+
+
+import { confirmationReply } from "../lib/query-confirmation";
+it("only accepts a standalone reply, not a correction or another query", () => {
+  for (const q of ["そう","はい。","ＯＫ！","そのとおり","お願いします"]) expect(confirmationReply(q)).toBe("yes");
+  for (const q of ["違う","いいえ","キャンセル"]) expect(confirmationReply(q)).toBe("no");
+  for (const q of ["そうじゃない","はい、昨日だけ","はい？","先月は？","商品も調べて"]) expect(confirmationReply(q)).toBeUndefined();
 });

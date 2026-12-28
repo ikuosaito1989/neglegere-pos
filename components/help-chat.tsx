@@ -276,6 +276,17 @@ export default function HelpChat({
         finish({answer:"店舗の集計は、今開いている店舗だけ確認できます。"},true,false);
         return;
       }
+      const confirmationLinks:DetailLink[]=[];
+      try {
+        const confirmed=await insights.confirm(q,messages.at(-1),confirmationLinks,id);
+        if(confirmed){
+          finish({answer:confirmed.answer,links:confirmationLinks,presentation:confirmed.presentation},true,confirmed.authorized);
+          return;
+        }
+      } catch {
+        set(prev=>prev.flatMap(m=>m.id===id?[{...m,error:"接続・同期とログイン、店舗権限を確認してください。元の質問をもう一度送ってください。"}]:m.private?[]:[m]));
+        return;
+      }
       const response=await requestCloudHelp({question:protectedQuestion.text,id,version:await version(),mode:"query",analysisNonce:nonce,
         ...(context?{context}:{}),...(history.length?{history}:{})});
       if(response.status===401){
@@ -291,7 +302,7 @@ export default function HelpChat({
       if(data.analysis!==undefined){
         try{
           const links:DetailLink[]=[];
-          const result=await insights.run(data.analysis,nonce,q,history,links);
+          const result=await insights.run(data.analysis,nonce,q,history,links,id);
           finish({answer:result.answer,links,presentation:result.presentation},true,result.authorized);
         }catch{
           set(prev=>prev.flatMap(m=>m.id===id?[{...m,error:"接続・同期とログイン、店舗権限を確認してください。"}]:m.private?[]:[m]));

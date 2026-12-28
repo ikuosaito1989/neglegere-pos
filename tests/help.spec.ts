@@ -290,6 +290,13 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
   await page.goto("/");
   await expect(page.locator(".shop-select")).toContainText(store.name);
   await page.getByRole("button",{name:"設定",exact:true}).click();
+  if(role==="owner"){
+    await page.getByText("アカウントの退会",{exact:true}).click();
+    await expect(page.getByRole("link",{name:"退会手続きへ"})).toHaveAttribute("href","https://neglegere.com/me/settings");
+    await expect(page.getByText(/店舗データの一括削除ではありません/)).toBeVisible();
+  } else {
+    await expect(page.getByText("アカウントの退会",{exact:true})).toHaveCount(0);
+  }
   await page.getByRole("link",{name:/AIチャット/}).click();
   const input=page.getByRole("textbox",{name:"質問"});
   const ask=async(q:string)=>{
@@ -363,6 +370,7 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
       expect(body.mode).toBe("query");
       expect(Object.keys(body).every(k=>["id","mode","analysisNonce","version","context","question","history"].includes(k))).toBeTruthy();
       expect((body.history??[]).every((q:unknown)=>typeof q==="string")).toBeTruthy();
+      if(body.question==="一番高い売り上げ教えて")return reply({analysis:{role:store.role,scope,version,query:{from:"sales",select:[{field:"date",aggregate:"none"},{field:"net_amount",aggregate:"sum"}],where:[],groupBy:["date"],orderBy:1,direction:"desc",limit:1,includeTies:true,confirm:true}}});
       return reply({analysis:{role:store.role,scope,version,plan:mockPlan(body.question)}});
     }
     expect(body.insight).toBe("check");
@@ -405,10 +413,23 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
   await expect(page.getByText(/最も高かった日.*1,000円/s)).toHaveCount(2);
   await expect(page.getByRole("button",{name:"チャット履歴"})).toBeEnabled();
   await ask("一番良かった日は？");
-  await expect(page.getByText(/もしかして.*純売上/)).toBeVisible();
+  await expect(page.getByText(/確認させてください。.*純売上.*確認したいですか/)).toBeVisible();
   await expect(page.getByRole("button",{name:"チャット履歴"})).toBeEnabled();
   await expect(page.getByRole("button",{name:/取引明細を見る/})).toHaveCount(0);
   await expect(page.getByRole("button",{name:"チャット履歴"})).toBeEnabled();
+  await ask("そう");
+  await expect(page.getByText(/最も高かった日.*1,000円/s)).toHaveCount(3);
+  await expect(page.getByRole("button",{name:"送信"})).toBeDisabled();
+  await expect(page.getByRole("textbox",{name:"質問"})).toBeEnabled();
+  expect(asks).toBe(5);
+  await ask("一番高い売り上げ教えて");
+  await expect(page.getByText(/これまでで、1日の売上.*最も高かった日と、その金額を知りたいですか/)).toBeVisible();
+  await expect(page.getByRole("textbox",{name:"質問"})).toBeEnabled();
+  await ask("はい");
+  await expect(page.getByText(/最も高かった日は、次のとおりです/)).toBeVisible();
+  await expect(page.locator(".reply").last()).toContainText("1,000円");
+  expect(asks).toBe(6);
+  await expect(page.getByRole("textbox",{name:"質問"})).toBeEnabled();
   await ask("さっきの会計を確認したい");
   await page.getByRole("button",{name:/取引明細を見る/}).click();
   await expect(page.getByRole("dialog",{name:"取引明細"})).toContainText("コーヒー × 5");
@@ -417,7 +438,43 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
   version=2;
   await productLink.click();
   await expect(page.getByRole("dialog",{name:"商品詳細"})).toContainText("明細を開けません");
-  expect(asks).toBe(6);
+  expect(asks).toBe(7);
+
+});
+
+test("確認待ちの集計は店舗版変更後に実行せず、AIも再呼出ししない", async({page})=>{
+  const store={id:"eee00000-0000-4000-8000-000000000001",role:"owner",name:"合成店舗"};
+  await page.addInitScript(id=>{
+    localStorage.setItem("pos.remote",id); localStorage.setItem("pos.session","a".repeat(64));
+  },store.id);
+  await page.route("https://neglegere.com/api/pos",route=>route.fulfill({
+    headers:{"access-control-allow-origin":"*"},
+    json:route.request().postDataJSON().action==="account"
+      ?{owner:true,stores:[store],members:[],invitations:[]}
+      :{role:store.role,version:1,data:{products:[],sales:[],saleItems:[],categories:[],productImages:[],paymentQrs:[]}}
+  }));
+  let version=1,asks=0;
+  await page.route("https://neglegere.com/api/pos/help",route=>{
+    const body=route.request().postDataJSON(),reply=(json:unknown)=>route.fulfill({headers:cors(new URL(page.url()).origin),json});
+    const scope="f".repeat(64);
+    if(body.check)return reply({limit:10,remaining:10-asks});
+    if(body.question){
+      asks++;
+      return reply({analysis:{role:"owner",scope,version,query:{from:"sales",select:[{field:"date",aggregate:"none"},{field:"net_amount",aggregate:"sum"}],where:[],groupBy:["date"],orderBy:1,direction:"desc",limit:1,includeTies:true,confirm:true}}});
+    }
+    expect(body.insight).toBe("check");
+    return reply({role:"owner",scope,version});
+  });
+  await page.goto("/");
+  await expect(page.locator(".shop-select")).toContainText(store.name);
+  await page.getByRole("button",{name:"AIチャット",exact:true}).click();
+  const input=page.getByRole("textbox",{name:"質問"}),send=page.getByRole("button",{name:"送信"});
+  await input.fill("一番高い売り上げ教えて");await send.click();
+  await expect(page.getByText(/1日の売上.*最も高かった日と、その金額を知りたいですか/)).toBeVisible();
+  version=2;
+  await input.fill("そう");await send.click();
+  await expect(page.getByText(/店舗権限を確認してください。元の質問をもう一度/)).toBeVisible();
+  expect(asks).toBe(1);
 });
 
 test("本人の履歴を再開・検索・改名・削除し、返信と最新へ戻るボタンを表示する",async({page})=>{
