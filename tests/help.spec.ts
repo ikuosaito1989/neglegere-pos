@@ -81,7 +81,7 @@ test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを
   await expect(page.getByText(/オフラインです/)).toBeVisible();
   await context.setOffline(false);
   await page.getByLabel("「ぽす」へ戻る").click();
-  await expect(page.getByRole("heading", { name: "サポート" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "サポート", exact: true })).toBeVisible();
 });
 test("未ログインからもマニュアルへ移動できる", async ({ page }) => {
   await page.route("https://neglegere.com/api/pos/help", (route) =>
