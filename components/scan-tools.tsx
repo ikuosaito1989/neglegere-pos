@@ -1,3 +1,4 @@
+import { formatProductNumber } from "../lib/product-number";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Image as Photo, Zap, ZapOff, TriangleAlert, ChevronRight } from "lucide-react";
 import { db, type Product } from "../lib/db";
@@ -109,6 +110,7 @@ export function ScanSheet({
                 alt={detail.name + "の商品画像"}
               />
             )}
+            {detail.productNumber !== undefined && <small className="scanProductNumber">No.{formatProductNumber(detail.productNumber)}</small>}
             <h2>{detail.name}</h2>
             <strong className="text-3xl">{productPrice(detail.price, detail.taxRate)}</strong>
             {detail.stock !== null && <p>在庫 {detail.stock} 点</p>}

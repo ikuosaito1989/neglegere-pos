@@ -2,6 +2,7 @@ import type { Product, Sale, Item } from "./db";
 import { activeRefunds, refundTotal, returnDay } from "./refunds";
 import type { DetailTarget } from "./store-questions";
 import { queryColumn, filterLiteral, type StoreQuery } from "./store-query";
+import { presentQueryResult, type QueryPresentation } from "./query-presentation";
 
 type Cell = string | number | null;
 type Row = { values: Record<string, Cell>; target?: DetailTarget };
@@ -338,6 +339,7 @@ export function executeStoreQuery(
   sales: Sale[],
   items: Item[],
   targets: DetailTarget[] = [],
+  onPresentation?: (result: QueryPresentation) => void,
 ): string {
   if (q.confirm) throw Error("query-confirm");
   const tick = deadline();
@@ -430,17 +432,29 @@ export function executeStoreQuery(
   let result = describeStoreQuery(q);
   if ([...result].length > 175)
     return "条件が多く結果を正確に表示できないため、条件を絞って質問してください。";
-  if (q.includeTies && q.limit === 1 && selected > 1) result += "（同率" + selected + "件）";
-  if (!out.length)
+  const details = result;
+  const notes: string[] = [];
+  const formatted: string[][] = [];
+  if (q.includeTies && q.limit === 1 && selected > 1) {
+    const tie = "同率" + selected + "件";
+    result += "（" + tie + "）";
+    notes.push(tie);
+  }
+  if (!out.length) {
+    if (unknownTime) notes.push("時刻不明の返品は除外。");
+    onPresentation?.(presentQueryResult(q, details, formatted, notes));
     return (
       result + "\n該当なし。" + (unknownTime ? "\n時刻不明の返品は除外。" : "")
     );
+  }
   const capped = Math.min(20, selected);
   let shown = 0;
   for (const r of out.slice(0, capped)) {
-    const line = "\n" + r.cells.map((v, i) => format(q, i, v)).join(" ／ ");
+    const cells = r.cells.map((v, i) => format(q, i, v));
+    const line = "\n" + cells.join(" ／ ");
     if ([...(result + line)].length > 260) break;
     result += line;
+    formatted.push(cells);
     shown++;
     if (
       r.target &&
@@ -449,10 +463,22 @@ export function executeStoreQuery(
     )
       targets.push(r.target);
   }
-  if (selected > shown)
-    result += "\n条件一致のほか" + (selected - shown) + "件";
-  if (q.orderBy < 0 && out.length > selected)
-    result += "\nほか" + (out.length - selected) + "件";
-  if (unknownTime) result += "\n時刻不明の返品は除外。";
+  if (selected > shown) {
+    const note = "条件一致のほか" + (selected - shown) + "件";
+    result += "\n" + note;
+    notes.push(note);
+  }
+  if (q.orderBy < 0 && out.length > selected) {
+    const note = "ほか" + (out.length - selected) + "件";
+    result += "\n" + note;
+    notes.push(note);
+  }
+  if (unknownTime) {
+    const note = "時刻不明の返品は除外。";
+    result += "\n" + note;
+    notes.push(note);
+  }
+  // No displayed row due to the existing safety limit is not "no matches".
+  if (shown) onPresentation?.(presentQueryResult(q, details, formatted, notes));
   return result;
 }

@@ -8,6 +8,8 @@ import Dexie, { type Table } from "dexie";
 import type { PendingCheckout, SharedCache, SharedSync, PendingProductImport } from "./shared-offline";
 import type { CartDraft } from "./cart-drafts";
 import { z } from "zod";
+import { assignProductNumbers, nextProductNumber, parseProductNumber } from "./product-number";
+import { productCost, productMemo } from "./product-details";
 import { isInternalCode, scanCodeSchema } from "./product-code";
 export const taxRate = z
   .union([z.literal(0), z.literal(1), z.literal(8), z.literal(10)])
@@ -19,12 +21,15 @@ const meta = z.object({
   updatedAt: integer,
 });
 export const product = meta.extend({
+  productNumber: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
   deleted: z.boolean().optional(),
   id: z.string().regex(/^P[0-9A-F]{16}$/),
   name: z.string().trim().min(1).max(100),
   scanCode: scanCodeSchema.nullable().optional(),
   taxRate,
   price: integer.max(99999999),
+  cost: productCost,
+  memo: productMemo,
   stock: integer.max(99999999).nullable(),
   category: z.string(),
 });
@@ -59,9 +64,11 @@ export const sale = meta.extend({
 export const item = meta.extend({
   saleId: z.string(),
   productId: z.string(),
+  productNumber: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
   name: z.string(),
   taxRate,
   price: integer,
+  cost: productCost,
   quantity: integer.positive(),
   tracked: z.boolean(),
   net: integer,
@@ -143,6 +150,16 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
   database.version(9).stores({ cartDrafts: "id,scope,checkoutId" });
   database.version(10).stores({ refundSignatures: "[saleId+refundId],saleId" });
   database.version(11).stores({ receiptRecords: "[saleId+scope],saleId" });
+  database.version(12).stores({ products: "id,scanCode,updatedAt,&productNumber" }).upgrade(async tx => {
+    // The server is authoritative for shared-store numbers; never invent local ones.
+    if (generation === "remote") return;
+    const products = assignProductNumbers(await tx.table<Product>("products").toArray());
+    await tx.table("products").bulkPut(products);
+    const numbers = new Map(products.map(p => [p.id, p.productNumber]));
+    await tx.table("saleItems").toCollection().modify(row => {
+      if (row.productNumber === undefined) row.productNumber = numbers.get(row.productId);
+    });
+  });
   return database;
 }
 export const db = remoteId
@@ -172,6 +189,12 @@ export async function lookup(code: string) {
   const matches = await db.products.where("scanCode").equals(code).filter((p) => !p.deleted).toArray();
   return matches.length === 1 ? matches[0] : undefined;
 }
+export async function lookupProductNumber(value: string) {
+  const n = parseProductNumber(value);
+  if (n === undefined) return undefined;
+  const p = await db.products.where("productNumber").equals(n).first();
+  return p?.deleted ? undefined : p;
+}
 export const productNameKey = (name: string) =>
   name.normalize("NFKC").trim().toLowerCase();
 
@@ -198,6 +221,12 @@ export async function save(input: Product, edit = false, src?: string) {
       const old = await db.products.get(p.id);
       if (edit && old?.updatedAt !== p.updatedAt)
         throw Error("商品が更新されました。開き直してください");
+      // Ignore caller-supplied numbers; the original row owns its immutable number.
+      p.productNumber = old?.productNumber ?? nextProductNumber(
+        (await db.products.orderBy("productNumber").last())?.productNumber,
+      );
+      if (p.cost === undefined && old?.cost !== undefined) p.cost = old.cost;
+      if (p.memo === undefined && old?.memo !== undefined) p.memo = old.memo;
       if (p.scanCode === undefined && old?.scanCode !== undefined) p.scanCode = old.scanCode;
       if (p.deleted) p.scanCode = null;
       if (p.scanCode && await db.products.where("scanCode").equals(p.scanCode).filter((item) => !item.deleted && item.id !== p.id).first())

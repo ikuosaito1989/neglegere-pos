@@ -443,7 +443,8 @@ export function Preferences({ preview = false, onHelp }: { preview?: boolean; on
         </section>
         <footer className="col-span-full py-3 text-center">
           <p>neglegere POS</p>
-          <small>バージョン {release.version}</small>
+          <small>バージョン {release.version} <span className="settings-beta-badge">ベータ版</span></small>
+          <p className="settings-beta-note">開発中のため、予期しない不具合が発生する場合があります。</p>
           <UpdateSettings />
         </footer>
       </div>

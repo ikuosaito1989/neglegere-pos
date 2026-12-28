@@ -1,3 +1,4 @@
+import { formatProductNumber } from "../lib/product-number";
 import { Pencil,ReceiptText,ChevronRight,Printer,Share,X } from "lucide-react";
 import { useEffect,useRef,useState } from "react";
 import { includedTax,saleLines } from "../lib/sales";
@@ -86,7 +87,7 @@ function ReceiptDocument({snapshot,fields}:{snapshot:ReceiptSnapshot;fields:Rece
   {fields.purpose&&<div>但し　{fields.purpose}</div>}<div>上記正に領収いたしました。</div>
   <div className="border-y py-2">{receiptBreakdown(items).map(({rate,value,tax})=><div key={rate} className="receipt-tax-row"><div className="between"><span>{rate?rate+"％対象（税込）":"税設定なし"}</span><b>{yen(value)}</b></div>{rate>0&&<div className="between"><small>内消費税額</small><small>{yen(tax)}</small></div>}</div>)}</div>
   <div>お支払い方法：{sale.method}</div>
-  {fields.kind==="itemized"&&<div><h3>商品明細</h3>{items.map(l=><div className="receipt-tax-row" key={l.id}><b>{l.name}</b><div className="between"><small>{yen(l.price)} × {l.quantity}点 {l.taxRate?l.taxRate+"%対象":"税設定なし"}</small><b>{yen(l.net)}</b></div></div>)}{sale.discount>0&&<div className="between"><span>値引き合計</span><b>{yen(sale.discount)}</b></div>}</div>}
+  {fields.kind==="itemized"&&<div><h3>商品明細</h3>{items.map(l=><div className="receipt-tax-row" key={l.id}><b>{l.productNumber !== undefined ? "No."+formatProductNumber(l.productNumber)+"　" : ""}{l.name}</b><div className="between"><small>{yen(l.price)} × {l.quantity}点 {l.taxRate?l.taxRate+"%対象":"税設定なし"}</small><b>{yen(l.net)}</b></div></div>)}{sale.discount>0&&<div className="between"><span>値引き合計</span><b>{yen(sale.discount)}</b></div>}</div>}
   <div className="text-right wrap-anywhere"><b>{fields.issuer}</b>{fields.address&&<p>{fields.address}</p>}{fields.phone&&<p>電話 {fields.phone}</p>}{fields.registration&&<p>登録番号 {fields.registration}</p>}</div>
  </div>;
 }

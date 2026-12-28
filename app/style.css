@@ -530,6 +530,9 @@ main:has(.cart) .scanner.active[data-full="true"],
 .scanner[data-full="true"] video {
   z-index: -1;
 }
+.scanner[data-full="true"] video[data-camera-ready] {
+  object-fit: fill; /* Intrinsic aspect ratio is explicitly fitted before decoding. */
+}
 /* A separate cover masks only the unready frame. Do not hide the video
    itself: WebKit must allow its inline playback before metadata is ready. */
 .scanner.active:has(video:not([data-camera-ready]))::before {
@@ -2296,3 +2299,61 @@ body[data-swiping="settle"] .back-preview {
 .store-info-screen details{border-top:1px solid var(--line);padding-top:12px;}
 .store-info-screen details summary{font-weight:700;min-height:44px;display:flex;align-items:center;}
 @media(max-width:340px){.store-info-screen .store-postcode-row button{font-size:13px;padding-inline:10px}}
+
+/* The number control is part of the existing camera overlay. Only move the
+   scanner viewport when the keyboard is actually showing on mobile. */
+.scanNumber {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 520px);
+  background: var(--paper, #fff);
+  color: var(--ink, #172033);
+  padding: 8px;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px #0003;
+}
+.scanNumber label { font-size: 13px; font-weight: 700; white-space: nowrap; margin: 0; }
+.scanNumber input {
+  flex: 1; min-width: 0; width: 0; font-size: 16px;
+  padding: 8px; height: 42px; margin: 0; border-radius: 8px;
+}
+.scanner.active .scanNumber button {
+  min-height: 42px; padding: 0 14px; background: #1e3a8a; border-radius: 8px;
+  font-weight: 700; color: white; white-space: nowrap;
+}
+.scanner.active .scanNumber button:disabled { opacity: .5; }
+.scanner.active[data-full="true"][data-number-entry="true"] {
+  top: var(--scan-entry-top, 0px); bottom: auto;
+  height: var(--scan-entry-height, 100dvh);
+}
+.scanner[data-number-entry="true"] .scanFoot { padding-bottom: 10px; }
+.scanner[data-number-entry="true"] .target { opacity: .5; }
+.scanProductNumber { color: var(--sub, #475569); font-weight: bold; }
+.settings-beta-badge { border: 1px solid var(--line); padding: 2px 8px; border-radius: 999px; font-weight: 700; }
+.settings-beta-note { font-size: .8rem; color: var(--sub); margin: 8px 0; }
+
+.product-memo {
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  width: 100%;
+  min-width: 0;
+  padding: 9px 12px;
+  font-size: 16px;
+  border-radius: 12px;
+  resize: vertical;
+}
+.product-margin-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  text-align: center;
+}
+.product-margin-summary > div { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.product-margin-summary > small { grid-column: 1 / -1; text-align: left; }

@@ -178,13 +178,6 @@ export function Register({
           />
           <PaymentAmountEditor cart={cart} discount={discount} subtotal={subtotal} total={total}
             disabled={busy || cartLocked || !valid || !cart.length} />
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => customerView.current?.showModal()}
-          >
-            お客さま向けに反転
-          </Button>
           <ReceiptPreview cart={cart} subtotal={subtotal} total={total} checkoutId={checkoutId} choice={receiptChoice} onChoice={setReceiptChoice} enabled={receiptAvailable&&!busy&&!cartLocked&&valid&&!!cart.length}/>
           <dialog
             ref={customerView}
@@ -241,13 +234,17 @@ export function Register({
               </div>
             </>
           )}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => customerView.current?.showModal()}
+          >
+            お客さま向けに反転
+          </Button>
           {qrPayment && (
-            <>
-              <PaymentQrCard payment={qrPayment} />
-              <small>
-                決済アプリで入金を確認してから会計を完了してください。
-              </small>
-            </>
+            <small>
+              決済QRはお客さま向け画面に表示されます。決済アプリで入金を確認してから会計を完了してください。
+            </small>
           )}
           <Button disabled={busy || cartLocked || !valid || !cart.length || received < total} onClick={() => void finish()}>
             会計を完了

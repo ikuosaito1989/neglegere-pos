@@ -2,7 +2,7 @@ import { BackHeading } from "./back-heading";
 import { ScanGate, scanArea } from "../lib/scan";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight, QrCode, Barcode, ScanLine, ShoppingCart } from "lucide-react";
-import { lookup, type Product } from "../lib/db";
+import { lookup, lookupProductNumber, type Product } from "../lib/db";
 import { notify, fail, insufficientStock, usePOS } from "../lib/store";
 import { Button } from "./button";
 import { ScanTools, ScanSheet, toggleLight, readCodePhoto } from "./scan-tools";
@@ -10,6 +10,10 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { readSound, prepareAudio, playSound } from "../lib/scan-sound";
 import { isRegistrationCodeText, isRegistrationBarcode, registrationBarcodeNotice, type ScannedCode } from "../lib/product-code";
 import { currentRegistrationHandoff, productRegistrationScope, registrationHandoff, registeredScanCode, type ProductRegistrationHandoff } from "../lib/product-registration";
+const cameraConstraints: MediaStreamConstraints = {
+  video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+  audio: false,
+};
 type CameraRequest = { promise: Promise<MediaStream>; cancelled: boolean; stream?: MediaStream };
 function cancelRequest(request: CameraRequest) {
   if (request.cancelled) return;
@@ -67,7 +71,26 @@ export function Scanner({
     if (request) cancelRequest(request);
   }, []);
   const paused = useRef(false);
-  const version = useRef(0);
+  const [number, setNumber] = useState("");
+  const [numberFocused, setNumberFocused] = useState(false);
+  const [numberBusy, setNumberBusy] = useState(false);
+  const numberEntry = useRef(false);
+  const numberEpoch = useRef(0);
+  const numberInput = useRef<HTMLInputElement>(null);
+  const numberPending = useRef(false);
+  const activeRef = useRef(false);
+  useEffect(() => {
+    if (!active || registration) return;
+    const vv = window.visualViewport;
+    const resize = () => {
+      panel.current?.style.setProperty("--scan-entry-height", (vv?.height ?? innerHeight) + "px");
+      panel.current?.style.setProperty("--scan-entry-top", (vv?.offsetTop ?? 0) + "px");
+    };
+    resize();
+    vv?.addEventListener("resize", resize);
+    vv?.addEventListener("scroll", resize);
+    return () => { vv?.removeEventListener("resize", resize); vv?.removeEventListener("scroll", resize); };
+  }, [active, registration]);
   const display = useCallback((detail: string | Product) => {
     version.current++;
     paused.current = !!detail;
@@ -93,6 +116,40 @@ export function Scanner({
         setUnregistered(handoff);
     }).catch(() => {});
   }, [display]);
+  function changeNumber(value: string) {
+    numberEpoch.current++;
+    numberEntry.current = !!value || document.activeElement === numberInput.current;
+    setNumber(value);
+  }
+  const focusNumber = () => { numberEpoch.current++; numberEntry.current = true; setNumberFocused(true); mark(undefined); };
+  async function matchNumber(event: React.FormEvent) {
+    event.preventDefault();
+    if (registration || numberPending.current || sheet || !number.trim()) return;
+    const scope = productRegistrationScope();
+    const key = ++numberEpoch.current;
+    numberPending.current = true;
+    setNumberBusy(true);
+    audio.current = prepareAudio(audio.current);
+    try {
+      const product = await lookupProductNumber(number);
+      if (!activeRef.current || key !== numberEpoch.current || scope !== productRegistrationScope()) return;
+      numberInput.current?.blur();
+      numberEntry.current = false;
+      setNumber("");
+      setNumberFocused(false);
+      if (product) showProduct(product);
+      else {
+        display("一致する商品番号がありません");
+        playSound(audio.current, latestSound.current, true);
+      }
+    } catch (error) {
+      if (activeRef.current && key === numberEpoch.current) fail(error);
+    } finally {
+      numberPending.current = false;
+      setNumberBusy(false);
+    }
+  }
+  const version = useRef(0);
   async function readPhoto(file: File) {
     if (registration) audio.current = prepareAudio(audio.current);
     display("busy");
@@ -130,6 +187,13 @@ export function Scanner({
     cameraRequest.current = null;
     if (request) cancelRequest(request);
     display("");
+    activeRef.current = false;
+    numberEpoch.current++;
+    numberEntry.current = false;
+    numberPending.current = false;
+    setNumber("");
+    setNumberFocused(false);
+    setNumberBusy(false);
     retry.current = false;
     light(false);
     mark(undefined);
@@ -184,14 +248,7 @@ export function Scanner({
     // Start before fullscreen, audio activation, React state or an effect.
     let promise: Promise<MediaStream>;
     try {
-      promise = navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: "environment" },
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-        },
-        audio: false,
-      });
+      promise = navigator.mediaDevices.getUserMedia(cameraConstraints);
     } catch (error) {
       promise = Promise.reject(error);
     }
@@ -205,6 +262,7 @@ export function Scanner({
     registrationDone.current = false;
     usePOS.setState({ message: "" });
     audio.current = prepareAudio(audio.current);
+    activeRef.current = true;
     set(true);
     // CSS owns the viewport on every platform; native fullscreen can consume
     // activation, dismiss a permission prompt, or change guide coordinates.
@@ -234,6 +292,9 @@ export function Scanner({
       camera = 0,
       captured = 0;
     let gate = new ScanGate();
+    let blockedSince: number | undefined;
+    let restoreNeeded = false, recovering = false, ignoreBefore = 0;
+    let restoreFrame = 0;
     const v = video.current!,
       canvas = document.createElement("canvas"),
       ctx = canvas.getContext("2d", { willReadFrequently: true })!;
@@ -251,6 +312,61 @@ export function Scanner({
     const resize = new ResizeObserver(fitVideo);
     resize.observe(container);
     v.addEventListener("resize", fitVideo);
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", fitVideo);
+    function markSuspended() {
+      restoreNeeded = true;
+      v.removeAttribute("data-camera-ready");
+    }
+    async function restoreCamera() {
+      if (!restoreNeeded || recovering || closed || document.hidden || !stream) return;
+      restoreNeeded = false;
+      recovering = true;
+      ignoreBefore = performance.now();
+      try {
+        // WebKit may keep the track alive but restore a stale, undersized video
+        // layer. Reattach the existing stream; reacquire only an ended track.
+        v.removeAttribute("data-camera-ready");
+        v.pause();
+        v.srcObject = null;
+        if (!stream.getVideoTracks().some(track => track.readyState === "live")) {
+          stream.getTracks().forEach(track => track.stop());
+          const replacement = await navigator.mediaDevices.getUserMedia(cameraConstraints);
+          if (closed || request.cancelled) {
+            replacement.getTracks().forEach(track => track.stop());
+            return;
+          }
+          request.stream = stream = replacement;
+          light(false);
+        }
+        if (closed) return;
+        v.style.removeProperty("width");
+        v.style.removeProperty("height");
+        v.srcObject = stream;
+        await v.play();
+        if (closed) return;
+        fitVideo();
+        cancelAnimationFrame(restoreFrame);
+        restoreFrame = requestAnimationFrame(() => {
+          if (!closed) fitVideo();
+          restoreFrame = requestAnimationFrame(() => { if (!closed) fitVideo(); });
+        });
+      } catch (cause) {
+        error("カメラを再開できませんでした。もう一度スキャンしてください", cause);
+      } finally {
+        recovering = false;
+      }
+    }
+    function visibility() {
+      if (document.hidden) markSuspended();
+      else void restoreCamera();
+    }
+    function pageShow(event: PageTransitionEvent) {
+      if (event.persisted) { markSuspended(); void restoreCamera(); }
+    }
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("pagehide", markSuspended);
+    window.addEventListener("pageshow", pageShow);
     function error(message: string, cause?: unknown) {
       if (!closed) {
         console.warn("Scanner startup/read failure", startupStage, cause);
@@ -263,6 +379,7 @@ export function Scanner({
     function frame() {
       if (closed) return;
       const ready =
+        !recovering && !document.hidden &&
         v.readyState >= 2 &&
         v.videoWidth > 0 &&
         v.videoHeight > 0 &&
@@ -271,11 +388,13 @@ export function Scanner({
       if (ready) fitVideo();
       v.toggleAttribute("data-camera-ready", ready);
       if (
-        paused.current ||
-        document.hidden ||
+        paused.current || numberEntry.current || numberPending.current ||
+        document.hidden || recovering ||
         !ready ||
         !guide.current
       ) {
+        blockedSince = undefined;
+        lock(false);
         timer = window.setTimeout(frame, 45);
         return;
       }
@@ -315,7 +434,9 @@ export function Scanner({
       worker.onmessage = async ({ data }) => {
         if (closed) return;
         if (data.error) return error(readerError, data.error);
-        if (paused.current) {
+        if (paused.current || numberEntry.current || numberPending.current || recovering || document.hidden || captured < ignoreBefore) {
+          blockedSince = undefined;
+          lock(false);
           timer = window.setTimeout(frame, 80);
           return;
         }
@@ -326,11 +447,19 @@ export function Scanner({
         if (retry.current) {
           gate = new ScanGate();
           retry.current = false;
+          blockedSince = undefined;
           lock(false);
         }
-        const wasLocked = gate.locked;
         const code = gate.sample(data.code, captured);
-        if (wasLocked !== gate.locked) lock(gate.locked);
+        // A held code is only an intentional-retry candidate after being
+        // continuously read for two seconds. Blank frames never show the button.
+        if (!registration && !code && typeof data.code === "string" && gate.locked) {
+          blockedSince ??= captured;
+          lock(captured - blockedSince >= 2000);
+        } else {
+          blockedSince = undefined;
+          lock(false);
+        }
         if (code) {
           if (registration) {
             const result = { code, format: data.format ?? "" };
@@ -345,10 +474,12 @@ export function Scanner({
             return;
           }
           try {
+            const lookupVersion = version.current;
+            const lookupNumberEpoch = numberEpoch.current;
             const handoff = registrationHandoff({ code, format: data.format ?? "" });
             const p = await lookup(code);
             if (closed) return;
-            if (paused.current) {
+            if (paused.current || numberEntry.current || numberPending.current || lookupVersion !== version.current || lookupNumberEpoch !== numberEpoch.current) {
               timer = window.setTimeout(frame, 80);
               return;
             }
@@ -427,6 +558,11 @@ export function Scanner({
       clearTimeout(timer);
       resize.disconnect();
       v.removeEventListener("resize", fitVideo);
+      vv?.removeEventListener("resize", fitVideo);
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("pagehide", markSuspended);
+      window.removeEventListener("pageshow", pageShow);
+      cancelAnimationFrame(restoreFrame);
       v.removeAttribute("data-camera-ready");
       v.pause();
 
@@ -442,6 +578,7 @@ export function Scanner({
     <div
       ref={panel}
       data-full={active}
+      data-number-entry={numberFocused || undefined}
       className={"scanner " + (registration ? "registrationScanner " : "") + (active ? "active " : "")}
     >
       <video
@@ -461,7 +598,7 @@ export function Scanner({
           <div className="scanTop">
             <BackHeading slide={false} title={registration ? "商品バーコードをスキャン" : "スキャン"} onBack={stopCamera} />
           </div>
-          <ScanTools
+          {!numberFocused && <ScanTools
             lit={lit}
             onFile={readPhoto}
             onLight={async () => {
@@ -472,16 +609,28 @@ export function Scanner({
                 notify("この端末ではライトを使用できません");
               }
             }}
-          />
+          />}
           <div className="scanFoot">
             {registration && <div className="scanNotice" aria-live="polite">{sheet && typeof sheet === "string" ? sheet === "busy" ? "写真を確認中…" : sheet : message || "商品バーコードを枠内に合わせてください"}</div>}
             {registration && <button type="button" className="retryScan" onClick={stopCamera}>キャンセル</button>}
-            {!registration && (message || locked) && (
+            {!registration && !sheet && (
+              <form className="scanNumber" onSubmit={matchNumber}>
+                <label htmlFor="scan-product-number">商品番号</label>
+                <input id="scan-product-number" ref={numberInput} value={number} disabled={numberBusy}
+                  inputMode="numeric" pattern="[0-9０-９]*" autoComplete="off" maxLength={16}
+                  placeholder="番号を入力" enterKeyHint="search"
+                  onFocus={focusNumber}
+                  onBlur={() => { numberEntry.current = !!number; setNumberFocused(false); }}
+                  onChange={e => changeNumber(e.target.value.replace(/[^0-9０-９]/g,""))} />
+                <button type="submit" disabled={!number.trim() || numberBusy}>照合</button>
+              </form>
+            )}
+            {!registration && !numberFocused && message && (
               <div className="scanNotice" aria-live="polite">
-                {message || "次の商品を枠に合わせてください"}
+                {message}
               </div>
             )}
-            {!registration && locked && !sheet && (
+            {!registration && !numberFocused && locked && !sheet && (
               <button
                 type="button"
                 className="retryScan"
@@ -492,7 +641,7 @@ export function Scanner({
                 同じ商品を再スキャン
               </button>
             )}
-            {!registration && cart.length > 0 ? (
+            {!registration && !numberFocused && cart.length > 0 ? (
               <div className="scanCart">
                 <button
                   type="button"

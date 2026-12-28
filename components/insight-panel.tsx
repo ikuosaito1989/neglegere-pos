@@ -5,6 +5,7 @@ import { remoteId, useShared } from "../lib/shared";
 import type { DetailTarget } from "../lib/store-questions";
 import { validateToolPlan } from "../lib/tool-analysis-plan";
 import { validateStoreQuery } from "../lib/store-query";
+import type { QueryPresentation } from "../lib/query-presentation";
 import { describeStoreQuery } from "../lib/query-runtime";
 import { describeTool } from "../lib/tool-aggregate";
 
@@ -75,7 +76,7 @@ export function useInsights(enabled: boolean, clear: () => void) {
     question: string,
     history: string[],
     links: DetailLink[],
-  ): Promise<{answer:string;authorized:boolean}> {
+  ): Promise<{answer:string;authorized:boolean;presentation?:QueryPresentation}> {
     const s=session.current;
     if(!response||typeof response!=="object"||!s||s.nonce!==nonce)throw Error();
     const raw=response as Record<string,unknown>;
@@ -100,10 +101,11 @@ export function useInsights(enabled: boolean, clear: () => void) {
         if(!query)return {answer:"質問の条件を正確に特定できなかったため、回答できません。",authorized:true};
         if(query.confirm)return {answer:"条件を確認させてください。もしかして「"+describeStoreQuery(query).slice(0,220)+"」という意味ですか？",authorized:true};
         const targets:DetailTarget[]=[];
-        const answer=await readStoreQuery(query,version,targets);
+        let presentation:QueryPresentation|undefined;
+        const answer=await readStoreQuery(query,version,targets,value=>presentation=value);
         await verify();
         for(const target of targets)links.push({target,version,scope});
-        return {answer:Array.from(answer).slice(0,300).join(""),authorized:true};
+        return {answer:Array.from(answer).slice(0,300).join(""),authorized:true,presentation};
       }
       // Legacy read-only function path retained only for compatibility and specialized operations.
       // The model provides a typed function call, never text to be parsed into a query.

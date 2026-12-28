@@ -40,6 +40,7 @@ export type Account = {
   canManageStores?: boolean;
   cashClosing?: boolean;
   productScanCodes?: boolean;
+  productDetails?: boolean;
   offlineCheckout?: boolean;
   deltaSync?: boolean;
   productBulkImport?: boolean;
@@ -592,6 +593,7 @@ export function refresh() {
           imageReferences: true,
           taxRateOne: true,
           offlineCheckout: Boolean(account.offlineCheckout),
+          offlineCostSnapshots: account.productDetails === true,
           ...(account.deltaSync ? { deltaSync: true, paged: true } : {}),
           ...(snapshot ? { snapshot } : {}),
           ...(base?.cursor ? {

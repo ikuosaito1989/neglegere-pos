@@ -3,6 +3,7 @@ import { remoteId, useShared } from "../lib/shared";
 import { currentShopId } from "../lib/shops";
 import { identity } from "../lib/insights";
 import type { DetailLink } from "./insight-panel";
+import type { QueryPresentation } from "../lib/query-presentation";
 import type { Page, Thread } from "./history-drawer";
 
 export type Message = {
@@ -11,6 +12,7 @@ export type Message = {
   private?: boolean;
   links?: DetailLink[];
   answer?: string;
+  presentation?: QueryPresentation;
   article?: string;
   error?: string;
 };
@@ -145,7 +147,12 @@ export function useThreads(
           id,
           revision,
           message: {
-            ...message,
+            id: message.id,
+            q: message.q,
+            private: message.private,
+            answer: message.answer,
+            article: message.article,
+            error: message.error,
             links: message.links?.map(({ target, version }) => ({
               target,
               version,
