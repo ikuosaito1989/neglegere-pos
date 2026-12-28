@@ -73,7 +73,7 @@ port.onmessage=async(e:MessageEvent<Command>)=>{
    engine=new Wllama({default:main},{suppressNativeLog:true});
    engine.setCompat({wasm:compat});
    try{
-    await engine.loadModel([file],{n_ctx:2048,n_batch:128,n_ubatch:64,n_threads:1,n_gpu_layers:0,n_parallel:1,ctx_shift:false,warmup:false});
+    await engine.loadModel([file],{n_ctx:1024,n_batch:64,n_ubatch:32,n_threads:1,n_gpu_layers:0,n_parallel:1,ctx_shift:false,warmup:false});
    }finally{URL.revokeObjectURL(main);URL.revokeObjectURL(compat);}
    if(m.download)await generate("短く返答してください。","こんにちは",12);
    send("ready");
