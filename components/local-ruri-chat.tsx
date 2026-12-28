@@ -1,0 +1,118 @@
+"use client";
+import { useEffect,useLayoutEffect,useRef,useState } from "react";
+import { ArrowLeft, ArrowDown, BookOpen, Menu, SquarePen, Send, Download, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { HistoryDrawer,type Thread } from "./history-drawer";
+import { RURI_READY,RURI_REVISION,removeRuri,ruriReady } from "../lib/manual-ruri-model";
+import { RuriClient } from "../lib/manual-ruri-client";
+import { manualScopeStamp,manualScopeKey,manualThreads,readManualThread,saveManualThread,deleteManualThread,type LocalManualThread,type LocalTurn } from "../lib/manual-ruri-history";
+import guide from "../public/manual-content/ja.json";
+
+const LIMIT=100;
+const unsupported="端末内AIではこの質問に回答できません。操作方法について質問してください。";
+const articleFor=(id?:string)=>guide.articles.find(a=>a.id===id);
+// A narrow guard for requests for actual store figures; how-to questions can
+// still retrieve the relevant operation manual. No store data is accessed.
+function asksActualData(q:string){
+  const operation=/方法|やり方|手順|見方|使い方|どうやって|どうすれば|どこ|設定|登録|確認するには|出力|印刷|変更|編集|削除|操作|できる/.test(q);
+  return !operation && /売上|売り上げ|在庫|販売|取引|商品|会計|売れ|稼/.test(q) && /いくら|何円|何個|何件|何点|どれ|一番|最高|最も|今日|昨日|今月|今週|合計|ランキング|教えて|知りたい|調べて/.test(q);
+}
+export function LocalRuriChat(){
+  const [ready,setReady]=useState(false),[checking,setChecking]=useState(true),[busy,setBusy]=useState(false),[status,setStatus]=useState("");
+  const [scope,setScope]=useState(""),[thread,setThread]=useState<LocalManualThread>(),[turns,setTurns]=useState<LocalTurn[]>([]);
+  const [draft,setDraft]=useState(""),[drawer,setDrawer]=useState(false),[away,setAway]=useState(false);
+  const client=useRef<RuriClient|null>(null),loaded=useRef(false),stamp=useRef(""),generation=useRef(0),locked=useRef(false);
+  const chat=useRef<HTMLDivElement>(null),log=useRef<HTMLDivElement>(null),input=useRef<HTMLTextAreaElement>(null),replyStart=useRef<string|undefined>(undefined);
+  function stop(){client.current?.close();client.current=null;loaded.current=false;}
+  useEffect(()=>{
+    let active=true;
+    const refresh=async()=>{
+      let s:string;try{s=manualScopeStamp();}catch{return;}
+      if(s!==stamp.current){stamp.current=s;generation.current++;stop();locked.current=false;setScope("");setBusy(false);setThread(undefined);setTurns([]);setDraft("");setDrawer(false);}
+      try{const key=await manualScopeKey(s);if(active&&s===stamp.current)setScope(key);}catch{}
+      try{const ok=await ruriReady();if(active&&s===stamp.current){setReady(ok);setChecking(false);}}catch{if(active)setChecking(false);}
+    };
+    void refresh();const check=()=>{void refresh();};
+    window.addEventListener("storage",check);window.addEventListener("focus",check);document.addEventListener("visibilitychange",check);
+    return()=>{active=false;generation.current++;stop();window.removeEventListener("storage",check);window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);};
+  },[]);
+  useLayoutEffect(()=>{const el=input.current;if(el){el.style.height="0px";el.style.height=el.scrollHeight+"px";}},[draft,ready]);
+  useLayoutEffect(()=>{const vv=window.visualViewport;const resize=()=>{if(chat.current){chat.current.style.setProperty("--help-height",(vv?.height??innerHeight)+"px");chat.current.style.setProperty("--help-top",(vv?.offsetTop??0)+"px");}};resize();vv?.addEventListener("resize",resize);vv?.addEventListener("scroll",resize);window.addEventListener("resize",resize);return()=>{vv?.removeEventListener("resize",resize);vv?.removeEventListener("scroll",resize);window.removeEventListener("resize",resize);};},[]);
+  useLayoutEffect(()=>{const n=log.current;if(!n)return;const last=n.lastElementChild as HTMLElement|null;if(replyStart.current&&last?.dataset.turnId===replyStart.current&&last.querySelector(".reply:not(.help-typing)")){n.scrollTop=Math.max(0,last.offsetTop-n.offsetTop);replyStart.current=undefined;}else if(!away)n.scrollTop=n.scrollHeight;},[turns,busy,away]);
+  const valid=(s:string,n:number)=>{try{return stamp.current===s&&manualScopeStamp()===s&&generation.current===n;}catch{return false;}};
+  async function boot(download:boolean,progress?:(file:string)=>void){
+    if(!client.current)client.current=new RuriClient();
+    if(!loaded.current){await client.current.request({operation:"load",download},progress);loaded.current=true;}
+  }
+  async function download(){
+    if(locked.current||!scope)return;if(!navigator.onLine){setStatus("初回ダウンロードには通信が必要です。");return;}
+    locked.current=true;setBusy(true);setStatus("モデルを準備しています…");stop();const s=stamp.current,n=++generation.current;
+    try{await removeRuri();const files=new Set<string>();await boot(true,(file)=>{if(valid(s,n)){files.add(file);setStatus("モデルを準備中… "+files.size+" / 4");}});
+      if(!valid(s,n))return;localStorage.setItem(RURI_READY,RURI_REVISION);if(!await ruriReady())throw Error("cache");setReady(true);setStatus("");
+    }catch{stop();if(valid(s,n)){setReady(false);setStatus("モデルを準備できませんでした。端末・通信・空き容量をご確認ください。");}}
+    finally{if(valid(s,n)){locked.current=false;setBusy(false);}}
+  }
+  async function remove(){if(locked.current)return;stop();await removeRuri().catch(()=>undefined);setReady(false);setStatus("モデルを削除しました。チャット履歴は残っています。");}
+  function fresh(){if(locked.current)return;setThread(undefined);setTurns([]);setDraft("");setDrawer(false);setAway(false);}
+  async function select(id?:string){if(!id){fresh();return;}const s=stamp.current,n=generation.current;const row=await readManualThread(scope,id);if(!valid(s,n))throw Error("scope");setThread(row);setTurns(row.messages);setDrawer(false);setDraft("");setAway(false);}
+  async function load(search:string,offset:number){const s=stamp.current,n=generation.current;const rows=(await manualThreads(scope)).filter(t=>t.title.includes(search));if(!valid(s,n))throw Error("scope");return {threads:rows.slice(offset,offset+20),more:rows.length>offset+20,locked:false};}
+  async function modify(t:Thread,title?:string){const s=stamp.current,n=generation.current;if(!valid(s,n))throw Error("scope");if(!title){await deleteManualThread(scope,t.id);if(valid(s,n)&&thread?.id===t.id)fresh();return;}const row=await readManualThread(scope,t.id);if(!valid(s,n))throw Error("scope");const next={...row,title,revision:row.revision+1,updated:new Date().toISOString()};await saveManualThread(scope,next);if(valid(s,n)&&thread?.id===t.id)setThread(next);}
+  async function persist(rows:LocalTurn[],s:string,n:number){
+    if(!valid(s,n))return;
+    const next={id:thread?.id??crypto.randomUUID(),scope,title:thread?.title??rows[0]?.q.slice(0,40)??"新しいチャット",updated:new Date().toISOString(),revision:(thread?.revision??0)+1,messages:rows};
+    setTurns(rows);setThread(next);try{await saveManualThread(scope,next);}catch{if(valid(s,n))setStatus("端末内の履歴を保存できません。空き容量をご確認ください。");}
+  }
+  async function ask(){
+    const q=draft.trim();if(!ready||!scope||locked.current||!q||Array.from(q).length>LIMIT)return;
+    const prior=turns.filter(t=>t.article||t.choices||t.unavailable||t.error);
+    if(prior.length>=LIMIT){setStatus("新しいチャットを開いてください。");return;}
+    const s=stamp.current,n=++generation.current,id=crypto.randomUUID();
+    locked.current=true;setBusy(true);setStatus("");setDraft("");setAway(false);replyStart.current=id;setTurns([...prior,{id,q}]);
+    try{
+      let result:LocalTurn={id,q,unavailable:true};
+      if(!asksActualData(q)){
+        await boot(false);if(!valid(s,n))return;
+        const r=await client.current!.request({operation:"search",query:q});if(!valid(s,n))return;
+        const ids=(r.results??[]).filter(x=>articleFor(x));const scores=r.scores??[];
+        if(ids.length){
+          // Close semantic matches are presented as clarification rather than
+          // asserting the wrong manual. On confirmation use the original steps.
+          if(ids.length===1||(scores.length>=2&&scores[0]>=0.84&&scores[0]-scores[1]>=0.012))result={id,q,article:ids[0]};
+          else result={id,q,choices:ids.slice(0,5)};
+        }
+      }
+      await persist([...prior,result],s,n);
+    }catch{stop();if(valid(s,n))await persist([...prior,{id,q,error:true}],s,n);}
+    finally{if(valid(s,n)){locked.current=false;setBusy(false);}}
+  }
+  async function choose(turn:LocalTurn,article:string){
+    if(locked.current||!turn.choices?.includes(article)||!articleFor(article))return;
+    const s=stamp.current,n=generation.current;await persist(turns.map(t=>t.id===turn.id?{id:t.id,q:t.q,article}:t),s,n);
+  }
+  const usable=Boolean(scope&&ready);
+  return <div className="help-chat local-ruri-chat" ref={chat} data-active="">
+    <header><Link href="/" aria-label="「ぽす」へ戻る"><ArrowLeft/></Link><b>AIヘルプ</b><span className="local-ruri-badge">端末内AI</span>
+      <button aria-label="チャット履歴" disabled={!scope||busy} onClick={()=>setDrawer(true)}><Menu size={23}/></button>
+      <button className="new-thread" aria-label="新しいチャット" disabled={!scope||busy} onClick={fresh}><SquarePen size={20}/></button>
+    </header>
+    <div className="thread-context"><BookOpen size={15}/><b>操作案内専用</b><span>{thread?.title??"新しいチャット"}</span></div>
+    {status&&<small role="status" className="local-ruri-status">{status}</small>}
+    <div ref={log} role="log" className="conversation" onScroll={e=>{const n=e.currentTarget;setAway(n.scrollHeight-n.clientHeight-n.scrollTop>48);}}>
+      {!turns.length?<div className="welcome"><span className="star">✦</span><h2>今日は何をお手伝いしますか？</h2><p>端末内AIに使い方を質問できます。<br/>店舗の売上金額・在庫数などには回答できません。</p>
+      {!checking&&!ready?<button disabled={!scope||busy} onClick={()=>void download()}><Download size={20}/>モデルをダウンロード（約60MB）</button>:<><button disabled={!usable||busy} onClick={()=>setDraft("商品を登録するには？")}><BookOpen size={20}/>商品を登録するには？</button><button disabled={!usable||busy} onClick={()=>setDraft("値札を作りたい")}>値札を作りたい</button></>}
+      </div>:<strong><span className="star">✦</span>「ぽす」AIヘルプ</strong>}
+      {turns.map(t=>{const a=articleFor(t.article);return <div key={t.id} data-turn-id={t.id}><p className="mine">{t.q}</p>
+      {a?<div className="reply" style={{whiteSpace:"pre-line"}}><b>{a.title}</b>{"\n"+a.purpose+"\n\n"+a.steps.map((step,i)=>(i+1)+". "+step).join("\n")+"\n\n"+a.notice}<a href={"/manual#article="+encodeURIComponent(a.id)}>操作マニュアルを見る →</a></div>:
+      t.choices?<div className="reply">もしかして、次の操作についてですか？<div className="local-ruri-choices">{t.choices.map(id=><button key={id} type="button" disabled={busy} onClick={()=>void choose(t,id)}>{articleFor(id)?.title}</button>)}</div></div>:
+      t.unavailable?<div className="reply">{unsupported}</div>:t.error?<div className="reply help-failed"><p role="alert">検索できませんでした。モデルや端末の状態をご確認ください。</p><button disabled={busy} onClick={()=>setDraft(t.q)}>質問を入力欄に戻す</button></div>:
+      <div className="reply help-typing" role="status" aria-label="端末内AIが処理中"><span/><span/><span/></div>}</div>})}
+    </div>
+    <footer>{away&&turns.length>0&&<button className="jump-latest" aria-label="最新の返信へ" onClick={()=>{if(log.current)log.current.scrollTop=log.current.scrollHeight;setAway(false);}}><ArrowDown size={19}/></button>}
+      {drawer&&scope&&<HistoryDrawer shop="端末内AI" current={thread?.id} load={load} select={select} modify={modify} close={()=>setDrawer(false)}/>}
+      {ready?<form onSubmit={e=>{e.preventDefault();void ask();}}><small>質問は外部AIに送信しません。履歴は端末内だけに保存します。操作案内のみ対応。</small>
+        <div className="help-composer"><textarea ref={input} rows={1} aria-label="質問" value={draft} disabled={!usable||busy} placeholder="使い方を質問" onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.nativeEvent.isComposing&&!e.shiftKey&&(!document.documentElement.hasAttribute("data-pos-touch-focus")||e.ctrlKey||e.metaKey)){e.preventDefault();void ask();}}}/><div className="help-composer-actions"><button type="submit" aria-label="送信" disabled={!usable||busy||!draft.trim()||Array.from(draft).length>LIMIT}><Send size={20}/></button></div></div>
+        <small><span style={{float:"left"}}>質問回数制限なし</span>{Array.from(draft).length}/100</small></form>:<p>モデルの準備後、オフラインでも利用できます。</p>}
+      {ready&&<div className="local-ruri-footer-actions"><button type="button" disabled={busy} onClick={()=>void remove()}><Trash2 size={13}/>モデルを削除</button><a href="/ruri-license.txt" target="_blank" rel="noopener noreferrer">ライセンス</a></div>}
+    </footer>
+  </div>;
+}

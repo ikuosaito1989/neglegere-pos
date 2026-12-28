@@ -65,7 +65,7 @@ port.onmessage = async (event: MessageEvent<Command>) => {
         id, score: vector.reduce((sum, x, j) => sum + x * v[j], 0),
       })).sort((a, b) => b.score - a.score);
       const matches = results[0]?.score >= 0.82 ? results.slice(0, 5).map((a) => a.id) : [];
-      send(m.id, "result", { results: matches });
+      send(m.id, "result", { results: matches, scores: results.slice(0, matches.length).map(a=>a.score) });
     }
   } catch (error) {
     if (m.operation === "load") console.warn("Manual search initialization failed", error instanceof Error ? error.message : "unknown");
