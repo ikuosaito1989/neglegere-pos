@@ -1,3 +1,4 @@
+import { RetiredAiCleanup } from "../components/retired-ai-cleanup";
 import { ConfirmationDialog } from "../components/confirmation-dialog";
 import "./style.css";
 import screens from "./startup.json";
@@ -156,7 +157,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           }}
         />
       </head>
-      <body>{children}<ConfirmationDialog /></body>
+      <body>{children}<ConfirmationDialog /><RetiredAiCleanup /></body>
     </html>
   );
 }

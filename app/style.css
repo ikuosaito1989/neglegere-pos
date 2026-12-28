@@ -2296,11 +2296,3 @@ body[data-swiping="settle"] .back-preview {
 .store-info-screen details{border-top:1px solid var(--line);padding-top:12px;}
 .store-info-screen details summary{font-weight:700;min-height:44px;display:flex;align-items:center;}
 @media(max-width:340px){.store-info-screen .store-postcode-row button{font-size:13px;padding-inline:10px}}
-
-.local-ai-option { display:flex; align-items:flex-start; gap:12px; width:100%; text-align:left; padding:14px; background:var(--paper); color:var(--ink); border:1px solid var(--line); border-radius:14px; }
-.local-ai-option[aria-pressed="true"] { border-color:var(--ink); background:var(--brand-muted); }
-.local-ai-radio { display:block; flex:none; width:20px; height:20px; border:2px solid var(--sub); border-radius:50%; margin-top:3px; }
-.local-ai-option[aria-pressed="true"] .local-ai-radio { border:6px solid #223b60; background:white; }
-.local-ai-option > span:last-child { display:grid; gap:4px; }
-.local-ai-option b small { display:inline-block; font-size:11px; padding:2px 7px; border-radius:6px; background:var(--line); }
-.local-ai-settings progress { width:100%; }

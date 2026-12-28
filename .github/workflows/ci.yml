@@ -54,8 +54,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-        env:
-          ONNXRUNTIME_NODE_INSTALL: skip # Browser inference; optional CUDA native binaries are not needed.
         if: steps.scope.outputs.lp_only != 'true'
       - run: node --check verify-deploy.mjs
         if: steps.scope.outputs.lp_only != 'true'

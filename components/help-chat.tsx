@@ -1,6 +1,4 @@
 "use client";
-import LocalHelpChat from "./local-help-chat";
-import {mode,subscribeMode} from "../lib/local-ai-model";
 import { useThreads, type Message } from "./use-threads";
 import { HistoryDrawer } from "./history-drawer";
 import { HelpDetail } from "./help-detail";
@@ -8,7 +6,7 @@ import { useInsights, type DetailLink } from "./insight-panel";
 import { remoteId, useShared } from "../lib/shared";
 import { protectStoreText } from "../lib/help-privacy";
 import Link from "next/link";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Send,
@@ -82,7 +80,7 @@ async function version() {
     (n) => n.toString(16).padStart(2, "0"),
   ).join("");
 }
-function CloudHelpChat({
+export default function HelpChat({
   active = true,
   onClose,
 }: {
@@ -420,7 +418,6 @@ function CloudHelpChat({
           </Link>
         )}
         <b>AIヘルプ</b>
-        {status==="ready"&&<span className="local-ai-mode-badge cloud">クラウドAI</span>}
         {(historyUI.available && status === "ready") || status === "checking" ? (
           <>
             <button
@@ -712,12 +709,4 @@ function CloudHelpChat({
       )}
     </div>
   );
-}
-
-// Unmount the cloud implementation in local mode, so it cannot issue quota,
-// authorization, history or inference requests containing local chat data.
-export default function HelpChat(props:{active?:boolean;onClose?:()=>void}){
- const selected=useSyncExternalStore(subscribeMode,mode,()=>"initial" as "initial"|"cloud"|"local");
- if(selected==="initial")return props.active===false?null:<div className="help-chat" data-active="" aria-busy="true"><header><Link href="/" aria-label="「ぽす」へ戻る"><ArrowLeft/></Link><b>AIヘルプ</b></header><div className="conversation"><div className="help-skeleton" role="status" aria-label="チャットを読み込み中"><div className="help-skeleton-bubble incoming" aria-hidden="true"><i/><i/><i/></div><span>チャットを読み込み中…</span></div></div></div>;
- return selected==="local"?(props.active===false?null:<LocalHelpChat {...props}/>):<CloudHelpChat {...props}/>;
 }
