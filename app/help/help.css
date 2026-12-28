@@ -408,10 +408,10 @@ body:has(.help-chat[data-active]) {
 
 /* ChatGPT-style per-conversation model selector; compact on 320px devices. */
 .help-chat header{gap:8px;padding-inline:12px}
-.chat-model-picker{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;line-height:1.25}
-.chat-model-picker>span{font-size:12px;font-weight:700;color:var(--sub)}
+.chat-model-picker{flex:1;min-width:0;display:flex;align-items:center;line-height:1.25}
+.chat-model-picker>span.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .chat-model-picker label{position:relative;display:inline-flex;align-items:center;max-width:100%}
-.chat-model-picker select{appearance:none;-webkit-appearance:none;min-width:0;max-width:100%;height:32px;min-height:32px;width:auto;background:transparent;color:var(--ink);border:0;padding:0 19px 0 0;font-size:17px;font-weight:700}
+.chat-model-picker select{appearance:none;-webkit-appearance:none;min-width:0;max-width:100%;height:44px;min-height:44px;width:auto;background:transparent;color:var(--ink);border:0;padding:0 19px 0 0;font-size:18px;font-weight:700}
 .chat-model-picker label svg{position:absolute;right:0;pointer-events:none}
 .chat-history-models{display:grid;grid-template-columns:1fr 1fr;border-radius:12px;background:var(--bg);padding:3px;gap:3px}
 .chat-history-models button[aria-pressed="true"]{background:var(--paper);border-radius:9px;box-shadow:0 1px 3px #0002;font-weight:700}

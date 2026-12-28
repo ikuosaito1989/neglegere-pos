@@ -53,7 +53,7 @@ async function verify() {
   const guide = await get("/manual");
   if (!guide.headers.get("content-type")?.includes("text/html") || !(await guide.text()).includes("機能別ガイド")) throw new Error("Missing operation manual homepage.");
   const localAi = await get("/local-ai");
-  if (!localAi.headers.get("content-type")?.includes("text/html") || !(await localAi.text()).includes("端末内AI")) throw new Error("Missing local AI page.");
+  if (!localAi.headers.get("content-type")?.includes("text/html") || !(await localAi.text()).includes("オフラインAI")) throw new Error("Missing local AI page.");
   const landing = await get("/lp");
   if (!landing.headers.get("content-type")?.includes("text/html") || !(await landing.text()).includes("スマホひとつで、")) {
     throw new Error("POS introduction page is not the expected HTML.");
