@@ -23,32 +23,22 @@ import { withCartWriteLock } from "./cart-drafts";
 import { assertRefundScope, type RefundScope } from "./refund-scope";
 import { signatureData } from "./refund-signature";
 import type { Line } from "./store";
-export function amount(cart: Line[], discount: number, paid: number) {
-  const gross = cart.reduce((s, x) => s + x.p.price * x.q, 0),
-    total = gross - discount;
-  if (
-    !cart.length ||
-    cart.some((x) => !Number.isSafeInteger(x.q) || x.q < 1) ||
-    ![gross, discount, total, paid].every(
-      (v) => Number.isSafeInteger(v) && v >= 0,
-    ) ||
-    paid < total
-  )
+import { normalizeCheckoutNotes, type CheckoutNotes } from "./checkout-notes";
+import { adHocId, validateAdHocLine } from "./ad-hoc-item";
+import { allocateDiscountedNets, cartTotals, discountLines, lineDiscounts, type DiscountMode } from "./checkout-discounts";
+export function amount(cart: Line[], discount: number, paid: number, mode:DiscountMode="yen") {
+  const {gross,total}=cartTotals(cart,discount,mode);
+  if(!Number.isSafeInteger(paid)||paid<total)
     throw Error("数量・値引き・お預かりを確認してください");
-  return { gross, total, change: paid - total };
+  return {gross,total,change:paid-total};
 }
 export function saleLines(cart: Line[], gross: number, total: number) {
-  let remaining = total,
-    base = gross;
-  return cart.map(({ p, q }) => {
-    base -= p.price * q;
-    const net =
-      remaining -
-      (gross ? Number((BigInt(base) * BigInt(total)) / BigInt(gross)) : 0);
-    remaining -= net;
-    return { p, q, net };
-  });
+  const basis=lineDiscounts(discountLines(cart));
+  if(basis.gross!==gross)throw Error("会計金額を確認してください");
+  const nets=allocateDiscountedNets(basis.lineAmounts.map(l=>l.basis),total);
+  return cart.map((line,i)=>({...line,net:nets[i]}));
 }
+export type CheckoutOptions = {discountMode?: DiscountMode;notes?:CheckoutNotes};
 
 const atomic = (run: () => Promise<void>) =>
   db.transaction("rw", db.products, db.sales, db.saleItems, db.cartDrafts, run);
@@ -60,34 +50,60 @@ export function checkout(
   method: string,
   cashPayment = method === "現金",
   authorization?: CheckoutAuthorization,
+  options?: CheckoutOptions,
 ) {
+  for (const line of cart) {
+    if (line.adHoc) validateAdHocLine(line);
+    else if (adHocId.test(line.p.id)) throw Error("未登録商品の入力内容を確認してください");
+  }
+  if(cart.some(l=>l.adHoc)&&new Set(cart.map(l=>l.p.id)).size!==cart.length)throw Error("商品明細が重複しています");
+  const notes=normalizeCheckoutNotes(options?.notes);
+  const mode=options?.discountMode??"yen";
+  const values=cartTotals(cart,discount,mode);
+  amount(cart,discount,paid,mode);
+  const extended=mode==="percent"||cart.some(line=>line.discount!==undefined);
+  const cartDiscount=extended?{mode,value:discount}:undefined;
   if (remoteId) {
-    amount(cart, discount, paid);
+    const state=useShared.getState();
+    if(notes&&!(state.account?.checkoutNotes||(state.offline&&state.active&&state.cachedCheckoutNotes)))throw Error("会計メモを保存するため、最新版に更新して同期してください");
+    if(extended&&!(state.account?.checkoutDiscounts||(state.offline&&state.active&&state.cachedCheckoutDiscounts)))throw Error("割引機能を使用するには店舗を同期してください");
     return checkoutShared({
       id,
       taxRateOne: true,
-      discount,
+      discount: values.discount,
+      ...(cartDiscount?{cartDiscount}:{}),
       paid,
       method,
       cashPayment,
-      lines: cart.map(({ p, q }) => ({
+      ...notes,
+      lines: cart.map(({ p, q, discount: lineDiscount, adHoc }) => ({
         id: p.id,
         price: p.price,
         taxRate: p.taxRate,
         quantity: q,
+        ...(adHoc ? {adHoc:{name:p.name}} : {}),
+        ...(lineDiscount?{discount:lineDiscount}:{}),
       })),
     }, Object.fromEntries(cart.map(({ p }) => [p.id, p.name])), authorization);
   }
   return atomic(async () => {
     if (sharedDestination(currentShopId))
       throw Error("共有店舗で会計してください");
-    const { total, gross } = amount(cart, discount, paid);
+    const { total, gross } = amount(cart, discount, paid,mode);
     const checkoutTime = Date.now();
     for (const {p} of cart) assertTaxRateAvailable(p.taxRate, checkoutTime);
     await db.sales.add(
-      sale.parse({ id, createdAt: checkoutTime, updatedAt: checkoutTime, total, discount, paid, method, cashPayment, void: false }),
+      sale.parse({ id, createdAt: checkoutTime, updatedAt: checkoutTime, total, discount:values.discount, ...(cartDiscount?{cartDiscount}:{}), paid, method, cashPayment, void: false, ...notes }),
     );
-    for (const { p, q, net } of saleLines(cart, gross, total)) {
+    for (const { p, q, net, discount: lineDiscount, adHoc } of saleLines(cart, gross, total)) {
+      if (adHoc) {
+        await db.saleItems.add(item.parse({
+          id: crypto.randomUUID(), createdAt: checkoutTime, updatedAt: checkoutTime,
+          saleId: id, productId: p.id, adHoc: true, name: p.name,
+          price: p.price, taxRate: p.taxRate ?? 0, quantity: q, tracked: false, net,...(lineDiscount?{lineDiscount}:{}),
+        }));
+        continue;
+      }
       const current = await db.products.get(p.id);
       if (
         !current ||
@@ -119,6 +135,7 @@ export function checkout(
           quantity: q,
           tracked: current.stock !== null,
           net,
+          ...(lineDiscount?{lineDiscount}:{}),
         }),
       );
     }

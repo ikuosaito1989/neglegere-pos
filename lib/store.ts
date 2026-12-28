@@ -1,12 +1,16 @@
 import { create } from "zustand";
 import { noteStorageFailure, type StorageDialog } from "./device-storage";
 import type { Product } from "./db";
+import type { CheckoutNotes } from "./checkout-notes";
 import { posBrowserMonitoringEnabled, shouldReportHandledError } from "./pos-error-monitoring";
-export type Line = { p: Product; q: number };
+import type { DiscountMode, DiscountSpec } from "./checkout-discounts";
+export type Line = { p: Product; q: number; discount?: DiscountSpec; adHoc?: true };
 export const usePOS = create(() => ({
   message: "",
   cart: [] as Line[],
   discount: "",
+  discountMode: "yen" as DiscountMode,
+  notes: undefined as CheckoutNotes | undefined,
   id: "",
 }));
 export function insufficientStock(product: Product) {

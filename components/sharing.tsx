@@ -33,7 +33,7 @@ import {
 } from "../lib/shops";
 import { signatureBytes } from "../lib/refund-signature";
 import { backup } from "../lib/backup";
-import { openShopDatabase } from "../lib/db";
+import { openShopDatabase,type Sale,type Item } from "../lib/db";
 type Preview = { stores: SharedShop[]; expires: number; name?: string };
 type Roles = Record<string, string>;
 const inviteCode = (s: string) =>
@@ -111,7 +111,7 @@ export function useSharing(tab: number | undefined) {
         void resume();
       }
       if (e.key === "pos.session") {
-        usePOS.setState({ cart: [], discount: "", id: "" });
+        usePOS.setState({ cart: [], discount: "", discountMode:"yen", notes:undefined, id: "" });
         useShared.setState({ account: null, active: null, offline: false });
         void resume();
       }
@@ -572,6 +572,14 @@ export function Sharing() {
     await withCartWriteLock(db.name,async()=>{
     await assertNoCartDrafts(db);
     const snapshot = JSON.parse(await backup());
+    const hasNotes=(snapshot.sales as Sale[]).some(s=>s.memo||s.discountReason);
+    const hasDiscounts=(snapshot.sales as Sale[]).some(s=>s.cartDiscount)||(snapshot.saleItems as Item[]).some(i=>i.lineDiscount);
+    const hasAdHoc=(snapshot.saleItems as Item[]).some(i=>i.adHoc);
+    if(hasNotes||hasDiscounts||hasAdHoc){
+      const capabilities=await api<Account>("account");
+      if(hasNotes&&!capabilities.checkoutNotes||hasDiscounts&&!capabilities.checkoutDiscounts||hasAdHoc&&!capabilities.adHocCheckout)
+        throw Error("新しい会計履歴の共有に対応するまで端末内に保存します");
+    }
     const {refundSignatures, receiptRecords, ...data} = snapshot;
     const receipts=(receiptRecords??[]) as ReceiptRecord[];
     if(receipts.length>2000)throw Error("領収書発行履歴の共有移行上限を超えています");

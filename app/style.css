@@ -2354,3 +2354,6 @@ body[data-swiping="settle"] .back-preview {
 }
 .product-margin-summary > div { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .product-margin-summary > small { grid-column: 1 / -1; text-align: left; }
+
+.line-discount-trigger { font-size:12px; color:var(--sub); background:transparent; border:0; padding:4px 0; text-decoration:underline; text-underline-offset:3px; text-align:left; min-height:28px; }
+.line-discount-trigger:disabled { opacity:.6; }

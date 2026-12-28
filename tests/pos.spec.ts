@@ -874,7 +874,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   await button("全データを保存").click();
   const buffer = await readFile(await (await download).path());
   const data = JSON.parse(buffer.toString());
-  expect(data.version).toBe(14);
+  expect(data.version).toBe(16);
   expect(data.stores.map((store: { name: string }) => store.name)).toEqual([
     "本店",
     "支店",
@@ -5567,4 +5567,53 @@ test("任意の原価・メモを編集し、原価率と粗利が入力中に�
   await page.getByRole("button", { name: /原価確認商品/ }).click();
   await expect(cost).toHaveValue("");
   await expect(page.getByText("原価率・粗利・粗利率：未設定")).toBeVisible();
+});
+
+test("商品ごとの円・率値引きと会計全体率割引を併用して履歴と税率別明細を保存", async({page})=>{
+  await page.goto("/");
+  const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  await button("商品").click();
+  for(const [name,price,rate] of [["値引き商品A","150","10"],["値引き商品B","199","8"]]){
+    await button("商品を登録").click();
+    await page.getByLabel("商品名",{exact:true}).fill(name);
+    await page.getByLabel("価格（円）").fill(price);
+    await page.getByLabel("税率（内税）").selectOption(rate);
+    await page.getByLabel("在庫数").fill("3");
+    await button("保存する").click();
+    await expect(page.getByText(name,{exact:true})).toBeVisible();
+  }
+  await button("レジ").click();
+  for(const name of ["値引き商品A","値引き商品B"]){
+    await button("商品一覧から追加").click();
+    await page.getByText(name,{exact:true}).click();
+  }
+  await page.locator(".cart .line").filter({hasText:"値引き商品A"}).getByRole("button",{name:"増やす"}).click();
+  await button("値引き商品Aの商品値引き").click();
+  const dialog=page.getByRole("dialog",{name:"商品値引き"});
+  await dialog.getByLabel("値引き金額（円）").fill("25");
+  await dialog.getByRole("button",{name:"値引きを反映"}).click();
+  await button("値引き商品Bの商品値引き").click();
+  await dialog.getByLabel("値引き方法").selectOption("percent");
+  await dialog.getByLabel("割引率（%）",{exact:true}).fill("10");
+  await dialog.getByRole("button",{name:"値引きを反映"}).click();
+  await page.getByLabel("会計全体の値引き方法").selectOption("percent");
+  await page.getByLabel("割引（％）").fill("15");
+  await expect(page.getByLabel("合計金額（円）")).toHaveValue("387");
+  await page.reload();
+  await button("レジ").click();
+  await expect(page.getByLabel("合計金額（円）")).toHaveValue("387");
+  await button("会計へ進む").click();
+  await expect(page.locator(".payment-amount-summary")).toContainText("¥387");
+  await button("領収書（見本・発行）").click();
+  await button("今までの手書き用の見本を見る").click();
+  const receipt=page.getByRole("dialog",{name:"領収書の見本"});
+  await expect(receipt).toContainText("¥387－");
+  await expect(receipt).toContainText("10％対象（税込）");
+  await expect(receipt).toContainText("8％対象（税込）");
+  await receipt.getByRole("button",{name:"閉じる"}).click();
+  await page.getByLabel("お預かり（円）").fill("500");
+  await button("会計を完了").click();
+  await expect(page.getByText(/会計完了/)).toBeVisible();
+  await button("売上").click();
+  await expect(page.getByText(/¥387/).first()).toBeVisible();
 });

@@ -4,7 +4,10 @@ import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { ReceiptPreview, ReceiptIssuance, type ReceiptChoice, type ReceiptRequest } from "./receipt-preview";
 import { receiptScopeCurrent } from "../lib/receipts";
+import { safeCartTotals, lineDiscounts, discountLines, discountYen, type DiscountMode } from "../lib/checkout-discounts";
+import { LineDiscountEditor } from "./line-discount-editor";
 import { PaymentAmountEditor } from "./payment-amount-editor";
+import { CheckoutNotesEditor } from "./checkout-notes";
 import { startLoading } from "../lib/loading";
 import { useProductFilter } from "./product-filter";
 import { BackHeading } from "./back-heading";
@@ -30,6 +33,9 @@ import { List } from "./products";
 import { usePOS, notify, fail, productPrice, yen } from "../lib/store";
 import { checkoutCartDraft, discardActiveCart, initializeCartDrafts, mutateCartDraft, useCartDrafts, type CartPayment } from "../lib/cart-drafts";
 import { HeldCarts, HoldCartButton } from "./cart-holds";
+import { AdHocItemEntry } from "./ad-hoc-item";
+import { validateAdHocLine } from "../lib/ad-hoc-item";
+import type { Line } from "../lib/store";
 import { db, type Product } from "../lib/db";
 import { checkout } from "../lib/sales";
 import { remoteId, useShared } from "../lib/shared";
@@ -46,7 +52,9 @@ export function Register({
 }) {
   useRegisterWakeLock(!preview);
   const { filtered, controls, filterKey } = useProductFilter(products);
-  const { cart, discount, id: checkoutId } = usePOS();
+  const { cart, discount, discountMode,id: checkoutId } = usePOS();
+  const discountsAvailable=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&(s.account?.checkoutDiscounts||(s.offline&&s.cachedCheckoutDiscounts))));
+  const checkoutNotesAvailable = useShared(s => !remoteId || Boolean(s.active && (s.account?.checkoutNotes || (s.offline && s.cachedCheckoutNotes))));
   const [receiptChoice,setReceiptChoice]=useState<ReceiptChoice>();
   const [receiptRequest,setReceiptRequest]=useState<ReceiptRequest>();
   const receiptAvailable=useShared(s=>!remoteId||Boolean(s.account?.receipts&&!s.offline&&!s.error));
@@ -85,7 +93,7 @@ export function Register({
         const old = current.cart.find(x => x.p.id === p.id);
         if (p.stock !== null && (old?.q ?? 0) >= p.stock) throw Error("在庫が不足しています");
         return {
-          id: current.id || crypto.randomUUID(), discount: "",
+          ...current, id: current.id || crypto.randomUUID(), discount: current.discountMode==="percent"?current.discount:"",
           cart: old ? current.cart.map(line => line.p.id === p.id ? { ...line, q: line.q + 1 } : line)
             : [{ p, q: 1 }, ...current.cart],
         };
@@ -101,19 +109,29 @@ export function Register({
       return false;
     }
   }, [sound]);
+  const adHocAvailable = useShared(s=>!remoteId || Boolean(s.account?.adHocCheckout && s.active?.id===remoteId && !s.offline && !s.error && !s.pendingCount));
+  const addAdHoc = async (line: Line) => {
+    try {
+      if (!adHocAvailable) throw Error("未登録商品はオンラインで追加してください");
+      validateAdHocLine(line);
+      await mutateCartDraft(current=>({...current, id:current.id || crypto.randomUUID(), discount:current.discountMode==="percent"?current.discount:"", cart:[line,...current.cart]}));
+      notify(line.p.name + " を追加しました");
+      return true;
+    } catch(error) {fail(error);return false;}
+  };
+  const adHocBlocked = cart.some(line=>line.adHoc) && !adHocAvailable;
   const units = cart.reduce((sum, line) => sum + line.q, 0);
-  const subtotal = cart.reduce((sum, x) => sum + x.p.price * x.q, 0),
-    total = subtotal - Number(discount),
-    received = method === "現金" ? Number(paid) : total;
-  const valid = Number.isSafeInteger(subtotal) && subtotal >= 0 &&
-    Number.isSafeInteger(Number(discount)) && Number(discount) >= 0 &&
-    Number.isSafeInteger(total) && total >= 0;
+  const calculation=safeCartTotals(cart,discount,discountMode);
+  const subtotal=calculation?.gross??cart.reduce((sum,x)=>sum+x.p.price*x.q,0);
+  const total=calculation?.total??0;
+  const received=method==="現金"?Number(paid):total;
+  const valid=Boolean(calculation)&&(!cart.some(x=>x.discount)||discountsAvailable)&&(discountMode!=="percent"||discountsAvailable);
   function beginPayment() {
-    if (cartLocked) return;
+    if (cartLocked || adHocBlocked) return;
     void detailTransition("forward",()=>{set(true);scrollToPageTop();});
   }
   async function finish(retry?: CartPayment) {
-    if (busy || draftBusy || !draftReady || !valid || !cart.length || (!retry && uncertainPayment)) return;
+    if (busy || draftBusy || !draftReady || !valid || !cart.length || (!retry && (uncertainPayment || adHocBlocked))) return;
     lock(true);
     const stop = startLoading("会計を確定中…");
     try {
@@ -122,7 +140,7 @@ export function Register({
       const payment = retry ?? { paid: received, method: qrPayment?.name ?? method, cashPayment: method === "現金" && !qrPayment };
       const chosen = receiptChoice?.checkoutId===checkoutId ? receiptChoice : undefined;
       await checkoutCartDraft(payment, (draft, confirmed, authorization) => checkout(
-        draft.checkoutId, draft.cart, Number(draft.discount), confirmed.paid, confirmed.method, confirmed.cashPayment, authorization,
+        draft.checkoutId, draft.cart, Number(draft.discount), confirmed.paid, confirmed.method, confirmed.cashPayment, authorization, {discountMode:draft.discountMode,notes:draft.notes},
       ));
       if (sound) {
         try {
@@ -176,8 +194,9 @@ export function Register({
             disabled={busy}
             onBack={() => set(false)}
           />
-          <PaymentAmountEditor cart={cart} discount={discount} subtotal={subtotal} total={total}
+          <PaymentAmountEditor cart={cart} discount={discount} discountMode={discountMode} subtotal={subtotal} total={total}
             disabled={busy || cartLocked || !valid || !cart.length} />
+          {checkoutNotesAvailable && <CheckoutNotesEditor disabled={busy || cartLocked || !cart.length}/>}
           <ReceiptPreview cart={cart} subtotal={subtotal} total={total} checkoutId={checkoutId} choice={receiptChoice} onChoice={setReceiptChoice} enabled={receiptAvailable&&!busy&&!cartLocked&&valid&&!!cart.length}/>
           <dialog
             ref={customerView}
@@ -246,7 +265,7 @@ export function Register({
               決済QRはお客さま向け画面に表示されます。決済アプリで入金を確認してから会計を完了してください。
             </small>
           )}
-          <Button disabled={busy || cartLocked || !valid || !cart.length || received < total} onClick={() => void finish()}>
+          <Button disabled={busy || cartLocked || adHocBlocked || !valid || !cart.length || received < total} onClick={() => void finish()}>
             会計を完了
           </Button>
         </section>
@@ -263,7 +282,7 @@ export function Register({
             }}
             editOutOfStock={editOutOfStock}
             onCreateProduct={onCreateProduct}
-            checkout={!cartLocked && valid && cart.length ? beginPayment : undefined}
+            checkout={!cartLocked && !adHocBlocked && valid && cart.length ? beginPayment : undefined}
           />
           {!manual ? (
             <Button variant="outline" disabled={cartLocked} onClick={() => void detailTransition("forward",()=>toggle(true))}>
@@ -294,6 +313,7 @@ export function Register({
               )}
             </section>
           )}
+          <AdHocItemEntry disabled={cartLocked} add={addAdHoc}/>
           <HeldCarts disabled={cartLocked} onResume={() => { cash(""); choose("現金"); set(false); toggle(false); scrollToPageTop(); }} />
         </div>
         <section ref={cartSection} tabIndex={-1} aria-label="カート">
@@ -327,16 +347,17 @@ export function Register({
                 <Paginated items={cart} label="カート" render={(page) => page.map((x) => (
                   <div className="line" key={x.p.id}>
                     <div className="flex-1">
-                      <b>{x.p.name}</b>
-                      <p>{productPrice(x.p.price * x.q, x.p.taxRate)}</p>
+                      <b>{x.p.name}</b>{x.adHoc&&<small className="block muted">未登録商品</small>}
+                      <p>{productPrice(x.p.price * x.q-discountYen(x.p.price*x.q,x.discount), x.p.taxRate)}</p>
+                      {discountsAvailable&&<LineDiscountEditor line={x} disabled={cartLocked}/>}
                     </div>
                     <Button
                       aria-label="減らす"
                       variant="ghost"
                       disabled={cartLocked}
                       onClick={() => void mutateCartDraft(current => ({
-                        ...current, discount: "",
-                        cart: current.cart.map(t => t.p.id === x.p.id ? { ...t, q: t.q - 1 } : t).filter(t => t.q),
+                        ...current, discount: current.discountMode==="percent"?current.discount:"",
+                        cart: current.cart.map(t => t.p.id === x.p.id ? { ...t, q: t.q - 1, discount:t.discount?.mode==="yen"&&t.discount.value>t.p.price*(t.q-1)?undefined:t.discount } : t).filter(t => t.q),
                       })).catch(fail)}
                     >
                       <Minus />
@@ -357,7 +378,7 @@ export function Register({
                       variant="ghost"
                       disabled={cartLocked}
                       onClick={() => void mutateCartDraft(current => ({
-                        ...current, cart: current.cart.filter(t => t.p.id !== x.p.id), discount: "",
+                        ...current, cart: current.cart.filter(t => t.p.id !== x.p.id), discount: current.discountMode==="percent"?current.discount:"",
                       })).catch(fail)}
                     >
                       <Trash2 size={18} />
@@ -365,21 +386,29 @@ export function Register({
                   </div>
                 ))} />
               </div>
+              {discountsAvailable&&<label className="between">会計全体の値引き方法
+                <select aria-label="会計全体の値引き方法" disabled={cartEditDisabled} value={discountMode} onChange={event=>{
+                  const mode=event.target.value as DiscountMode;
+                  void mutateCartDraft(current=>({...current,discountMode:mode,discount:""})).catch(fail);
+                }}><option value="yen">金額（円）</option><option value="percent">割引率（%）</option></select>
+              </label>}
               <label className="between">
-                値引き（円）
+                {discountMode==="percent"?"割引（％）":"値引き（円）"}
                 <span className="w-28">
-                  <input
-                    inputMode="numeric"
-                    placeholder="0"
-                    value={discount}
-                    disabled={cartEditDisabled}
+                  <input inputMode="numeric" placeholder="0" value={discount} disabled={cartEditDisabled}
                     onChange={event => {
-                      const discount = event.target.value.replace(/\D/g, "").slice(0, 12);
-                      void mutateCartDraft(current => ({ ...current, discount })).catch(fail);
-                    }}
-                  />
+                      const value=event.target.value.normalize("NFKC");
+                      if(!/^\d{0,12}$/.test(value)||discountMode==="percent"&&Number(value)>100)return;
+                      void mutateCartDraft(current=>({...current,discount:value})).catch(fail);
+                    }} />
                 </span>
               </label>
+              {calculation&&calculation.discount>0&&<div className="stack text-sm muted">
+                {calculation.gross!==calculation.subtotal&&<div className="between"><span>商品値引き合計</span><b>−{yen(calculation.gross-calculation.subtotal)}</b></div>}
+                {calculation.whole>0&&<div className="between"><span>会計全体の値引き</span><b>−{yen(calculation.whole)}</b></div>}
+                {discountMode==="percent"&&<small>商品値引き後の合計に割引率を適用（1円未満切り捨て）</small>}
+              </div>}
+
             </>
           )}
           <div className="paybar stack">
@@ -397,7 +426,8 @@ export function Register({
                     const amount = Number(event.target.value.replace(/\D/g, "").slice(0, 12));
                     void mutateCartDraft(current => ({
                       ...current,
-                      discount: String(Math.max(0, current.cart.reduce((sum, {p,q}) => sum + p.price * q, 0) - amount)),
+                      discountMode:"yen",
+                      discount: String(Math.max(0, lineDiscounts(discountLines(current.cart)).subtotal - amount)),
                     })).catch(fail);
                   }}
                 />
@@ -405,7 +435,8 @@ export function Register({
                 <strong className="total">{yen(0)}</strong>
               )}
             </div>
-            <Button disabled={cartLocked || !cart.length || !valid} onClick={beginPayment}>
+            {adHocBlocked&&<small>未登録商品を含む共有店舗の会計には通信接続が必要です。</small>}
+            <Button disabled={cartLocked || adHocBlocked || !cart.length || !valid} onClick={beginPayment}>
               会計へ進む
               <ChevronRight size={20} />
             </Button>

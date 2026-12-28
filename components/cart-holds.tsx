@@ -1,3 +1,4 @@
+import { safeCartTotals } from "../lib/checkout-discounts";
 import { ChevronRight, Pause, X, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -94,7 +95,7 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
             <Button variant="ghost" onClick={() => setPlan(undefined)}>キャンセル</Button>
           </> : records.length ? records.map(row => {
             const units = row.cart.reduce((n, item) => n + item.q, 0);
-            const total = row.cart.reduce((n, item) => n + item.p.price * item.q, 0) - Number(row.discount);
+            const total = safeCartTotals(row.cart,row.discount,row.discountMode)?.total ?? 0;
             return <article key={row.id} className="held-cart-card">
               <small>{date.format(row.updatedAt)}</small>
               <div className="between"><span>{units}点</span><strong>{yen(total)}</strong></div>

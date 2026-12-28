@@ -1,3 +1,4 @@
+import { discountYen } from "../lib/checkout-discounts";
 import {StoreInfoScreen} from "./store-info-screen";
 import {detailTransition} from "../lib/detail-transition";
 import { ReceiptIssuance, type ReceiptRequest } from "./receipt-preview";
@@ -161,6 +162,7 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
   const [receiptRequest,setReceiptRequest]=useState<ReceiptRequest>();
   const receiptAvailable=useShared(s=>!preview && (!remoteId||Boolean(s.account?.receipts&&!s.offline&&!s.error&&s.active?.role!=="cashier")));
   const canCancel = useShared((s) => !preview && (!remoteId || s.active?.role === "owner"));
+  const canViewInternalNotes = useShared(s => !preview && (!remoteId || Boolean(s.active && s.active.role !== "cashier" && !s.offline && !s.error && s.account?.stores.some(store => store.id === remoteId && store.role === s.active?.role))));
   const canReturn = !preview && (remoteId ? canCancel : !sharedDestination(currentShopId));
   const lines = new Map<string, Item[]>();
   for (const item of items) {
@@ -192,14 +194,17 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
             </summary>
             <Paginated items={items} label="会計明細" render={(page) => page.map((l) => (
               <div key={l.id} className="line">
-                {l.name} × {l.quantity}
-                <b>{productPrice(l.price, l.taxRate)} / 点</b>
+                <div>{l.name} × {l.quantity}{l.adHoc&&<small className="muted">（未登録商品）</small>}{l.lineDiscount&&<small className="block muted">商品値引き {l.lineDiscount.mode==="percent"?l.lineDiscount.value+"%・":""}−{yen(discountYen(l.price*l.quantity,l.lineDiscount))}</small>}</div>
+                <div className="text-right"><b>{productPrice(l.price, l.taxRate)} / 点</b>{s.cartDiscount&&<small className="block">お会計時 {yen(l.net)}</small>}</div>
               </div>
             ))} />
             <p>
               {s.method} ・ 値引き {yen(s.discount)} ・ 預かり {yen(s.paid)}
             </p>
+            {s.cartDiscount&&<small>会計全体の値引き：{s.cartDiscount.mode==="percent"?s.cartDiscount.value+"%":yen(s.cartDiscount.value)}</small>}
             {!preview && s.cashier && <p>担当 {s.cashier}</p>}
+            {canViewInternalNotes && s.memo && <div className="whitespace-pre-wrap break-words"><b>会計メモ</b><p>{s.memo}</p></div>}
+            {canViewInternalNotes && s.discountReason && <div className="whitespace-pre-wrap break-words"><b>値引き理由</b><p>{s.discountReason}</p></div>}
             {s.offlineSyncedAt !== undefined && (
               <p>オフライン会計 ・ 同期 {new Date(s.offlineSyncedAt).toLocaleString("ja-JP")}。締め済みの履歴には後から反映されないため、必要に応じて現金残高を確認してください。</p>
             )}
@@ -396,7 +401,7 @@ export function Preferences({ preview = false, onHelp }: { preview?: boolean; on
                     );
                     if (result === "device") window.location.reload();
                     else if (result) {
-                      usePOS.setState({ cart: [], id: "", discount: "" });
+                      usePOS.setState({ cart: [], id: "", discount: "", discountMode:"yen", notes:undefined });
                       notify("復元しました");
                     }
                   } catch (error) {

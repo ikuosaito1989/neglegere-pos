@@ -1,5 +1,6 @@
 import type { db as shopDatabase, Photo } from "./db";
 import type { SharedShop } from "./shared";
+import type { DiscountSpec } from "./checkout-discounts";
 import { assertTaxRateAvailable } from "./tax-rate";
 
 export type CheckoutPayload = {
@@ -8,8 +9,11 @@ export type CheckoutPayload = {
   method: string;
   cashPayment: boolean;
   discount: number;
+  cartDiscount?: DiscountSpec;
+  memo?: string;
+  discountReason?: string;
   paid: number;
-  lines: { id: string; price: number; taxRate: number; quantity: number }[];
+  lines: { id: string; price: number; taxRate: number; quantity: number; discount?: DiscountSpec; adHoc?: {name:string} }[];
 };
 export type OfflineGrant = {
   actor: string;
@@ -21,9 +25,11 @@ export type SharedCache = {
   id: "catalog";
   shop: SharedShop;
   tokenHash: string;
+  checkoutNotes?: true;
   receivedAt: number;
   // Server clock at the last snapshot/delta, not the reused grant issuance.
   serverTime?: number;
+  checkoutDiscounts?:true;
   grant: OfflineGrant;
 };
 export type SharedSync = {
@@ -91,6 +97,7 @@ export async function stageCheckout(
   names?: Record<string, string>,
   assertScope?: () => void,
 ) {
+  if(payload.lines.some(line=>line.adHoc)) throw Error("未登録商品は共有店舗でオンライン会計のみ利用できます");
   return db.transaction("rw", db.products, db.pendingSales, db.sharedSync, async () => {
     assertScope?.();
     const original = await db.pendingSales.get(payload.id);

@@ -134,7 +134,7 @@ export default function App() {
               <button
                 onClick={async () => {
                   if (await confirmAction("端末内の未完了会計を保存したまま共有店舗へ移動しますか？")) {
-                    usePOS.setState({ cart: [], id: "", discount: "" });
+                    usePOS.setState({ cart: [], id: "", discount: "", discountMode:"yen", notes:undefined });
                     selectShared(archived);
                   }
                 }}
@@ -174,7 +174,7 @@ export default function App() {
                 !usePOS.getState().cart.length ||
                 await confirmAction("端末内の未完了会計を保存したまま戻りますか？")
               ) {
-                usePOS.setState({ cart: [], id: "", discount: "" });
+                usePOS.setState({ cart: [], id: "", discount: "", discountMode:"yen", notes:undefined });
                 void selectShared(undefined, true);
               }
             }}

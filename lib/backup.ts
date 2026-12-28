@@ -1,4 +1,6 @@
+import { verifyDiscountSnapshot } from "./checkout-discounts";
 import { assignProductNumbers } from "./product-number";
+import { adHocId, adHocInput } from "./ad-hoc-item";
 import { receiptRecord } from "./receipt-model";
 import { assertNoCartDrafts, withCartWriteLock } from "./cart-drafts";
 import { shop, localShops, currentShopId, publishShops } from "./shops";
@@ -18,7 +20,7 @@ import {
 } from "./db";
 const schema = z.object({
   format: z.literal("neglegere-pos"),
-  version: z.union([z.literal(1), z.literal(3), z.literal(5), z.literal(7), z.literal(9), z.literal(11)]),
+  version: z.union([z.literal(1), z.literal(3), z.literal(5), z.literal(7), z.literal(9), z.literal(11), z.literal(13)]),
   products: product.array(),
   sales: sale.array(),
   saleItems: item.array(),
@@ -39,7 +41,7 @@ export function backup(database = db) {
   return database.transaction("r", tables, async () =>
     JSON.stringify({
       format: "neglegere-pos",
-      version: 11,
+      version: 13,
       ...Object.fromEntries(
         await Promise.all(
           tables.map(async (t) => [t.name, await t.toArray()]),
@@ -70,7 +72,9 @@ function validateStore(data: z.infer<typeof schema>) {
   for (const l of data.saleItems) {
     if (
       !sales.has(l.saleId) ||
-      !products.has(l.productId) ||
+      (l.adHoc ? (!adHocId.test(l.productId) || products.has(l.productId) || l.tracked ||
+        l.productNumber !== undefined || l.cost != null ||
+        !adHocInput.safeParse({name:l.name, price:l.price, quantity:l.quantity, taxRate:l.taxRate}).success) : !products.has(l.productId)) ||
       l.net > l.price * l.quantity
     )
       invalid();
@@ -78,13 +82,15 @@ function validateStore(data: z.infer<typeof schema>) {
     sums.set(l.saleId, [gross + l.price * l.quantity, net + l.net]);
   }
   const itemsById = new Map(data.saleItems.map((line) => [line.id, line]));
+  const bySale=new Map<string,typeof data.saleItems>();
+  for(const line of data.saleItems){const group=bySale.get(line.saleId)??[];group.push(line);bySale.set(line.saleId,group);}
   for (const s of data.sales) {
     const pair = sums.get(s.id);
     if (
       !pair ||
       pair[0] - s.discount !== s.total ||
       pair[1] !== s.total ||
-      s.paid < s.total
+      s.paid < s.total || !verifyDiscountSnapshot(s,bySale.get(s.id)??[])
     )
       invalid();
     const history: (typeof data.sales)[number]["refunds"] = [];
@@ -171,7 +177,7 @@ async function writeStore(database: typeof db, data: z.infer<typeof schema>) {
 
 const archive = z.object({
   format: z.literal("neglegere-pos"),
-  version: z.union([z.literal(2), z.literal(4), z.literal(6), z.literal(8), z.literal(10), z.literal(12), z.literal(14)]),
+  version: z.union([z.literal(2), z.literal(4), z.literal(6), z.literal(8), z.literal(10), z.literal(12), z.literal(14), z.literal(16)]),
   active: z.string(),
   stores: z.array(shop.extend({ data: schema })).min(1),
 });
@@ -187,7 +193,7 @@ export async function backupDevice() {
   }
   return JSON.stringify({
     format: "neglegere-pos",
-    version: 14,
+    version: 16,
     active: currentShopId,
     stores,
   });
@@ -198,7 +204,7 @@ export async function restoreDevice(
   confirmRestore: (all: boolean) => boolean | Promise<boolean>,
 ) {
   const input = JSON.parse(text);
-  if (input?.version === 1 || input?.version === 3 || input?.version === 5 || input?.version === 7 || input?.version === 9 || input?.version === 11)
+  if (input?.version === 1 || input?.version === 3 || input?.version === 5 || input?.version === 7 || input?.version === 9 || input?.version === 11 || input?.version === 13)
     return (await restore(text, () => confirmRestore(false))) ? "shop" : false;
   const { stores, active } = archive.parse(input);
   const ids = new Set(stores.map((store) => store.id));

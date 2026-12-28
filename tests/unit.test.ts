@@ -974,7 +974,7 @@ it("署名付き返品は画像と売上明細を原子的に保持、取消と�
     await cancelRefund("a",request.id);
     const saved=await backup();
     const parsed=JSON.parse(saved);
-    expect(parsed.version).toBe(11);
+    expect(parsed.version).toBe(13);
     expect(validate(saved).refundSignatures).toHaveLength(1);
     await expect(restore(JSON.stringify({...parsed,refundSignatures:[]}),()=>true)).rejects.toThrow();
     await restore(saved,()=>true);
@@ -1327,4 +1327,88 @@ it("optional product cost and 300-character Unicode memo survive CSV and backup;
   await importRows(csv([{ ID: p.id, 商品名: p.name, 価格: 150, 原価: "", メモ: "" }]));
   expect(await lookup(p.id)).toMatchObject({ cost: null, memo: "" });
   expect((await db.saleItems.toArray())[0].cost).toBe(0);
+});
+
+it("line yen, line percentage and whole-cart percentage use integer rounding and immutable refund nets",async()=>{
+  const {calculateDiscounts,verifyDiscountSnapshot}=await import("../lib/checkout-discounts");
+  const { receiptBreakdown }=await import("../lib/receipt-model");
+  const a={...(await lookup(p.id))!,name:"10%商品",taxRate:10 as const,price:150,stock:3};
+  await save(a,true);
+  const b={...blank(),name:"8%商品",taxRate:8 as const,price:199,stock:2};
+  await save(b);
+  const cart=[{p:a,q:2,discount:{mode:"yen" as const,value:25}},{p:b,q:1,discount:{mode:"percent" as const,value:10}}];
+  const values=calculateDiscounts(cart.map(l=>({price:l.p.price,quantity:l.q,discount:l.discount})),{mode:"percent",value:15});
+  expect(values).toMatchObject({gross:499,subtotal:455,whole:68,total:387,discount:112,nets:[234,153]});
+  await checkout("combo",cart,15,500,"現金",true,undefined,{discountMode:"percent"});
+  const receipt=(await db.sales.get("combo"))!,items=await db.saleItems.where("saleId").equals("combo").toArray();
+  const first=items.find(l=>l.productId===a.id)!,second=items.find(l=>l.productId===b.id)!;
+  expect(receipt).toMatchObject({total:387,discount:112,cartDiscount:{mode:"percent",value:15}});
+  expect(first).toMatchObject({net:234,price:150,quantity:2,lineDiscount:{mode:"yen",value:25}});
+  expect(second).toMatchObject({net:153,price:199,quantity:1,lineDiscount:{mode:"percent",value:10}});
+  expect(receiptBreakdown(items)).toEqual([{rate:10,value:234,tax:21},{rate:8,value:153,tax:11}]);
+  expect(verifyDiscountSnapshot(receipt,items)).toBe(true);
+  expect(verifyDiscountSnapshot({...receipt,total:388},items)).toBe(false);
+  expect((await lookup(a.id))?.stock).toBe(1);
+  await returnProducts("combo",{id:"return1",createdAt:Date.now(),restock:true,lines:[refundLine(first,0,1)]});
+  await returnProducts("combo",{id:"return2",createdAt:Date.now(),restock:true,lines:[refundLine(first,1,1)]});
+  expect((await lookup(a.id))?.stock).toBe(3);
+  expect((await db.sales.get("combo"))?.refunds?.map(r=>r.lines[0].net)).toEqual([117,117]);
+  expect((await db.sales.get("combo"))?.total).toBe(387);
+  expect((await db.saleItems.get(first.id))?.net).toBe(234);
+});
+
+it("new and legacy discounts use precise bounded integer allocation including zero and ties",async()=>{
+  const {calculateDiscounts}=await import("../lib/checkout-discounts");
+  expect(calculateDiscounts([{price:333,quantity:3,discount:{mode:"percent",value:100}}],{mode:"percent",value:100})).toMatchObject({total:0,discount:999,nets:[0]});
+  for(let price=0;price<50;price++)for(let percent=0;percent<=100;percent++){
+    const result=calculateDiscounts([{price,quantity:3,discount:{mode:"percent",value:percent}},{price:7,quantity:2}],{mode:"percent",value:percent});
+    expect(result.nets.reduce((n,l)=>n+l,0)).toBe(result.total);
+    expect(result.nets.every((n,i)=>n>=0&&n<=result.lineAmounts[i].basis)).toBe(true);
+    expect(result.total+result.discount).toBe(result.gross);
+  }
+  for(const invalid of [{mode:"percent",value:101},{mode:"yen",value:301},{mode:"percent",value:0.5}] as const)
+    expect(()=>calculateDiscounts([{price:150,quantity:2,discount:invalid}],{mode:"yen",value:0})).toThrow();
+  expect(()=>calculateDiscounts([{price:Number.MAX_SAFE_INTEGER,quantity:2}],{mode:"yen",value:0})).toThrow();
+});
+
+it("unregistered item checkout keeps master untouched, history/backup/returns and holds consistent", async () => {
+  const {newAdHocLine,validateAdHocLine}=await import("../lib/ad-hoc-item");
+  const direct=newAdHocLine("  手作り品  ",125,2,8);
+  expect(direct).toMatchObject({adHoc:true,p:{stock:null,name:"手作り品",price:125,taxRate:8},q:2});
+  expect(newAdHocLine("",0,1,0).p.name).toBe("未登録商品");
+  expect(()=>newAdHocLine("A",10,0,8)).toThrow();
+  expect(()=>newAdHocLine("A",10.5,1,8)).toThrow();
+  expect(()=>validateAdHocLine({...direct,p:{...direct.p,id:p.id}})).toThrow();
+  expect(()=>validateAdHocLine({...direct,p:{...direct.p,stock:3}})).toThrow();
+  await initializeCartDrafts();
+  await mutateCartDraft(current=>({...current, cart:[direct,{p,q:1}],discount:"10"}));
+  const id=usePOS.getState().id;
+  await holdActiveCart();
+  await initializeCartDrafts();
+  await resumeHeldCart(await previewHeldCart("held:"+id),"empty");
+  expect(usePOS.getState().cart[0]).toMatchObject(direct);
+  await checkoutCartDraft({paid:400,method:"現金",cashPayment:true},
+    (draft,payment)=>checkout(id,draft.cart,Number(draft.discount),payment.paid,payment.method));
+  expect(await db.sales.get(id)).toMatchObject({total:390,discount:10});
+  expect(await db.products.count()).toBe(1);
+  expect(await db.products.get(direct.p.id)).toBeUndefined();
+  expect((await db.products.get(p.id))?.stock).toBe(2);
+  const sold=await db.saleItems.where("saleId").equals(id).toArray();
+  const manual=sold.find(l=>l.adHoc)!;
+  expect(manual).toMatchObject({productId:direct.p.id,name:"手作り品",quantity:2,taxRate:8,tracked:false});
+  expect(manual.productNumber).toBeUndefined();
+  const report=salesDocuments(await db.sales.toArray(),sold,{start:"2000-01-01",end:"2099-01-01"});
+  expect(report.売上明細表.rows.some(line=>line.includes("手作り品"))).toBe(true);
+  expect(validate(await backup()).saleItems.find(l=>l.adHoc)).toMatchObject(manual);
+  const refund={id:crypto.randomUUID(),createdAt:Date.now(),restock:true,lines:[{itemId:manual.id,quantity:1,net:Math.floor(manual.net/2)}]};
+  await returnProducts(id,refund);
+  await cancelRefund(id,refund.id);
+  await cancel(id);
+  expect(await db.products.count()).toBe(1);
+  expect((await db.products.get(p.id))?.stock).toBe(3);
+  expect((await db.saleItems.get(manual.id))?.net).toBe(manual.net);
+  const saved=validate(await backup());
+  expect(saved.sales[0].void).toBe(true);
+  const bad=structuredClone(saved);bad.saleItems.find(line=>line.adHoc)!.tracked=true;
+  expect(()=>validate(JSON.stringify(bad))).toThrow();
 });
