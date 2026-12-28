@@ -1,4 +1,5 @@
 import { build } from "esbuild";
+import {createHash} from "node:crypto";
 import { copyFileSync, readdirSync, readFileSync } from "node:fs";
 const bundle = (entry, out, define = {}) =>
   build({
@@ -13,6 +14,10 @@ copyFileSync(
   "public/reader.wasm",
 );
 await bundle("lib/reader.ts", "reader");
+const ruriIndex = JSON.parse(readFileSync("public/manual-content/ruri-index.json", "utf8"));
+if (ruriIndex.sourceSHA256 !== createHash("sha256").update(readFileSync("public/manual-content/ja.json")).digest("hex")) throw Error("Regenerate manual Ruri index with node scripts/generate-ruri-index.mjs");
+copyFileSync("node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm","public/manual-ruri-ort-1.31.1.wasm");
+await build({entryPoints:["lib/manual-ruri-worker.ts"],bundle:true,minify:true,format:"esm",platform:"browser",outfile:"public/manual-ruri-worker.js"});
 if (process.argv.includes("--sw")) {
   const revision = readFileSync(".next/BUILD_ID", "utf8").trim();
   const manual = JSON.parse(readFileSync("public/manual-content/ja.json", "utf8"));
@@ -24,6 +29,8 @@ if (process.argv.includes("--sw")) {
     "/",
     "/reader.js",
     "/reader.wasm",
+    "/manual-ruri-worker.js",
+    "/ruri-license.txt",
     "/manifest.webmanifest",
     "/pos-logo.webp",
     ...readdirSync("public/launch").map((name) => "/launch/" + name),

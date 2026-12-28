@@ -1,22 +1,24 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { ArrowLeft, BookOpen, Package, Barcode, ScanLine, ChartColumn, Settings, ChevronRight, Search, X, Lightbulb } from "lucide-react";
+import { ManualRuriSearch } from "../../components/manual-ruri-search";
 import guide from "../../public/manual-content/ja.json";
 import { detailTransition } from "../../lib/detail-transition";
 import { getPageScrollPosition, scrollToPagePosition } from "../../lib/scroll";
 
 const icons = { start: BookOpen, products: Package, print: Barcode, register: ScanLine, sales: ChartColumn, settings: Settings };
-type View = { category?: string; article?: string; q: string };
+type View = { category?: string; article?: string; q: string; ai?: boolean };
 const home: View = {q:""};
 function fromHash(): View {
   const params = new URLSearchParams(location.hash.slice(1));
-  return { article: params.get("article") || undefined, category: params.get("category") || undefined, q: params.get("q") ?? "" };
+  return { article: params.get("article") || undefined, category: params.get("category") || undefined, q: params.get("q") ?? "", ai: params.get("ai")==="1" };
 }
 function href(v: View) {
   const p = new URLSearchParams();
   if (v.article) p.set("article",v.article);
   if (v.category) p.set("category",v.category);
   if (v.q) p.set("q",v.q);
+  if (v.ai) p.set("ai","1");
   return "/manual" + (p.size ? "#" + p.toString() : "");
 }
 function fold(s:string) {
@@ -66,7 +68,7 @@ export function Manual() {
     const y=pendingY.current;
     if (y!==null) {pendingY.current=null; scrollToPagePosition(y);}
   },[view]);
-  const fallback: View | null = article ? {category:article.category,q:""} : category||view.q ? home : null;
+  const fallback: View | null = article ? {category:article.category,q:""} : category||view.q||view.ai ? home : null;
   function back(e: MouseEvent<HTMLAnchorElement>){
     if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0) return;
     if(Number(history.state?.guideDepth)>0){e.preventDefault();explicitBack.current=true;history.back();}
@@ -88,6 +90,8 @@ export function Manual() {
       <h2>関連する操作</h2><div className="guide-list">{article.related.map(id=>row(id))}</div>
     </article> : <div className="guide-paper">
 
+      {!category && <div className="guide-search-mode"><button type="button" aria-pressed={!view.ai} onClick={()=>change({...view,ai:false,q:""},true)}>通常検索</button><button type="button" aria-pressed={!!view.ai} onClick={()=>change({...view,ai:true,q:""},true)}>✦ 端末内AI検索</button></div>}
+      {view.ai ? <ManualRuriSearch onArticle={(e,id)=>follow(e,{article:id,q:""})}/> : <>
       <label className="guide-search"><Search size={19} aria-hidden="true"/><input type="search" aria-label="機能名・操作で検索" placeholder={category ? category.title+"に関する操作を検索" : "機能名・操作で検索"} value={view.q} onChange={e=>change({...view,q:e.target.value},true)}/>{view.q&&<button type="button" aria-label="検索をクリア" onClick={()=>change({...view,q:""},true)}><X size={16}/></button>}</label>
       {category && !words.length ? [...new Set(results.map(a=>a.section))].map(section=><div key={section}><h2>{section}</h2><div className="guide-list">{results.filter(a=>a.section===section).map(a=>row(a.id))}</div></div>) : words.length ? <><h2>検索結果 <small>{results.length}件</small></h2>
         {results.length ? <div className="guide-list">{results.map(a=>row(a.id,true))}</div> : <p role="status">該当する記事はありません。「在庫」「返品」など短い言葉で検索してください。</p>}</>
@@ -95,6 +99,7 @@ export function Manual() {
         <h2>機能別ガイド</h2><div className="guide-list">{guide.categories.filter(c=>c.id!=="start").map(c=>{
           const Icon=icons[c.id as keyof typeof icons];const v={category:c.id,q:""};
           return <a href={href(v)} onClick={e=>follow(e,v)} className="guide-row" key={c.id}><i><Icon size={22} aria-hidden="true"/></i><span><strong>{c.title}</strong><small>{c.summary}</small></span><ChevronRight aria-hidden="true"/></a>;})}</div></>}
+      </>}
     </div>}
   </main>;
 }
