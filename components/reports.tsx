@@ -3,7 +3,7 @@ import {detailTransition} from "../lib/detail-transition";
 import { ReceiptIssuance, type ReceiptRequest } from "./receipt-preview";
 import { captureReceiptScope } from "../lib/receipts";
 import { LegalLinks } from "./legal-links";
-import { MessageCircle, Sparkles } from "lucide-react";
+import { MessageCircle } from "lucide-react";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { startLoading, withLoading } from "../lib/loading";
@@ -419,8 +419,7 @@ export function Preferences({ preview = false, onHelp }: { preview?: boolean; on
           <a className="settings-manual-entry" href="/manual">
             <BookOpen aria-hidden="true" size={22} /><span><b>操作マニュアル</b><small>「ぽす」の使い方を調べる</small></span><ChevronRight aria-hidden="true" size={18} />
           </a>
-          <a className="settings-manual-entry" href="/help" onClick={onHelp ? (event) => { event.preventDefault(); onHelp(); } : undefined}><MessageCircle aria-hidden="true" size={22}/><span><b>AIヘルプ</b><small>「ぽす」の使い方を質問する</small></span><ChevronRight aria-hidden="true" size={18}/></a>
-          <a className="settings-manual-entry" href="/local-ai"><Sparkles aria-hidden="true" size={22}/><span><b>端末内AI</b><small>操作案内をオフライン・質問回数制限なしで検索</small></span><ChevronRight aria-hidden="true" size={18}/></a>
+          <a className="settings-manual-entry" href="/help" onClick={onHelp ? (event) => { event.preventDefault(); onHelp(); } : undefined}><MessageCircle aria-hidden="true" size={22}/><span><b>AIチャット</b><small>使い方・店舗データを質問する</small></span><ChevronRight aria-hidden="true" size={18}/></a>
         </section>
         <section>
           <h2>お問い合わせ・運営</h2>

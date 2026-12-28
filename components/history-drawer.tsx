@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import type { ChatModel } from "./ai-chat-model";
 import {
   BookOpen,
   MessageCircle,
@@ -35,6 +36,7 @@ function group(iso: string) {
 }
 export function HistoryDrawer({
   shop,
+  model,switchModel,
   current,
   load,
   select,
@@ -42,6 +44,8 @@ export function HistoryDrawer({
   close,
 }: {
   shop: string;
+  model?:ChatModel;
+  switchModel?:(model:ChatModel)=>void;
   current?: string;
   load: (search: string, offset: number) => Promise<Page>;
   select: (id?: string) => Promise<void>;
@@ -125,6 +129,7 @@ export function HistoryDrawer({
         <Plus size={20} />
         新しいチャット
       </button>
+      {model&&switchModel&&<div className="chat-history-models" aria-label="履歴のモデル">{(["luna","local"] as const).map(m=><button key={m} type="button" aria-pressed={m===model} disabled={busy} onClick={()=>{if(m!==model)switchModel(m);}}>{m==="luna"?"Luna":"端末内AI"}</button>)}</div>}
       <label>
         <Search size={18} />
         <input

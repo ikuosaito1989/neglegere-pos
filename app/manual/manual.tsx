@@ -91,7 +91,6 @@ export function Manual({ localAiOnly=false }: { localAiOnly?: boolean }) {
       <h2>関連する操作</h2><div className="guide-list">{article.related.map(id=>row(id))}</div>
     </article> : <div className="guide-paper">
 
-      {!localAiOnly && !category && <a className="guide-start" href="/local-ai">✦ 端末内AIで操作を検索<ChevronRight/></a>}
       {localAiOnly || view.ai ? <ManualRuriSearch onArticle={(e,id)=>follow(e,{article:id,q:""})} articleHref={(id)=>href({article:id,q:""})}/> : <>
       <label className="guide-search"><Search size={19} aria-hidden="true"/><input type="search" aria-label="機能名・操作で検索" placeholder={category ? category.title+"に関する操作を検索" : "機能名・操作で検索"} value={view.q} onChange={e=>change({...view,q:e.target.value},true)}/>{view.q&&<button type="button" aria-label="検索をクリア" onClick={()=>change({...view,q:""},true)}><X size={16}/></button>}</label>
       {category && !words.length ? [...new Set(results.map(a=>a.section))].map(section=><div key={section}><h2>{section}</h2><div className="guide-list">{results.filter(a=>a.section===section).map(a=>row(a.id))}</div></div>) : words.length ? <><h2>検索結果 <small>{results.length}件</small></h2>

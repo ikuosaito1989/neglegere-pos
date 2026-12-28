@@ -49,7 +49,7 @@ async function verify() {
     throw new Error("POS home references an unexpected build.");
   }
   const help = await get("/help");
-  if (!(await help.text()).includes("AIヘルプ")) throw new Error("Missing AI help.");
+  if (!(await help.text()).includes("AIチャット")) throw new Error("Missing AI help.");
   const guide = await get("/manual");
   if (!guide.headers.get("content-type")?.includes("text/html") || !(await guide.text()).includes("機能別ガイド")) throw new Error("Missing operation manual homepage.");
   const localAi = await get("/local-ai");

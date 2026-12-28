@@ -235,12 +235,13 @@ export default function LandingPage() {
             <ul className="lp-feature-points">
               <li><Check size={18} aria-hidden="true"/>操作マニュアルに沿った案内</li>
               <li><Check size={18} aria-hidden="true"/>共有店舗の売上・返品・商品・在庫を分析</li>
-              <li><Check size={18} aria-hidden="true"/>ログイン後、無料で1日10問</li>
+              <li><Check size={18} aria-hidden="true"/>Lunaはログイン後、無料で1日10問</li>
+              <li><Check size={18} aria-hidden="true"/>端末内AIは操作案内をオフラインで質問可能（初回ダウンロードが必要）</li>
             </ul>
 
           </div>
           <div className="lp-ai-visual">
-            <Phone name="ai-help" alt="実際のAIヘルプ画面で値札の作り方を質問した回答イメージ" />
+            <Phone name="ai-help" alt="実際のAIチャット画面で値札の作り方を質問した回答イメージ" />
             <span className="lp-ai-note">いつでも気軽に<br/>質問できる。</span>
           </div>
         </div>

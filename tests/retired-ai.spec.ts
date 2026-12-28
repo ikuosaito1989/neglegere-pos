@@ -49,8 +49,8 @@ test("旧端末内AIを廃止してモデルだけを整理し、クラウドAI�
       && localStorage.getItem("test-business-marker") === "preserve";
   })).toBe(true);
   await page.getByRole("button", { name: "設定", exact: true }).click();
-  await expect(page.getByText("AIヘルプの利用モード")).toHaveCount(0);
-  await page.getByRole("link", { name: /AIヘルプ/ }).click();
+  await expect(page.getByText("AIチャットの利用モード")).toHaveCount(0);
+  await page.getByRole("link", { name: /AIチャット/ }).click();
   await expect(page.getByText("本日残り10問 / 10問")).toBeVisible();
   await page.getByRole("textbox", { name: "質問" }).fill("商品登録の方法は？");
   await page.getByRole("button", { name: "送信" }).click();

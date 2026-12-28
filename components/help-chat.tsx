@@ -1,6 +1,7 @@
 "use client";
 import { useThreads, type Message } from "./use-threads";
 import { HistoryDrawer } from "./history-drawer";
+import { ChatModelPicker,type ModelProps } from "./ai-chat-model";
 import { HelpDetail } from "./help-detail";
 import { useInsights, type DetailLink } from "./insight-panel";
 import { remoteId, useShared } from "../lib/shared";
@@ -82,11 +83,8 @@ async function version() {
 }
 export default function HelpChat({
   active = true,
-  onClose,
-}: {
-  active?: boolean;
-  onClose?: () => void;
-}) {
+  onClose,onModel,openHistory,consumeHistory,startFresh=false,
+}: ModelProps & { startFresh?:boolean }) {
   const [balance, setBalance] = useState("");
   const refreshBalance = useRef<(() => void) | null>(null);
   const [retry, setRetry] = useState(0);
@@ -116,10 +114,17 @@ export default function HelpChat({
     edit("");
   }, []);
   const insights = useInsights(active && status === "ready", clearPrivate);
-  const historyUI = useThreads(request, replace, insights.bind);
-  const { connect, invalidate } = historyUI;
+  const historyUI = useThreads(request, replace, insights.bind, startFresh);
+  const { connect, invalidate, display, available, loading } = historyUI;
   const conversationLoading = status === "checking" || historyUI.loading;
   const composeVisible = status === "ready" || status === "checking";
+  useEffect(()=>{
+    if(!openHistory||!active)return;
+    if(status==="ready"&&available&&!loading){
+      const frame=requestAnimationFrame(()=>{display(true);consumeHistory?.();});return()=>cancelAnimationFrame(frame);
+    }else if(status!=="ready"&&status!=="checking"){const frame=requestAnimationFrame(()=>consumeHistory?.());return()=>cancelAnimationFrame(frame);}
+  },[openHistory,active,status,available,loading,display,consumeHistory]);
+
   useEffect(() => {
     invalidateRef.current = invalidate;
   }, [invalidate]);
@@ -417,7 +422,7 @@ export default function HelpChat({
             <ArrowLeft />
           </Link>
         )}
-        <b>AIヘルプ</b>
+        <ChatModelPicker model="luna" disabled={busy||Boolean(draft.trim())} change={onModel}/>
         {(historyUI.available && status === "ready") || status === "checking" ? (
           <>
             <button
@@ -485,7 +490,7 @@ export default function HelpChat({
             <span className="star" aria-hidden="true">
               ✦
             </span>
-            「ぽす」AIヘルプ
+            「ぽす」AIチャット
           </strong>
         ) : (
           <div className="welcome">
@@ -604,6 +609,7 @@ export default function HelpChat({
         )}
         {historyUI.drawer && status === "ready" && (
           <HistoryDrawer
+            model="luna" switchModel={m=>onModel(m,true)}
             shop={historyUI.shop}
             current={historyUI.thread?.id}
             load={historyUI.load}

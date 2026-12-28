@@ -1,7 +1,7 @@
 "use client";
 import { useLayoutEffect, useRef } from "react";
 import {slideDetailDialog} from "../lib/detail-transition";
-import HelpChat from "./help-chat";
+import AiChat from "./ai-chat";
 
 export default function HelpOverlay({ open, close }: { open: boolean; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -37,8 +37,8 @@ export default function HelpOverlay({ open, close }: { open: boolean; close: () 
       }
     }
   }, [open]);
-  return <dialog className="pos-help-dialog" aria-label="AIヘルプ" ref={dialog}
+  return <dialog className="pos-help-dialog" aria-label="AIチャット" ref={dialog}
     onCancel={(event) => { event.preventDefault(); closeButton(); }}>
-    <HelpChat active={open} onClose={closeButton} />
+    <AiChat active={open} onClose={closeButton} />
   </dialog>;
 }
