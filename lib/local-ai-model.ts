@@ -1,15 +1,15 @@
 // A separate versioned cache; never delete POS data or the PWA cache.
-export const LOCAL_AI_MODEL = "LiquidAI/LFM2.5-350M-GGUF";
-export const LOCAL_AI_REVISION = "657e078c94084481950a2d555a941481f715536b";
-export const LOCAL_AI_CACHE = "pos-local-ai-lfm25-350m-" + LOCAL_AI_REVISION;
+export const LOCAL_AI_MODEL = "unsloth/Qwen3.5-0.8B-GGUF";
+export const LOCAL_AI_REVISION = "c780444ba27c6b3f71a6353e1f504639e0c7ea5d";
+export const LOCAL_AI_CACHE = "pos-local-ai-qwen35-08b-gguf-" + LOCAL_AI_REVISION;
 export const LOCAL_AI_READY = "pos.localAi.ready";
 export const LOCAL_AI_MODE = "pos.localAi.mode";
 export const LOCAL_AI_CHANGE = "pos:local-ai-changed";
-export const LOCAL_AI_MODEL_FILE = "LFM2.5-350M-QAD-Q4_0.gguf";
-export const LOCAL_AI_MODEL_BYTES = 219312832;
+export const LOCAL_AI_MODEL_FILE = "Qwen3.5-0.8B-Q4_K_M.gguf";
+export const LOCAL_AI_MODEL_BYTES = 532517120;
 export const LOCAL_AI_RUNTIME_FILES = ["/local-ai-wllama-4.1.0.wasm", "/local-ai-wllama-compat-4.1.0.wasm"] as const;
 export const LOCAL_AI_ESTIMATED_BYTES = LOCAL_AI_MODEL_BYTES + 10126184 + 16841276;
-export const LOCAL_AI_REQUIRED_FREE = 400 * 1024 * 1024;
+export const LOCAL_AI_REQUIRED_FREE = 700 * 1024 * 1024;
 export type AiMode = "cloud" | "local";
 export type ModelBackend = "wasm" | "webgpu";
 export type ModelProgress = { file: string; loaded: number; total: number };
@@ -49,15 +49,17 @@ export async function checkModelCache() {
   }catch{return false;}
 }
 export async function deleteLocalModel(){
+  const modelCaches=[LOCAL_AI_CACHE,"pos-local-ai-qwen35-08b-9a4c21d8f724176b0a7edaaed36303044451886e","pos-local-ai-lfm25-350m-657e078c94084481950a2d555a941481f715536b"];
   if(globalThis.caches){
     const names=await caches.keys();
-    // Only our old Qwen model cache and current local inference cache.
-    await Promise.all(names.filter(n=>n===LOCAL_AI_CACHE||n==="pos-local-ai-qwen35-08b-9a4c21d8f724176b0a7edaaed36303044451886e").map(n=>caches.delete(n)));
+    await Promise.all(names.filter(n=>modelCaches.includes(n)).map(n=>caches.delete(n)));
   }
   if(navigator.storage?.getDirectory){
     const root=await navigator.storage.getDirectory();
-    try{await root.removeEntry(LOCAL_AI_CACHE,{recursive:true});}
-    catch(e){if(!(e instanceof DOMException&&e.name==="NotFoundError"))throw e;}
+    for(const name of modelCaches){
+      try{await root.removeEntry(name,{recursive:true});}
+      catch(e){if(!(e instanceof DOMException&&e.name==="NotFoundError"))throw e;}
+    }
   }
 }
 export function clearReady(){

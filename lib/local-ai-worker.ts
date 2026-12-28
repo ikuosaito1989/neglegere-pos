@@ -53,7 +53,7 @@ async function generate(system:string,question:string,max=160){
  if(!engine)throw Error("not-ready");
  const result=await engine.createChatCompletion({
   messages:[{role:"system",content:system},{role:"user",content:question}],
-  temperature:0.1,top_k:50,penalty_repeat:1.05,max_tokens:max,stream:false,
+  chat_template_kwargs:{enable_thinking:false},temperature:0.1,top_k:50,penalty_repeat:1.05,max_tokens:max,stream:false,
  });
  const output=result.choices[0]?.message?.content;
  if(typeof output!=="string"||!output.trim())throw Error("empty");
