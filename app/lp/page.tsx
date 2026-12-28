@@ -200,7 +200,28 @@ export default function LandingPage() {
             <ul className="lp-feature-points"><li><Check size={18} aria-hidden="true"/>管理者・スタッフの権限設定</li><li><Check size={18} aria-hidden="true"/>同期済み端末なら通信断中も一時的に会計可能</li></ul>
 
           </div>
-          <div className="lp-feature-visual lp-team-photo"><Image className="lp-team-scene" src="/lp/team.webp" width={1000} height={750} alt="イベントの屋台で協力して販売する成人スタッフ" unoptimized loading="lazy"/><figure className="lp-sharing-snippet"><div><Image src="/lp/sharing-v3.webp" width={780} height={1688} alt="スタッフ・レジのみの権限編集と招待発行を表示する実際の画面" unoptimized loading="lazy"/></div></figure></div>
+          <div className="lp-feature-visual lp-team-photo">
+            <Image className="lp-team-scene" src="/lp/team.webp" width={1000} height={750} alt="イベントの屋台で協力して販売する成人スタッフ" unoptimized loading="lazy"/>
+            <div className="lp-team-diagram">
+              <div className="lp-team-roles">
+                {[
+                  {role:"スタッフA", task:"レジ", image:"team-register-v1", alt:"同じサンプル店舗の実際のレジ画面"},
+                  {role:"スタッフB", task:"商品登録", image:"team-products-v1", alt:"同じサンプル店舗の実際の商品一覧・登録画面"},
+                  {role:"管理者", task:"売上確認", image:"team-sales-v1", alt:"同じサンプル店舗の実際の売上画面"},
+                ].map(({role,task,image,alt})=>(
+                  <figure className="lp-team-device" key={role}>
+                    <figcaption><span>{role}</span><strong>{task}</strong></figcaption>
+                    <div className="lp-phone-bezel"><Image src={`/lp/${image}.webp`} width={780} height={1688} alt={alt} unoptimized loading="lazy"/></div>
+                  </figure>
+                ))}
+              </div>
+              <svg className="lp-team-connector" viewBox="0 0 300 38" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M48 0V10Q48 18 56 18H150M150 0V38M252 0V10Q252 18 244 18H150" fill="none" stroke="currentColor" strokeWidth="1.6" vectorEffect="non-scaling-stroke" strokeLinecap="round"/>
+              </svg>
+              <div className="lp-team-store"><House size={23} aria-hidden="true"/><strong>同じ店舗を共有</strong></div>
+              <p>それぞれのスマホで、ひとつのお店を。</p>
+            </div>
+          </div>
         </article>
       </section>
       <section className="lp-section lp-ai-help" aria-labelledby="lp-ai-help-title">
