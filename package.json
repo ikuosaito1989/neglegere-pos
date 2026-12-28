@@ -28,8 +28,6 @@
     "@radix-ui/react-slot": "^1.5.4",
     "@sentry/core": "10.78.0",
     "@sentry/nextjs": "10.78.0",
-    "@wllama/wllama": "4.1.0",
-    "@wllama/wllama-compat": "4.1.0",
     "class-variance-authority": "^0.7.1",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
