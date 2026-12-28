@@ -75,16 +75,16 @@ export function ManualRuriSearch({ onArticle, articleHref }: { onArticle: (e: Mo
     if (busy) return;
     stop(); await removeRuri().catch(() => undefined); setReady(false); setResults(null); setStatus("モデルを削除しました。");
   }
-  return <section className="guide-ruri" aria-label="端末内AI検索">
-    <div className="guide-ruri-title"><Sparkles size={20}/><strong>端末内AI検索</strong><small>β版</small></div>
+  return <section className="guide-ruri" aria-label="オフラインAI検索">
+    <div className="guide-ruri-title"><Sparkles size={20}/><strong>オフラインAI検索</strong><small>β版</small></div>
     <p>言い換えや普段の話し言葉から、操作マニュアルを探します。質問を外部に送信しません。操作案内専用です。店舗の売上金額や在庫数などには回答できません。</p>
     {!ready ? <button type="button" className="guide-ruri-primary" disabled={busy} onClick={() => void download()}><Download size={17}/>モデルをダウンロード（約60MB）</button> :
       <form onSubmit={(e) => { e.preventDefault(); void search(); }}>
-        <label className="guide-search"><Search size={18}/><input type="search" aria-label="端末内AIへの質問" maxLength={RURI_MAX_LENGTH} value={query} onChange={e=>setQuery(e.target.value)} placeholder="例：売り物の登録方法を知りたい"/></label>
+        <label className="guide-search"><Search size={18}/><input type="search" aria-label="オフラインAIへの質問" maxLength={RURI_MAX_LENGTH} value={query} onChange={e=>setQuery(e.target.value)} placeholder="例：売り物の登録方法を知りたい"/></label>
         <button type="submit" className="guide-ruri-primary" disabled={busy || !query.trim()}>意味で検索</button>
       </form>}
     {status && <p className="guide-ruri-status" role="status">{status}</p>}
-    {results?.length===0 && <p role="status">端末内AIではこの質問に回答できません。操作方法について、別の言い方で検索してみてください。</p>}
+    {results?.length===0 && <p role="status">オフラインAIではこの質問に回答できません。操作方法について、別の言い方で検索してみてください。</p>}
     {!!results?.length && <><h2>操作方法の候補</h2><div className="guide-list">{results.map(id => {
       const a = guide.articles.find(x => x.id === id);
       return a ? <a key={id} className="guide-row" onClick={(e)=>onArticle(e,id)} href={articleHref(id)}><span><strong>{a.title}</strong><small>{a.purpose}</small></span><ChevronRight/></a> : null;

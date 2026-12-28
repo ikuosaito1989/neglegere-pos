@@ -81,8 +81,8 @@ export function Manual({ localAiOnly=false }: { localAiOnly?: boolean }) {
     const v={article:id,q:""};
     return <a className="guide-row" key={id} href={href(v)} onClick={e=>follow(e,v)}><span><strong>{a.title}</strong>{summary && <small>{a.purpose}</small>}</span><ChevronRight aria-hidden="true"/></a>;
   }
-  return <main className="op-guide" aria-label={localAiOnly?"端末内AI":"操作マニュアル"}>
-    <div className="guide-toolbar"><a href={fallback?href(fallback):"/"} aria-label="戻る" onClick={back}><ArrowLeft size={21}/></a><h1>{localAiOnly ? "端末内AI" : article ? "操作マニュアル" : category?.title ?? "操作マニュアル"}</h1></div>
+  return <main className="op-guide" aria-label={localAiOnly?"オフラインAI":"操作マニュアル"}>
+    <div className="guide-toolbar"><a href={fallback?href(fallback):"/"} aria-label="戻る" onClick={back}><ArrowLeft size={21}/></a><h1>{localAiOnly ? "オフラインAI" : article ? "操作マニュアル" : category?.title ?? "操作マニュアル"}</h1></div>
     {article ? <article className="guide-paper">
       <p className="guide-eyebrow">{guide.categories.find(x=>x.id===article.category)?.title}　›　{article.section}</p><h2 className="guide-article-title">{article.title}</h2><p className="guide-lead">{article.purpose}</p>
       <h2>操作手順</h2><ol className="guide-steps">{article.steps.map((s,i)=><li key={i}><span aria-hidden="true">{i+1}</span><div>{s}{article.figure.step===i+1 && <figure><img src={article.figure.src} alt={article.figure.alt} loading="lazy"/><figcaption>画面例 · {article.figure.alt}</figcaption></figure>}</div></li>)}</ol>

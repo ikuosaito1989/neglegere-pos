@@ -1,6 +1,6 @@
 import {test,expect} from "@playwright/test";
 import {RURI_ASSETS,RURI_CACHE,RURI_READY,RURI_REVISION} from "../lib/manual-ruri-model";
-test("統合AIチャットから端末内AIを選択しオフライン操作回答・履歴保存",async({page,context})=>{
+test("統合AIチャットからオフラインAIを選択しオフライン操作回答・履歴保存",async({page,context})=>{
  await page.addInitScript(({assets,cache,ready,revision})=>{
   const Original=Worker;
   class MockWorker {
@@ -39,10 +39,20 @@ test("統合AIチャットから端末内AIを選択しオフライン操作回�
  const q=page.getByRole("textbox",{name:"質問"});
  await q.fill("今日の売上はいくら？");
  await page.getByRole("button",{name:"送信"}).click();
- await expect(page.getByText(/端末内AIではこの質問に回答できません/)).toBeVisible();
+ await expect(page.getByText(/オフラインAIではこの質問に回答できません/)).toBeVisible();
+ await page.setViewportSize({width:320,height:640});
  await q.fill("売り物の登録方法は？");
  await page.getByRole("button",{name:"送信"}).click();
  await expect(page.locator(".reply").getByText("商品を登録する",{exact:true})).toBeVisible();
+ const latestReply=page.locator(".conversation .reply").last();
+ await expect.poll(()=>latestReply.evaluate(el=>{
+   const log=el.closest(".conversation")!;
+   return Math.abs(el.getBoundingClientRect().top-log.getBoundingClientRect().top);
+ })).toBeLessThan(18);
+ await expect(page.getByRole("button",{name:"最新の返信へ"})).toBeVisible();
+ await page.getByRole("button",{name:"最新の返信へ"}).click();
+ await expect.poll(()=>page.locator(".conversation").evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop)).toBeLessThan(5);
+
  await expect(page.locator(".reply").getByText(/商品名.*価格/)).toBeVisible();
  await expect(page.getByRole("link",{name:"操作マニュアルを見る →"})).toHaveAttribute("href","/manual#article=new-product");
  await expect(page.getByText("質問回数制限なし")).toBeVisible();
@@ -53,11 +63,11 @@ test("統合AIチャットから端末内AIを選択しオフライン操作回�
  await page.getByRole("button",{name:"チャット履歴"}).click();
  await page.getByRole("dialog",{name:"チャット履歴"}).getByRole("button",{name:"今日の売上はいくら？",exact:true}).click();
  await expect(page.locator(".reply").getByText("商品を登録する",{exact:true})).toBeVisible();
- await expect(page.getByText(/端末内AIではこの質問に回答できません/)).toBeVisible();
+ await expect(page.getByText(/オフラインAIではこの質問に回答できません/)).toBeVisible();
 });
 
 
-test("モデル選択で新規チャット・履歴を分離し、端末内AIからLunaに質問を送らない",async({page})=>{
+test("モデル選択で新規チャット・履歴を分離し、オフラインAIからクラウドAIに質問を送らない",async({page})=>{
  let asks=0,checks=0;
  await page.route("https://neglegere.com/api/pos/help",async route=>{
   const headers={"Access-Control-Allow-Origin":new URL(page.url()).origin,"Access-Control-Allow-Credentials":"true"};
@@ -71,10 +81,11 @@ test("モデル選択で新規チャット・履歴を分離し、端末内AIか
  });
  await page.goto("/");
  await page.getByRole("button",{name:"設定",exact:true}).click();
- await expect(page.getByRole("link",{name:/端末内AI/})).toHaveCount(0);
+ await expect(page.getByRole("link",{name:/オフラインAI/})).toHaveCount(0);
  await page.getByRole("link",{name:/AIチャット/}).click();
  const picker=page.getByRole("combobox",{name:"チャットのモデル"});
  await expect(picker).toHaveValue("luna");
+ await expect(picker.locator("option")).toHaveText(["クラウドAI","オフラインAI"]);
  await expect(page.getByText("以前の回答")).toBeVisible();
  await picker.selectOption("local");
  await expect(page.locator(".local-ruri-chat")).toBeVisible();
@@ -84,7 +95,7 @@ test("モデル選択で新規チャット・履歴を分離し、端末内AIか
  await page.getByRole("button",{name:"チャット履歴"}).click();
  await expect(page.getByText("まだ履歴はありません")).toBeVisible();
  expect(checks).toBe(before);expect(asks).toBe(0);
- await page.getByRole("dialog",{name:"チャット履歴"}).getByRole("button",{name:"Luna",exact:true}).click();
+ await page.getByRole("dialog",{name:"チャット履歴"}).getByRole("button",{name:"クラウドAI",exact:true}).click();
  await expect(page.getByRole("dialog",{name:"チャット履歴"}).getByRole("button",{name:"クラウドの旧会話",exact:true})).toBeVisible();
  await page.getByRole("dialog",{name:"チャット履歴"}).getByRole("button",{name:"クラウドの旧会話",exact:true}).click();
  await expect(page.getByText("以前の回答")).toBeVisible();
