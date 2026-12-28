@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useRef} from "react";
-import {AlertTriangle,Database,ChevronRight} from "lucide-react";
+import {AlertTriangle,ChevronRight} from "lucide-react";
 import {Button} from "./button";
 import {useDeviceStorage,storageLevel,refreshDeviceStorage,openStorageDetails} from "../lib/device-storage";
 
@@ -39,13 +39,6 @@ function StorageValues(){
     <small>端末の実際の空き容量とは異なり、ブラウザから取得した目安です。端末の保存容量不足によって、表示上の残りがあっても保存できない場合があります。</small>
     {failed&&<p role="alert">この起動中に容量不足による保存エラーが発生しました。</p>}
   </div>;
-}
-export function DeviceStorageCard({preview=false}:{preview?:boolean}){
-  return <section aria-label="端末の保存状況" className="stack">
-    <h2 className="flex items-center gap-2"><Database size={22} aria-hidden="true"/>端末の保存状況</h2>
-    <StorageValues/>
-    {!preview&&<Button variant="outline" onClick={()=>void refreshDeviceStorage()}>保存状況を確認し直す</Button>}
-  </section>;
 }
 export function DeviceStorageDialog(){
   const mode=useDeviceStorage(s=>s.dialog);
