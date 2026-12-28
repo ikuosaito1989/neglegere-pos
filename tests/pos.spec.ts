@@ -990,7 +990,6 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
     "決済方法の設定",
     "画面テーマ",
     "スキャン音",
-    "端末の保存状況",
     "バックアップ",
     "サポート",
     "お問い合わせ・運営",
@@ -5306,6 +5305,12 @@ test("端末容量の警告と会計保存失敗から安全に再試行",async(
   });
   await page.goto("/");
   await expect(page.getByText("端末の保存容量が少なくなっています",{exact:true})).toBeVisible();
+  await button("設定").click();
+  await expect(page.getByRole("group",{name:"データ管理",exact:true}).getByRole("heading",{name:"端末の保存状況",exact:true})).toHaveCount(0);
+  await expect(page.getByText("端末の保存容量が少なくなっています",{exact:true})).toBeVisible();
+  await button("保存状況を見る").click();
+  await expect(page.getByRole("dialog",{name:"端末の保存状況"})).toBeVisible();
+  await button("閉じる").click();
   await button("商品").click();
   await button("商品を登録").click();
   await page.getByLabel("商品名").fill("容量テスト");

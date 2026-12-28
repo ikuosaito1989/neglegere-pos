@@ -52,7 +52,7 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   await button("設定").click();
   await expect(card).toBeVisible();
   const dataGroup = page.getByRole("group", {name:"データ管理",exact:true});
-  await expect(dataGroup.locator("section h2")).toHaveText(["ご利用状況","端末の保存状況"]);
+  await expect(dataGroup.locator("section h2")).toHaveText(["ご利用状況"]);
   await expect(page.getByRole("group",{name:"店舗・アカウント",exact:true}).getByRole("heading",{name:"スタッフ・招待"})).toBeVisible();
   const db=card.getByRole("progressbar",{name:"店舗データの使用状況"});
   const images=card.getByRole("progressbar",{name:"画像データの使用状況"});
@@ -137,7 +137,7 @@ test("スタッフ・レジのみ・端末内店舗に管理者向け使用量�
       await expect(page.locator(".shared-storage-usage")).toHaveCount(0);
       await expect(page.getByRole("group",{name:"レジ設定",exact:true})).toHaveCount(0);
       await expect(page.getByRole("group",{name:"端末・画面",exact:true}).getByRole("heading",{name:"画面テーマ"})).toBeVisible();
-      await expect(page.getByRole("group",{name:"データ管理",exact:true}).getByRole("heading",{name:"端末の保存状況"})).toBeVisible();
+      await expect(page.getByRole("group",{name:"データ管理",exact:true})).toHaveCount(0);
       expect(calls).toEqual([]);
       expect(helpCalls).toEqual([]);
     }finally{await page.close();}

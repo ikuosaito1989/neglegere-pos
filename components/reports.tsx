@@ -48,8 +48,7 @@ import { BookOpen, ChevronRight, Wallet } from "lucide-react";
 import { CashClosing } from "./cash-closing";
 import { SalesExport } from "./sales-export";
 import { isStorageQuotaError } from "../lib/device-storage";
-import { DeviceStorageCard } from "./device-storage";
-import { SharedStorageUsage } from "./shared-storage-usage";
+import { SharedStorageUsage, canSeeSharedStorageUsage } from "./shared-storage-usage";
 import { Button } from "./button";
 export function Reports() {
   const [showAll, setShowAll] = useState(false);
@@ -331,6 +330,7 @@ export function Preferences({ preview = false, onHelp }: { preview?: boolean; on
   const [backupBusy, setBackupBusy] = useState(false);
   const [storeInfoOpen,setStoreInfoOpen]=useState(false);
   const profileReady=useShared(s=>!remoteId||Boolean(s.account?.storeProfiles&&!s.offline&&!s.error));
+  const hasSharedUsage = useShared(s=>canSeeSharedStorageUsage(s.account));
   if(storeInfoOpen&&admin&&!preview)return <StoreInfoScreen onBack={()=>setStoreInfoOpen(false)}/>;
   return (
     <div className="split settings-groups">
@@ -350,10 +350,9 @@ export function Preferences({ preview = false, onHelp }: { preview?: boolean; on
         <ThemeSettings />
         <SoundSettings />
       </div>
-      <div className="settings-group" role="group" aria-label="データ管理">
+      {(!remoteId || hasSharedUsage) && <div className="settings-group" role="group" aria-label="データ管理">
         <h2 className="settings-group-title">データ管理</h2>
         <SharedStorageUsage preview={preview} />
-        <DeviceStorageCard preview={preview}/>
         {!remoteId && (
           <section>
             <h2>バックアップ</h2>
@@ -412,7 +411,7 @@ export function Preferences({ preview = false, onHelp }: { preview?: boolean; on
             </label>
           </section>
         )}
-      </div>
+      </div>}
       <div className="settings-group" role="group" aria-label="サポート・情報">
         <h2 className="settings-group-title">サポート・情報</h2>
         <section aria-label="サポート">

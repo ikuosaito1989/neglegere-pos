@@ -1,7 +1,7 @@
 import { Database, Image as ImageIcon, House, Users, Sparkles } from "lucide-react";
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
-import { api, useShared } from "../lib/shared";
+import { api, useShared, type Account } from "../lib/shared";
 
 const response = z.object({
   stores: z.array(z.uuid()),
@@ -181,12 +181,15 @@ function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, store
   </section>;
 }
 
+export function canSeeSharedStorageUsage(account: Account | null): account is Account {
+  return Boolean(account?.owner && (account.accountHelpUsage || account.stores.some(store => store.role === "owner")));
+}
+
 export function SharedStorageUsage({ preview = false }: { preview?: boolean }) {
   const { account, offline, error } = useShared();
   const online = useSyncExternalStore(subscribeOnline, isOnline, serverOnline);
-  if (!account?.owner) return null;
+  if (!canSeeSharedStorageUsage(account)) return null;
   const owned = account.stores.filter(store => store.role === "owner").map(store => store.id).sort();
-  if (!owned.length && !account.accountHelpUsage) return null;
   const scope = JSON.stringify(owned);
   const ownedIds = new Set(owned);
   const staffCount = new Set(account.members.filter(member => ownedIds.has(member.store) && (member.role === "staff" || member.role === "cashier")).map(member => member.staff)).size;
