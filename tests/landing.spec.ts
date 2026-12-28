@@ -224,7 +224,7 @@ test("LPのQR決済は実画面とぽすの支払い不可の見本を表示す�
   }
 });
 
-test("LP紹介動画はスマホ縦版、自動再生は表示中のみ、音声は初期ミュート", async ({page}) => {
+test("LP紹介動画はスマホでも横版、自動再生は表示中のみ、音声は初期ミュート", async ({page}) => {
   const requests:string[]=[];
   page.on("request",r=>{if(r.url().includes("/lp/video/")&&r.url().endsWith(".mp4"))requests.push(r.url());});
   await page.setViewportSize({width:375,height:844});
@@ -236,7 +236,11 @@ test("LP紹介動画はスマホ縦版、自動再生は表示中のみ、音声
   const video=frame.locator("video");
   await expect(video).toHaveAttribute("src","/lp/video/cm-9x16.mp4");
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>el.readyState>=2)).toBe(true);
-  expect(await video.evaluate((el:HTMLVideoElement)=>el.duration)).toBeCloseTo(38,0);
+  await expect(page.locator("#lp-promo-title")).toContainText("46秒でわかる");
+  expect(await video.evaluate((el:HTMLVideoElement)=>el.duration)).toBeCloseTo(46,1);
+  expect(await video.evaluate((el:HTMLVideoElement)=>[el.videoWidth,el.videoHeight])).toEqual([1920,1080]);
+  await expect(video).toHaveCSS("object-fit","contain");
+  await expect(page.locator(".lp-promo-caption a")).toHaveAttribute("href","/lp/video/cm-9x16.mp4");
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>!el.paused&&el.currentTime>0)).toBe(true);
   expect(await video.evaluate((el:HTMLVideoElement)=>el.muted&&el.playsInline&&el.controls)).toBe(true);
   expect(requests.every(url=>url.endsWith("cm-9x16.mp4"))).toBe(true);
@@ -262,6 +266,8 @@ test("動きを減らす設定では手動再生、PCでは横版だけを取得
   const video=frame.locator("video");
   await expect(video).toHaveAttribute("src","/lp/video/cm-16x9.mp4");
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>!el.paused&&el.currentTime>0)).toBe(true);
+  expect(await video.evaluate((el:HTMLVideoElement)=>el.duration)).toBeCloseTo(46,1);
+  await expect(page.locator(".lp-promo-caption a")).toHaveAttribute("href","/lp/video/cm-16x9.mp4");
   expect(requests.every(url=>url.endsWith("cm-16x9.mp4"))).toBe(true);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(1441);
 });
