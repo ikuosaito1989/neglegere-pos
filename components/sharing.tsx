@@ -701,6 +701,15 @@ export function Sharing() {
             >
               ログアウト
             </Button>
+            {a.owner && (
+              <details>
+                <summary>アカウントの退会</summary>
+                <p>Neglegere共通アカウントの退会です。ぽす以外のサービスでもログインできなくなります。店舗データの一括削除ではありません。会計・保留・同期を完了し、必要なデータを保存してから手続きしてください。</p>
+                <Button asChild variant="outline">
+                  <a href="https://neglegere.com/me/settings" target="_blank" rel="noopener noreferrer">退会手続きへ</a>
+                </Button>
+              </details>
+            )}
           </>
         ) : (
           <>

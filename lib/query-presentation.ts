@@ -12,7 +12,7 @@ export type QueryPresentation = {
 const titles = ["登録商品（現在）", "会計・返品・取消", "商品別取引明細"];
 const fieldNames: Record<string, string> = {
   name: "商品名", price: "税込販売価格", stock: "在庫数",
-  category: "カテゴリー", date: "計上日", month: "計上月",
+  category: "カテゴリー", created_date: "登録日", updated_date: "更新日", date: "計上日", month: "計上月",
   weekday: "曜日", hour: "計上時刻", clock: "計上時刻",
   payment: "支払い方法", event: "取引種類", net_amount: "純売上",
   sale_amount: "会計時の売上", refund_amount: "返品・取消金額",
@@ -55,6 +55,39 @@ function scopeLabel(q: StoreQuery) {
   if (q.where.length) return "指定条件";
   return q.from === "products" ? "現在の登録商品" : "全期間";
 }
+// Describe a validated query rather than guessing the user's intent from words.
+export function presentQueryConfirmation(q: StoreQuery): string {
+  const source = q.from === "products" ? "現在の登録商品" : q.from === "sales" ? "売上・返品・取消" : "商品別の取引明細";
+  const dates = q.where.filter(f => f.field === "date");
+  const scope = scopeLabel(q);
+  const range = dates.length && (scope !== "指定条件") ? scope.replace("（指定条件）", "") : "";
+  const filters = q.where.filter(f => !(range && f.field === "date"));
+  const name = (field: string) => fieldNames[field] ?? queryColumn(q.from, field)!.label;
+  const conditions = filters.map(f => {
+    const column = queryColumn(q.from, f.field)!;
+    const value = f.field === "event" ? (({sale:"会計", refund:"返品", cancel:"取消"} as Record<string,string>)[f.value] ?? f.value) : f.value;
+    const v = column.type === "number" ? value + (column.unit ?? "") : "「" + value + "」";
+    const ops = {eq:"が"+v, ne:"が"+v+"以外", gt:"が"+v+"より大きい", gte:"が"+v+"以上", lt:"が"+v+"未満", lte:"が"+v+"以下", contains:"に"+v+"を含む", is_null:"が未設定", not_null:"が設定済み"};
+    return name(f.field) + ops[f.op];
+  });
+  const when = range ? range + "の" : q.from === "products" ? "" : "これまでの";
+  const where = conditions.length ? "（" + conditions.join("、") + "）" : "";
+  const selected = q.select.map((_, i) => friendlyColumn(q, i));
+  const sort = q.orderBy >= 0 ? selected[q.orderBy] : "";
+  const highest = q.direction === "desc";
+  const dayRanking = q.from === "sales" && q.groupBy.length === 1 && q.groupBy[0] === "date" &&
+    q.select.length === 2 && q.orderBy >= 0 && q.select[q.orderBy].field === "net_amount" &&
+    q.select[q.orderBy].aggregate === "sum" && q.select.some(x => x.field === "date" && x.aggregate === "none");
+  if (dayRanking && q.limit === 1) {
+    return (range ? range + "で" : "これまでで") + where + "、1日の売上（返品・取消を差し引いた金額）が最も" +
+      (highest ? "高かった" : "低かった") + "日と、その金額を知りたいですか？" + (q.includeTies ? " 同額の日も表示します。" : "");
+  }
+  const group = q.groupBy.length ? q.groupBy.map(name).join("・") + "ごとに、" : "";
+  const order = sort ? "、" + sort + "が" + (highest ? "大きい" : "小さい") + "順に" : "、";
+  const limit = q.limit + "件まで" + (q.includeTies ? "（同順位を含む）" : "");
+  return when + source + where + "について、" + group + selected.join("・") + "を" + order + limit + "確認したいですか？";
+}
+
 export function presentQueryResult(
   q: StoreQuery, details: string, rows: string[][], notes: string[]
 ): QueryPresentation {
