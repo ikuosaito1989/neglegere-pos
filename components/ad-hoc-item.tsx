@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Plus, X } from "lucide-react";
 import { newAdHocLine } from "../lib/ad-hoc-item";
 import { remoteId, useShared } from "../lib/shared";
@@ -7,12 +7,14 @@ import type { Line } from "../lib/store";
 import { Button } from "./button";
 import { useRateOneActive } from "./use-rate-one-active";
 
+const subscribeToShop=()=>()=>{};
 export function AdHocItemEntry({disabled, add}: {disabled:boolean; add:(line:Line)=>Promise<boolean>}) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [name,setName]=useState(""), [price,setPrice]=useState(""), [quantity,setQuantity]=useState("1"),
     [tax,setTax]=useState(0), [busy,setBusy]=useState(false), [error,setError]=useState(""), [opened,setOpened]=useState(false);
-  const available=useShared(s=>!remoteId || Boolean(s.account?.adHocCheckout && s.active?.id===remoteId && !s.offline && !s.error && !s.pendingCount));
-  const canRateOne=useShared(s=>!remoteId || s.account?.taxRateOne===true);
+  const selected=useSyncExternalStore(subscribeToShop,()=>remoteId,()=>undefined);
+  const available=useShared(s=>selected===null || Boolean(selected&&s.account?.adHocCheckout && s.active?.id===selected && !s.offline && !s.error && !s.pendingCount));
+  const canRateOne=useShared(s=>selected===null || s.account?.taxRateOne===true);
   const activeRateOne=useRateOneActive();
   async function submit(e:React.FormEvent) {
     e.preventDefault();
@@ -36,7 +38,7 @@ export function AdHocItemEntry({disabled, add}: {disabled:boolean; add:(line:Lin
   }
   return <>
     <Button variant="outline" disabled={disabled||!available} onClick={open}><Plus size={20}/>未登録商品を追加</Button>
-    {remoteId && !available && <small>共有店舗で未登録商品を会計するには、オンラインで利用できる状態にしてください。</small>}
+    {selected && !available && <small>共有店舗で未登録商品を会計するには、オンラインで利用できる状態にしてください。</small>}
     <dialog ref={dialog} className="receipt-editor" aria-label="未登録商品を追加" onClose={()=>setOpened(false)} onCancel={e=>{if(busy)e.preventDefault();}}>{opened&&<>
       <div className="between"><h2>未登録商品を追加</h2><Button variant="ghost" size="icon" aria-label="閉じる" disabled={busy} onClick={()=>dialog.current?.close()}><X/></Button></div>
       <p className="muted text-sm">今回の会計だけに追加します。商品登録・在庫管理は行いません。</p>
