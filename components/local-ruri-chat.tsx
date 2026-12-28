@@ -3,6 +3,7 @@ import { useEffect,useLayoutEffect,useRef,useState } from "react";
 import { ArrowLeft, ArrowDown, BookOpen, Menu, SquarePen, Send, Download, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { HistoryDrawer,type Thread } from "./history-drawer";
+import { ChatModelPicker,type ModelProps } from "./ai-chat-model";
 import { RURI_READY,RURI_REVISION,removeRuri,ruriReady } from "../lib/manual-ruri-model";
 import { RuriClient } from "../lib/manual-ruri-client";
 import { manualScopeStamp,manualScopeKey,manualThreads,readManualThread,saveManualThread,deleteManualThread,type LocalManualThread,type LocalTurn } from "../lib/manual-ruri-history";
@@ -17,7 +18,7 @@ function asksActualData(q:string){
   const operation=/方法|やり方|手順|見方|使い方|どうやって|どうすれば|どこ|設定|登録|確認するには|出力|印刷|変更|編集|削除|操作|できる/.test(q);
   return !operation && /売上|売り上げ|在庫|販売|取引|商品|会計|売れ|稼/.test(q) && /いくら|何円|何個|何件|何点|どれ|一番|最高|最も|今日|昨日|今月|今週|合計|ランキング|教えて|知りたい|調べて/.test(q);
 }
-export function LocalRuriChat(){
+export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHistory}:ModelProps){
   const [ready,setReady]=useState(false),[checking,setChecking]=useState(true),[busy,setBusy]=useState(false),[status,setStatus]=useState("");
   const [scope,setScope]=useState(""),[thread,setThread]=useState<LocalManualThread>(),[turns,setTurns]=useState<LocalTurn[]>([]);
   const [draft,setDraft]=useState(""),[drawer,setDrawer]=useState(false),[away,setAway]=useState(false);
@@ -36,6 +37,7 @@ export function LocalRuriChat(){
     window.addEventListener("storage",check);window.addEventListener("focus",check);document.addEventListener("visibilitychange",check);
     return()=>{active=false;generation.current++;stop();window.removeEventListener("storage",check);window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);};
   },[]);
+  useEffect(()=>{if(openHistory&&active&&scope){const frame=requestAnimationFrame(()=>{setDrawer(true);consumeHistory?.();});return()=>cancelAnimationFrame(frame);}},[openHistory,active,scope,consumeHistory]);
   useLayoutEffect(()=>{const el=input.current;if(el){el.style.height="0px";el.style.height=el.scrollHeight+"px";}},[draft,ready]);
   useLayoutEffect(()=>{const vv=window.visualViewport;const resize=()=>{if(chat.current){chat.current.style.setProperty("--help-height",(vv?.height??innerHeight)+"px");chat.current.style.setProperty("--help-top",(vv?.offsetTop??0)+"px");}};resize();vv?.addEventListener("resize",resize);vv?.addEventListener("scroll",resize);window.addEventListener("resize",resize);return()=>{vv?.removeEventListener("resize",resize);vv?.removeEventListener("scroll",resize);window.removeEventListener("resize",resize);};},[]);
   useLayoutEffect(()=>{const n=log.current;if(!n)return;const last=n.lastElementChild as HTMLElement|null;if(replyStart.current&&last?.dataset.turnId===replyStart.current&&last.querySelector(".reply:not(.help-typing)")){n.scrollTop=Math.max(0,last.offsetTop-n.offsetTop);replyStart.current=undefined;}else if(!away)n.scrollTop=n.scrollHeight;},[turns,busy,away]);
@@ -90,8 +92,8 @@ export function LocalRuriChat(){
     const s=stamp.current,n=generation.current;await persist(turns.map(t=>t.id===turn.id?{id:t.id,q:t.q,article}:t),s,n);
   }
   const usable=Boolean(scope&&ready);
-  return <div className="help-chat local-ruri-chat" ref={chat} data-active="">
-    <header><Link href="/" aria-label="「ぽす」へ戻る"><ArrowLeft/></Link><b>AIヘルプ</b><span className="local-ruri-badge">端末内AI</span>
+  return <div className="help-chat local-ruri-chat" ref={chat} data-active={active?"":undefined}>
+    <header>{onClose?<button className="help-back" type="button" aria-label="「ぽす」へ戻る" onClick={onClose}><ArrowLeft/></button>:<Link href="/" aria-label="「ぽす」へ戻る"><ArrowLeft/></Link>}<ChatModelPicker model="local" change={onModel} disabled={busy||Boolean(draft.trim())}/>
       <button aria-label="チャット履歴" disabled={!scope||busy} onClick={()=>setDrawer(true)}><Menu size={23}/></button>
       <button className="new-thread" aria-label="新しいチャット" disabled={!scope||busy} onClick={fresh}><SquarePen size={20}/></button>
     </header>
@@ -100,15 +102,15 @@ export function LocalRuriChat(){
     <div ref={log} role="log" className="conversation" onScroll={e=>{const n=e.currentTarget;setAway(n.scrollHeight-n.clientHeight-n.scrollTop>48);}}>
       {!turns.length?<div className="welcome"><span className="star">✦</span><h2>今日は何をお手伝いしますか？</h2><p>端末内AIに使い方を質問できます。<br/>店舗の売上金額・在庫数などには回答できません。</p>
       {!checking&&!ready?<button disabled={!scope||busy} onClick={()=>void download()}><Download size={20}/>モデルをダウンロード（約60MB）</button>:<><button disabled={!usable||busy} onClick={()=>setDraft("商品を登録するには？")}><BookOpen size={20}/>商品を登録するには？</button><button disabled={!usable||busy} onClick={()=>setDraft("値札を作りたい")}>値札を作りたい</button></>}
-      </div>:<strong><span className="star">✦</span>「ぽす」AIヘルプ</strong>}
+      </div>:<strong><span className="star">✦</span>「ぽす」AIチャット</strong>}
       {turns.map(t=>{const a=articleFor(t.article);return <div key={t.id} data-turn-id={t.id}><p className="mine">{t.q}</p>
-      {a?<div className="reply" style={{whiteSpace:"pre-line"}}><b>{a.title}</b>{"\n"+a.purpose+"\n\n"+a.steps.map((step,i)=>(i+1)+". "+step).join("\n")+"\n\n"+a.notice}<a href={"/manual#article="+encodeURIComponent(a.id)}>操作マニュアルを見る →</a></div>:
+      {a?<div className="reply" style={{whiteSpace:"pre-line"}}><b>{a.title}</b>{"\n"+a.purpose+"\n\n"+a.steps.map((step,i)=>(i+1)+". "+step).join("\n")+"\n\n"+a.notice}<a href={"/manual#article="+encodeURIComponent(a.id)} target={onClose?"_blank":undefined} rel={onClose?"noopener noreferrer":undefined}>操作マニュアルを見る →</a></div>:
       t.choices?<div className="reply">もしかして、次の操作についてですか？<div className="local-ruri-choices">{t.choices.map(id=><button key={id} type="button" disabled={busy} onClick={()=>void choose(t,id)}>{articleFor(id)?.title}</button>)}</div></div>:
       t.unavailable?<div className="reply">{unsupported}</div>:t.error?<div className="reply help-failed"><p role="alert">検索できませんでした。モデルや端末の状態をご確認ください。</p><button disabled={busy} onClick={()=>setDraft(t.q)}>質問を入力欄に戻す</button></div>:
       <div className="reply help-typing" role="status" aria-label="端末内AIが処理中"><span/><span/><span/></div>}</div>})}
     </div>
     <footer>{away&&turns.length>0&&<button className="jump-latest" aria-label="最新の返信へ" onClick={()=>{if(log.current)log.current.scrollTop=log.current.scrollHeight;setAway(false);}}><ArrowDown size={19}/></button>}
-      {drawer&&scope&&<HistoryDrawer shop="端末内AI" current={thread?.id} load={load} select={select} modify={modify} close={()=>setDrawer(false)}/>}
+      {drawer&&scope&&<HistoryDrawer model="local" switchModel={m=>onModel(m,true)} shop="端末内AI" current={thread?.id} load={load} select={select} modify={modify} close={()=>setDrawer(false)}/>}
       {ready?<form onSubmit={e=>{e.preventDefault();void ask();}}><small>質問は外部AIに送信しません。履歴は端末内だけに保存します。操作案内のみ対応。</small>
         <div className="help-composer"><textarea ref={input} rows={1} aria-label="質問" value={draft} disabled={!usable||busy} placeholder="使い方を質問" onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.nativeEvent.isComposing&&!e.shiftKey&&(!document.documentElement.hasAttribute("data-pos-touch-focus")||e.ctrlKey||e.metaKey)){e.preventDefault();void ask();}}}/><div className="help-composer-actions"><button type="submit" aria-label="送信" disabled={!usable||busy||!draft.trim()||Array.from(draft).length>LIMIT}><Send size={20}/></button></div></div>
         <small><span style={{float:"left"}}>質問回数制限なし</span>{Array.from(draft).length}/100</small></form>:<p>モデルの準備後、オフラインでも利用できます。</p>}

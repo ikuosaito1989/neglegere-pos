@@ -1,5 +1,3 @@
-import HelpChat from "../../components/help-chat";
+import AiChat from "../../components/ai-chat";
 
-export default function Help() {
-  return <HelpChat />;
-}
+export default function Help() { return <AiChat/>; }

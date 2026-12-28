@@ -21,7 +21,7 @@ function mockPlan(question:string){
   return empty;
 }
 
-test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを確認", async ({
+test("設定からAIチャットを開き、文字数・根拠・上限と戻るを確認", async ({
   page,
   context,
 }) => {
@@ -56,7 +56,7 @@ test("設定からAIヘルプを開き、文字数・根拠・上限と戻るを
   await page.getByRole("button", { name: "設定", exact: true }).click();
   await expect(page.getByRole("link", {name:"利用規約"})).toHaveAttribute("href", "https://neglegere.com/terms#pos");
   await expect(page.getByRole("link", {name:"プライバシーポリシー"})).toHaveAttribute("href", "https://neglegere.com/privacy#pos");
-  await page.getByRole("link", { name: /AIヘルプ/ }).click();
+  await page.getByRole("link", { name: /AIチャット/ }).click();
   const input = page.getByRole("textbox", { name: "質問" }),
     submit = page.getByRole("button", { name: "送信" });
   await expect(page.getByRole("link", {name:"送信内容の詳細"})).toHaveAttribute("href", "https://neglegere.com/privacy#pos");
@@ -160,7 +160,7 @@ test("送信直後に入力欄を空にし、回答待ちを3点で表示する"
   await expect(input).toHaveValue("次の質問");
 });
 
-test("全タブのAIヘルプは同じ画面内で開閉し、商品入力と会話を保持する", async ({ page }) => {
+test("全タブのAIチャットは同じ画面内で開閉し、商品入力と会話を保持する", async ({ page }) => {
   await page.route("https://neglegere.com/api/pos/help", async (route) => {
     const body = route.request().postDataJSON();
     await route.fulfill({ headers: cors(new URL(page.url()).origin), json: body.check ? {} : { answer: "値札の作成方法です。", article: "labels" } });
@@ -168,10 +168,10 @@ test("全タブのAIヘルプは同じ画面内で開閉し、商品入力と会
   await page.goto("/");
   for (const tab of ["商品", "バーコード", "レジ", "売上", "設定"]) {
     await page.getByRole("button", { name: tab, exact: true }).click();
-    const launcher = page.getByRole("button", { name: "AIヘルプ", exact: true });
+    const launcher = page.getByRole("button", { name: "AIチャット", exact: true });
     await expect(launcher).toBeVisible();
     await launcher.click();
-    const modal = page.getByRole("dialog", { name: "AIヘルプ" });
+    const modal = page.getByRole("dialog", { name: "AIチャット" });
     await expect(modal).toBeVisible();
     await expect(modal.getByRole("textbox", {name:"質問"})).toBeVisible();
     await modal.getByLabel("「ぽす」へ戻る").click();
@@ -183,8 +183,8 @@ test("全タブのAIヘルプは同じ画面内で開閉し、商品入力と会
   await page.getByRole("button", {name:"商品を登録",exact:true}).click();
   const name = page.getByLabel("商品名", {exact:true});
   await name.fill("未保存の商品");
-  await page.getByRole("button",{name:"AIヘルプ",exact:true}).click();
-  const modal = page.getByRole("dialog",{name:"AIヘルプ"});
+  await page.getByRole("button",{name:"AIチャット",exact:true}).click();
+  const modal = page.getByRole("dialog",{name:"AIチャット"});
   const input = modal.getByRole("textbox",{name:"質問"});
   await page.emulateMedia({ reducedMotion: "reduce" });
   await input.fill("値札はどうする？");
@@ -196,14 +196,14 @@ test("全タブのAIヘルプは同じ画面内で開閉し、商品入力と会
   await expect(modal).not.toBeVisible();
   await expect(name).toHaveValue("未保存の商品");
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.getByRole("button",{name:"AIヘルプ",exact:true}).click();
+  await page.getByRole("button",{name:"AIチャット",exact:true}).click();
   await expect(modal.locator(".reply-enter")).toHaveCount(0);
   await expect(modal.getByText("値札の作成方法です。")).toBeVisible();
   await modal.getByLabel("「ぽす」へ戻る").click();
   await expect(name).toHaveValue("未保存の商品");
 });
 
-test("狭い画面とPWAの長い店舗名でもAIヘルプは常時表示される", async ({page})=>{
+test("狭い画面とPWAの長い店舗名でもAIチャットは常時表示される", async ({page})=>{
   await page.addInitScript(()=>{
     Object.defineProperty(navigator,"standalone",{value:true});
     localStorage.setItem("neglegere-pos:shop:default",JSON.stringify({id:"default",name:"とても長い名前の店舗で表示を確認しています"}));
@@ -212,7 +212,7 @@ test("狭い画面とPWAの長い店舗名でもAIヘルプは常時表示され
   await page.route("https://neglegere.com/api/pos/help",route=>route.fulfill({headers:cors(new URL(page.url()).origin),status:401,json:{}}));
   await page.goto("/");
   await page.getByRole("button",{name:"設定",exact:true}).click();
-  const launcher = page.getByRole("button",{name:"AIヘルプ",exact:true});
+  const launcher = page.getByRole("button",{name:"AIチャット",exact:true});
   await expect(launcher).toBeVisible();
   const pane = page.locator("body > main");
   await pane.evaluate(el=>{el.scrollTop=el.scrollHeight});
@@ -220,7 +220,7 @@ test("狭い画面とPWAの長い店舗名でもAIヘルプは常時表示され
   await expect(launcher).toBeInViewport();
   await launcher.click();
   await expect(page.getByText(/Google でログイン/)).toBeVisible();
-  await expect(page.getByRole("dialog",{name:"AIヘルプ"}).locator("header")).toBeVisible();
+  await expect(page.getByRole("dialog",{name:"AIチャット"}).locator("header")).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
   await page.getByLabel("「ぽす」へ戻る").click();
   await expect(launcher).toBeInViewport();
@@ -228,7 +228,7 @@ test("狭い画面とPWAの長い店舗名でもAIヘルプは常時表示され
 });
 
 
-test("支払い画面の入力と会計カートをAIヘルプから戻っても維持", async ({page})=>{
+test("支払い画面の入力と会計カートをAIチャットから戻っても維持", async ({page})=>{
   await page.route("https://neglegere.com/api/pos/help",route=>route.fulfill({headers:cors(new URL(page.url()).origin),status:401,json:{}}));
   await page.goto("/");
   const button = (name:string)=>page.getByRole("button",{name,exact:true});
@@ -242,8 +242,8 @@ test("支払い画面の入力と会計カートをAIヘルプから戻っても
   await page.getByText("ヘルプ試験商品",{exact:true}).click();
   await button("会計へ進む").click();
   await page.getByLabel("お預かり").fill("500");
-  await button("AIヘルプ").click();
-  await expect(page.getByRole("dialog",{name:"AIヘルプ"})).toBeVisible();
+  await button("AIチャット").click();
+  await expect(page.getByRole("dialog",{name:"AIチャット"})).toBeVisible();
   await page.getByLabel("「ぽす」へ戻る").click();
   await expect(page.getByLabel("お預かり")).toHaveValue("500");
   await expect(page.getByText("¥150",{exact:true})).toBeVisible();
@@ -290,7 +290,7 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
   await page.goto("/");
   await expect(page.locator(".shop-select")).toContainText(store.name);
   await page.getByRole("button",{name:"設定",exact:true}).click();
-  await page.getByRole("link",{name:/AIヘルプ/}).click();
+  await page.getByRole("link",{name:/AIチャット/}).click();
   const input=page.getByRole("textbox",{name:"質問"});
   const ask=async(q:string)=>{
     await input.fill(q);
@@ -372,7 +372,7 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
   });
   await page.goto("/");
   await expect(page.locator(".shop-select")).toContainText(store.name);
-  await page.getByRole("button",{name:"AIヘルプ",exact:true}).click();
+  await page.getByRole("button",{name:"AIチャット",exact:true}).click();
   async function ask(q:string){
     await page.getByRole("textbox",{name:"質問"}).fill(q);
     await page.getByRole("button",{name:"送信"}).click();
@@ -383,7 +383,7 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
   await expect(page.getByRole("button",{name:"チャット履歴"})).toBeEnabled();
   await page.getByLabel("「ぽす」へ戻る").click();
   await expect.poll(()=>page.evaluate(()=>Boolean(history.state?.posAiHelp))).toBe(false);
-  await page.getByRole("button",{name:"AIヘルプ",exact:true}).click();
+  await page.getByRole("button",{name:"AIチャット",exact:true}).click();
   await expect(buttons).toHaveCount(2);
   await buttons.filter({hasText:"1,000円"}).click();
   const detail=page.getByRole("dialog",{name:"返品明細",exact:true});
@@ -445,7 +445,7 @@ test("本人の履歴を再開・検索・改名・削除し、返信と最新�
  });
  await page.goto("/");
  const button=(name:string)=>page.getByRole("button",{name,exact:true});
- const launch=()=>button("AIヘルプ").click();
+ const launch=()=>button("AIチャット").click();
  await launch();
  const input=page.getByRole("textbox",{name:"質問"});
  const ask=async(q:string)=>{
@@ -592,7 +592,7 @@ test("LunaのJSONクエリで現行商品の最高価格を取得し実データ
  });
  await page.goto("/");
  await expect(page.locator(".shop-select")).toContainText(store.name);
- await page.getByRole("button",{name:"AIヘルプ",exact:true}).click();
+ await page.getByRole("button",{name:"AIチャット",exact:true}).click();
  const input=page.getByRole("textbox",{name:"質問"});
  await input.fill("一番高いしょうは商品は？");await page.getByRole("button",{name:"送信"}).click();
  await expect(page.getByText(/秘密の商品A ／ 43,210円/)).toBeVisible();
@@ -602,7 +602,7 @@ test("LunaのJSONクエリで現行商品の最高価格を取得し実データ
  expect(askCount).toBe(2);
 });
 
-test("タッチで開いたAIヘルプはフォーカス枠を出さず、Tab操作では復元する",async({page})=>{
+test("タッチで開いたAIチャットはフォーカス枠を出さず、Tab操作では復元する",async({page})=>{
   await page.route("https://neglegere.com/api/pos/help",route=>route.fulfill({headers:cors(new URL(page.url()).origin),json:{limit:10,remaining:10}}));
   await page.goto("/help");
   const back=page.getByLabel("「ぽす」へ戻る");
@@ -623,7 +623,7 @@ test("タッチで開いたAIヘルプはフォーカス枠を出さず、Tab操
   await expect(question).toHaveCSS("outline-style","none");
 });
 
-test("AIヘルプ入力欄は改行で伸びて小さい画面でも送信を表示する", async ({page})=>{
+test("AIチャット入力欄は改行で伸びて小さい画面でも送信を表示する", async ({page})=>{
   await page.route("https://neglegere.com/api/pos/help",route=>route.fulfill({headers:cors(new URL(page.url()).origin),json:{limit:10,remaining:10}}));
   await page.goto("/help");
   const editor=page.getByRole("textbox",{name:"質問"});

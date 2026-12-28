@@ -30,6 +30,7 @@ export function useThreads(
   request: Request,
   replace: (messages: Message[]) => void,
   bind: (nonce: string, scope?: string) => void,
+  startFresh = false,
 ) {
   const current = useRef<Session | null>(null);
   const [thread, show] = useState<Thread>(),
@@ -89,7 +90,7 @@ export function useThreads(
         const id =
           last.current?.viewer === viewer
             ? last.current.id
-            : (
+            : startFresh ? undefined : (
                 await call<Page>(request, s, {
                   thread: "list",
                   search: "",
@@ -97,6 +98,7 @@ export function useThreads(
                 })
               ).threads[0]?.id;
         if (id && current.current === s) await resume(s, id);
+        else if(current.current===s) last.current={viewer:s.viewer};
       } catch {
         if (current.current === s)
           warn("履歴を開けません。履歴からもう一度お試しください。");
@@ -104,7 +106,7 @@ export function useThreads(
         if (current.current === s) wait(false);
       }
     },
-    [invalidate, request, resume, bind],
+    [invalidate, request, resume, bind, startFresh],
   );
   function fresh() {
     if (current.current) last.current = { viewer: current.current.viewer };

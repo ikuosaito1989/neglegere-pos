@@ -190,7 +190,7 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
           </>}
         </section>
       </details>
-      {onHelp && <button type="button" className="shop-ai-help" onClick={onHelp}><span aria-hidden="true">✦</span> AIヘルプ</button>}
+      {onHelp && <button type="button" className="shop-ai-help" onClick={onHelp}><span aria-hidden="true">✦</span> AIチャット</button>}
     </div>
       {mode && (
         <section>
