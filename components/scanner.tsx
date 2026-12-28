@@ -1,6 +1,7 @@
 import { BackHeading } from "./back-heading";
 import { ScanGate, scanArea } from "../lib/scan";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ChevronRight, QrCode, Barcode, ScanLine, ShoppingCart } from "lucide-react";
 import { lookup, lookupProductNumber, type Product } from "../lib/db";
 import { notify, fail, insufficientStock, usePOS } from "../lib/store";
@@ -50,7 +51,9 @@ export function Scanner({
   const [unregistered, setUnregistered] = useState<ProductRegistrationHandoff>();
   const openingRegistration = useRef(false);
   const video = useRef<HTMLVideoElement>(null),
+    videoHost = useRef<HTMLDivElement>(null),
     audio = useRef<AudioContext | null>(null);
+  useEffect(() => { if (video.current) video.current.dataset.timing = timing; }, [timing]);
   const sound = useLiveQuery(readSound);
   const latestSound = useRef(sound);
   useEffect(() => {
@@ -294,79 +297,143 @@ export function Scanner({
     let gate = new ScanGate();
     let blockedSince: number | undefined;
     let restoreNeeded = false, recovering = false, ignoreBefore = 0;
+    let suspendEpoch = 0, started = false, lastResume = -Infinity, focusLost = false;
     let restoreFrame = 0;
-    const v = video.current!,
-      canvas = document.createElement("canvas"),
+    const canvas = document.createElement("canvas"),
       ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-    // Preserve the explicitly sized WebKit video layer used by the working
-    // scanner. Keep the viewport center and intrinsic aspect ratio on resize.
     const container = panel.current!;
+    const host = videoHost.current!;
+    // A fresh element creates a fresh native video layer on iOS. Merely
+    // reassigning srcObject on the old element can leave its compositor layer
+    // letterboxed after switching apps even when its DOM rectangle is correct.
+    function createVideo() {
+      const el = document.createElement("video");
+      el.muted = el.defaultMuted = true;
+      el.playsInline = true;
+      el.setAttribute("webkit-playsinline", "");
+      el.dataset.timing = video.current?.dataset.timing ?? "";
+      host.replaceChildren(el);
+      video.current = el;
+      el.addEventListener("resize", fitVideo);
+      return el;
+    }
+    let v = createVideo();
+    // Use explicit aspect-correct dimensions and offsets instead of a translated
+    // full-size video. This avoids WebKit restoring a stale transformed layer
+    // and keeps decoder crop coordinates aligned with the displayed image.
     function fitVideo() {
-      if (!v.videoWidth || !v.videoHeight || !container.clientWidth || !container.clientHeight || closed) return;
+      if (!v.videoWidth || !v.videoHeight || !container.clientWidth || !container.clientHeight || closed) return false;
       const scale = Math.max(container.clientWidth / v.videoWidth, container.clientHeight / v.videoHeight);
-      const width = Math.ceil(v.videoWidth * scale) + "px";
-      const height = Math.ceil(v.videoHeight * scale) + "px";
-      if (v.style.width !== width) v.style.width = width;
-      if (v.style.height !== height) v.style.height = height;
+      const width = Math.ceil(v.videoWidth * scale);
+      const height = Math.ceil(v.videoHeight * scale);
+      const left = Math.floor((container.clientWidth - width) / 2);
+      const top = Math.floor((container.clientHeight - height) / 2);
+      for (const [key, value] of Object.entries({ width, height, left, top })) {
+        const property = key as "width" | "height" | "left" | "top";
+        const size = value + "px";
+        if (v.style[property] !== size) v.style[property] = size;
+      }
+      return true;
     }
     const resize = new ResizeObserver(fitVideo);
     resize.observe(container);
-    v.addEventListener("resize", fitVideo);
     const vv = window.visualViewport;
     vv?.addEventListener("resize", fitVideo);
-    function markSuspended() {
-      restoreNeeded = true;
+    window.addEventListener("resize", fitVideo);
+    function detachVideo() {
       v.removeAttribute("data-camera-ready");
+      v.pause();
+      v.srcObject = null;
+    }
+    function markSuspended() {
+      if (!started || closed || restoreNeeded) return;
+      restoreNeeded = true;
+      suspendEpoch++;
+      ignoreBefore = performance.now();
+      detachVideo();
+      // Stop the native capture session while the app is backgrounded, not
+      // just its video playback. A still-live track can also be stale on iOS.
+      stream?.getTracks().forEach(track => track.stop());
+      mark(undefined);
+      lock(false);
     }
     async function restoreCamera() {
-      if (!restoreNeeded || recovering || closed || document.hidden || !stream) return;
+      if (!restoreNeeded || !started || recovering || closed || document.hidden || focusLost || !stream) return;
       restoreNeeded = false;
       recovering = true;
+      const epoch = suspendEpoch;
       ignoreBefore = performance.now();
       try {
-        // WebKit may keep the track alive but restore a stale, undersized video
-        // layer. Reattach the existing stream; reacquire only an ended track.
-        v.removeAttribute("data-camera-ready");
-        v.pause();
-        v.srcObject = null;
-        if (!stream.getVideoTracks().some(track => track.readyState === "live")) {
-          stream.getTracks().forEach(track => track.stop());
-          const replacement = await navigator.mediaDevices.getUserMedia(cameraConstraints);
-          if (closed || request.cancelled) {
-            replacement.getTracks().forEach(track => track.stop());
-            return;
-          }
-          request.stream = stream = replacement;
-          light(false);
+        detachVideo();
+        stream.getTracks().forEach(track => track.stop());
+        const replacement = await navigator.mediaDevices.getUserMedia(cameraConstraints);
+        if (closed || request.cancelled || epoch !== suspendEpoch || document.hidden) {
+          replacement.getTracks().forEach(track => track.stop());
+          if (!closed) restoreNeeded = true;
+          return;
         }
-        if (closed) return;
-        v.style.removeProperty("width");
-        v.style.removeProperty("height");
+        request.stream = stream = replacement;
+        light(false);
+        v.removeEventListener("resize", fitVideo);
+        v = createVideo();
         v.srcObject = stream;
+        configureFocus(stream.getVideoTracks()[0]);
         await v.play();
-        if (closed) return;
+        if (closed || epoch !== suspendEpoch || document.hidden) {
+          if (!closed) markSuspended();
+          return;
+        }
         fitVideo();
+        lastResume = performance.now();
         cancelAnimationFrame(restoreFrame);
         restoreFrame = requestAnimationFrame(() => {
           if (!closed) fitVideo();
           restoreFrame = requestAnimationFrame(() => { if (!closed) fitVideo(); });
         });
       } catch (cause) {
-        error("カメラを再開できませんでした。もう一度スキャンしてください", cause);
+        if (!closed && (epoch !== suspendEpoch || document.hidden)) restoreNeeded = true;
+        else error("カメラを再開できませんでした。もう一度スキャンしてください", cause);
       } finally {
         recovering = false;
+        if (restoreNeeded && !closed && !document.hidden && !focusLost) void restoreCamera();
       }
     }
     function visibility() {
       if (document.hidden) markSuspended();
-      else void restoreCamera();
+      else { focusLost = false; void restoreCamera(); }
     }
     function pageShow(event: PageTransitionEvent) {
-      if (event.persisted) { markSuspended(); void restoreCamera(); }
+      if (event.persisted) { focusLost = false; markSuspended(); void restoreCamera(); }
+    }
+    // WebKit Home Screen mode can signal foregrounding via focus instead of a
+    // reliable visibilitychange. De-duplicate the focus/visibility event pair.
+    const installedIOS = document.documentElement.hasAttribute("data-ios-standalone");
+    function blur() { if (installedIOS && started) { focusLost = true; markSuspended(); } }
+    function focus() {
+      focusLost = false;
+      if (installedIOS && started && !recovering && !restoreNeeded && performance.now() - lastResume > 1000)
+        markSuspended();
+      void restoreCamera();
     }
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("pagehide", markSuspended);
     window.addEventListener("pageshow", pageShow);
+    window.addEventListener("blur", blur);
+    window.addEventListener("focus", focus);
+    function configureFocus(track: MediaStreamTrack | undefined) {
+      // Some WebKit media tracks expose getCapabilities but throw on query.
+      try {
+        const caps = track?.getCapabilities?.() as
+          (MediaTrackCapabilities & { focusMode?: string[] }) | undefined;
+        if (caps?.focusMode?.includes("continuous")) {
+          void track!.applyConstraints({
+            advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet],
+          }).catch(() => {});
+        }
+      } catch (cause) {
+        console.warn("Scanner autofocus unavailable", cause);
+      }
+    }
     function error(message: string, cause?: unknown) {
       if (!closed) {
         console.warn("Scanner startup/read failure", startupStage, cause);
@@ -379,17 +446,14 @@ export function Scanner({
     function frame() {
       if (closed) return;
       const ready =
-        !recovering && !document.hidden &&
+        !restoreNeeded && !recovering && !document.hidden && !v.paused &&
         v.readyState >= 2 &&
-        v.videoWidth > 0 &&
-        v.videoHeight > 0 &&
-        v.clientWidth > 0 &&
-        v.clientHeight > 0;
-      if (ready) fitVideo();
-      v.toggleAttribute("data-camera-ready", ready);
+        stream?.getVideoTracks().some(track => track.readyState === "live" && !track.muted) &&
+        fitVideo();
+      v.toggleAttribute("data-camera-ready", Boolean(ready));
       if (
         paused.current || numberEntry.current || numberPending.current ||
-        document.hidden || recovering ||
+        document.hidden || recovering || restoreNeeded ||
         !ready ||
         !guide.current
       ) {
@@ -434,7 +498,7 @@ export function Scanner({
       worker.onmessage = async ({ data }) => {
         if (closed) return;
         if (data.error) return error(readerError, data.error);
-        if (paused.current || numberEntry.current || numberPending.current || recovering || document.hidden || captured < ignoreBefore) {
+        if (paused.current || numberEntry.current || numberPending.current || recovering || restoreNeeded || document.hidden || captured < ignoreBefore) {
           blockedSince = undefined;
           lock(false);
           timer = window.setTimeout(frame, 80);
@@ -479,7 +543,7 @@ export function Scanner({
             const handoff = registrationHandoff({ code, format: data.format ?? "" });
             const p = await lookup(code);
             if (closed) return;
-            if (paused.current || numberEntry.current || numberPending.current || lookupVersion !== version.current || lookupNumberEpoch !== numberEpoch.current) {
+            if (paused.current || numberEntry.current || numberPending.current || recovering || restoreNeeded || document.hidden || captured < ignoreBefore || lookupVersion !== version.current || lookupNumberEpoch !== numberEpoch.current) {
               timer = window.setTimeout(frame, 80);
               return;
             }
@@ -512,29 +576,17 @@ export function Scanner({
       stream = await request.promise;
       if (closed || request.cancelled) return;
       v.srcObject = stream;
-      const track = stream.getVideoTracks()[0];
-      // Focus adjustment is optional; some WebKit media tracks expose
-      // getCapabilities but throw when it is queried.
-      try {
-        const caps = track.getCapabilities?.() as
-          (MediaTrackCapabilities & { focusMode?: string[] }) | undefined;
-        if (caps?.focusMode?.includes("continuous")) {
-          void track
-            .applyConstraints({
-              advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet],
-            })
-            .catch(() => {});
-        }
-      } catch (cause) {
-        console.warn("Scanner autofocus unavailable", cause);
-      }
+      configureFocus(stream.getVideoTracks()[0]);
       startupStage = "playback";
       // Keep the live video visible for WebKit's inline playback policy.
       // Intrinsic dimensions only gate the decoder, never video visibility.
       await v.play();
       if (closed || request.cancelled) return;
       startupStage = "frame";
-      fitVideo();
+      started = true;
+      lastResume = performance.now();
+      if (document.hidden) markSuspended();
+      else fitVideo();
       camera = Math.round(performance.now() - start);
       frame();
     }
@@ -559,9 +611,12 @@ export function Scanner({
       resize.disconnect();
       v.removeEventListener("resize", fitVideo);
       vv?.removeEventListener("resize", fitVideo);
+      window.removeEventListener("resize", fitVideo);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", markSuspended);
       window.removeEventListener("pageshow", pageShow);
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", focus);
       cancelAnimationFrame(restoreFrame);
       v.removeAttribute("data-camera-ready");
       v.pause();
@@ -570,25 +625,22 @@ export function Scanner({
       cancelRequest(request);
       worker?.terminate();
       v.srcObject = null;
+      if (video.current === v) video.current = null;
+      host.replaceChildren();
       if (audio.current && audio.current.state !== "closed") void audio.current.close().catch(console.warn);
       audio.current = null;
     };
   }, [active, stopCamera, showUnregistered, showProduct, registration]);
-  return (
+  const content = (
     <div
       ref={panel}
       data-full={active}
       data-number-entry={numberFocused || undefined}
       className={"scanner " + (registration ? "registrationScanner " : "") + (active ? "active " : "")}
     >
-      <video
-        key={active ? "live" : "idle"}
-        data-timing={timing}
-        ref={video}
-        muted
-        playsInline
-        hidden={!active}
-      />
+      {active ? <div className="scanCamera" ref={videoHost} /> :
+        <video data-timing={timing} muted playsInline hidden />}
+
       {active ? (
         <>
           <div ref={guide} className="target">
@@ -719,4 +771,8 @@ export function Scanner({
       )}
     </div>
   );
+  // In iOS Home Screen mode main is a fixed scrolling pane that clips native
+  // composited descendants. Mount the fullscreen surface directly under body
+  // so neither the scroll pane nor its slide animation can crop the camera.
+  return active ? createPortal(content, document.body) : content;
 }

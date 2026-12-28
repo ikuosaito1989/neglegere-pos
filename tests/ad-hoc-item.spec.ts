@@ -87,3 +87,23 @@ test("未登録商品の共有会計は正規オンラインAPIだけに送信�
   await context.setOffline(true);
   await expect(button("未登録商品を追加")).toBeDisabled();
 });
+
+test("iPhoneの小さい画面でも未登録商品モーダルはセンターに収まり入力・追加できる", async ({page}) => {
+  await page.setViewportSize({width:375,height:627});
+  await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true,configurable:true}));
+  await page.goto("/");
+  const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  await button("レジ").click();
+  await button("未登録商品を追加").click();
+  const entry=page.getByRole("dialog",{name:"未登録商品を追加"});
+  await expect(entry).toBeVisible();
+  await expect.poll(async()=>entry.evaluate(el=>{
+    const r=el.getBoundingClientRect(), css=getComputedStyle(el);
+    return r.left>=15 && innerWidth-r.right>=15 && Math.abs(r.left-(innerWidth-r.right))<2
+      && r.top>=10 && r.bottom<=innerHeight-10 && css.borderTopLeftRadius==="20px" && css.overflowY==="auto";
+  })).toBe(true);
+  await entry.getByLabel("単価（円）").fill("500");
+  await entry.getByRole("button",{name:"カートに追加"}).click();
+  await expect(entry).not.toBeVisible();
+  await expect(page.getByLabel("合計金額（円）")).toHaveValue("500");
+});

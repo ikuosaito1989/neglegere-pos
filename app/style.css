@@ -525,7 +525,24 @@ main:has(.cart) .scanner.active[data-full="true"],
   background: #020617;
   isolation: isolate;
   /* The oversized intrinsic video must not create a scrollable scanner. */
+  overflow: hidden;
   overflow: clip;
+}
+body > .scanner.active[data-full="true"] {
+  /* Fixed insets track the visible viewport without a cached dvh height. */
+  height: auto;
+}
+body > .scanner.active[data-full="true"] .scanCamera {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  overflow: clip;
+  z-index: -1;
+}
+body > .scanner.active[data-full="true"] .scanCamera video {
+  /* Explicit pixel offsets are set from the current video aspect ratio. */
+  inset: 0 auto auto 0;
+  transform: none;
 }
 .scanner[data-full="true"] video {
   z-index: -1;
@@ -984,6 +1001,14 @@ dialog[open]::backdrop,
   [data-ios-standalone] body:has(.scanner[data-full="true"]) > nav {
     visibility: hidden;
   }
+  /* Show no page chrome or light background behind the top-level scanner. */
+  html[data-ios-standalone]:has(body > .scanner.active),
+  html[data-ios-standalone] body:has(> .scanner.active) {
+    background: #020617;
+  }
+  [data-ios-standalone] body:has(> .scanner.active)::before {
+    display: none;
+  }
 }
 
 .clearable-input {
@@ -1136,8 +1161,9 @@ body > main {
 body[data-swiping] {
   overflow-x: clip;
 }
-body[data-swiping] > main:not(:has(.scanner.active)),
-body[data-swiping] > main .scanner.active {
+body[data-swiping]:not(:has(> .scanner.active)) > main:not(:has(.scanner.active)),
+body[data-swiping] > main .scanner.active,
+body[data-swiping] > .scanner.active {
   transform: translate3d(var(--swipe-x, 0px), 0, 0);
 }
 /* A cancelled swipe must never expose the whole preview during unmount. */
@@ -1178,6 +1204,7 @@ body:not([data-swiping]) > .back-preview {
 }
 body[data-swiping="settle"] > main,
 body[data-swiping="settle"] > main .scanner.active,
+body[data-swiping="settle"] > .scanner.active,
 body[data-swiping="settle"] .back-preview main,
 body[data-swiping="settle"] .back-preview::after {
   transition: transform 180ms ease-out;
@@ -2071,6 +2098,11 @@ body[data-swiping="settle"] .back-preview {
   color: var(--brand-ink);
   background: color-mix(in srgb, var(--brand-muted) 55%, var(--paper));
 }
+.cash-tender-buttons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.cash-tender-buttons button { min-width: 0; padding-inline: 4px; white-space: nowrap; font-size: clamp(12px, 3.5vw, 14px); }
+@media (max-width: 340px) {
+  .cash-tender-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .payment-amount-discount { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin-top: 8px; color: var(--sub); font-size: 13px; }
 .payment-amount-discount span:last-child { color: var(--brand-ink); font-weight: 600; }
 .payment-amount-editor {
@@ -2192,6 +2224,20 @@ body[data-swiping="settle"] .back-preview {
 /* Receipt issuance never adds a screen to the normal checkout path. */
 .receipt-editor { width:min(460px,94vw); padding:16px; }
 .receipt-editor > .between { margin-bottom:12px; }
+.ad-hoc-editor {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(460px, calc(100% - 36px));
+  max-height: calc(100dvh - max(18px, env(safe-area-inset-top)) - max(18px, env(safe-area-inset-bottom)));
+  overflow: auto;
+  border-radius: 20px;
+  background: var(--paper);
+  color: var(--ink);
+  overscroll-behavior: contain;
+}
+.ad-hoc-editor form { margin-top: 12px; }
+.ad-hoc-editor form label { display: grid; gap: 4px; }
 .receipt-editor h3 { margin:16px 0 8px; }
 .receipt-editor .receipt-summary { display:grid; gap:6px; padding:15px; background:var(--paper); border:1px solid var(--line); border-radius:14px; margin-bottom:12px; }
 .receipt-summary strong { font-size:2rem; line-height:1.3; }

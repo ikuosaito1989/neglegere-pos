@@ -106,6 +106,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     )
       return;
     const main =
+      target.closest(".scanner.active") ??
       event.currentTarget.querySelector(".scanner.active") ??
       event.currentTarget;
     const back = Array.from(
