@@ -59,23 +59,25 @@ body:has(.help-chat[data-active]) {
   text-align: right;
 }
 .help-chat .help-composer {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 44px;
+  align-items: end;
+  gap: 4px;
   margin: 8px 0;
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 20px;
-  padding: 8px 9px 6px;
+  padding: 4px 6px 4px 10px;
 }
+.help-chat .help-composer[data-expanded] {grid-template-columns:minmax(0,1fr);gap:0;border-radius:22px;}
 .help-chat .help-composer textarea {
   display: block;
   width: 100%;
   min-width: 0;
-  min-height: 40px;
-  max-height: clamp(64px, calc(var(--help-height, 100dvh) * .34), 168px);
+  min-height: 44px;
+  max-height: clamp(48px, calc(var(--help-height, 100dvh) * .23), 132px);
   box-sizing: border-box;
-  padding: 6px 4px;
+  padding: 8px 4px;
   font-size: 16px;
   line-height: 1.6;
   border: 0;
@@ -89,7 +91,7 @@ body:has(.help-chat[data-active]) {
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  margin: 2px 0 0;
+  margin: 0;
 }
 .help-chat .help-composer-actions button {
   display: grid;
@@ -178,11 +180,18 @@ body:has(.help-chat[data-active]) {
 
 /* Keep the editor and send control visible even on a small iPhone keyboard. */
 .help-chat[data-compact] header {
-  padding-block: 9px;
+  padding-block: 5px;
 }
 .help-chat[data-compact] footer {
-  padding-block: 6px;
+  padding: 5px 12px;
 }
+.help-chat[data-compact] .chat-privacy-detail,
+.help-chat[data-compact] .local-ruri-footer-actions{display:none}
+.help-chat[data-compact] .chat-quota-notice{padding:4px 6px}
+.help-chat[data-compact] .thread-context{padding-block:4px}
+.help-chat[data-compact] .local-ruri-status{padding-block:4px}
+.help-chat[data-compact] .conversation{padding-block:10px}
+@media(max-height:400px){.help-chat[data-compact] .welcome{padding:3px 0}.help-chat[data-compact] .welcome .star{display:none}}
 .help-chat[data-compact] footer form > small:first-child {
   font-size: 11px;
   line-height: 1.25;
@@ -192,7 +201,7 @@ body:has(.help-chat[data-active]) {
   padding-block: 4px;
 }
 .help-chat[data-compact] .help-composer textarea {
-  max-height: clamp(64px, calc(var(--help-height, 100dvh) * .34), 128px);
+  max-height: clamp(44px, calc(var(--help-height, 100dvh) * .22), 88px);
 }
 
 .help-chat .help-typing {
@@ -416,3 +425,5 @@ body:has(.help-chat[data-active]) {
 .chat-history-models{display:grid;grid-template-columns:1fr 1fr;border-radius:12px;background:var(--bg);padding:3px;gap:3px}
 .chat-history-models button[aria-pressed="true"]{background:var(--paper);border-radius:9px;box-shadow:0 1px 3px #0002;font-weight:700}
 @media(max-width:360px){.help-chat header{gap:4px;padding-inline:8px}.chat-model-picker select{font-size:15px}}
+
+.chat-quota-notice{margin:0;padding:8px 12px;background:var(--bg);color:var(--sub);font-size:12px;line-height:1.45;text-align:left!important}

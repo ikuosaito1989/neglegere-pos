@@ -6,6 +6,7 @@ import { HelpDetail } from "./help-detail";
 import { useInsights, type DetailLink } from "./insight-panel";
 import { remoteId, useShared } from "../lib/shared";
 import { protectStoreText } from "../lib/help-privacy";
+import { resizeChatComposer } from "../lib/chat-composer";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -46,7 +47,7 @@ function popReply(node: HTMLDivElement | null) {
   return stop;
 }
 
-async function request(body: object) {
+export async function requestCloudHelp(body: object) {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json, application/vnd.pos.threads+json",
@@ -83,10 +84,11 @@ async function version() {
 }
 export default function HelpChat({
   active = true,
-  onClose,onModel,openHistory,consumeHistory,startFresh=false,
+  onClose,onModel,openHistory,consumeHistory,startFresh=false,cloudExhausted,reportCloudQuota,
 }: ModelProps & { startFresh?:boolean }) {
   const [balance, setBalance] = useState("");
-  const refreshBalance = useRef<(() => void) | null>(null);
+  const refreshBalance = useRef<(() => Promise<void>) | null>(null);
+  const remainingRef=useRef<number|null>(null);
   const [retry, setRetry] = useState(0);
   const [messages, set] = useState<Message[]>([]),
     [draft, edit] = useState(""),
@@ -114,7 +116,7 @@ export default function HelpChat({
     edit("");
   }, []);
   const insights = useInsights(active && status === "ready", clearPrivate);
-  const historyUI = useThreads(request, replace, insights.bind, startFresh);
+  const historyUI = useThreads(requestCloudHelp, replace, insights.bind, startFresh);
   const { connect, invalidate, display, available, loading } = historyUI;
   const conversationLoading = status === "checking" || historyUI.loading;
   const composeVisible = status === "ready" || status === "checking";
@@ -141,10 +143,7 @@ export default function HelpChat({
     }
   }, []);
   const resizeComposer = useCallback(() => {
-    const editor = input.current;
-    if (!editor) return;
-    editor.style.height = "0px";
-    editor.style.height = editor.scrollHeight + "px";
+    resizeChatComposer(input.current);
   }, []);
   useLayoutEffect(() => {
     resizeComposer();
@@ -160,10 +159,15 @@ export default function HelpChat({
     async function check() {
       const current = ++generation;
       try {
-        const r = await request({ check: true });
+        const r = await requestCloudHelp({ check: true });
         const data = r.ok ? await r.json() : null;
         if (current !== generation) return;
         if (!document.hidden) void connect(r.ok ? data.viewer : undefined);
+        if(Number.isSafeInteger(data?.remaining)&&data.remaining>=0){
+          remainingRef.current=data.remaining;reportCloudQuota?.(data.remaining);
+        }else if(r.status===401||r.status===403){
+          remainingRef.current=null;reportCloudQuota?.(null);
+        }
         setBalance(
           Number.isSafeInteger(data?.remaining) &&
             Number.isSafeInteger(data?.limit)
@@ -202,7 +206,7 @@ export default function HelpChat({
     function storage(e: StorageEvent) {
       if (!e.key || ["pos.remote", "pos.session"].includes(e.key)) {
         invalidate();
-        setBalance("");
+        setBalance("");remainingRef.current=null;reportCloudQuota?.(null);
         void check();
       }
     }
@@ -228,7 +232,7 @@ export default function HelpChat({
           list && list.scrollHeight - list.clientHeight - list.scrollTop < 40;
         el.style.setProperty("--help-height", height + "px");
         el.style.setProperty("--help-top", top + "px");
-        el.toggleAttribute("data-compact", height < 460);
+        el.toggleAttribute("data-compact", height < 520 || innerHeight-height>140);
         resizeComposer();
         if (atBottom && list && follow.current) {
           list.scrollTop = list.scrollHeight;
@@ -269,7 +273,7 @@ export default function HelpChat({
       window.removeEventListener("focus", check);
       window.removeEventListener("offline", disconnected);
     };
-  }, [active, retry, connect, invalidate, resizeComposer]);
+  }, [active, retry, connect, invalidate, resizeComposer,reportCloudQuota]);
   useEffect(() => {
     const current = log.current;
     if (!active || !current) return;
@@ -322,6 +326,7 @@ export default function HelpChat({
   async function ask() {
     if (
       historyUI.loading ||
+      cloudExhausted || remainingRef.current===0 ||
       lock.current ||
       !draft.trim() ||
       length > 100 ||
@@ -359,7 +364,7 @@ export default function HelpChat({
         finish({answer:"店舗の集計は、今開いている店舗だけ確認できます。"},true,false);
         return;
       }
-      const response=await request({question:protectedQuestion.text,id,version:await version(),mode:"query",analysisNonce:nonce,
+      const response=await requestCloudHelp({question:protectedQuestion.text,id,version:await version(),mode:"query",analysisNonce:nonce,
         ...(context?{context}:{}),...(history.length?{history}:{})});
       if(response.status===401){
         auth("login");
@@ -387,7 +392,7 @@ export default function HelpChat({
       finish({error:navigator.onLine?"応答を確認できません。時間をおいてお試しください。":offline},true,false);
     }finally{
       await saved;
-      refreshBalance.current?.();
+      await refreshBalance.current?.();
       window.dispatchEvent(new Event("pos:help-usage-changed"));
       send(false);
       lock.current=false;
@@ -422,7 +427,7 @@ export default function HelpChat({
             <ArrowLeft />
           </Link>
         )}
-        <ChatModelPicker model="luna" disabled={busy||Boolean(draft.trim())} change={onModel}/>
+        <ChatModelPicker model="luna" disabled={busy||(!cloudExhausted&&Boolean(draft.trim()))} cloudExhausted={cloudExhausted} change={onModel}/>
         {(historyUI.available && status === "ready") || status === "checking" ? (
           <>
             <button
@@ -435,7 +440,7 @@ export default function HelpChat({
             <button
               className="new-thread"
               aria-label="新しいチャット"
-              disabled={busy || conversationLoading || status !== "ready"}
+              disabled={busy || conversationLoading || status !== "ready" || cloudExhausted}
               onClick={historyUI.fresh}
             >
               <SquarePen size={20} />
@@ -513,7 +518,7 @@ export default function HelpChat({
             ).map(([q, hint, Icon]) => (
               <button
                 key={q}
-                disabled={busy || status !== "ready"}
+                disabled={busy || status !== "ready" || cloudExhausted}
                 onClick={() => {
                   edit(q);
                   input.current?.focus({ preventScroll: true });
@@ -609,7 +614,7 @@ export default function HelpChat({
         )}
         {historyUI.drawer && status === "ready" && (
           <HistoryDrawer
-            model="luna" switchModel={m=>onModel(m,true)}
+            model="luna" switchModel={m=>onModel(m,true)} canCreate={!cloudExhausted}
             shop={historyUI.shop}
             current={historyUI.thread?.id}
             load={historyUI.load}
@@ -629,7 +634,7 @@ export default function HelpChat({
             }}
           >
             <small>
-              個人情報・取引内容は入力しないでください。履歴はサーバーに保存。質問文と直近の質問は必要に応じてOpenAIに送信します。店舗の取引データや集計結果は送信しません。{" "}
+              個人情報・取引内容は入力しないでください。<span className="chat-privacy-detail">履歴はサーバーに保存。質問文と直近の質問は必要に応じてOpenAIに送信します。店舗の取引データや集計結果は送信しません。</span>{" "}
               <a
                 href="https://neglegere.com/privacy#pos"
                 target="_blank"
@@ -638,13 +643,14 @@ export default function HelpChat({
                 送信内容の詳細
               </a>
             </small>
+            {cloudExhausted&&<p className="chat-quota-notice" role="status">本日のクラウドAI利用枠に達しました。オフラインAIは引き続き利用できます。翌日0時（日本時間）以降に再確認します。</p>}
             <div className="help-composer">
               <textarea
                 ref={input}
                 rows={1}
                 aria-label="質問"
                 value={draft}
-                disabled={conversationLoading || status !== "ready"}
+                disabled={conversationLoading || status !== "ready" || cloudExhausted}
                 placeholder="使い方・売上・在庫を質問"
                 onChange={(e) => edit(e.target.value)}
                 onKeyDown={(e) => {
@@ -664,7 +670,7 @@ export default function HelpChat({
                 type="submit"
                 aria-label="送信"
                 disabled={
-                  conversationLoading || status !== "ready" || busy || !draft.trim() || length > 100
+                  conversationLoading || status !== "ready" || cloudExhausted || busy || !draft.trim() || length > 100
                 }
               >
                 <Send size={20} />

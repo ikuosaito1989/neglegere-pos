@@ -36,7 +36,7 @@ function group(iso: string) {
 }
 export function HistoryDrawer({
   shop,
-  model,switchModel,
+  model,switchModel,canCreate=true,
   current,
   load,
   select,
@@ -46,6 +46,7 @@ export function HistoryDrawer({
   shop: string;
   model?:ChatModel;
   switchModel?:(model:ChatModel)=>void;
+  canCreate?:boolean;
   current?: string;
   load: (search: string, offset: number) => Promise<Page>;
   select: (id?: string) => Promise<void>;
@@ -123,7 +124,7 @@ export function HistoryDrawer({
       </div>
       <button
         className="thread-create"
-        disabled={busy}
+        disabled={busy||!canCreate}
         onClick={() => void run(() => select())}
       >
         <Plus size={20} />
