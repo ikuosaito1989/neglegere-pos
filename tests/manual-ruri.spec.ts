@@ -36,7 +36,21 @@ test("統合AIチャットからオフラインAIを選択しオフライン操�
  await context.setOffline(true);
  await page.reload();
  await page.getByRole("combobox",{name:"チャットのモデル"}).selectOption("local");
- const q=page.getByRole("textbox",{name:"質問"});
+ const q=page.getByRole("textbox",{name:"質問"}),send=page.getByRole("button",{name:"送信"});
+ await page.setViewportSize({width:320,height:380});
+ await q.tap();
+ await q.fill("");
+ const initial=(await q.boundingBox())!.height;
+ await q.fill("\n".repeat(10));
+ await expect.poll(async()=>(await q.boundingBox())!.height).toBeGreaterThan(initial);
+ await expect(send).toBeInViewport();
+ await expect(send).toBeDisabled();
+ await expect(page.getByRole("button",{name:"モデルを削除"})).not.toBeVisible();
+ expect((await page.locator(".conversation").boundingBox())!.height).toBeGreaterThan(0);
+ await q.fill("操作の質問");
+ await expect.poll(async()=>(await q.boundingBox())!.height).toBe(initial);
+ await expect(send).toBeInViewport();
+ await page.setViewportSize({width:320,height:640});
  await q.fill("今日の売上はいくら？");
  await page.getByRole("button",{name:"送信"}).click();
  await expect(page.getByText(/オフラインAIではこの質問に回答できません/)).toBeVisible();
@@ -111,4 +125,36 @@ test("モデル選択で新規チャット・履歴を分離し、オフライ�
  await expect(page.getByText("以前の回答")).toHaveCount(0);
  await expect(page.getByText("合成クラウド回答")).toHaveCount(0);
  expect(asks).toBe(1);
+});
+
+test("クラウドAI利用枠が0なら選択と送信を止め、復活を確認して再開",async({page})=>{
+ let remaining=1,asked=0;
+ await page.route("https://neglegere.com/api/pos/help",async route=>{
+  const headers={"Access-Control-Allow-Origin":new URL(page.url()).origin,"Access-Control-Allow-Credentials":"true"};
+  const body=route.request().postDataJSON();
+  if(body.check){expect(Object.keys(body)).toEqual(["check"]);return route.fulfill({headers,json:{limit:10,remaining}});}
+  asked++;expect(body.question).toBe("値札の作り方");remaining=0;
+  return route.fulfill({headers,json:{answer:"値札の合成回答",article:"labels"}});
+ });
+ await page.goto("/help");
+ const picker=page.getByRole("combobox",{name:"チャットのモデル"});
+ const cloud=picker.locator('option[value="luna"]');
+ const question=page.getByRole("textbox",{name:"質問"});
+ await expect(question).toBeEnabled();
+ await question.fill("値札の作り方");await page.getByRole("button",{name:"送信"}).click();
+ await expect(page.getByText("値札の合成回答")).toBeVisible();
+ await expect(cloud).toBeDisabled();
+ await expect(question).toBeDisabled();
+ await expect(page.getByRole("button",{name:"送信"})).toBeDisabled();
+ await expect(page.getByText(/本日のクラウドAI利用枠に達しました/)).toBeVisible();
+ await picker.selectOption("local");
+ await expect(cloud).toBeDisabled();
+ await expect(page.getByText(/クラウドAIは本日の利用枠に達しました/)).toBeVisible();
+ remaining=10;
+ await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await expect(cloud).toBeEnabled();
+ await picker.selectOption("luna");
+ await expect(question).toBeEnabled();
+ await expect(page.getByText("本日残り10問 / 10問")).toBeVisible();
+ expect(asked).toBe(1);
 });

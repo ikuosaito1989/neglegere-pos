@@ -6,6 +6,7 @@ import { HistoryDrawer,type Thread } from "./history-drawer";
 import { ChatModelPicker,type ModelProps } from "./ai-chat-model";
 import { RURI_READY,RURI_REVISION,removeRuri,ruriReady } from "../lib/manual-ruri-model";
 import { RuriClient } from "../lib/manual-ruri-client";
+import { resizeChatComposer } from "../lib/chat-composer";
 import { manualScopeStamp,manualScopeKey,manualThreads,readManualThread,saveManualThread,deleteManualThread,type LocalManualThread,type LocalTurn } from "../lib/manual-ruri-history";
 import guide from "../public/manual-content/ja.json";
 
@@ -18,7 +19,7 @@ function asksActualData(q:string){
   const operation=/方法|やり方|手順|見方|使い方|どうやって|どうすれば|どこ|設定|登録|確認するには|出力|印刷|変更|編集|削除|操作|できる/.test(q);
   return !operation && /売上|売り上げ|在庫|販売|取引|商品|会計|売れ|稼/.test(q) && /いくら|何円|何個|何件|何点|どれ|一番|最高|最も|今日|昨日|今月|今週|合計|ランキング|教えて|知りたい|調べて/.test(q);
 }
-export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHistory}:ModelProps){
+export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHistory,cloudExhausted}:ModelProps){
   const [ready,setReady]=useState(false),[checking,setChecking]=useState(true),[busy,setBusy]=useState(false),[status,setStatus]=useState("");
   const [scope,setScope]=useState(""),[thread,setThread]=useState<LocalManualThread>(),[turns,setTurns]=useState<LocalTurn[]>([]);
   const [draft,setDraft]=useState(""),[drawer,setDrawer]=useState(false),[away,setAway]=useState(false);
@@ -43,8 +44,24 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
     return()=>{active=false;generation.current++;stop();window.removeEventListener("storage",check);window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);};
   },[]);
   useEffect(()=>{if(openHistory&&active&&scope){const frame=requestAnimationFrame(()=>{setDrawer(true);consumeHistory?.();});return()=>cancelAnimationFrame(frame);}},[openHistory,active,scope,consumeHistory]);
-  useLayoutEffect(()=>{const el=input.current;if(el){el.style.height="0px";el.style.height=el.scrollHeight+"px";}},[draft,ready]);
-  useLayoutEffect(()=>{const vv=window.visualViewport;const resize=()=>{if(chat.current){chat.current.style.setProperty("--help-height",(vv?.height??innerHeight)+"px");chat.current.style.setProperty("--help-top",(vv?.offsetTop??0)+"px");}};resize();vv?.addEventListener("resize",resize);vv?.addEventListener("scroll",resize);window.addEventListener("resize",resize);return()=>{vv?.removeEventListener("resize",resize);vv?.removeEventListener("scroll",resize);window.removeEventListener("resize",resize);};},[]);
+  const resizeComposer=useCallback(()=>resizeChatComposer(input.current),[]);
+  useLayoutEffect(()=>{resizeComposer();},[draft,ready,resizeComposer]);
+  useLayoutEffect(()=>{
+    if(!active)return;
+    const vv=window.visualViewport;let frame=0;
+    const resize=()=>{
+      cancelAnimationFrame(frame);
+      frame=requestAnimationFrame(()=>{
+        const el=chat.current;if(!el)return;
+        const height=vv?.height??innerHeight;
+        el.style.setProperty("--help-height",height+"px");el.style.setProperty("--help-top",(vv?.offsetTop??0)+"px");
+        el.toggleAttribute("data-compact",height<520||innerHeight-height>140);
+        resizeComposer();
+      });
+    };
+    resize();vv?.addEventListener("resize",resize);vv?.addEventListener("scroll",resize);window.addEventListener("resize",resize);window.addEventListener("scroll",resize,{passive:true});
+    return()=>{cancelAnimationFrame(frame);vv?.removeEventListener("resize",resize);vv?.removeEventListener("scroll",resize);window.removeEventListener("resize",resize);window.removeEventListener("scroll",resize);};
+  },[active,resizeComposer]);
   useLayoutEffect(()=>{
     const node=log.current;if(!active||!node)return;
     if(!turns.length){node.scrollTop=0;previousTop.current=0;follow.current=true;replyStart.current=undefined;return;}
@@ -125,11 +142,12 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
   }
   const usable=Boolean(scope&&ready);
   return <div className="help-chat local-ruri-chat" ref={chat} data-active={active?"":undefined}>
-    <header>{onClose?<button className="help-back" type="button" aria-label="「ぽす」へ戻る" onClick={onClose}><ArrowLeft/></button>:<Link href="/" aria-label="「ぽす」へ戻る"><ArrowLeft/></Link>}<ChatModelPicker model="local" change={onModel} disabled={busy||Boolean(draft.trim())}/>
+    <header>{onClose?<button className="help-back" type="button" aria-label="「ぽす」へ戻る" onClick={onClose}><ArrowLeft/></button>:<Link href="/" aria-label="「ぽす」へ戻る"><ArrowLeft/></Link>}<ChatModelPicker model="local" change={onModel} disabled={busy||Boolean(draft.trim())} cloudExhausted={cloudExhausted}/>
       <button aria-label="チャット履歴" disabled={!scope||busy} onClick={()=>setDrawer(true)}><Menu size={23}/></button>
       <button className="new-thread" aria-label="新しいチャット" disabled={!scope||busy} onClick={fresh}><SquarePen size={20}/></button>
     </header>
     <div className="thread-context"><BookOpen size={15}/><b>操作案内専用</b><span>{thread?.title??"新しいチャット"}</span></div>
+    {cloudExhausted&&<small role="status" className="chat-quota-notice">クラウドAIは本日の利用枠に達しました。翌日0時（日本時間）以降に再確認します。</small>}
     {status&&<small role="status" className="local-ruri-status">{status}</small>}
     <div ref={log} role="log" className="conversation" onScroll={e=>{const n=e.currentTarget;const far=n.scrollHeight-n.clientHeight-n.scrollTop>48;if(!far)follow.current=true;else if(n.scrollTop<previousTop.current-1)follow.current=false;previousTop.current=n.scrollTop;setAway(far&&!follow.current);}}>
       {!turns.length?<div className="welcome"><span className="star">✦</span><h2>今日は何をお手伝いしますか？</h2><p>オフラインAIに使い方を質問できます。<br/>店舗の売上金額・在庫数などには回答できません。</p>
@@ -143,7 +161,7 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
     </div>
     <footer>{away&&turns.length>0&&<button className="jump-latest" aria-label="最新の返信へ" onClick={bottom}><ArrowDown size={19}/></button>}
       {drawer&&scope&&<HistoryDrawer model="local" switchModel={m=>onModel(m,true)} shop="オフラインAI" current={thread?.id} load={load} select={select} modify={modify} close={()=>setDrawer(false)}/>}
-      {ready?<form onSubmit={e=>{e.preventDefault();void ask();}}><small>質問は外部AIに送信しません。履歴は端末内だけに保存します。操作案内のみ対応。</small>
+      {ready?<form onSubmit={e=>{e.preventDefault();void ask();}}><small>質問は外部AIに送信しません。<span className="chat-privacy-detail">履歴は端末内だけに保存します。</span>操作案内のみ対応。</small>
         <div className="help-composer"><textarea ref={input} rows={1} aria-label="質問" value={draft} disabled={!usable||busy} placeholder="使い方を質問" onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.nativeEvent.isComposing&&!e.shiftKey&&(!document.documentElement.hasAttribute("data-pos-touch-focus")||e.ctrlKey||e.metaKey)){e.preventDefault();void ask();}}}/><div className="help-composer-actions"><button type="submit" aria-label="送信" disabled={!usable||busy||!draft.trim()||Array.from(draft).length>LIMIT}><Send size={20}/></button></div></div>
         <small><span style={{float:"left"}}>質問回数制限なし</span>{Array.from(draft).length}/100</small></form>:<p>モデルの準備後、オフラインでも利用できます。</p>}
       {ready&&<div className="local-ruri-footer-actions"><button type="button" disabled={busy} onClick={()=>void remove()}><Trash2 size={13}/>モデルを削除</button><a href="/ruri-license.txt" target="_blank" rel="noopener noreferrer">ライセンス</a></div>}
