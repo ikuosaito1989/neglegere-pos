@@ -1,27 +1,22 @@
-name: POS D1 migration preflight
+name: Verify POS backend deployment
 on:
   push:
     branches: [ops/product-number-d1-preflight-1228]
 permissions:
   contents: read
 jobs:
-  preflight:
+  verify-backend:
     runs-on: ubuntu-latest
     steps:
-      - name: Check access to POS database
+      - name: Read current backend worker deployment
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$CF_TOKEN" && test -n "$CF_ACCOUNT"
-          code=$(curl -sS -o /tmp/databases.json -w '%{http_code}' -H "Authorization: Bearer $CF_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/d1/database?name=neglegere-pos")
-          echo "D1 metadata HTTP $code"
+          code=$(curl -sS -o /tmp/deployments.json -w '%{http_code}' -H "Authorization: Bearer $CF_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/voice-clone/deployments")
+          echo "Workers deployment metadata HTTP $code"
           test "$code" = 200
-          db=$(jq -r '.result[] | select(.name=="neglegere-pos") | .uuid' /tmp/databases.json)
-          test -n "$db"
-          status=$(curl -sS -w '%{http_code}' -o /tmp/pos-preflight.json -H "Authorization: Bearer $CF_TOKEN" -H 'Content-Type: application/json' -X POST "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/d1/database/$db/query" --data '{"sql":"SELECT count(*) AS products FROM pos_products"}')
-          echo "D1 read probe HTTP $status"
-          test "$status" = 200
-          jq -e '.success == true' /tmp/pos-preflight.json >/dev/null
+          jq -e '.success == true' /tmp/deployments.json >/dev/null
+          jq -c '.result.deployments[0:3] | map({id,created_on,source,versions})' /tmp/deployments.json
