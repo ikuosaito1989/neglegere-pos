@@ -530,9 +530,6 @@ main:has(.cart) .scanner.active[data-full="true"],
 .scanner[data-full="true"] video {
   z-index: -1;
 }
-.scanner[data-full="true"] video[data-camera-ready] {
-  object-fit: fill; /* Intrinsic aspect ratio is explicitly fitted before decoding. */
-}
 /* A separate cover masks only the unready frame. Do not hide the video
    itself: WebKit must allow its inline playback before metadata is ready. */
 .scanner.active:has(video:not([data-camera-ready]))::before {
