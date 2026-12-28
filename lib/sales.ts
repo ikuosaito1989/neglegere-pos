@@ -23,6 +23,7 @@ import { withCartWriteLock } from "./cart-drafts";
 import { assertRefundScope, type RefundScope } from "./refund-scope";
 import { signatureData } from "./refund-signature";
 import type { Line } from "./store";
+import { normalizeCheckoutNotes, type CheckoutNotes } from "./checkout-notes";
 export function amount(cart: Line[], discount: number, paid: number) {
   const gross = cart.reduce((s, x) => s + x.p.price * x.q, 0),
     total = gross - discount;
@@ -60,8 +61,13 @@ export function checkout(
   method: string,
   cashPayment = method === "現金",
   authorization?: CheckoutAuthorization,
+  options?: { notes?: CheckoutNotes },
 ) {
+  const notes = normalizeCheckoutNotes(options?.notes);
   if (remoteId) {
+    const state = useShared.getState();
+    if (notes && !(state.account?.checkoutNotes || (state.offline && state.active && state.cachedCheckoutNotes)))
+      throw Error("会計メモを保存するため、最新版に更新して同期してください");
     amount(cart, discount, paid);
     return checkoutShared({
       id,
@@ -70,6 +76,7 @@ export function checkout(
       paid,
       method,
       cashPayment,
+      ...notes,
       lines: cart.map(({ p, q }) => ({
         id: p.id,
         price: p.price,
@@ -85,7 +92,7 @@ export function checkout(
     const checkoutTime = Date.now();
     for (const {p} of cart) assertTaxRateAvailable(p.taxRate, checkoutTime);
     await db.sales.add(
-      sale.parse({ id, createdAt: checkoutTime, updatedAt: checkoutTime, total, discount, paid, method, cashPayment, void: false }),
+      sale.parse({ id, createdAt: checkoutTime, updatedAt: checkoutTime, total, discount, paid, method, cashPayment, void: false, ...notes }),
     );
     for (const { p, q, net } of saleLines(cart, gross, total)) {
       const current = await db.products.get(p.id);

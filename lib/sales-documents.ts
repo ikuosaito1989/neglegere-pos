@@ -154,6 +154,19 @@ export function salesDocuments(sales: Sale[], items: Item[], period: Period, wee
   } satisfies Record<ReportName, ReportTable>;
 }
 
+// Only the internal sales-detail CSV gets these columns. The existing PDF
+// and customer receipt paths deliberately keep their original content.
+export function salesDetailCsvTable(table: ReportTable, sales: Sale[]): ReportTable {
+  const byId = new Map(sales.map(sale => [sale.id, sale]));
+  return {
+    headings: [...table.headings, "会計メモ", "値引き理由"],
+    rows: table.rows.map(row => {
+      const sale = byId.get(String(row[0]));
+      return [...row, sale?.memo ?? "", sale?.discountReason ?? ""];
+    }),
+  };
+}
+
 export function reportCsv(table: ReportTable) {
   return new Blob(
     [

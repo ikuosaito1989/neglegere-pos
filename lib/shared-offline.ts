@@ -8,6 +8,8 @@ export type CheckoutPayload = {
   method: string;
   cashPayment: boolean;
   discount: number;
+  memo?: string;
+  discountReason?: string;
   paid: number;
   lines: { id: string; price: number; taxRate: number; quantity: number }[];
 };
@@ -21,6 +23,7 @@ export type SharedCache = {
   id: "catalog";
   shop: SharedShop;
   tokenHash: string;
+  checkoutNotes?: true;
   receivedAt: number;
   // Server clock at the last snapshot/delta, not the reused grant issuance.
   serverTime?: number;

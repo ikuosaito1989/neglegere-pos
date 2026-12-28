@@ -5,6 +5,7 @@ import { Paginated } from "./paginated";
 import { ReceiptPreview, ReceiptIssuance, type ReceiptChoice, type ReceiptRequest } from "./receipt-preview";
 import { receiptScopeCurrent } from "../lib/receipts";
 import { PaymentAmountEditor } from "./payment-amount-editor";
+import { CheckoutNotesEditor } from "./checkout-notes";
 import { startLoading } from "../lib/loading";
 import { useProductFilter } from "./product-filter";
 import { BackHeading } from "./back-heading";
@@ -47,6 +48,7 @@ export function Register({
   useRegisterWakeLock(!preview);
   const { filtered, controls, filterKey } = useProductFilter(products);
   const { cart, discount, id: checkoutId } = usePOS();
+  const checkoutNotesAvailable = useShared(s => !remoteId || Boolean(s.active && (s.account?.checkoutNotes || (s.offline && s.cachedCheckoutNotes))));
   const [receiptChoice,setReceiptChoice]=useState<ReceiptChoice>();
   const [receiptRequest,setReceiptRequest]=useState<ReceiptRequest>();
   const receiptAvailable=useShared(s=>!remoteId||Boolean(s.account?.receipts&&!s.offline&&!s.error));
@@ -85,7 +87,7 @@ export function Register({
         const old = current.cart.find(x => x.p.id === p.id);
         if (p.stock !== null && (old?.q ?? 0) >= p.stock) throw Error("在庫が不足しています");
         return {
-          id: current.id || crypto.randomUUID(), discount: "",
+          ...current, id: current.id || crypto.randomUUID(), discount: "",
           cart: old ? current.cart.map(line => line.p.id === p.id ? { ...line, q: line.q + 1 } : line)
             : [{ p, q: 1 }, ...current.cart],
         };
@@ -123,6 +125,7 @@ export function Register({
       const chosen = receiptChoice?.checkoutId===checkoutId ? receiptChoice : undefined;
       await checkoutCartDraft(payment, (draft, confirmed, authorization) => checkout(
         draft.checkoutId, draft.cart, Number(draft.discount), confirmed.paid, confirmed.method, confirmed.cashPayment, authorization,
+        { notes: draft.notes },
       ));
       if (sound) {
         try {
@@ -178,6 +181,7 @@ export function Register({
           />
           <PaymentAmountEditor cart={cart} discount={discount} subtotal={subtotal} total={total}
             disabled={busy || cartLocked || !valid || !cart.length} />
+          {checkoutNotesAvailable && <CheckoutNotesEditor disabled={busy || cartLocked || !cart.length}/>}
           <ReceiptPreview cart={cart} subtotal={subtotal} total={total} checkoutId={checkoutId} choice={receiptChoice} onChoice={setReceiptChoice} enabled={receiptAvailable&&!busy&&!cartLocked&&valid&&!!cart.length}/>
           <dialog
             ref={customerView}

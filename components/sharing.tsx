@@ -111,7 +111,7 @@ export function useSharing(tab: number | undefined) {
         void resume();
       }
       if (e.key === "pos.session") {
-        usePOS.setState({ cart: [], discount: "", id: "" });
+        usePOS.setState({ cart: [], discount: "", notes: undefined, id: "" });
         useShared.setState({ account: null, active: null, offline: false });
         void resume();
       }

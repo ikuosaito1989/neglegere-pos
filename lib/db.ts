@@ -10,6 +10,7 @@ import type { CartDraft } from "./cart-drafts";
 import { z } from "zod";
 import { assignProductNumbers, nextProductNumber, parseProductNumber } from "./product-number";
 import { productCost, productMemo } from "./product-details";
+import { checkoutNote } from "./checkout-notes";
 import { isInternalCode, scanCodeSchema } from "./product-code";
 export const taxRate = z
   .union([z.literal(0), z.literal(1), z.literal(8), z.literal(10)])
@@ -57,6 +58,8 @@ export const sale = meta.extend({
   total: integer,
   paid: integer,
   discount: integer,
+  memo: checkoutNote,
+  discountReason: checkoutNote,
   method: z.string().min(1),
   void: z.boolean(),
   refunds: refund.array().optional(),

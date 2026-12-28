@@ -5,6 +5,7 @@ import { remoteId, SharedNetworkError, useShared, type CheckoutAuthorization } f
 import { capturedTime, sessionHash } from "./shared-offline";
 import { usePOS, type Line } from "./store";
 import { assertTaxRateAvailable } from "./tax-rate";
+import { normalizeCheckoutNotes, type CheckoutNotes } from "./checkout-notes";
 import { sharedDestination, currentShopId, localShopSelectionStamp } from "./shops";
 
 export type CartPayment = { paid: number; method: string; cashPayment: boolean };
@@ -18,12 +19,13 @@ export type CartDraft = {
   updatedAt: number;
   cart: Line[];
   discount: string;
+  notes?: CheckoutNotes;
   payment?: CartPayment;
   leaseUntil?: number;
 };
-type CartValues = { cart: Line[]; discount: string; id: string };
+type CartValues = { cart: Line[]; discount: string; notes?: CheckoutNotes; id: string };
 type Scope = { key: string; role?: string; token?: string; actor?: string; store: string | null; selectionStamp?: string };
-const empty: CartValues = { cart: [], discount: "", id: "" };
+const empty: CartValues = { cart: [], discount: "", notes: undefined, id: "" };
 const localSelection = () => typeof window === "undefined" ? "" : localShopSelectionStamp();
 export const useCartDrafts = create(() => ({
   ready: false,
@@ -130,7 +132,7 @@ async function resolveScope(): Promise<Scope> {
   return scope;
 }
 function values(draft?: CartDraft): CartValues {
-  return draft ? { cart: draft.cart, discount: draft.discount, id: draft.checkoutId } : empty;
+  return draft ? { cart: draft.cart, discount: draft.discount, notes: draft.notes, id: draft.checkoutId } : empty;
 }
 function install(scope: Scope, draft?: CartDraft) {
   verifyScope(scope);
@@ -153,11 +155,13 @@ function newDraft(scope: Scope, item: CartValues, previous?: CartDraft): CartDra
       return {p: product, q};
     }),
     discount: item.discount,
+    notes: normalizeCheckoutNotes(item.notes),
     revision: crypto.randomUUID(), createdAt: previous?.createdAt ?? Date.now(), updatedAt: Date.now(),
   };
 }
 function checkValues(item: CartValues, allowInvalidDiscount = false) {
   if (!item.cart.length) return;
+  normalizeCheckoutNotes(item.notes);
   if (new Set(item.cart.map(({p}) => p.id)).size !== item.cart.length ||
       item.cart.some(({p,q}) => !Number.isSafeInteger(q) || q <= 0 || !Number.isSafeInteger(p.price) || p.price < 0))
     throw Error("商品と数量を確認してください");
@@ -281,7 +285,7 @@ export function resumeHeldCart(plan: ResumePlan, mode: "empty" | "hold" | "disca
       const latest = await latestLines(target);
       if (JSON.stringify(latest.cart) !== plan.fingerprint)
         throw Error("商品が更新されました。再開内容を確認し直してください");
-      const item = { id: target.checkoutId, cart: latest.cart, discount: latest.changes.length ? "" : target.discount };
+      const item = { id: target.checkoutId, cart: latest.cart, discount: latest.changes.length ? "" : target.discount, notes: target.notes };
       checkValues(item);
       if (current?.cart.length && mode === "hold") {
         checkValues(values(current));
