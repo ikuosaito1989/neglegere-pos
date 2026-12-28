@@ -1,8 +1,17 @@
 import {describe,it,expect} from "vitest";
-import {existsSync} from "node:fs";
+import {existsSync,readFileSync} from "node:fs";
+import {assertCloudManual} from "../scripts/manual-cloud-contract.mjs";
 import guide from "../public/manual-content/ja.json";
 describe("公開操作マニュアル",()=>{
  const ids = guide.articles.map(a=>a.id);
+ it("クラウドAIが公開マニュアルの全記事を検証・取得できる",()=>{
+  expect(assertCloudManual(readFileSync("public/manual-content/ja.json","utf8")).articles.length).toBe(guide.articles.length);
+ });
+ it("手順が280文字を超えたらH06になる前にビルドを止める",()=>{
+  const invalid=structuredClone(guide);
+  invalid.articles.find(a=>a.id==="usage")!.steps[0]="あ".repeat(281);
+  expect(()=>assertCloudManual(JSON.stringify(invalid))).toThrow();
+ });
  it("入門と現行POSの5分類を含み識別子が重ならない",()=>{
   expect(guide.categories.map(c=>c.id)).toEqual(["start","products","print","register","sales","settings"]);
   expect(new Set(ids).size).toBe(ids.length);
