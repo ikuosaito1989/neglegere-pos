@@ -25,6 +25,7 @@
   },
   "homepage": "https://github.com/ikuosaito1989/neglegere-pos#readme",
   "dependencies": {
+    "@huggingface/transformers": "4.3.2",
     "@radix-ui/react-slot": "^1.5.4",
     "@sentry/core": "10.78.0",
     "@sentry/nextjs": "10.78.0",
