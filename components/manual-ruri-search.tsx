@@ -5,7 +5,7 @@ import { RURI_MAX_LENGTH, RURI_READY, RURI_REVISION, removeRuri, ruriReady } fro
 import guide from "../public/manual-content/ja.json";
 type Reply = { id: number; kind: "ready" | "error" | "result" | "progress"; file?: string; results?: string[] };
 
-export function ManualRuriSearch({ onArticle }: { onArticle: (e: MouseEvent<HTMLAnchorElement>, id: string) => void }) {
+export function ManualRuriSearch({ onArticle, articleHref }: { onArticle: (e: MouseEvent<HTMLAnchorElement>, id: string) => void; articleHref:(id:string)=>string }) {
   const [ready, setReady] = useState(false), [busy, setBusy] = useState(false), [status, setStatus] = useState("");
   const [query, setQuery] = useState(""), [results, setResults] = useState<string[] | null>(null);
   const worker = useRef<Worker | null>(null), loaded = useRef(false), sequence = useRef(0);
@@ -77,17 +77,17 @@ export function ManualRuriSearch({ onArticle }: { onArticle: (e: MouseEvent<HTML
   }
   return <section className="guide-ruri" aria-label="端末内AI検索">
     <div className="guide-ruri-title"><Sparkles size={20}/><strong>端末内AI検索</strong><small>β版</small></div>
-    <p>言い換えや普段の話し言葉から、操作マニュアルを探します。質問を外部に送信しません。売上・在庫などの実データはAIヘルプで確認してください。</p>
+    <p>言い換えや普段の話し言葉から、操作マニュアルを探します。質問を外部に送信しません。操作案内専用です。店舗の売上金額や在庫数などには回答できません。</p>
     {!ready ? <button type="button" className="guide-ruri-primary" disabled={busy} onClick={() => void download()}><Download size={17}/>モデルをダウンロード（約60MB）</button> :
       <form onSubmit={(e) => { e.preventDefault(); void search(); }}>
         <label className="guide-search"><Search size={18}/><input type="search" aria-label="端末内AIへの質問" maxLength={RURI_MAX_LENGTH} value={query} onChange={e=>setQuery(e.target.value)} placeholder="例：売り物の登録方法を知りたい"/></label>
         <button type="submit" className="guide-ruri-primary" disabled={busy || !query.trim()}>意味で検索</button>
       </form>}
     {status && <p className="guide-ruri-status" role="status">{status}</p>}
-    {results?.length===0 && <p role="status">該当する操作方法を特定できませんでした。別の言い方で検索するか、売上・在庫などの実データは<a href="/help">AIヘルプ</a>をご利用ください。</p>}
+    {results?.length===0 && <p role="status">端末内AIではこの質問に回答できません。操作方法について、別の言い方で検索してみてください。</p>}
     {!!results?.length && <><h2>操作方法の候補</h2><div className="guide-list">{results.map(id => {
       const a = guide.articles.find(x => x.id === id);
-      return a ? <a key={id} className="guide-row" onClick={(e)=>onArticle(e,id)} href={"/manual#article="+encodeURIComponent(id)}><span><strong>{a.title}</strong><small>{a.purpose}</small></span><ChevronRight/></a> : null;
+      return a ? <a key={id} className="guide-row" onClick={(e)=>onArticle(e,id)} href={articleHref(id)}><span><strong>{a.title}</strong><small>{a.purpose}</small></span><ChevronRight/></a> : null;
     })}</div></>}
     {ready && <button type="button" className="guide-ruri-remove" disabled={busy} onClick={() => void remove()}><Trash2 size={15}/>モデルを削除</button>}
     <small>モデルの準備後はオフラインで検索可能。<a href="/ruri-license.txt" target="_blank" rel="noopener noreferrer">ライセンス</a></small>

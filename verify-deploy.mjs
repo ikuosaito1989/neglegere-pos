@@ -52,6 +52,8 @@ async function verify() {
   if (!(await help.text()).includes("AIヘルプ")) throw new Error("Missing AI help.");
   const guide = await get("/manual");
   if (!guide.headers.get("content-type")?.includes("text/html") || !(await guide.text()).includes("機能別ガイド")) throw new Error("Missing operation manual homepage.");
+  const localAi = await get("/local-ai");
+  if (!localAi.headers.get("content-type")?.includes("text/html") || !(await localAi.text()).includes("端末内AI検索")) throw new Error("Missing local AI page.");
   const landing = await get("/lp");
   if (!landing.headers.get("content-type")?.includes("text/html") || !(await landing.text()).includes("スマホひとつで、")) {
     throw new Error("POS introduction page is not the expected HTML.");
@@ -65,7 +67,7 @@ async function verify() {
     }));
   }
   console.log("Public POS release " + release + " / BUILD_ID " + buildId +
-    ": root, LP, help and manual HTTP 200, " + paths.length + " matching asset SHA-256 hashes.");
+    ": root, LP, help, manual and local AI HTTP 200, " + paths.length + " matching asset SHA-256 hashes.");
 }
 for (let attempt = 1; attempt <= 12; attempt++) {
   try {
