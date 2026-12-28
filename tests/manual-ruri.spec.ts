@@ -23,7 +23,10 @@ test("端末内AIは任意導入・言い換えからマニュアル候補・オ
  },{assets:RURI_ASSETS,cache:RURI_CACHE,ready:RURI_READY,revision:RURI_REVISION});
  await page.goto("/");await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
  if(!await page.evaluate(()=>!!navigator.serviceWorker.controller))await page.reload();
- await page.goto("/manual#ai=1");
+ await page.getByRole("button",{name:"設定",exact:true}).click();
+ await page.getByRole("link",{name:/端末内AI/}).click();
+ await expect(page).toHaveURL(/\/local-ai$/);
+ await expect(page.getByRole("heading",{name:"端末内AI",exact:true})).toBeVisible();
  await expect(page.getByRole("button",{name:/モデルをダウンロード/})).toBeVisible();
  expect(await page.evaluate(async name=>(await caches.keys()).includes(name),RURI_CACHE)).toBe(false);
  await page.getByRole("button",{name:/モデルをダウンロード/}).click();
@@ -31,9 +34,33 @@ test("端末内AIは任意導入・言い換えからマニュアル候補・オ
  await context.setOffline(true);
  await page.reload();
  const q=page.getByRole("searchbox",{name:"端末内AIへの質問"});
+ await q.fill("今日の売上はいくら？");
+ await page.getByRole("button",{name:"意味で検索"}).click();
+ await expect(page.getByText(/端末内AIではこの質問に回答できません/)).toBeVisible();
  await q.fill("売り物の登録方法は？");
  await page.getByRole("button",{name:"意味で検索"}).click();
  await expect(page.getByRole("link",{name:/商品を登録する/})).toBeVisible();
  await page.getByRole("link",{name:/商品を登録する/}).click();
  await expect(page.getByRole("heading",{name:"商品を登録する",exact:true})).toBeVisible();
+ await expect(page).toHaveURL(/\/local-ai#article=new-product$/);
+});
+
+test("Lunaは以前のAIヘルプのまま独立し端末内AIと切り替えない",async({page})=>{
+ await page.route("https://neglegere.com/api/pos/help",async route=>{
+  const headers={"Access-Control-Allow-Origin":new URL(page.url()).origin,"Access-Control-Allow-Credentials":"true"};
+  const body=route.request().postDataJSON();
+  if(body.check)return route.fulfill({headers,json:{limit:10,remaining:10}});
+  expect(body.question).toBe("商品登録の方法は？");
+  return route.fulfill({headers,json:{answer:"合成クラウド回答",article:"new-product"}});
+ });
+ await page.goto("/");
+ await page.getByRole("button",{name:"設定",exact:true}).click();
+ await expect(page.getByRole("link",{name:/端末内AI/})).toHaveAttribute("href","/local-ai");
+ await page.getByRole("link",{name:/AIヘルプ/}).click();
+ await expect(page.locator(".help-chat")).toBeVisible();
+ await expect(page.locator(".help-chat").getByRole("link",{name:/端末内AI/})).toHaveCount(0);
+ await expect(page.getByText("本日残り10問 / 10問")).toBeVisible();
+ await page.getByRole("textbox",{name:"質問"}).fill("商品登録の方法は？");
+ await page.getByRole("button",{name:"送信"}).click();
+ await expect(page.getByText("合成クラウド回答")).toBeVisible();
 });

@@ -418,7 +418,6 @@ export default function HelpChat({
           </Link>
         )}
         <b>AIヘルプ</b>
-        <a className="help-ruri-link" href="/manual#ai=1" aria-label="端末内AI検索（操作案内）">端末内AI</a>
         {(historyUI.available && status === "ready") || status === "checking" ? (
           <>
             <button
