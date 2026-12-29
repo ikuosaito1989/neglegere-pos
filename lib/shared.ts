@@ -289,10 +289,12 @@ let serial: Promise<unknown> = Promise.resolve();
 
 // Remove the active checkout draft atomically with the acknowledged outbox
 // entry, including cashier sessions that cannot read the sales collection.
-async function settleCheckout(db: typeof shopDatabase, checkoutId: string) {
+async function settleCheckout(db: typeof shopDatabase, checkoutId: string,guard:()=>void=()=>{}) {
   await db.transaction("rw", db.pendingSales, db.cartDrafts, async () => {
+    guard();
     await db.pendingSales.delete(checkoutId);
     await db.cartDrafts.where("checkoutId").equals(checkoutId).delete();
+    guard();
   });
 }
 
@@ -316,11 +318,11 @@ export function withSharedOperation<T>(operation: () => Promise<T>) {
   return task;
 }
 
-async function offlineCache(error: unknown) {
-  const lifecycle=capturePageLifecycle();
+async function offlineCache(error: unknown, expectedToken?:string|null, lifecycle=capturePageLifecycle()) {
   if(pageLifecycleEnded(lifecycle)||isNavigationInterruption(error))return;
   const { db } = await import("./db");
-  const token = localStorage.getItem("pos.session");
+  const token = expectedToken===undefined?localStorage.getItem("pos.session"):expectedToken;
+  if(token!==localStorage.getItem("pos.session")||(remoteId&&selectedScope()!==remoteId))return;
   const [cache,pendingCount] = await retryIdbRead(()=>db.transaction("r",db.sharedCache,db.pendingSales,async()=>Promise.all([db.sharedCache.get("catalog"),db.pendingSales.count()])));
   if(!token||!currentScope(token)||localStorage.getItem(scopeBlockedKey())){
     blockSharedStorage("店舗の権限を確認できません。再接続してください");
@@ -787,7 +789,12 @@ export function refresh() {
             attemptedReplay=true;
             assertScope();
             await api("checkout", checkoutReplayPayload(entry), remoteId,20000,undefined,token);
-            await settleCheckout(db, entry.id);
+            const settlementGuard=()=>{
+              assertScope();
+              if(!active||!roleMatches(active.role))throw new SharedScopeError("店舗の権限が変更されました");
+            };
+            settlementGuard();
+            await settleCheckout(db, entry.id,settlementGuard);
           } catch (error) {
             if (error instanceof SharedNetworkError||error instanceof SharedPermissionError||isTransientIdbError(error)) throw error;
             syncError = error instanceof Error ? error.message : "会計を同期できません";
@@ -878,7 +885,11 @@ export function refresh() {
             error:"端末の保存容量が不足しています。空き容量を確保して再同期してください",
           });
         } else if (error instanceof SharedNetworkError) {
-          try{await offlineCache(error);}catch(e){sharedStorageReadFailed(e);throw new Error(sharedStorageMessage);}
+          if(!requestedToken||!currentScope(requestedToken)){
+            blockSharedStorage("店舗またはログイン状態が変更されました");
+            throw new SharedScopeError("店舗またはログイン状態が変更されました");
+          }
+          try{await offlineCache(error,requestedToken,lifecycle);}catch(e){sharedStorageReadFailed(e);throw new Error(sharedStorageMessage);}
         } else {
           // No proof of invalid data or revoked access. Keep the durable
           // completed snapshot, fail closed, and retry on the next refresh.
