@@ -261,3 +261,31 @@ test("外す操作の応答欠落後は対象者がいなくても一覧から�
   await expect(btn("保存結果を確認する")).toHaveCount(0);
   expect(writes).toBe(1);
 });
+
+test("未送信の表示名は一時的な通信断の画面切替で同じセッションだけ保持する",async({page,context})=>{
+  test.setTimeout(60000);
+  const store={id:crypto.randomUUID(),name:"合成店舗",role:"owner"},member={staff:crypto.randomUUID(),name:"最初の表示名",role:"staff",nameRevision:0,store:""};
+  member.store=store.id;
+  let writes=0;
+  await page.addInitScript(id=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","a".repeat(64));Object.defineProperty(navigator,"standalone",{value:true});},store.id);
+  await page.route("https://neglegere.com/api/pos",async route=>{
+    const headers={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, content-type","access-control-allow-methods":"POST, OPTIONS"};
+    if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
+    const {action}=route.request().postDataJSON();
+    if(action==="account")return route.fulfill({headers,json:{owner:true,stores:[store],members:[member],invitations:[],staffDisplayNames:true,offlineCheckout:true}});
+    if(action==="read")return route.fulfill({headers,json:{role:"owner",version:1,serverTime:Date.now(),data:{products:[],categories:[],sales:[],saleItems:[],productImages:[],paymentQrs:[]},offlineGrant:{actor:"synthetic-owner",issuedAt:Date.now(),expiresAt:Date.now()+600000,proofs:{}}}});
+    writes++;return route.fulfill({status:400,headers,json:{error:"Unexpected mutation"}});
+  });
+  const btn=(name:string)=>page.getByRole("button",{name,exact:true});
+  const enter=async()=>{await btn("設定").click();await btn("スタッフ・招待").click();await page.getByRole("button",{name:/スタッフ一覧/}).click();await btn("最初の表示名の表示名を編集").click();};
+  const input=page.getByRole("textbox",{name:"表示名",exact:true});
+  await page.goto("/");await expect(btn("QR・バーコードをスキャン")).toBeEnabled({timeout:20000});await enter();
+  await input.fill("未送信の下書き");
+  await context.setOffline(true);await expect(page.getByText("オフライン（会計のみ）",{exact:true})).toBeVisible({timeout:20000});
+  await context.setOffline(false);await expect(page.locator(".shop-select")).toContainText("合成店舗",{timeout:20000});await expect(btn("設定")).toBeEnabled({timeout:20000});
+  if(!await input.isVisible())await enter();
+  await expect(input).toHaveValue("未送信の下書き");expect(writes).toBe(0);
+  await btn("キャンセル").click();await btn("破棄して戻る").click();
+  await btn("最初の表示名の表示名を編集").click();
+  await expect(input).toHaveValue("最初の表示名");expect(writes).toBe(0);
+});
