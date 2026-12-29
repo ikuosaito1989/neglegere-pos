@@ -8,6 +8,8 @@ import { confirmAction } from "../components/confirmation-dialog";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { InstallGuide } from "../components/install-guide";
 import { LoadingOverlay } from "../components/loading-overlay";
+import { NavigationOverlay } from "../components/navigation-overlay";
+import { useNavigationPreparation,cancelNavigationPreparation } from "../lib/navigation-preparation";
 import { useLoading, withLoading } from "../lib/loading";
 import { useShared, remoteId, refresh, selectShared,sharedStorageReadFailed,sharedStorageReadInterrupted } from "../lib/shared";
 import {retryIdbRead} from "../lib/shared-recovery";
@@ -72,6 +74,7 @@ export default function App() {
     return () => window.removeEventListener("popstate", sync);
   }, []);
   function openHelp() {
+    cancelNavigationPreparation();
     if (helpClosing.current || history.state?.posAiHelp || history.state?.posManual) return;
     history.pushState({ ...history.state, posAiHelp: true }, "", location.href);
     setHelpMounted(true);
@@ -85,6 +88,7 @@ export default function App() {
     }
   }
   function openManual(){
+    cancelNavigationPreparation();
     if(manualClosing.current||history.state?.posManual||history.state?.posAiHelp)return;
     // Same URL: opening documentation never tears down the mounted POS,
     // its cart, store scope, form state or the active sync.
@@ -154,6 +158,8 @@ export default function App() {
   },[canReadCatalog,sharedId,active?.role]) ?? cachedPendingCount;
   const message = usePOS((s) => s.message);
   const operation = useLoading((s) => s.operations.at(-1));
+  const navigationPending=useNavigationPreparation(s=>s.visible);
+  useEffect(()=>{cancelNavigationPreparation();},[sharedId,active?.id,active?.role]);
   const blocked = shopLoading || Boolean(operation);
   const initialSync = shopLoading && syncingInitial;
   if (external)
@@ -287,7 +293,7 @@ export default function App() {
         {...gestures}
         key={tab}
         aria-label={tabs[tab]}
-        inert={Boolean(operation)}
+        inert={Boolean(operation)||navigationPending}
         data-shop-initial={sharedId === undefined ? "" : undefined}
       >
         {/* Keep the pre-hydration fallback inside main for the SSR rule. */}
@@ -301,6 +307,7 @@ export default function App() {
         )}
         {screen(tab)}
       </main>
+      {!blocked&&<NavigationOverlay/>}
       {blocked && (
         <LoadingOverlay
           label={initialSync ? "店舗データを同期中" : operation?.label ?? "店舗を確認中…"}

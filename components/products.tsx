@@ -3,7 +3,7 @@ import { RequiredMark, RequiredLegend } from "./required-field";
 import { formatProductNumber } from "../lib/product-number";
 import { ProductPriceFields, ProductMemoField } from "./product-details-fields";
 import { parseProductCost } from "../lib/product-details";
-import {detailTransition} from "../lib/detail-transition";
+import {prepareNavigation} from "../lib/navigation-preparation";
 import { ProductSwipeRows } from "./product-swipe-rows";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
@@ -306,12 +306,11 @@ export function Products({
     setMasterStatus("");
     setMasterName("");
     setMasterSource(undefined);
-    const productImage = existing ? ((await db.productImages.get(p.id))?.src ?? "") : photo;
-    const qrImage = await QR.toDataURL(p.id, { margin: 4, scale: 6 });
-    if (scope !== listScope() || (guard && !guard())) return false;
-    let opened = false;
-    await detailTransition("forward",()=>{
-      if(scope!==listScope()||(guard&&!guard()))return;
+    const current=()=>scope===listScope()&&(!guard||guard());
+    return prepareNavigation("product:"+p.id,async()=>{
+      const [productImage,qrImage]=await Promise.all([existing?db.productImages.get(p.id).then(v=>v?.src??""):Promise.resolve(photo),QR.toDataURL(p.id,{margin:4,scale:6})]);
+      return {productImage,qrImage};
+    },({productImage,qrImage})=>{
       draftScope.current = scope;
       image(productImage);
       setPhotoKind("photo");
@@ -321,9 +320,7 @@ export function Products({
       editing(existing);
       setImagePicker(false);
       setAddingCategory(false);
-      opened = true;
-    });
-    return opened;
+    },current);
   }, [setPhotoKind, setBackground]);
   function openFromList(product: Product, existing = false) {
     const scrollTop = getPageScrollPosition();

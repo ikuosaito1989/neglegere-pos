@@ -1,6 +1,9 @@
 import {guardUnsaved} from "../lib/unsaved-drafts";
 import { discountYen } from "../lib/checkout-discounts";
-import {StoreInfoScreen} from "./store-info-screen";
+import {StoreInfoScreen,prepareStoreInfo,type PreparedStoreInfo} from "./store-info-screen";
+import {prepareNavigation,cancelNavigationPreparation} from "../lib/navigation-preparation";
+import {readSound,type ScanSound} from "../lib/scan-sound";
+import {storeInfoScopeCurrent} from "../lib/store-info";
 import {detailTransition} from "../lib/detail-transition";
 import { ReceiptIssuance, type ReceiptRequest } from "./receipt-preview";
 import { captureReceiptScope } from "../lib/receipts";
@@ -26,10 +29,10 @@ import { BackHeading } from "./back-heading";
 import { SoundSettings } from "./sound-settings";
 import { ThemeSettings, useThemeLabel } from "./theme-settings";
 import { PaymentQrSettings } from "./payment-qr";
-import { useState } from "react";
+import { useState,useRef,useEffect } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { scrollToPageTop } from "../lib/scroll";
-import { db, type Sale, type Item } from "../lib/db";
+import { db, type Sale, type Item,type PaymentQr } from "../lib/db";
 import { backupDevice, restoreDevice } from "../lib/backup";
 import {
   cancelRefund,
@@ -432,11 +435,25 @@ export function Preferences({ preview = false, onHelp, onManual }: { preview?: b
   const hasSharedUsage = canSeeSharedStorageUsage(account);
   const theme = useThemeLabel();
   const [panel, setPanel] = useState<SettingPanel>();
+  const [prepared,setPrepared]=useState<{store?:PreparedStoreInfo;payment?:PaymentQr[];sound?:ScanSound}>({});
+  const alive=useRef(true);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   function open(next: SettingPanel) {
     if (preview) return;
-    void detailTransition("forward", () => { setPanel(next); scrollToPageTop(); });
+    const database=db, store=remoteId,token=localStorage.getItem("pos.session"), role=activeRole;
+    const current=()=>alive.current&&db===database&&remoteId===store&&localStorage.getItem("pos.session")===token&&useShared.getState().active?.role===role;
+    void prepareNavigation("settings:"+next,async()=>{
+      if(next==="store")return {store:await prepareStoreInfo()};
+      if(next==="payment")return {payment:await database.paymentQrs.toArray()};
+      if(next==="sound")return {sound:await readSound()};
+      return {};
+    },value=>{
+      if(value.store&&!storeInfoScopeCurrent(value.store.scope))return;
+      setPrepared(value);setPanel(next);scrollToPageTop();
+    },current).catch(fail);
   }
   function onBack() {
+    cancelNavigationPreparation();
     setPanel(undefined);
     scrollToPageTop();
   }
@@ -444,13 +461,13 @@ export function Preferences({ preview = false, onHelp, onManual }: { preview?: b
   // authenticated detail panel or triggers its request while dragging.
   if (!preview && panel) {
     switch (panel) {
-      case "store": if (admin && profileReady) return <StoreInfoScreen onBack={onBack}/>; break;
+      case "store": if (admin && profileReady) return <StoreInfoScreen onBack={onBack} prepared={prepared.store}/>; break;
       case "staff": if (canManage) return <Sharing panel="staff" onBack={onBack}/>; break;
       case "join": if (canJoin) return <Sharing panel="join" onBack={onBack}/>; break;
       case "account": return <Sharing panel="account" onBack={onBack}/>;
-      case "payment": if (admin) return <PaymentQrSettings onBack={onBack}/>; break;
+      case "payment": if (admin) return <PaymentQrSettings onBack={onBack} prepared={prepared.payment}/>; break;
       case "theme": return <ThemeSettings onBack={onBack}/>;
-      case "sound": return <SoundSettings onBack={onBack}/>;
+      case "sound": return <SoundSettings onBack={onBack} prepared={prepared.sound}/>;
       case "usage": if (hasSharedUsage) return <SharedStorageUsage onBack={onBack}/>; break;
       case "backup": if (!remoteId) return <BackupSettings onBack={onBack}/>; break;
       case "contact": return <ContactSettings onBack={onBack}/>;

@@ -13,11 +13,17 @@ import { captureStoreInfoScope,readStoreInfo,saveStoreInfo,storeInfoScopeCurrent
 import { fail,notify } from "../lib/store";
 import { startLoading } from "../lib/loading";
 
-export function StoreInfoScreen({onBack}:{onBack:()=>void}){
-  const [initial,setInitial]=useState<StoreProfileRecord>();
-  const [scope,setScope]=useState<StoreInfoScope>();
-  const [name,setName]=useState("");
-  const [fields,setFields]=useState<StoreProfile>(emptyStoreProfile);
+export type PreparedStoreInfo={scope:StoreInfoScope;record:StoreProfileRecord};
+export async function prepareStoreInfo():Promise<PreparedStoreInfo>{
+  const scope=captureStoreInfoScope();
+  if(scope.store!==null&&scope.role!=="owner")throw Error("管理者のみ編集できます");
+  return {scope,record:await readStoreInfo(scope)};
+}
+export function StoreInfoScreen({onBack,prepared}:{onBack:()=>void;prepared?:PreparedStoreInfo}){
+  const [initial,setInitial]=useState<StoreProfileRecord>(prepared?.record);
+  const [scope,setScope]=useState<StoreInfoScope>(prepared?.scope);
+  const [name,setName]=useState(prepared?.record.name??"");
+  const [fields,setFields]=useState<StoreProfile>(prepared?.record.profile??emptyStoreProfile);
   const [busy,setBusy]=useState(false);
   useUnsavedGuard(()=>initial&&JSON.stringify([name,fields])!==JSON.stringify([initial.name,initial.profile])?JSON.stringify([name,fields]):undefined);
   const [error,setError]=useState("");
@@ -33,7 +39,7 @@ export function StoreInfoScreen({onBack}:{onBack:()=>void}){
   useEffect(()=>{
     alive.current=true;
     let live=true;
-    try{
+    if(!prepared)try{
       const selected=captureStoreInfoScope();
       if(selected.store!==null&&selected.role!=="owner")throw Error("管理者のみ編集できます");
       void readStoreInfo(selected).then(record=>{
@@ -44,7 +50,7 @@ export function StoreInfoScreen({onBack}:{onBack:()=>void}){
     const ctl=new AbortController();
     void addressPrefectures(ctl.signal).then(result=>{if(live)setPrefectures(result);}).catch(()=>undefined);
     return()=>{live=false;alive.current=false;ctl.abort();searchRef.current?.abort();};
-  },[]);
+  },[prepared]);
   const prefCode=prefectures.find(x=>x.name===fields.prefecture)?.code;
   useEffect(()=>{
     const controller=new AbortController();

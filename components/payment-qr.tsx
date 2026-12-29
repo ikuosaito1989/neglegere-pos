@@ -24,9 +24,9 @@ export function PaymentQrCard({ payment }: { payment: PaymentQr }) {
   );
 }
 
-export function PaymentQrSettings({ onBack }: {onBack?: () => void} = {}) {
+export function PaymentQrSettings({ onBack, prepared }: {onBack?: () => void;prepared?:PaymentQr[]} = {}) {
   const [method, select] = useState("PayPay");
-  const saved = useLiveQuery(() => db.paymentQrs.toArray());
+  const saved = useLiveQuery(() => db.paymentQrs.toArray()) ?? prepared;
   if (!saved) return onBack ? <section><BackHeading title="決済方法の設定" onBack={onBack} /><p role="status">読み込み中…</p></section> : null;
   return (
     <section>

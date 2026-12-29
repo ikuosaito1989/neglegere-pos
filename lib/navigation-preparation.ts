@@ -1,0 +1,51 @@
+import {create} from "zustand";
+import {detailTransition} from "./detail-transition";
+import {capturePageLifecycle,pageLifecycleEnded} from "./page-lifecycle";
+
+// Only navigation preparation: saving and initial shared-store synchronization
+// retain their existing progress and transaction controls.
+export const useNavigationPreparation=create(()=>({visible:false}));
+type Pending={key:string;controller:AbortController;timer:ReturnType<typeof setTimeout>;deadline:ReturnType<typeof setTimeout>;focus:Element|null};
+let pending:Pending|undefined;
+function finish(entry:Pending,restore=false){
+  clearTimeout(entry.timer);clearTimeout(entry.deadline);
+  if(pending!==entry)return;
+  pending=undefined;
+  useNavigationPreparation.setState({visible:false});
+  if(restore&&entry.focus instanceof HTMLElement&&entry.focus.isConnected){requestAnimationFrame(()=>entry.focus instanceof HTMLElement&&entry.focus.isConnected&&entry.focus.focus({preventScroll:true}));}
+}
+export function cancelNavigationPreparation(){
+  const entry=pending;if(!entry)return;
+  entry.controller.abort();finish(entry,true);
+}
+if(typeof window!=="undefined"){
+  window.addEventListener("popstate",cancelNavigationPreparation);
+  window.addEventListener("pagehide",cancelNavigationPreparation);
+  window.addEventListener("storage",e=>{if(e.key==="pos.remote"||e.key==="pos.session"||e.key?.startsWith("pos.sharedScopeBlocked:")||e.key?.startsWith("pos.sharedConfirmedRole:"))cancelNavigationPreparation();});
+}
+/** Keep the departing screen mounted while the destination payload is ready.
+ * Exactly one successful commit. Superseded/abandoned async reads cannot navigate. */
+export async function prepareNavigation<T>(key:string,read:(signal:AbortSignal)=>Promise<T>,commit:(value:T)=>void,current:()=>boolean,slide=true):Promise<boolean>{
+  if(pending?.key===key)return false;
+  cancelNavigationPreparation();
+  const lifecycle=capturePageLifecycle();
+  const controller=new AbortController();
+  const entry:Pending={key,controller,focus:document.activeElement,timer:setTimeout(()=>{if(pending===entry)useNavigationPreparation.setState({visible:true});},300),deadline:setTimeout(()=>controller.abort("timeout"),25000)};
+  pending=entry;
+  const valid=()=>pending===entry&&!controller.signal.aborted&&!pageLifecycleEnded(lifecycle)&&current();
+  try{
+    const value=await Promise.race([read(controller.signal),new Promise<never>((_,reject)=>controller.signal.addEventListener("abort",()=>reject(controller.signal.reason),{once:true}))]);
+    if(!valid())return false;
+    // Hide before snapshotting the outgoing surface. Back or a new navigation
+    // during preparation has already invalidated this operation.
+    useNavigationPreparation.setState({visible:false});
+    let committed=false;
+    const apply=()=>{if(valid()){commit(value);committed=true;}};
+    if(slide)await detailTransition("forward",apply);else apply();
+    return committed;
+  }catch(error){
+    if(controller.signal.aborted&&controller.signal.reason!=="timeout"||pending!==entry||pageLifecycleEnded(lifecycle)||!current())return false;
+    if(controller.signal.reason==="timeout")throw Error("読み込みに時間がかかっています。もう一度お試しください。");
+    throw error;
+  }finally{finish(entry);}
+}
