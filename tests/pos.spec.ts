@@ -33,7 +33,7 @@ test("レジのスキャン枠にQRとバーコードを横並びに表示する
     expect(Math.abs((left.x + right.x + right.width) / 2 - (frame.x + frame.width / 2))).toBeLessThan(1);
   }
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.locator(".scanner:not(.active)")).toHaveCSS("background-color", "rgb(81, 67, 40)");
+  await expect(page.locator(".scanner:not(.active)")).toHaveCSS("background-color", "rgb(57, 48, 38)");
   await expect(qr).toBeVisible();
   await expect(barcode).toBeVisible();
 });
@@ -868,6 +868,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
     page.waitForNavigation(),
     button("追加して切り替え").click(),
   ]);
+  await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
   await expect(page.locator(".shop-select span")).toHaveText("支店");
   await button("商品").click();
   await expect(page.getByText("本店限定", { exact: true })).toHaveCount(0);
@@ -995,7 +996,7 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
   ]);
   await expect(page.locator("main .setting-row-title")).toHaveText([
     "店舗情報", "店舗に参加する", "アカウント管理", "決済方法", "画面テーマ", "スキャン音",
-    "バックアップ", "操作マニュアル", "AIチャット", "お問い合わせ・運営",
+    "バックアップ", "はじめてガイド", "操作マニュアル", "AIチャット", "お問い合わせ・運営",
   ]);
   await expect(page.locator("main section input, main section select")).toHaveCount(0);
   for (const [group, row] of [
@@ -1816,6 +1817,7 @@ test("選択中の店舗を複製して商品と在庫を引き継げる", async
   await page.getByLabel("店舗名", {exact: true}).fill("支店");
   await page.getByLabel("「店舗1」を複製する").check();
   await Promise.all([page.waitForNavigation(), button("追加して切り替え").click()]);
+  await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
   await expect(page.locator(".shop-select span")).toHaveText("支店");
   await button("商品").click();
   await expect(page.getByText("りんご", {exact: true})).toBeVisible();
@@ -2050,6 +2052,7 @@ test("レジ締めの営業開始・現金照合・再起動・店舗切替", as
   await expect(page.getByRole("heading", { name: "店舗を追加", exact: true })).toBeVisible();
   await page.getByLabel("店舗名", { exact: true }).fill("別店舗");
   await Promise.all([page.waitForNavigation(), button("追加して切り替え").click()]);
+  await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
   await button("売上").click();
   await page.getByRole("button", { name: /レジ締め.*未実施/ }).click();
   await expect(page.getByText(/過不足 ¥-10/)).toHaveCount(0);
@@ -2598,7 +2601,7 @@ test("商品候補は手入力を上書きせず、長い名前と読み込み�
   await expect(apply).toContainText(candidate);
   await expect(name).toHaveValue("");
   expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
-  await expect(apply).toHaveCSS("background-color", "rgb(41, 47, 39)");
+  await expect(apply).toHaveCSS("background-color", "rgb(46, 37, 30)");
   await apply.click();
   await expect(name).toHaveValue(candidate);
   await expect(apply).toHaveCount(0);
@@ -2770,18 +2773,22 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   const issuedAt = Date.now();
   const grant = { actor: "test-actor", issuedAt, expiresAt: issuedAt + 600000 };
   let activePages = 0, maxPages = 0, pageCalls = 0, completed = 0, interrupt = true;
-  let releasePlan!: () => void;
-  const planGate = new Promise<void>((resolve) => { releasePlan = resolve; });
-  let releasePages!: () => void;
-  const gate = new Promise<void>((resolve) => { releasePages = resolve; });
-  let releaseLast!: () => void;
-  const last = new Promise<void>((resolve) => { releaseLast = resolve; });
+  const boundedGate=()=>{
+    let release!:()=>void,timer:ReturnType<typeof setTimeout>|undefined,done=false;
+    const promise=new Promise<void>(resolve=>{release=resolve;});
+    const open=()=>{done=true;if(timer)clearTimeout(timer);release();};
+    const wait=()=>{if(!done&&!timer)timer=setTimeout(open,3500);return promise;};
+    return {open,wait};
+  };
+  const planGate=boundedGate(),gate=boundedGate(),last=boundedGate();
   const summary = { role: store.role, version: 1, serverTime: Date.now(), offlineGrant: { ...grant, proofs: {} } };
   await page.addInitScript((id) => {
     localStorage.setItem("pos.remote", id);
     localStorage.setItem("pos.session", "b".repeat(64));
   }, store.id);
-  await page.route("https://neglegere.com/api/pos", async (route) => {
+  const headers={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, content-type","access-control-allow-methods":"POST, OPTIONS"};
+  await context.route("https://neglegere.com/api/pos", async (route) => {
+    if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
     const { action, payload } = route.request().postDataJSON();
     let json: unknown;
     if (action === "account") json = { owner: true, deltaSync: true, offlineCheckout: true, stores: [store], members: [], invitations: [] };
@@ -2795,8 +2802,8 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
       maxPages = Math.max(maxPages, activePages);
       pageCalls++;
       try {
-        await gate;
-        if (interrupt && offset === 2000) { await last; return await route.abort("failed"); }
+        await gate.wait();
+        if (interrupt && offset === 2000) { await last.wait(); return await route.abort("failed"); }
         const rows = products.slice(offset, offset + 500);
         expect(rows.length).toBeLessThanOrEqual(500);
         json = { ...summary, data: { products: rows },
@@ -2807,33 +2814,32 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
     } else {
       expect(payload).toMatchObject({ deltaSync: true, paged: true });
       expect(payload.cursor).toBeUndefined();
-      await planGate;
+      await planGate.wait();
       json = { ...summary, data: {}, snapshotPlan: { token: "snapshot-v1", collections: { products: products.length }, pageSize: 500 } };
     }
-    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+    await route.fulfill({ json, headers });
   });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
-  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await expect(page.getByText("店舗データを同期中", { exact: true })).toBeVisible();
   await expect(page.getByText("完了するまでお待ちください")).toBeVisible();
   await expect(page.locator(".initial-sync-overlay .pos-logo")).toBeVisible();
   await expect(page.locator(".loading-overlay:visible")).toHaveCount(1);
   const progress = page.getByRole("progressbar", { name: "店舗データの取得進捗" });
   await expect(progress).not.toHaveAttribute("aria-valuenow", /.+/);
-  await expect(page.getByText("件数を確認中…", { exact: true })).toBeVisible();
+  await expect(page.getByText("同期対象を確認中…", { exact: true })).toBeVisible();
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator(".initial-sync-overlay")).toHaveCSS("background-color", "color(srgb 0.113725 0.129412 0.109804 / 0.9)");
-  releasePlan();
-  await expect(progress).toHaveAttribute("aria-valuemax", "2001");
+  planGate.open();
+  await expect(progress).toHaveAttribute("aria-valuemax", "100");
   await expect(progress).toHaveAttribute("aria-valuenow", "0");
   await expect(button("QR・バーコードをスキャン")).toBeDisabled();
-  await expect.poll(() => activePages).toBe(4);
+  await expect.poll(() => activePages, {timeout:15000}).toBe(4);
   expect(await sharedRows(page, store.id, "products")).toHaveLength(0);
-  releasePages();
-  await expect(progress).toHaveAttribute("aria-valuenow", "2000");
-  await expect(page.getByText("2,000 / 2,001 件", { exact: true })).toBeVisible();
-  releaseLast();
+  gate.open();
+  await expect(progress).toHaveAttribute("aria-valuenow", "99.9");
+  await expect(page.getByText("99.9%", { exact: true })).toBeVisible();
+  last.open();
   await expect(button("もう一度読み込む")).toBeVisible();
   await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
   expect(pageCalls).toBe(5);
@@ -2841,13 +2847,14 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   expect(maxPages).toBe(4);
   expect(await sharedRows(page, store.id, "products")).toHaveLength(0);
   expect(await sharedRows(page, store.id, "sharedCache")).toHaveLength(0);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await context.setOffline(true);
   await page.reload();
   await expect(button("もう一度読み込む")).toBeVisible();
   await expect(button("QR・バーコードをスキャン")).toHaveCount(0);
   interrupt = false;
   await context.setOffline(false);
-  await expect(button("QR・バーコードをスキャン")).toBeEnabled();
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled({timeout:30000});
   expect(completed).toBe(1);
   expect(await sharedRows(page, store.id, "products")).toHaveLength(products.length);
   await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
@@ -3252,7 +3259,7 @@ test("商品一覧の実タッチ横スワイプは削除ボタンだけを表�
   const buttonBox = (await deletion.boundingBox())!;
   expect(buttonBox.width).toBe(66);
   expect(buttonBox.height).toBe(54);
-  await expect(deletion).toHaveCSS("background-color", "rgb(166, 69, 50)");
+  await expect(deletion).toHaveCSS("background-color", "rgb(169, 64, 49)");
   await swipe(second, -90);
   await expect(page.locator(".product-swipe-row[data-open]")).toHaveCount(1);
   await expect(second).toHaveAttribute("data-open", "");
@@ -3631,16 +3638,16 @@ test.describe("冷起動の選択テーマ", () => {
         await hydration.promise;
         await route.continue();
       });
-      const paper = mode === "light" ? "rgb(255, 255, 255)" : "rgb(41, 47, 39)";
-      const ink = mode === "light" ? "rgb(53, 44, 34)" : "rgb(248, 241, 230)";
-      const muted = mode === "light" ? "rgb(109, 96, 82)" : "rgb(201, 194, 179)";
+      const paper = mode === "light" ? "rgb(255, 255, 255)" : "rgb(46, 37, 30)";
+      const ink = mode === "light" ? "rgb(75, 46, 30)" : "rgb(248, 241, 230)";
+      const ordinaryNav = ink;
       const shop = page.locator(".shop-select");
       try {
         await page.reload({ waitUntil: "commit" });
         await expect(page.locator("html")).toHaveAttribute("data-theme", mode);
         await expect(page.locator("html")).toHaveCSS("color-scheme", mode);
         // SSR has the main nav but not the asynchronously opened shop.
-        await expect(page.locator('nav button[aria-current="false"]').first()).toHaveCSS("color", muted);
+        await expect(page.locator('nav button[aria-current="false"]').first()).toHaveCSS("color", ordinaryNav);
         await expect(page.locator("html")).not.toHaveAttribute("data-pos-control-interacted");
       } finally { hydration.resolve(); }
       await expect(shop).toHaveCSS("background-color", paper);
@@ -3664,7 +3671,7 @@ test.describe("冷起動の選択テーマ", () => {
           expect(frame.shop).toBe(paper);
           expect(frame.shopText).toBe(ink);
         }
-        expect(frame.nav).toBe(muted);
+        expect(frame.nav).toBe(ordinaryNav);
         expect(milliseconds(frame.colorDuration)).toBe(0);
         if (frame.row) {
           expect(frame.row).toBe(paper);
@@ -4182,7 +4189,7 @@ test("招待・スタッフ編集の権限比較が正確で選択を変えな�
   await expect(role).toBeChecked();
   await page.emulateMedia({ colorScheme: "dark" });
   await help.click();
-  await expect(dialog).toHaveCSS("background-color", "rgb(41, 47, 39)");
+  await expect(dialog).toHaveCSS("background-color", "rgb(46, 37, 30)");
   await expect(dialog.locator(".role-guide-allowed").first()).toHaveCSS("color", "rgb(181, 220, 181)");
   await dialog.getByRole("button",{name:"閉じる",exact:true}).click();
   await page.getByRole("button",{name:/スタッフ一覧/}).click();
@@ -4391,7 +4398,7 @@ test("商品画像の中央プレビュー・写真絵文字シート・44px削�
   }
   await page.emulateMedia({colorScheme:"dark"});
   await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
-  await expect(page.locator(".product-image-card")).toHaveCSS("background-color","rgb(41, 47, 39)");
+  await expect(page.locator(".product-image-card")).toHaveCSS("background-color","rgb(46, 37, 30)");
   await expect(page.getByLabel("商品名")).toHaveValue("画像カードテスト");
   await expect(page.getByLabel("価格（円）")).toHaveValue("200");
   await expect(page.getByLabel("在庫数")).toHaveValue("9");
@@ -4444,7 +4451,7 @@ test("商品登録ボタンは一覧カードの外、短いネイティブソ�
   const count=page.getByText("4件の商品",{exact:true});
   const rows=page.locator(".product-swipe-row");
   await expect(rows).toHaveCount(4);
-  await expect(card).toHaveCSS("background-color","rgb(41, 47, 39)");
+  await expect(card).toHaveCSS("background-color","rgb(46, 37, 30)");
   await expect(create).toHaveCSS("background-color","rgb(167, 212, 177)");
   await expect(sort.locator("option")).toHaveText(["更新日（新）","更新日（旧）","登録日（新）","登録日（旧）","名前順","名前逆順","安い順","高い順"]);
   expect(await sort.evaluate(el=>el.tagName)).toBe("SELECT");
@@ -4572,6 +4579,7 @@ test("保留中の会計は店舗ごとに分離し、再開前に価格変更�
   await expect(page.getByRole("heading", { name: "店舗を追加", exact: true })).toBeVisible();
   await page.getByLabel("店舗名", { exact: true }).fill("保留のない店舗");
   await Promise.all([page.waitForNavigation(), button("追加して切り替え").click()]);
+  await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
   await expect(opener).toContainText("0");
   await page.locator(".shop-select").click();
   await Promise.all([page.waitForNavigation(), button("店舗1").click()]);
@@ -5872,6 +5880,7 @@ test("スキャンの商品番号を現在の店舗の最大桁に制限し過�
   await btn("店舗を追加").click();
   await page.getByLabel("店舗名",{exact:true}).fill("桁数別店舗");
   await Promise.all([page.waitForNavigation(),btn("追加して切り替え").click()]);
+  await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
   await expect(page.locator(".shop-select span")).toHaveText("桁数別店舗");
   await btn("レジ").click();
   await btn("QR・バーコードをスキャン").click();

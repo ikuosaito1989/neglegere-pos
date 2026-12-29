@@ -7,14 +7,15 @@ import { guardUnsaved } from "../lib/unsaved-drafts";
 import { confirmAction } from "../components/confirmation-dialog";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {flushSync} from "react-dom";
+import {AutomaticFirstGuide} from "../components/first-guide-auto";
 import { InstallGuide } from "../components/install-guide";
 import { LoadingOverlay } from "../components/loading-overlay";
 import { NavigationOverlay } from "../components/navigation-overlay";
 import { OperationRecovery } from "../components/operation-recovery";
 import {closeOperationRecovery} from "../lib/operation-recovery";
 import { useNavigationPreparation,cancelNavigationPreparation,prepareNavigation } from "../lib/navigation-preparation";
-import { useLoading, useVisibleLoading, withLoading } from "../lib/loading";
-import { useShared, remoteId, refresh, selectShared,sharedStorageReadFailed,sharedStorageReadInterrupted } from "../lib/shared";
+import { useLoading, useVisibleLoading } from "../lib/loading";
+import { useShared, remoteId, refresh, selectShared,sharedStorageReadFailed,sharedStorageReadInterrupted,cancelStoreConfirmation } from "../lib/shared";
 import {retryIdbRead} from "../lib/shared-recovery";
 import { useSharing, ExternalInvite, Sharing } from "../components/sharing";
 import { ShopSwitcher } from "../components/shops";
@@ -108,7 +109,7 @@ export default function App() {
   const [scanEdit, setScanEdit] = useState<Product>();
   const [scanNew, setScanNew] = useState<ProductRegistrationHandoff>();
   const [productReturnView, setProductReturnView] = useState<ProductListView>();
-  const { active, error, archived, offline, syncError, syncingInitial, syncProgress } = useShared();
+  const { active, error, archived, offline, syncError, syncingInitial, syncProgress,refreshing,account } = useShared();
   const disabledTabs = offline && active ? offlineDisabledTabs :
     active?.role === "cashier" ? cashierDisabledTabs : allTabsEnabled;
   const [preparedReports,setPreparedReports]=useState<{data:PreparedReports;scope:string}>();
@@ -223,7 +224,7 @@ export default function App() {
           <button
             className="primary"
             onClick={() =>
-              void withLoading("店舗を確認中…", refresh).catch(() => {
+              void refresh().catch(() => {
                 // refresh reports the failure on this screen.
               })
             }
@@ -326,9 +327,10 @@ export default function App() {
       {(shopLoading || visibleOperation && visibleOperation.presentation!=="dialog") && (
         <LoadingOverlay
           label={initialSync ? "店舗データを同期中" : visibleOperation?.label ?? "店舗を確認中…"}
-          progress={initialSync ? syncProgress : visibleOperation?.progress}
-          progressUnit={initialSync ? "件" : "ページ"}
-          cancel={initialSync ? undefined : visibleOperation?.cancel}
+          progress={initialSync ? undefined : visibleOperation?.progress}
+          initialSyncProgress={initialSync ? syncProgress : undefined}
+          progressUnit="ページ"
+          cancel={shopLoading ? (refreshing ? cancelStoreConfirmation : undefined) : visibleOperation?.cancel}
         />
       )}
       {preview !== null && !disabledTabs.includes(preview.tab) && (
@@ -375,6 +377,8 @@ export default function App() {
           })}
         </div>
       </nav>
+      <AutomaticFirstGuide authorized={sharedId!==undefined&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}
+        ready={sharedId!==undefined&&loadedProducts!==undefined&&!blocked&&!navigationPending&&!external&&!helpOpen&&!manualOpen&&!syncingInitial&&!refreshing&&(!sharedId||!syncError)&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}/>
       <DeviceStorageDialog/>
       <OperationRecovery/>
       {helpMounted && <HelpOverlay open={helpOpen} close={closeHelp} />}

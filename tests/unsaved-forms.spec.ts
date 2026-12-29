@@ -74,6 +74,7 @@ test("店舗切替では破棄承認まで元の店舗の未保存内容を維�
  await page.locator(".shop-select").click();await b("店舗管理").click();
  await b("店舗を追加").click();await page.getByLabel("店舗名",{exact:true}).fill("検証支店");
  await Promise.all([page.waitForNavigation(),b("追加して切り替え").click()]);
+ await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
  await expect(page.locator(".shop-select")).toContainText("検証支店");
  await b("商品").click();await b("商品を登録").click();
  const name=page.getByLabel("商品名",{exact:true});await name.fill("支店の未保存商品");

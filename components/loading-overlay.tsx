@@ -1,4 +1,5 @@
 import { Logo } from "./logo";
+import { initialSyncPresentation, type SharedSyncProgress } from "../lib/shared-sync-progress";
 
 type LoadingProgress = { loaded: number; total: number };
 
@@ -7,20 +8,23 @@ export function LoadingOverlay({
   visible = true,
   progress,
   progressUnit = "件",
+  initialSyncProgress,
   cancel,
 }: {
   label: string;
   visible?: boolean;
-  // undefined = an operation without known progress; null = collecting
-  // snapshot size; a value means the real number of records received.
+  // Generic operation progress remains an amount/page count.
+  // Initial sync is separately presented as actual row-fetch percentage.
   progress?: LoadingProgress | null;
   progressUnit?: "件" | "ページ";
+  initialSyncProgress?: SharedSyncProgress | null;
   cancel?: () => void;
 }) {
-  const initialSync = progress !== undefined && progressUnit === "件";
+  const initialSync = initialSyncProgress !== undefined;
+  const presentation = initialSync ? initialSyncPresentation(initialSyncProgress) : undefined;
   const total = progress?.total;
   const loaded = progress && Math.min(progress.loaded, progress.total);
-  const percentage = progress
+  const percentage = presentation ? presentation.percentage : progress
     ? progress.total === 0
       ? 100
       : Math.max(0, Math.min(100, progress.loaded / progress.total * 100))
@@ -28,7 +32,8 @@ export function LoadingOverlay({
   const count = progress
     ? `${progress.loaded.toLocaleString("ja-JP")} / ${progress.total.toLocaleString("ja-JP")} ${progressUnit}`
     : null;
-  const status = count ?? (initialSync ? "件数を確認中…" : null);
+  const status = presentation?.text ?? count;
+  const determinate = presentation ? presentation.percentage !== undefined : Boolean(progress);
   return (
     <div
       role="status"
@@ -43,12 +48,12 @@ export function LoadingOverlay({
           <div
             role="progressbar"
             aria-label={initialSync ? "店舗データの取得進捗" : "処理の進捗"}
-            aria-valuemin={progress ? 0 : undefined}
-            aria-valuemax={progress ? Math.max(1, progress.total) : undefined}
-            aria-valuenow={progress ? total === 0 ? 1 : loaded ?? undefined : undefined}
-            aria-valuetext={count ?? (initialSync ? "件数を確認中" : "処理中")}
+            aria-valuemin={determinate ? 0 : undefined}
+            aria-valuemax={determinate ? presentation ? 100 : Math.max(1, progress!.total) : undefined}
+            aria-valuenow={determinate ? presentation ? presentation.percentage : total === 0 ? 1 : loaded ?? undefined : undefined}
+            aria-valuetext={status ?? "処理中"}
             className="loading-track"
-            data-indeterminate={progress ? undefined : ""}
+            data-indeterminate={determinate ? undefined : ""}
           >
             <span
               className="loading-fill"

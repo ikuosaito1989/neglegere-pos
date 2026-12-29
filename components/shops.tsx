@@ -1,3 +1,4 @@
+import {markLocalGuidePending} from "../lib/first-guide-state";
 import {useFormGuard} from "./unsaved-guard";
 import {confirmDiscardApproval,authorizedReload} from "../lib/unsaved-drafts";
 import { RequiredMark, RequiredLegend } from "./required-field";
@@ -12,7 +13,7 @@ import {
   localShops,
   shops,
   sharedDestination,
-  saveShop,
+  saveShop,shopGeneration,
   removeShop,
   currentShopId,
   switchShop,
@@ -232,6 +233,7 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
                     if (!archived) await assertNoActiveCart();
                     if(!approval())return;
                     const saved = form.has("duplicate") ? await duplicateShop(name) : saveShop(name);
+                    markLocalGuidePending(localStorage,saved.id,shopGeneration);
                     if (!archived) await assertNoActiveCart();
                     if(!approval()){setItems(localShops());setMode(undefined);notify("店舗を追加しました。入力変更があるため現在の店舗を維持します");return;}
                     markShopFormClean();
