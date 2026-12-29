@@ -1,4 +1,6 @@
 "use client";
+import { publicErrorMessage, reportPublicError } from "../lib/public-error";
+import { isNavigationInterruption } from "../lib/page-lifecycle";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { RequiredMark, RequiredLegend } from "./required-field";
 import { useEffect,useRef,useState } from "react";
@@ -37,8 +39,8 @@ export function StoreInfoScreen({onBack}:{onBack:()=>void}){
       void readStoreInfo(selected).then(record=>{
         if(!live||!storeInfoScopeCurrent(selected))return;
         setScope(selected);setInitial(record);setName(record.name);setFields(record.profile);
-      }).catch(e=>{if(live)setError(e instanceof Error?e.message:"店舗情報を取得できません");});
-    }catch(e){queueMicrotask(()=>{if(live)setError(e instanceof Error?e.message:"店舗情報を取得できません");});}
+      }).catch(e=>{if(isNavigationInterruption(e))return;reportPublicError(e);if(live)setError(publicErrorMessage(e,"店舗情報を取得できません"));});
+    }catch(e){if(isNavigationInterruption(e))return;reportPublicError(e);queueMicrotask(()=>{if(live)setError(publicErrorMessage(e,"店舗情報を取得できません"));});}
     const ctl=new AbortController();
     void addressPrefectures(ctl.signal).then(result=>{if(live)setPrefectures(result);}).catch(()=>undefined);
     return()=>{live=false;alive.current=false;ctl.abort();searchRef.current?.abort();};
@@ -85,7 +87,7 @@ export function StoreInfoScreen({onBack}:{onBack:()=>void}){
       await saveStoreInfo(scope,initial,name,{...fields,postalCode:normalizePostalCode(fields.postalCode),registration:fields.registration.normalize("NFKC").toUpperCase()});
       if(alive.current){notify("店舗情報を保存しました");onBack();}
     }catch(e){
-      if(alive.current){setError(e instanceof Error?e.message:"店舗情報を保存できません");fail(e);}
+      if(alive.current&&!isNavigationInterruption(e)){setError(publicErrorMessage(e,"店舗情報を保存できません"));fail(e);}
     }finally{stop();if(alive.current)setBusy(false);}
   }
   return <section className="stack store-info-screen">

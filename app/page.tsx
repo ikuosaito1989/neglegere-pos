@@ -1,4 +1,6 @@
 "use client";
+import { publicErrorMessage } from "../lib/public-error";
+
 import dynamic from "next/dynamic";
 import { DeviceStorageWarning, DeviceStorageDialog, useStorageMonitoring } from "../components/device-storage";
 import { guardUnsaved } from "../lib/unsaved-drafts";
@@ -7,7 +9,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { InstallGuide } from "../components/install-guide";
 import { LoadingOverlay } from "../components/loading-overlay";
 import { useLoading, withLoading } from "../lib/loading";
-import { useShared, remoteId, refresh, selectShared } from "../lib/shared";
+import { useShared, remoteId, refresh, selectShared,sharedStorageReadFailed,sharedStorageReadInterrupted } from "../lib/shared";
+import {retryIdbRead} from "../lib/shared-recovery";
 import { useSharing, ExternalInvite, Sharing } from "../components/sharing";
 import { ShopSwitcher } from "../components/shops";
 import { usePullToRefresh } from "../components/use-pull-to-refresh";
@@ -125,17 +128,30 @@ export default function App() {
   const shopLoading = Boolean(sharedId && !active && !error);
   const canRefresh = Boolean(sharedId && !external && !shopLoading);
   usePullToRefresh(gestures.ref, canRefresh, tab);
-  const loadedProducts =
-    useLiveQuery(() =>
-      db.products
-        .orderBy("updatedAt")
-        .reverse()
-        .filter((p) => !p.deleted)
-        .toArray(),
-    );
+  const canReadCatalog=sharedId!==undefined&&(!sharedId||active?.id===sharedId);
+  const loadedProducts = useLiveQuery(async()=>{
+    if(!canReadCatalog)return undefined;
+    let interrupted=false;
+    try{
+      const rows=await retryIdbRead(()=>db.products.orderBy("updatedAt").reverse().filter(p=>!p.deleted).toArray(),()=>{
+        if(sharedId){interrupted=true;sharedStorageReadInterrupted();}
+      });
+      if(interrupted){void refresh().catch(()=>undefined);return undefined;}
+      return rows;
+    }catch(error){if(sharedId){sharedStorageReadFailed(error);return undefined;}throw error;}
+  },[canReadCatalog,sharedId,active?.role]);
   const products = loadedProducts ?? [];
   const preparedQuick = useQuickPreparation(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
-  const pendingCount = useLiveQuery(() => db.pendingSales.count()) ?? 0;
+  const cachedPendingCount=useShared(s=>s.pendingCount);
+  const pendingCount = useLiveQuery(async()=>{
+    if(!canReadCatalog||!sharedId)return undefined;
+    let interrupted=false;
+    try{
+      const count=await retryIdbRead(()=>db.pendingSales.count(),()=>{interrupted=true;sharedStorageReadInterrupted();});
+      if(interrupted){void refresh().catch(()=>undefined);return undefined;}
+      return count;
+    }catch(error){sharedStorageReadFailed(error);return undefined;}
+  },[canReadCatalog,sharedId,active?.role]) ?? cachedPendingCount;
   const message = usePOS((s) => s.message);
   const operation = useLoading((s) => s.operations.at(-1));
   const blocked = shopLoading || Boolean(operation);
@@ -181,7 +197,7 @@ export default function App() {
         <>
         <DeviceStorageWarning preview={isPreview}/>
         <section>
-          <p role="alert">{error}</p>
+          <p role="alert">{publicErrorMessage(error,"店舗データを読み込めませんでした。もう一度読み込んでください。")}</p>
           {pendingCount > 0 && <p>未同期 {pendingCount} 件。会計データは端末に保存されています。元のアカウントで再接続してください。</p>}
           <button
             className="primary"
@@ -217,7 +233,7 @@ export default function App() {
           <section role="status" className="stack shared-sync-notice">
             <strong>{offline ? "オフライン（会計のみ）" : "共有店舗の同期中"}</strong>
             <p>未同期 {pendingCount} 件</p>
-            {syncError ? <p role="alert">{syncError}。会計データは端末に保存されています。</p> :
+            {syncError ? <p role="alert">{publicErrorMessage(syncError,"会計を同期できませんでした").replace(/。$/,"")}。会計データは端末に保存されています。</p> :
               <small>会計は端末に保存され、通信復旧後に自動で同期されます。</small>}
             <button type="button" onClick={() => void refresh().catch(() => undefined)}>同期を確認</button>
           </section>

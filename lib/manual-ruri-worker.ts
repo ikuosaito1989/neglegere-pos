@@ -67,8 +67,8 @@ port.onmessage = async (event: MessageEvent<Command>) => {
       const matches = results[0]?.score >= 0.82 ? results.slice(0, 5).map((a) => a.id) : [];
       send(m.id, "result", { results: matches, scores: results.slice(0, matches.length).map(a=>a.score) });
     }
-  } catch (error) {
-    if (m.operation === "load") console.warn("Manual search initialization failed", error instanceof Error ? error.message : "unknown");
+  } catch {
+    if (m.operation === "load") console.warn("Manual search initialization failed", { code:"R01" });
     send(m.id, "error");
   } finally { busy = false; }
 };
