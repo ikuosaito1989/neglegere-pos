@@ -161,7 +161,9 @@ async function run(marker:LogoutMarker){
     for(const name of remotes){assertMarker(marker);if(localStorage.getItem("pos.session"))throw new LogoutAccountChanged(accountMessage);await deleteRemoteDatabase(name);}
     const remaining=remoteNames(await databaseNames());
     if(remaining.length)throw Error(retryMessage);
-    await deleteAuthenticatedManualHistory(currentNames);
+    await deleteAuthenticatedManualHistory(await databaseNames());
+    // No new remote namespace may have appeared while history cleanup ran.
+    if(remoteNames(await databaseNames()).length)throw Error(retryMessage);
     if(localStorage.getItem("pos.session"))throw new LogoutAccountChanged(accountMessage);
     clearSharedPreferences();
     assertMarker(marker);
