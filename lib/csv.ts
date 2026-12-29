@@ -36,12 +36,15 @@ export async function exportSharedProductCsv() {
   const store = remoteId;
   const token = localStorage.getItem("pos.session");
   const role = useShared.getState().active?.role;
+  const roleWitness=localStorage.getItem("pos.sharedConfirmedRole:"+store);
+  const blockWitness=localStorage.getItem("pos.sharedScopeBlocked:"+store);
   const selectedStore = () => localStorage.getItem("pos.remote") ?? sessionStorage.getItem("pos.remote");
   function assertCurrent() {
     const state = useShared.getState();
     if (!store || !token || db !== selectedDb || remoteId !== store ||
         selectedStore() !== store || localStorage.getItem("pos.session") !== token ||
-        state.active?.role !== role || !canExportSharedProducts(state))
+        blockWitness!==null || localStorage.getItem("pos.sharedScopeBlocked:"+store)!==blockWitness ||
+        localStorage.getItem("pos.sharedConfirmedRole:"+store)!==roleWitness || state.active?.role !== role || !canExportSharedProducts(state))
       throw Error("店舗または権限を確認し、開き直してください");
     if (!navigator.onLine || state.pendingCount || state.syncError)
       throw Error("共有店舗を同期してからCSVを保存してください");

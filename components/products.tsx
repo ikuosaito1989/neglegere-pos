@@ -548,8 +548,10 @@ export function Products({
                   if (busy || useLoading.getState().operations.length) return;
                   wait(true);
                   try {
-                    await withLoading("商品CSVを作成中…",async()=>{await yieldToBrowser();
-                      if(remoteId)await exportSharedProductCsv();else await exportRows(productRows(products), "商品");
+                    const scope=listScope();
+                    const assertCurrent=()=>{if(scope!==listScope())throw Error("店舗または権限を確認し、もう一度お試しください");};
+                    await withLoading("商品CSVを作成中…",async()=>{await yieldToBrowser();assertCurrent();
+                      if(remoteId)await exportSharedProductCsv();else await exportRows(productRows(products), "商品",assertCurrent);
                     });
                   } catch (error) {
                     fail(error);
