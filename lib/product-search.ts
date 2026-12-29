@@ -3,12 +3,13 @@ import {formatProductNumber} from "./product-number";
 
 /** Match only the supplied, already-authorized snapshot. Never cache across stores/users. */
 export function normalizeSearchText(value: string) {
+  if (/^[!-~]+$/.test(value)) return value.toLowerCase();
   return value.normalize("NFKC").toLowerCase()
     .replace(/[ァ-ヶ]/g, char => String.fromCharCode(char.charCodeAt(0) - 0x60))
     .trim().replace(/\s+/gu, " ");
 }
 
-type Entry<T> = { row: T; text: string[]; codes: string[]; combined: string };
+type Entry<T> = { row: T; text: string[]; codes: string[] };
 type Search<T> = {
   search: (query: string) => T[];
   searchGroups: (query: string) => T[][];
@@ -50,41 +51,73 @@ function createSearch<T>(
 ): Search<T> {
   // Store only search fields and references to the caller's rows. No image/memo
   // copies, persistent index, network, AI, or module-level cache.
-  const entries = rows.map(row => {
-    const text = getText(row).map(normalizeSearchText).filter(Boolean);
-    const codes = getCodes(row).map(normalizeSearchText).filter(Boolean);
-    return {row, text, codes, combined: [...text, ...codes].join(" ")};
-  });
-  let fuse: Fuse<Entry<T>> | undefined;
+  let entries: Entry<T>[] | undefined;
+  let fuzzyIndex: { fuse: Fuse<string>; byText: Map<string, Entry<T>[]> } | undefined;
+  function prepare() {
+    // Categories and names can repeat; normalize identical text only once.
+    const normalized = new Map<string, string>();
+    const textValue = (value: string) => {
+      let result = normalized.get(value);
+      if (result === undefined) {
+        result = normalizeSearchText(value);
+        normalized.set(value, result);
+      }
+      return result;
+    };
+    return rows.map(row => ({
+      row,
+      text: getText(row).map(textValue).filter(Boolean),
+      codes: getCodes(row).filter(Boolean).map(normalizeSearchText),
+    }));
+  }
   function searchGroups(query: string): T[][] {
     const term = normalizeSearchText(query);
     if (!term) return [[...rows]];
     const groups: T[][] = [[], [], [], []];
+    entries ??= prepare();
     const literal = new Set<Entry<T>>();
     let codeMatch = false;
     for (const entry of entries) {
-      const fields = [...entry.text, ...entry.codes];
       let rank = -1;
-      if (fields.includes(term)) rank = 0;
-      else if (fields.some(field => field.startsWith(term))) rank = 1;
-      else if (entry.combined.includes(term)) rank = 2;
+      const codeHit = entry.codes.some(code => code.includes(term));
+      if (codeHit) codeMatch = true;
+      if (entry.text.includes(term) || entry.codes.includes(term)) rank = 0;
+      else if (entry.text.some(field => field.startsWith(term)) ||
+               (codeHit && entry.codes.some(code => code.startsWith(term)))) rank = 1;
+      else if (entry.text.some(field => field.includes(term)) || codeHit ||
+               (term.includes(" ") && [...entry.text, ...entry.codes].join(" ").includes(term))) rank = 2;
       if (rank >= 0) {
         literal.add(entry);
         groups[rank].push(entry.row);
       }
-      if (entry.codes.some(code => code.includes(term))) codeMatch = true;
     }
     const budget = fuzzyBudget(query, term);
     if (!budget || codeMatch || literal.size === entries.length) return groups;
-    // Lazy: empty/default list and short literals do not pay Fuse index costs.
-    fuse ??= new Fuse(entries, {
-      keys: ["text"], includeScore: true, ignoreLocation: true,
-      ignoreFieldNorm: true, threshold: .25,
-    });
-    for (const match of fuse.search(term)) {
-      if (!literal.has(match.item) &&
-          match.item.text.some(field => withinEditBudget(term, field, budget))) {
-        groups[3].push(match.item.row);
+    // Lazy in both stages: default list pays zero indexing cost. Deduplicate
+    // repeated names/categories in the Fuse index and recover original rows.
+    if (!fuzzyIndex) {
+      const byText = new Map<string, Entry<T>[]>();
+      for (const entry of entries) {
+        for (const field of new Set(entry.text)) {
+          const existing = byText.get(field);
+          if (existing) existing.push(entry);
+          else byText.set(field, [entry]);
+        }
+      }
+      fuzzyIndex = {byText, fuse: new Fuse([...byText.keys()], {
+        includeScore: true, ignoreLocation: true, ignoreFieldNorm: true, threshold: .25,
+      })};
+    }
+    const seen = new Set(literal);
+    for (const match of fuzzyIndex.fuse.search(term)) {
+      const candidates = fuzzyIndex.byText.get(match.item)!;
+      if (candidates.every(entry => seen.has(entry)) ||
+          !withinEditBudget(term, match.item, budget)) continue;
+      for (const entry of candidates) {
+        if (!seen.has(entry)) {
+          seen.add(entry);
+          groups[3].push(entry.row);
+        }
       }
     }
     return groups;
@@ -109,7 +142,8 @@ type ProductFields = {
 export function createProductSearch<T extends ProductFields>(products: readonly T[]) {
   return createSearch(products, p => [p.name, p.category], p => {
     const padded = formatProductNumber(p.productNumber);
-    return [p.id, p.scanCode ?? "", p.productNumber?.toString() ?? "", padded,
-      padded ? "No." + padded : "", p.productNumber === undefined ? "" : "No." + p.productNumber];
+    const raw = p.productNumber?.toString() ?? "";
+    return [p.id, p.scanCode ?? "", raw, raw && "No." + raw,
+      ...(padded !== raw ? [padded, "No." + padded] : [])];
   });
 }
