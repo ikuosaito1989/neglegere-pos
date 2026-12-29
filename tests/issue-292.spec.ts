@@ -13,6 +13,9 @@ test("SE幅：必須マークが在庫管理の有効状態に追従",async({pag
  await page.getByRole("button",{name:"商品",exact:true}).click();
  await page.getByRole("button",{name:"商品を登録",exact:true}).click();
  await expect(page.locator(".required-legend").first()).toBeVisible();
+ await expect(page.getByLabel("商品名",{exact:true})).toHaveAttribute("required","");
+ await expect(page.getByLabel("価格（円）",{exact:true})).toHaveAttribute("required","");
+ await expect(page.getByLabel("在庫数",{exact:true})).toHaveAttribute("required","");
  const stock=page.locator('label').filter({has:page.locator('input[name=stock]')});
  await expect(stock.locator(".required-mark")).toBeVisible();
  await page.getByText("在庫を管理しない",{exact:true}).click();

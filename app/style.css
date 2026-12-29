@@ -2606,7 +2606,10 @@ main:has(.cart) .payment-screen,
 .paybar input.total-input { color: var(--success); }
 .sales-overview .line { border-color: var(--success-line); }
 .required-legend { color: var(--sub); text-align: end; margin: 0; font-size: 12px; }
-.required-mark { color: var(--red); font-size: .9em; font-weight: 750; }
+.required-mark { display: inline-block; color: var(--red); font-size: .9em; font-weight: 750; }
+/* Decorative required indicator: native/ARIA required supplies semantics,
+   and the label DOM text and accessible name remain unchanged. */
+.required-mark::before { content: "＊"; }
 .print-zoom { display: grid; gap: 8px; min-width: 0; }
 .print-zoom-controls { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .print-zoom-controls output { font-size: 13px; min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
