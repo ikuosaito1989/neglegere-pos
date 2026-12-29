@@ -23,6 +23,7 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
   await page.setViewportSize({width:375,height:667});
   const shop={id:crypto.randomUUID(),name:"架空の大規模店舗",role:"owner"};
   const products:Row[]=Array.from({length:total},(_,i)=>({id:"P"+String(i+1).padStart(16,"0"),name:"合成商品"+String(i+1).padStart(5,"0"),productNumber:i+1,price:100,stock:10,taxRate:0,category:"",createdAt:1,updatedAt:1}));
+  products[0].name="合成カフェラテ";
   const sale={id:"synthetic-sale",createdAt:1,updatedAt:1,total:100,discount:0,paid:100,method:"現金",void:false};
   let full=0,delta=0,pageReads=0,completionReads=0,accountReads=0,version=1,returnedProducts=0,expiry=false,changed=false,inject:false|"UnknownError"|"AbortError"|"persistent"=false;
   let pendingErrorName="UnknownError";
@@ -107,11 +108,21 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
     expect(full).toBe(1);expect(returnedProducts).toBe(total);
     await expect(page.getByText("店舗データを同期中",{exact:true})).toHaveCount(0);
   }
-  version++;changed=true;products[0].price=120;
+  await button("商品").click();
+  const search=page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
+  await search.fill("合成かふぇらて");
+  await expect(page.getByText("合成カフェラテ",{exact:true})).toBeVisible();
+  version++;changed=true;products[0].price=120;products[0].name="期間限定抹茶ラテ";
   const beforeChange=delta;
   await wake();
   await expect.poll(async()=>(await state()).cursor).toBe("v2");
   expect(delta).toBe(beforeChange+1);expect(returnedProducts).toBe(total+3);
+  // Search index must follow the new accepted catalog while this page is open.
+  await expect(page.getByText("合成カフェラテ",{exact:true})).toHaveCount(0);
+  await search.fill("期間限定抹茶らて");
+  await expect(page.getByText("期間限定抹茶ラテ",{exact:true})).toBeVisible();
+  await button("レジ").click();
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled();
   changed=false;
   const beforeCold=delta,oldRevision=(await state()).revision;
   await page.reload();
@@ -158,6 +169,12 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
   await expect(button("売上")).toBeDisabled();
   expect(await state()).toMatchObject({count:total,cursor:"v4",role:"cashier",sales:0});
   expect(full).toBe(3);expect(returnedProducts).toBe(3*total+3);
+  await button("商品一覧から追加").click();
+  const cashierSearch=page.getByRole("searchbox",{name:"商品検索"});
+  await cashierSearch.fill("合成カフェラテ");
+  await expect(page.getByText("該当する商品はありません。",{exact:true})).toBeVisible();
+  await cashierSearch.fill("期間限定抹茶らて");
+  await expect(page.getByText("期間限定抹茶ラテ",{exact:true})).toBeVisible();
   console.log(JSON.stringify({firstMs,requests:{full,delta,pageReads,completionReads,accountReads},returnedProducts}));
 });
 

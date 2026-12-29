@@ -77,3 +77,39 @@ test("レジの検索・IME・番号・明示選択から加算、近似入力�
   await rows(page).first().click();await expect(cart.getByText("ホットコーヒー",{exact:true})).toBeVisible();
   await expect(cart.locator(".quantity.text-sm")).toHaveText("1 点");await expect(page.getByLabel("合計金額（円）")).toHaveValue("350");
 });
+
+test("店舗切替で旧店舗の検索索引を再利用しない",async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
+  await page.context().route("**/*",route=>/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(route.request().url())?route.continue():route.abort());
+  await page.goto("/");
+  await expect(b(page,"商品")).toBeEnabled({timeout:30000});
+  await b(page,"商品").click();
+  async function add(name:string){
+    await b(page,"商品を登録").click();
+    await page.getByLabel("商品名",{exact:true}).fill(name);
+    await page.getByLabel("価格（円）").fill("300");
+    await b(page,"保存する").click();
+    await expect(page.getByText(name,{exact:true})).toBeVisible();
+  }
+  await add("合成カフェラテ");
+  const search=page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
+  await search.fill("合成かふぇらて");
+  await expect(page.getByText("合成カフェラテ",{exact:true})).toBeVisible();
+  await page.locator(".shop-select").click();
+  await b(page,"店舗管理").click();await b(page,"店舗を追加").click();
+  await page.getByLabel("店舗名",{exact:true}).fill("合成支店");
+  await Promise.all([page.waitForNavigation(),b(page,"追加して切り替え").click()]);
+  await expect(page.locator(".shop-select span")).toHaveText("合成支店");
+  await b(page,"商品").click();
+  await add("合成カフェラッテ支店");
+  await search.fill("合成カフェラテ");
+  await expect(page.getByText("合成カフェラテ",{exact:true})).toHaveCount(0);
+  await expect(page.getByText("合成カフェラッテ支店",{exact:true})).toBeVisible();
+  await page.locator(".shop-select").click();
+  await Promise.all([page.waitForNavigation(),b(page,"店舗1").click()]);
+  await expect(page.locator(".shop-select span")).toHaveText("店舗1");
+  await b(page,"商品").click();
+  await search.fill("合成カフェラテ");
+  await expect(page.getByText("合成カフェラテ",{exact:true})).toBeVisible();
+  await expect(page.getByText("合成カフェラッテ支店",{exact:true})).toHaveCount(0);
+});

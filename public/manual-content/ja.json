@@ -236,8 +236,8 @@
         "cart"
       ],
       "figure": {
-        "src": "/lp/product-search.webp",
-        "alt": "検索・絞り込みのある商品一覧",
+        "src": "/manual-shots/product-search.webp",
+        "alt": "商品検索の完全一致・前方一致・誤字候補と優先順位",
         "step": 1
       },
       "section": "在庫・カテゴリー"
