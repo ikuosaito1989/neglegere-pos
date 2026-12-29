@@ -142,7 +142,7 @@ test("クラウド履歴: 元の検索語をサーバーへ送り順位ページ
   const a="a".repeat(64),b="b".repeat(64);
   let viewer=a, questions=0;
   const requested:{viewer:string;search:string;offset:number}[]=[];
-  const rows=Array.from({length:51},(_,i)=>({id:"ordered-"+i,revision:1,title:"バーコード "+String(i+1).padStart(2,"0"),updated:new Date(Date.now()-i*60000).toISOString()}));
+  const rows=Array.from({length:125},(_,i)=>({id:"ordered-"+i,revision:1,title:"バーコード "+String(i+1).padStart(3,"0"),updated:new Date(Date.now()-i*60000).toISOString()}));
   const stale={id:"stale",title:"古い応答で出てはいけない",revision:1,updated:new Date().toISOString()};
   let releaseOld!:()=>void, releaseAccount!:()=>void;
   const old=new Promise<void>(resolve=>releaseOld=resolve),account=new Promise<void>(resolve=>releaseAccount=resolve);
@@ -156,7 +156,7 @@ test("クラウド履歴: 元の検索語をサーバーへ送り順位ページ
     if(body.viewer===a&&body.search==="遅い検索"){await old;return reply({threads:[stale],more:false,locked:false});}
     if(body.viewer===a&&body.search==="切替中検索"){await account;return reply({threads:[stale],more:false,locked:false});}
     if(body.viewer===a&&body.search==="ﾊﾞｰｺｰﾄﾞ"){
-      return reply({threads:rows.slice(body.offset,body.offset+20),more:body.offset+20<rows.length,locked:false});
+      return reply({threads:rows.slice(body.offset,body.offset+50),more:body.offset+50<rows.length,locked:false});
     }
     return reply({threads:[],more:false,locked:false});
   });
@@ -170,16 +170,16 @@ test("クラウド履歴: 元の検索語をサーバーへ送り順位ページ
     await q.fill("遅い検索");
     await expect.poll(()=>requested.some(r=>r.search==="遅い検索")).toBe(true);
     await q.fill("ﾊﾞｰｺｰﾄﾞ");
-    await expect(dialog.getByRole("button",{name:"バーコード 01",exact:true})).toBeVisible();
+    await expect(dialog.getByRole("button",{name:"バーコード 001",exact:true})).toBeVisible();
     releaseOld();
-    await expect(dialog.getByRole("button",{name:"バーコード 20",exact:true})).toBeVisible();
+    await expect(dialog.getByRole("button",{name:"バーコード 050",exact:true})).toBeVisible();
     await expect(dialog.getByText(stale.title)).toHaveCount(0);
     await dialog.getByRole("button",{name:"さらに表示",exact:true}).click();
-    await expect(dialog.getByRole("button",{name:"バーコード 40",exact:true})).toBeVisible();
+    await expect(dialog.getByRole("button",{name:"バーコード 100",exact:true})).toBeVisible();
     await dialog.getByRole("button",{name:"さらに表示",exact:true}).click();
-    await expect(dialog.getByRole("button",{name:"バーコード 51",exact:true})).toBeVisible();
+    await expect(dialog.getByRole("button",{name:"バーコード 125",exact:true})).toBeVisible();
     expect(await dialog.locator(".thread-item button:first-child span").allTextContents()).toEqual(rows.map(r=>r.title));
-    expect(requested.filter(r=>r.search==="ﾊﾞｰｺｰﾄﾞ").map(r=>r.offset)).toEqual([0,20,40]);
+    expect(requested.filter(r=>r.search==="ﾊﾞｰｺｰﾄﾞ").map(r=>r.offset)).toEqual([0,50,100]);
     const count=requested.length;
     await q.dispatchEvent("compositionstart");
     await q.fill("切替中検索");
