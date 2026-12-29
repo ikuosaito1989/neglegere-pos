@@ -13,7 +13,7 @@ import { NavigationOverlay } from "../components/navigation-overlay";
 import { OperationRecovery } from "../components/operation-recovery";
 import {closeOperationRecovery} from "../lib/operation-recovery";
 import { useNavigationPreparation,cancelNavigationPreparation,prepareNavigation } from "../lib/navigation-preparation";
-import { useLoading, useVisibleLoading, withLoading } from "../lib/loading";
+import { useLoading, useVisibleLoading } from "../lib/loading";
 import { useShared, remoteId, refresh, selectShared,sharedStorageReadFailed,sharedStorageReadInterrupted,cancelStoreConfirmation } from "../lib/shared";
 import {retryIdbRead} from "../lib/shared-recovery";
 import { useSharing, ExternalInvite, Sharing } from "../components/sharing";
@@ -223,7 +223,7 @@ export default function App() {
           <button
             className="primary"
             onClick={() =>
-              void withLoading("店舗を確認中…", refresh).catch(() => {
+              void refresh().catch(() => {
                 // refresh reports the failure on this screen.
               })
             }

@@ -15,6 +15,7 @@ import {
   clearSharedSelection,
 } from "./shops";
 import { create } from "zustand";
+import Dexie from "dexie";
 import { usePOS, notify } from "./store";
 import type { db as shopDatabase, Photo } from "./db";
 import {
@@ -280,12 +281,23 @@ const dataTables = (db: typeof shopDatabase) => db.tables.filter((table) =>
   !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports", "pendingProductSaves", "pendingSettingsSaves", "cartDrafts", "refundSignatures", "receiptRecords"].includes(table.name),
 );
 
-async function forgetSnapshot(db: typeof shopDatabase, guard:()=>void=()=>{}) {
+function bindConfirmationTransaction(check?:StoreConfirmation){
+  if(!check)return;
+  check.assert();
+  const transaction=Dexie.currentTransaction;
+  if(!transaction)throw Error("店舗データを読み込めませんでした。もう一度読み込んでください。");
+  const cancel=()=>{try{transaction.abort();}catch{/* completed transaction is already atomic */}};
+  const cleanup=()=>check.signal.removeEventListener("abort",cancel);
+  transaction.on("complete",cleanup);transaction.on("abort",cleanup);transaction.on("error",cleanup);
+  check.signal.addEventListener("abort",cancel,{once:true});
+  check.assert();
+}
+async function forgetSnapshot(db: typeof shopDatabase, guard:()=>void=()=>{},check?:StoreConfirmation) {
   guard();
   useShared.setState({ active: null, cachedCheckoutNotes:false,cachedCheckoutDiscounts:false });
   usePOS.setState({ cart: [], discount: "", discountMode:"yen",notes:undefined, id: "" });
-  await db.transaction("rw", db.tables, async () => {
-    guard();
+  const operation=db.transaction("rw", db.tables, async () => {
+    bindConfirmationTransaction(check);guard();
     for (const table of dataTables(db)) await table.clear();
     await db.refundSignatures.clear();
     await db.receiptRecords.clear();
@@ -293,6 +305,7 @@ async function forgetSnapshot(db: typeof shopDatabase, guard:()=>void=()=>{}) {
     await db.sharedCache.clear();
     guard();
   });
+  await(check?check.wait(operation):operation);
 }
 
 // The durable reference list and pending downloads are changed in the same
@@ -312,8 +325,8 @@ async function syncProductImages(db: typeof shopDatabase, snapshot: SharedSync, 
     ));
     const received=await(check?check.wait(requests):requests);
     check?.touch("image");
-    await db.transaction("rw", db.productImages, db.sharedSync, async () => {
-      check?.assert();
+    const operation=db.transaction("rw", db.productImages, db.sharedSync, async () => {
+      bindConfirmationTransaction(check);check?.assert();
       const current = await db.sharedSync.get("snapshot");
       check?.assert();
       if (!current || current.revision !== snapshot.revision) return;
@@ -328,6 +341,7 @@ async function syncProductImages(db: typeof shopDatabase, snapshot: SharedSync, 
       });
       assertRefreshScope(token,lifecycle);check?.assert();
     });
+    await(check?check.wait(operation):operation);
     check?.touch("image");
   }
 }
@@ -336,13 +350,14 @@ let serial: Promise<unknown> = Promise.resolve();
 
 // Remove the active checkout draft atomically with the acknowledged outbox
 // entry, including cashier sessions that cannot read the sales collection.
-async function settleCheckout(db: typeof shopDatabase, checkoutId: string,guard:()=>void=()=>{}) {
-  await db.transaction("rw", db.pendingSales, db.cartDrafts, async () => {
-    guard();
+async function settleCheckout(db: typeof shopDatabase, checkoutId: string,guard:()=>void=()=>{},check?:StoreConfirmation) {
+  const operation=db.transaction("rw", db.pendingSales, db.cartDrafts, async () => {
+    bindConfirmationTransaction(check);guard();
     await db.pendingSales.delete(checkoutId);
     await db.cartDrafts.where("checkoutId").equals(checkoutId).delete();
     guard();
   });
+  await(check?check.wait(operation):operation);
 }
 
 export function withSharedOperation<T>(operation: () => Promise<T>, check?:StoreConfirmation) {
@@ -475,11 +490,11 @@ function canApplyDelta(request: ReadRequest, shop: SharedShop, tokenHash: string
 
 async function applyRead(
   db: typeof shopDatabase, request: ReadRequest, shop: SharedShop, tokenHash: string,
-  token: string, expected: SharedSync | undefined, checkoutNotes: boolean, checkoutDiscounts:boolean,assertScope:()=>void,
+  token: string, expected: SharedSync | undefined, checkoutNotes: boolean, checkoutDiscounts:boolean,assertScope:()=>void,check?:StoreConfirmation,
 ) {
   const { result } = request;
-  return db.transaction("rw", db.tables, async () => {
-    assertScope();
+  const operation=db.transaction("rw", db.tables, async () => {
+    bindConfirmationTransaction(check);assertScope();
     if(!roleMatches(shop.role))throw new SharedScopeError("店舗の権限が変更されました");
     if (await db.pendingSales.count()) return;
     const previous = await db.sharedSync.get("snapshot");
@@ -575,6 +590,7 @@ async function applyRead(
     if(!roleMatches(shop.role))throw new SharedScopeError("店舗の権限が変更されました");
     return snapshot;
   });
+  return check?check.wait(operation):operation;
 }
 
 const snapshotCollections = new Set([
@@ -688,7 +704,7 @@ export function refresh(coalesce=false) {
   if(inFlight&&(inFlight.token!==requestedToken||inFlight.lifecycle!==lifecycle))inFlight.check.stop("scope");
   const epoch=++refreshEpoch;
   fallbackCheck?.stop("scope");
-  useShared.setState({confirmationPaused:false,...(remoteId?{refreshing:true}:{})});
+  useShared.setState({confirmationPaused:false,...(remoteId?{refreshing:true,...(!useShared.getState().active?{error:""}:{})}:{})});
   let publicationComplete=false;
   const check=new StoreConfirmation(reason=>{
     if(epoch!==refreshEpoch||logoutBlocked()||pageLifecycleEnded(lifecycle)||
@@ -775,7 +791,7 @@ export function refresh(coalesce=false) {
         syncReason("scope");
         denyCurrentScope();
         assertScope();
-        check.phase("snapshot-save");await forgetSnapshot(db,()=>assertScope());check.touch("snapshot-save");
+        check.phase("snapshot-save");await forgetSnapshot(db,()=>assertScope(),check);check.touch("snapshot-save");
         expected = undefined;
         cache = undefined;
       }
@@ -783,7 +799,7 @@ export function refresh(coalesce=false) {
       // delta after replaying it, even if the queue is now empty.
       if (queued.length && expected) {
         syncReason("outbox");
-        check.phase("snapshot-save");await db.transaction("rw",db.sharedSync,async()=>{assertScope();await db.sharedSync.delete("snapshot");assertScope();});check.touch("snapshot-save");
+        check.phase("snapshot-save");await check.wait(db.transaction("rw",db.sharedSync,async()=>{bindConfirmationTransaction(check);assertScope();await db.sharedSync.delete("snapshot");assertScope();}));check.touch("snapshot-save");
         expected = undefined;
       }
       // Account permission is confirmed. A completed same-scope snapshot
@@ -843,7 +859,7 @@ export function refresh(coalesce=false) {
         localStorage.setItem(confirmedRoleKey(),shop.role);
         if (active?.role !== shop.role) {
           syncReason("scope");denyCurrentScope();
-          check.phase("snapshot-save");await forgetSnapshot(db,()=>assertScope());check.touch("snapshot-save");
+          check.phase("snapshot-save");await forgetSnapshot(db,()=>assertScope(),check);check.touch("snapshot-save");
           expected = undefined;
           cache = undefined;
           active = shop;
@@ -908,7 +924,7 @@ export function refresh(coalesce=false) {
               if(!active||!roleMatches(active.role))throw new SharedScopeError("店舗の権限が変更されました");
             };
             settlementGuard();
-            check.phase("outbox-settle");await settleCheckout(db, entry.id,settlementGuard);check.touch("outbox-settle");
+            check.phase("outbox-settle");await settleCheckout(db, entry.id,settlementGuard,check);check.touch("outbox-settle");
           } catch (error) {
             if (error instanceof StoreConfirmationStopped||error instanceof SharedNetworkError||error instanceof SharedPermissionError||isTransientIdbError(error)) throw error;
             syncError = publicErrorMessage(error,"会計を同期できません");
@@ -925,7 +941,7 @@ export function refresh(coalesce=false) {
       assertScope();
       const shop = { ...active, role: result.role };
       let snapshot: SharedSync | undefined;
-      if (!pendingCount) {check.phase("snapshot-save");snapshot = await applyRead(db, request, shop, tokenHash, token, expected, account.checkoutNotes === true,account.checkoutDiscounts===true,assertScope);check.touch("snapshot-save");}
+      if (!pendingCount) {check.phase("snapshot-save");snapshot = await applyRead(db, request, shop, tokenHash, token, expected, account.checkoutNotes === true,account.checkoutDiscounts===true,assertScope,check);check.touch("snapshot-save");}
       if (!pendingCount && !snapshot) {
         // A different tab committed a newer snapshot; retry rather than
         // rendering local rows under the losing response's permissions.
@@ -987,7 +1003,7 @@ export function refresh(coalesce=false) {
           if(error instanceof SharedPermissionError&&stillSelected()){
             denyScope();
             const {db}=await reading("database",()=>import("./db"));
-            try{await forgetSnapshot(db,()=>{check.assert();if(!stillSelected()||pageLifecycleEnded(lifecycle))throw new SharedScopeError("店舗またはログイン状態が変更されました");});}
+            try{await forgetSnapshot(db,()=>{check.assert();if(!stillSelected()||pageLifecycleEnded(lifecycle))throw new SharedScopeError("店舗またはログイン状態が変更されました");},check);}
             catch(e){if(isStorageQuotaError(e))noteStorageFailure(e);}
           }
           check.assert();blockSharedStorage(publicErrorMessage(error,sharedStorageMessage));
