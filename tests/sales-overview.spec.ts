@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 const button=(page:Page,name:string)=>page.getByRole("button",{name,exact:true});
 async function seed(page:Page) {
+  await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
   await page.clock.setFixedTime(new Date("2026-12-28T15:15:00Z")); // 29日00:15 JST, but UTC browser sees 28日
   await page.goto("/");
   await expect(button(page,"商品一覧から追加")).toBeEnabled();
@@ -74,6 +75,7 @@ test("SE相当の売上サマリーは日本時間・実売上・返品を表示
 
 test("未登録決済QRの既存LP見本は保存されず、登録・削除・お客様画面に流用されない",async({page},testInfo)=>{
   await page.setViewportSize({width:375,height:667});
+  await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
   await page.goto("/");
   await button(page,"設定").click();
   await button(page,"決済方法").click();
@@ -151,4 +153,47 @@ test("共有のレジのみは売上詳細も決済QR設定も開けない",asyn
  await expect(button(page,"決済方法")).toHaveCount(0);
  await expect(page.locator(".payment-qr-placeholder")).toHaveCount(0);
  expect(writes).toBe(0);
+});
+
+test("共有管理者の合成売上画面の実例：集計・レジ締めを維持する",async({browser},testInfo)=>{
+ const store={id:crypto.randomUUID(),name:"こもれび菓子店",role:"owner"};
+ const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true,timezoneId:"Asia/Tokyo"});
+ const page=await context.newPage();
+ await page.clock.setFixedTime(new Date("2026-12-29T07:00:00Z"));
+ const totals=[1150,2560,1750,5800,3800,2560,6520];
+ const sales=totals.flatMap((total,i)=>{
+  const createdAt=Date.parse("2026-12-"+String(23+i)+"T10:00:00+09:00");
+  return (i===6?[3000,3520]:[total]).map((amount,n)=>({id:"demo"+i+"-"+n,createdAt:createdAt+n*1000,updatedAt:createdAt+n*1000,total:amount,paid:amount,discount:0,method:"現金",void:false}));
+ });
+ const items=sales.map(s=>({id:s.id+"-line",saleId:s.id,productId:"P0000000000000001",name:"サンプル焼き菓子",price:s.total,quantity:1,net:s.total,taxRate:8,tracked:false,createdAt:s.createdAt,updatedAt:s.updatedAt}));
+ let writes=0;
+ await page.addInitScript(id=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","a".repeat(64));localStorage.setItem("pos.theme","light");Object.defineProperty(navigator,"standalone",{value:true})},store.id);
+ await page.route("**/*",route=>{
+  const host=new URL(route.request().url()).hostname;
+  if(host==="127.0.0.1"||host==="localhost")return route.continue();
+  if(route.request().url()!=="https://neglegere.com/api/pos")return route.abort();
+  if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"authorization, content-type","access-control-allow-methods":"POST, OPTIONS"}});
+  const{action,store:target}=route.request().postDataJSON();expect(target).toBe(store.id);
+  let json:unknown={};
+  if(action==="account")json={owner:true,stores:[store],members:[],invitations:[],cashClosing:true};
+  else if(action==="read")json={role:"owner",version:1,data:{products:[],sales,saleItems:items,categories:[],productImages:[],paymentQrs:[],cashSessions:[]}};
+  else writes++;
+  return route.fulfill({json,headers:{"access-control-allow-origin":"*"}});
+ });
+ try{
+  await page.goto(process.env.POS_URL||"http://localhost:3000");
+  await expect(page.locator(".shop-select")).toContainText(store.name);
+  await button(page,"売上").click();
+  await expect(page.locator(".sales-overview .total")).toHaveText("¥6,520");
+  await expect(page.locator(".sales-overview")).toContainText("2 件");
+  await expect(page.locator(".sales-overview").getByRole("button",{name:/レジ締め/})).toBeVisible();
+  await page.screenshot({path:testInfo.outputPath("sales-team-390.png")});
+  await page.locator(".sales-overview").screenshot({path:testInfo.outputPath("sales-manual-card.png")});
+  await page.setViewportSize({width:375,height:667});
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await page.screenshot({path:testInfo.outputPath("sales-team-375.png")});
+  await button(page,"売上の詳細を見る").click();
+  await expect(page.getByLabel("集計方法")).toBeVisible();
+  expect(writes).toBe(0);
+ }finally{await context.close();}
 });

@@ -1,8 +1,11 @@
 /* Sales analytics only; retain shared theme colors, including dark mode. */
+section.sales-overview { gap:10px; padding:12px; }
+.sales-overview > .between .total { line-height:1.15; }
+.sales-overview > .outlineBtn { min-height:44px; padding-block:8px; }
 .sales-overview .sales-trend {
   display: grid;
-  gap: 15px;
-  padding: 12px;
+  gap: 10px;
+  padding: 10px;
   background: color-mix(in srgb, var(--paper) 70%, var(--success-bg));
   border: 1px solid var(--success-line);
   border-radius: 15px;
@@ -15,7 +18,7 @@
   background:var(--accent-yellow,var(--warning-bg)); color:var(--accent-yellow-ink,var(--warning));
   padding:4px 9px; border:1px solid var(--warning-line); border-radius:999px;
 }
-.sales-trend-chart { display:grid; grid-template-columns:minmax(0,auto) minmax(0,1fr); gap:5px; height:116px; margin:7px 0 20px; }
+.sales-trend-chart { display:grid; grid-template-columns:minmax(0,auto) minmax(0,1fr); gap:5px; height:100px; margin:5px 0 16px; }
 .sales-axis { position:relative; min-width:3.9em; font-size:10px; color:var(--sub); font-variant-numeric:tabular-nums; }
 .sales-axis > span:not(.sales-axis-width) { position:absolute; inset-inline-end:0; transform:translateY(-50%); white-space:nowrap; }
 .sales-axis-width { visibility:hidden; white-space:nowrap; }
@@ -30,14 +33,14 @@
 .sales-trend-days h3 { margin-bottom:5px; }
 .sales-day-row {
   display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,auto);
-  align-items:center; gap:6px; padding:8px 0; min-width:0;
+  align-items:center; gap:6px; padding:6px 0; min-width:0;
   border-bottom:1px solid var(--success-line); font-variant-numeric:tabular-nums;
 }
 .sales-day-row b { font-size:12px; overflow-wrap:anywhere; }
 .sales-day-row b:last-child { text-align:right; color:var(--brand-ink); font-size:13px; }
 .sales-day-row small { color:var(--sub); white-space:nowrap; }
 .sales-day-row span { font-size:11px; }
-@media (min-width:440px) { .sales-trend-chart{height:145px}.sales-day-row b{font-size:14px}.sales-day-row b:last-child{font-size:15px} }
+@media (min-width:440px) { .sales-trend-chart{height:128px}.sales-day-row b{font-size:14px}.sales-day-row b:last-child{font-size:15px} }
 .payment-qr-placeholder .payment-qr-name { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; }
 .payment-qr-placeholder .payment-qr-unregistered { font-size:12px; padding:3px 9px; border-radius:999px; font-weight:700; color:var(--warning); background:var(--warning-bg); }
 .payment-qr-placeholder img { opacity:.35; }
