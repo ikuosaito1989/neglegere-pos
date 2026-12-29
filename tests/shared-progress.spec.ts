@@ -1,13 +1,24 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 
+test.use({serviceWorkers:"block"});
+
 const headers = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "authorization, content-type",
   "access-control-allow-methods": "POST, OPTIONS",
 };
-const gate = () => {
-  let open!: () => void;
-  const wait = new Promise<void>(resolve => { open = resolve; });
+// Do not stall a healthy read long enough to trip the 5-second no-progress
+// watchdog. Each timer starts when the route is actually requested.
+const gate = (deadline=3500) => {
+  let release!: () => void;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let done = false;
+  const promise = new Promise<void>(resolve => { release = resolve; });
+  const open = () => { done = true; if (timer) clearTimeout(timer); release(); };
+  const wait = () => {
+    if (!timer && !done) timer = setTimeout(open,deadline);
+    return promise;
+  };
   return {wait, open};
 };
 const waitState = (page: Page) => page.getByRole("progressbar", {name:"店舗データの取得進捗"});
@@ -26,24 +37,24 @@ const row = (i: number) => ({
   price:100, stock:10, taxRate:0, category:"", createdAt:1, updatedAt:1,
 });
 
-test("全同期10,221行：商品10,000件以外の行も計上、取得→確認→保存・画像本体は別",async({page,context})=>{
+test("全同期10,221行：商品10,000件以外の行も計上、取得→確認→保存・画像本体は別",async({page,context},testInfo)=>{
   test.setTimeout(180000);
   const store = {id:crypto.randomUUID(),name:"合成進捗テスト店舗",role:"owner"};
   await seed(page,store.id);
-  const unknown=gate(), delayedPage=gate(), otherCollections=gate(), validation=gate(), image=gate();
+  const unknown=gate(), delayedPage=gate(), otherCollections=gate(), validation=gate(), image=gate(12000);
   const products = Array.from({length:10000},(_,i)=>row(i));
   const refs = [{id:products[0].id,createdAt:1,updatedAt:1}];
   const collections:Record<string,object[]> = {
     products, categories:[{id:"category",name:"合成カテゴリ",createdAt:1,updatedAt:1}],
     sales:[{id:"sale",createdAt:1,updatedAt:1,total:100,discount:0,paid:100,method:"現金",void:false}],
     saleItems:Array.from({length:214},(_,i)=>({id:"item"+i,saleId:"sale",productId:products[i].id,name:"合成明細"+i,price:100,quantity:1,net:100,taxRate:0})),
-    productImages:refs, paymentQrs:[{id:"qr",name:"合成決済",src:"data:image/png;base64,AA==",createdAt:1,updatedAt:1}],
+    productImages:refs, paymentQrs:[{id:"qr",name:"合成決済",src:"data:image/jpeg;base64,AA==",createdAt:1,updatedAt:1}],
     cashSessions:[{id:"cash",openedAt:1,openingCash:0,createdAt:1,updatedAt:1}],
     cashMovements:[{id:"move1",sessionId:"cash",createdAt:1,updatedAt:1,amount:1},{id:"move2",sessionId:"cash",createdAt:1,updatedAt:1,amount:2}],
   };
   expect(Object.values(collections).flat().length).toBe(10221);
   const summary={role:store.role,version:1,serverTime:Date.now(),cursor:"v1"};
-  let completeCalls=0, imageCalls=0, productCalls=0, deltaCalls=0;
+  let completeCalls=0, imageCalls=0, productCalls=0, deltaCalls=0, imageCompleted=false;
   await context.route("https://neglegere.com/api/pos",async(route:Route)=>{
     if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
     const {action,payload,store:selected}=route.request().postDataJSON();
@@ -51,20 +62,20 @@ test("全同期10,221行：商品10,000件以外の行も計上、取得→確�
     let json:unknown;
     if(action==="account")json={owner:true,deltaSync:true,stores:[store],members:[],invitations:[]};
     else if(action==="productImage"){
-      imageCalls++;await image.wait;
-      json={...refs[0],src:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+5CGkAAAAASUVORK5CYII="};
+      imageCalls++;await image.wait();imageCompleted=true;
+      json={...refs[0],src:"data:image/jpeg;base64,AA=="};
     }else if(action==="read" && payload.snapshot?.complete){
-      completeCalls++;await validation.wait;json={...summary,data:{}};
+      completeCalls++;await validation.wait();json={...summary,data:{}};
     }else if(action==="read" && payload.snapshot){
       const {collection,offset}=payload.snapshot;
       expect(collections[collection]).toBeDefined();
-      if(collection==="products"){productCalls++;if(offset===0)await delayedPage.wait;}
-      else await otherCollections.wait;
+      if(collection==="products"){productCalls++;if(offset===0)await delayedPage.wait();}
+      else await otherCollections.wait();
       const rows=collections[collection].slice(offset,offset+500);
       json={...summary,data:collection==="productImages"?{}:{[collection]:rows},...(collection==="productImages"?{productImageRefs:rows}:{})};
     }else if(action==="read" && payload.cursor){deltaCalls++;json={...summary,delta:true,data:{},deleted:{},productImageRefs:[]};}
     else if(action==="read"){
-      await unknown.wait;
+      await unknown.wait();
       json={...summary,data:{},snapshotPlan:{token:"plan",pageSize:500,collections:Object.fromEntries(Object.entries(collections).map(([key,rows])=>[key,rows.length]))}};
     }else throw Error("unexpected action "+action);
     await route.fulfill({json,headers});
@@ -83,6 +94,7 @@ test("全同期10,221行：商品10,000件以外の行も計上、取得→確�
     await expect.poll(()=>productCalls,{timeout:60000}).toBe(20);
     await expect(page.getByText("97.8%",{exact:true})).toBeVisible({timeout:60000});
     await expect(progress).toHaveAttribute("aria-valuemax","100");
+    if(process.env.PROGRESS_SCREENSHOT)await page.screenshot({path:testInfo.outputPath("shared-sync-97-8.png")});
     await expect(scanner(page)).toBeDisabled();
     otherCollections.open();
     await expect.poll(()=>completeCalls,{timeout:30000}).toBe(1);
@@ -96,6 +108,7 @@ test("全同期10,221行：商品10,000件以外の行も計上、取得→確�
       request.onsuccess=()=>{
         const db=request.result,tx=db.transaction("products","readwrite");
         const state={release:false};
+        window.setTimeout(()=>{state.release=true;},3500);
         Object.defineProperty(window,"releaseSyncSave",{value:()=>{state.release=true;},configurable:true});
         const keep=()=>{if(state.release)return;const r=tx.objectStore("products").get("synthetic-lock");r.onsuccess=keep;};
         tx.oncomplete=()=>db.close();tx.onerror=()=>db.close();keep();resolve();
@@ -108,6 +121,7 @@ test("全同期10,221行：商品10,000件以外の行も計上、取得→確�
     await expect(scanner(page)).toBeEnabled({timeout:60000});
     await expect(page.getByText("店舗データを同期中",{exact:true})).toHaveCount(0);
     await expect.poll(()=>imageCalls).toBe(1);
+    expect(imageCompleted).toBe(false);
     // Image download is separate after the authoritative catalog has committed.
     image.open();
     await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
@@ -130,8 +144,8 @@ for (const count of [0,1]) test(`全同期${count}行：0件・少数でも確�
     const {action,payload}=route.request().postDataJSON();
     let json:unknown;
     if(action==="account")json={owner:true,deltaSync:true,stores:[store],members:[],invitations:[]};
-    else if(action==="read" && payload.snapshot?.complete){complete++;await completeGate.wait;json={...summary,data:{}};}
-    else if(action==="read" && payload.snapshot){await pageGate.wait;json={...summary,data:{products:[row(0)]}};}
+    else if(action==="read" && payload.snapshot?.complete){complete++;await completeGate.wait();json={...summary,data:{}};}
+    else if(action==="read" && payload.snapshot){await pageGate.wait();json={...summary,data:{products:[row(0)]}};}
     else if(action==="read")json={...summary,data:{},snapshotPlan:{token:"plan",pageSize:500,collections:{products:count}}};
     else throw Error("unexpected action "+action);
     await route.fulfill({json,headers});

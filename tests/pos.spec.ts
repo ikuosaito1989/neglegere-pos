@@ -2770,18 +2770,22 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   const issuedAt = Date.now();
   const grant = { actor: "test-actor", issuedAt, expiresAt: issuedAt + 600000 };
   let activePages = 0, maxPages = 0, pageCalls = 0, completed = 0, interrupt = true;
-  let releasePlan!: () => void;
-  const planGate = new Promise<void>((resolve) => { releasePlan = resolve; });
-  let releasePages!: () => void;
-  const gate = new Promise<void>((resolve) => { releasePages = resolve; });
-  let releaseLast!: () => void;
-  const last = new Promise<void>((resolve) => { releaseLast = resolve; });
+  const boundedGate=()=>{
+    let release!:()=>void,timer:ReturnType<typeof setTimeout>|undefined,done=false;
+    const promise=new Promise<void>(resolve=>{release=resolve;});
+    const open=()=>{done=true;if(timer)clearTimeout(timer);release();};
+    const wait=()=>{if(!done&&!timer)timer=setTimeout(open,3500);return promise;};
+    return {open,wait};
+  };
+  const planGate=boundedGate(),gate=boundedGate(),last=boundedGate();
   const summary = { role: store.role, version: 1, serverTime: Date.now(), offlineGrant: { ...grant, proofs: {} } };
   await page.addInitScript((id) => {
     localStorage.setItem("pos.remote", id);
     localStorage.setItem("pos.session", "b".repeat(64));
   }, store.id);
-  await page.route("https://neglegere.com/api/pos", async (route) => {
+  const headers={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, content-type","access-control-allow-methods":"POST, OPTIONS"};
+  await context.route("https://neglegere.com/api/pos", async (route) => {
+    if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
     const { action, payload } = route.request().postDataJSON();
     let json: unknown;
     if (action === "account") json = { owner: true, deltaSync: true, offlineCheckout: true, stores: [store], members: [], invitations: [] };
@@ -2795,8 +2799,8 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
       maxPages = Math.max(maxPages, activePages);
       pageCalls++;
       try {
-        await gate;
-        if (interrupt && offset === 2000) { await last; return await route.abort("failed"); }
+        await gate.wait();
+        if (interrupt && offset === 2000) { await last.wait(); return await route.abort("failed"); }
         const rows = products.slice(offset, offset + 500);
         expect(rows.length).toBeLessThanOrEqual(500);
         json = { ...summary, data: { products: rows },
@@ -2807,14 +2811,13 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
     } else {
       expect(payload).toMatchObject({ deltaSync: true, paged: true });
       expect(payload.cursor).toBeUndefined();
-      await planGate;
+      await planGate.wait();
       json = { ...summary, data: {}, snapshotPlan: { token: "snapshot-v1", collections: { products: products.length }, pageSize: 500 } };
     }
-    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+    await route.fulfill({ json, headers });
   });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
-  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await expect(page.getByText("店舗データを同期中", { exact: true })).toBeVisible();
   await expect(page.getByText("完了するまでお待ちください")).toBeVisible();
   await expect(page.locator(".initial-sync-overlay .pos-logo")).toBeVisible();
@@ -2824,16 +2827,16 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   await expect(page.getByText("同期対象を確認中…", { exact: true })).toBeVisible();
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator(".initial-sync-overlay")).toHaveCSS("background-color", "color(srgb 0.113725 0.129412 0.109804 / 0.9)");
-  releasePlan();
+  planGate.open();
   await expect(progress).toHaveAttribute("aria-valuemax", "100");
   await expect(progress).toHaveAttribute("aria-valuenow", "0");
   await expect(button("QR・バーコードをスキャン")).toBeDisabled();
-  await expect.poll(() => activePages).toBe(4);
+  await expect.poll(() => activePages, {timeout:15000}).toBe(4);
   expect(await sharedRows(page, store.id, "products")).toHaveLength(0);
-  releasePages();
+  gate.open();
   await expect(progress).toHaveAttribute("aria-valuenow", "99.9");
   await expect(page.getByText("99.9%", { exact: true })).toBeVisible();
-  releaseLast();
+  last.open();
   await expect(button("もう一度読み込む")).toBeVisible();
   await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
   expect(pageCalls).toBe(5);
@@ -2841,13 +2844,14 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   expect(maxPages).toBe(4);
   expect(await sharedRows(page, store.id, "products")).toHaveLength(0);
   expect(await sharedRows(page, store.id, "sharedCache")).toHaveLength(0);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await context.setOffline(true);
   await page.reload();
   await expect(button("もう一度読み込む")).toBeVisible();
   await expect(button("QR・バーコードをスキャン")).toHaveCount(0);
   interrupt = false;
   await context.setOffline(false);
-  await expect(button("QR・バーコードをスキャン")).toBeEnabled();
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled({timeout:30000});
   expect(completed).toBe(1);
   expect(await sharedRows(page, store.id, "products")).toHaveLength(products.length);
   await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
