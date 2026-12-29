@@ -89,6 +89,14 @@ export function HistoryDrawer({
     return () => el.close();
   }, []);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const composing=useRef(false);
+  function search(value:string) {
+    setQuery(value);
+    choose(undefined);
+    sequence.current++;
+    clearTimeout(timer.current);
+    if(!composing.current)timer.current=setTimeout(()=>void list(value),250);
+  }
   useLayoutEffect(() => () => clearTimeout(timer.current), []);
   async function run(fn: () => Promise<void>) {
     wait(true);
@@ -143,13 +151,11 @@ export function HistoryDrawer({
           disabled={busy}
           placeholder="履歴を検索"
           aria-label="履歴を検索"
+          onCompositionStart={()=>{composing.current=true;sequence.current++;clearTimeout(timer.current);}}
+          onCompositionEnd={e=>{composing.current=false;const v=e.currentTarget.value;guard(()=>search(v));}}
           onChange={(e) => {
             const v = e.target.value;
-            guard(()=>{setQuery(v);
-            choose(undefined);
-            sequence.current++;
-            clearTimeout(timer.current);
-            timer.current = setTimeout(() => void list(v), 250);});
+            guard(()=>search(v));
           }}
         />
       </label>
