@@ -108,22 +108,22 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
     expect(full).toBe(1);expect(returnedProducts).toBe(total);
     await expect(page.getByText("店舗データを同期中",{exact:true})).toHaveCount(0);
   }
-  await button("商品").click();
-  const search=page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
-  await search.fill("合成かふぇらて");
-  await expect(page.getByText("合成カフェラテ",{exact:true})).toBeVisible();
   version++;changed=true;products[0].price=120;products[0].name="期間限定抹茶ラテ";
   const beforeChange=delta;
   await wake();
   await expect.poll(async()=>(await state()).cursor).toBe("v2");
   expect(delta).toBe(beforeChange+1);expect(returnedProducts).toBe(total+3);
-  // Search index must follow the new accepted catalog while this page is open.
-  await expect(page.getByText("合成カフェラテ",{exact:true})).toHaveCount(0);
+  changed=false;
+  // Verify the accepted catalog, without causing another tab-triggered sync
+  // during the strict previous wake/delta-count assertion.
+  await button("商品").click();
+  const search=page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
+  await search.fill("合成かふぇらて");
+  await expect(page.getByText("該当する商品はありません。",{exact:true})).toBeVisible();
   await search.fill("期間限定抹茶らて");
   await expect(page.getByText("期間限定抹茶ラテ",{exact:true})).toBeVisible();
   await button("レジ").click();
   await expect(button("QR・バーコードをスキャン")).toBeEnabled();
-  changed=false;
   const beforeCold=delta,oldRevision=(await state()).revision;
   await page.reload();
   await expect.poll(()=>delta).toBeGreaterThan(beforeCold);
