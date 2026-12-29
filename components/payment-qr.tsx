@@ -8,6 +8,7 @@ import { resizePhoto } from "../lib/photo";
 import { fail, notify } from "../lib/store";
 import { Button } from "./button";
 import { BackHeading } from "./back-heading";
+import "./sales-overview.css";
 
 const qrMethods = ["QR決済", "PayPay", "楽天ペイ", "d払い", "au PAY"];
 
@@ -130,7 +131,14 @@ function PaymentQrForm({
         />
       </label>
       <small>決済事業者から提供されたPNG・JPEG（最大5MB）</small>
-      {preview && <PaymentQrCard payment={preview} />}
+      {preview ? <PaymentQrCard payment={preview} /> : (
+        <div className="payment-qr payment-qr-placeholder" aria-label="未登録の決済QRプレビュー">
+          <div className="payment-qr-name"><strong>{name.trim() || method}</strong><span className="payment-qr-unregistered">画像未登録</span></div>
+          {/* Display-only artwork: never a payment object or source field. */}
+          <img src="/lp/qr-payment-sample.webp" alt="決済できないQR画像の見本"/>
+          <p>QR画像を登録するとここに表示されます</p>
+        </div>
+      )}
       <div className="row flex-wrap">
         {src && (
           <Button
