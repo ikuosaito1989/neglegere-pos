@@ -53,6 +53,7 @@ import { isStorageQuotaError } from "../lib/device-storage";
 import { SharedStorageUsage, canSeeSharedStorageUsage } from "./shared-storage-usage";
 import { Button } from "./button";
 import { SalesTrend, useSalesDay } from "./sales-trend";
+import { SalesSummaryChart } from "./sales-summary-chart";
 import { recentSalesDays } from "../lib/sales-overview";
 export function Reports() {
   const [showAll, setShowAll] = useState(false);
@@ -90,12 +91,14 @@ export function Reports() {
     setDetailScreen(open);
     scrollToPageTop();
   }
+  const summaryRows = detailScreen ? summarize(sales, items, mode, returnDay) : [];
   const summaries = <section>
     <h2>売上集計</h2>
     <select aria-label="集計方法" value={mode} onChange={(e) => set(e.target.value)}>
       {["日別", "月別", "商品別", "支払い別", "税率別"].map((x) => <option key={x}>{x}</option>)}
     </select>
-    <Paginated key={mode} items={summarize(sales, items, mode, returnDay)} label="売上集計" render={(page) => page.map((r, i) => (
+    <SalesSummaryChart rows={summaryRows} mode={mode} today={currentDay} />
+    <Paginated key={mode} items={summaryRows} label="売上集計" render={(page) => page.map((r, i) => (
       <div key={i} className="line">
         <b className="flex-1">{r.label}</b><small>{r.count} 点</small><b>{yen(r.value)}</b>
       </div>
