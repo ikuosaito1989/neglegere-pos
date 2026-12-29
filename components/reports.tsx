@@ -85,7 +85,7 @@ export function Reports() {
   const returns = refundMovements(sales, items);
   return (
     <div className="split">
-      <section>
+      <section className="sales-overview">
         <h2>本日の売上</h2>
         <div className="between">
           <strong className="total">

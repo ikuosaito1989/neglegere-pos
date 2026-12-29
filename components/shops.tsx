@@ -1,3 +1,4 @@
+import { RequiredMark, RequiredLegend } from "./required-field";
 import { assertNoActiveCart, assertNoCartDrafts, withCartWriteLock } from "../lib/cart-drafts";
 import { confirmAction } from "./confirmation-dialog";
 import { duplicateShop } from "../lib/duplicate-shop";
@@ -235,8 +236,9 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
               }
             }}
           >
+            <RequiredLegend />
             <label>
-              店舗名
+              店舗名 <RequiredMark />
               <input
                 name="shop"
                 required

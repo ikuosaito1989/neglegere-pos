@@ -100,7 +100,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       (!installedIOS && x < 32) ||
       x > width * 0.42 ||
       target.closest(
-        "button,input,textarea,select,label,a,summary,dialog,[contenteditable],.product-swipe-row",
+        "button,input,textarea,select,label,a,summary,dialog,[contenteditable],.product-swipe-row,.print-zoom-stage",
       ) ||
       window.getSelection()?.toString()
     )

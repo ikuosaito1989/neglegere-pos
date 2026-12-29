@@ -7,7 +7,7 @@ test("未登録商品は端末内で直接入力、再読み込み後も保持�
   await button("レジ").click();
   await button("未登録商品を追加").click();
   const entry=page.getByRole("dialog",{name:"未登録商品を追加"});
-  await entry.getByLabel("商品名（任意）").fill("手作りクッキー");
+  await entry.getByLabel("商品名").fill("手作りクッキー");
   await entry.getByLabel("単価（円）").fill("125");
   await entry.getByLabel("数量").fill("2");
   await entry.getByLabel("税率（内税）").selectOption("8");
@@ -67,7 +67,7 @@ test("未登録商品の共有会計は正規オンラインAPIだけに送信�
   await button("レジ").click();
   await button("未登録商品を追加").click();
   const entry=page.getByRole("dialog",{name:"未登録商品を追加"});
-  await entry.getByLabel("商品名（任意）").fill("共有臨時品");
+  await entry.getByLabel("商品名").fill("共有臨時品");
   await entry.getByLabel("単価（円）").fill("125");
   await entry.getByLabel("数量").fill("2");
   await entry.getByLabel("税率（内税）").selectOption("8");
