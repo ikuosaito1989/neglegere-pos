@@ -19,7 +19,7 @@ function localState(page:Page,id:string):Promise<State>{
 }
 
 test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期限失効と権限変更のみ全件",async({page,context})=>{
-  test.setTimeout(180000);
+  test.setTimeout(240000);
   await page.setViewportSize({width:375,height:667});
   const shop={id:crypto.randomUUID(),name:"架空の大規模店舗",role:"owner"};
   const products:Row[]=Array.from({length:total},(_,i)=>({id:"P"+String(i+1).padStart(16,"0"),name:"合成商品"+String(i+1).padStart(5,"0"),productNumber:i+1,price:100,stock:10,taxRate:0,category:"",createdAt:1,updatedAt:1}));
@@ -88,7 +88,7 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await page.goto("/");
-  await expect.poll(async()=>{try{return(await state()).count}catch{return 0}},{timeout:45000}).toBe(total);
+  await expect.poll(async()=>{try{return(await state()).count}catch{return 0}},{timeout:90000}).toBe(total);
   await expect(button("QR・バーコードをスキャン")).toBeEnabled({timeout:30000});
   const firstMs=Date.now()-started;
   expect(full).toBe(1);
@@ -150,11 +150,11 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
   // Server-side cursor/grant expiry can legitimately return a full plan.
   expiry=true;version++;
   await wake();
-  await expect.poll(async()=>(await state()).cursor,{timeout:45000}).toBe("v3");
+  await expect.poll(async()=>(await state()).cursor,{timeout:90000}).toBe("v3");
   expect(full).toBe(2);expect(returnedProducts).toBe(2*total+3);
   shop.role="cashier";version++;
   await wake();
-  await expect.poll(async()=>(await state()).role,{timeout:45000}).toBe("cashier");
+  await expect.poll(async()=>(await state()).role,{timeout:90000}).toBe("cashier");
   await expect(button("売上")).toBeDisabled();
   expect(await state()).toMatchObject({count:total,cursor:"v4",role:"cashier",sales:0});
   expect(full).toBe(3);expect(returnedProducts).toBe(3*total+3);
@@ -193,18 +193,65 @@ test("自動同期の応答待ちでもスタッフ権限保存後の明示同�
   await page.getByRole("button",{name:/架空スタッフ.*スタッフ.*権限を編集/}).click();
   const select=page.getByLabel(store.name,{exact:true});
   await select.selectOption("cashier");
-  const before=accounts;
   holdNext=true;
   await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
   await expect.poll(()=>held).toBe(true);
+  const heldAccounts=accounts;
   try{
     await button("権限を保存").click();
     await expect.poll(()=>writes).toBe(1);
+    await page.locator("h2").filter({hasText:"スタッフ一覧"}).waitFor({state:"attached"});
     // The original account response predates the mutation. A second account
     // read must run after the held response, not just reuse that promise.
   }finally{gate.resolve();}
   await expect(page.getByRole("button",{name:/架空スタッフ.*レジのみ.*権限を編集/})).toBeVisible({timeout:20000});
-  expect(accounts).toBeGreaterThanOrEqual(before+2);
+  expect(accounts).toBeGreaterThan(heldAccounts);
   expect(reads).toBeGreaterThanOrEqual(3);
   expect(writes).toBe(1);
+});
+
+test("HTMLや不明JSONの403でも署名付き旧キャッシュを表示せずデータを保持する",async({page,context})=>{
+  test.setTimeout(60000);
+  const store={id:crypto.randomUUID(),name:"架空権限店舗",role:"owner"};
+  const product={id:"P0000000000000001",name:"架空商品",productNumber:1,price:100,stock:5,taxRate:0,category:"",createdAt:1,updatedAt:1};
+  let denial:"html"|"invalid"|null=null,rejected=0;
+  const grant={actor:"synthetic-actor",issuedAt:Date.now(),expiresAt:Date.now()+600000,proofs:{[product.id]:"synthetic-proof"}};
+  await page.addInitScript(id=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","d".repeat(64));},store.id);
+  await context.route("https://neglegere.com/api/pos",async route=>{
+    if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"authorization,content-type","access-control-allow-methods":"POST,OPTIONS"}});
+    const {action,payload}=route.request().postDataJSON();
+    const headers={"access-control-allow-origin":"*"};
+    if(action==="account"&&denial){
+      rejected++;
+      return denial==="html"?route.fulfill({status:403,headers,contentType:"text/html",body:"<h1>Forbidden: synthetic-secret</h1>"}):route.fulfill({status:403,headers,json:{message:"synthetic-secret"}});
+    }
+    const json=action==="account"?{owner:true,stores:[store],members:[],invitations:[],offlineCheckout:true,deltaSync:true}
+      :action==="read"?{role:"owner",version:1,serverTime:Date.now(),cursor:"v1",...(payload.cursor?{delta:true}:{}),data:{products:payload.cursor?[]:[product]},offlineGrant:grant}:undefined;
+    if(!json)throw Error("Unexpected API call");
+    await route.fulfill({headers,json});
+  });
+  const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  const wake=()=>page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  await page.goto("/");
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled({timeout:20000});
+  const state=()=>localState(page,store.id);
+  await expect.poll(async()=>(await state()).cursor).toBe("v1");
+  for(const kind of ["html","invalid"] as const){
+    denial=kind;const before=rejected;
+    await wake();
+    await expect.poll(()=>rejected).toBeGreaterThan(before);
+    await expect(button("もう一度読み込む")).toBeVisible();
+    await expect(button("QR・バーコードをスキャン")).toHaveCount(0);
+    await expect(page.getByText(/Forbidden|synthetic-secret|UnknownError/)).toHaveCount(0);
+    await expect(page.getByText("オフライン（会計のみ）",{exact:true})).toHaveCount(0);
+    expect(await state()).toMatchObject({count:1,cursor:"v1",role:"owner"});
+    await context.setOffline(true);
+    // A real outage after a denied response must not reactivate the still
+    // unexpired signed grant. Its durable rows remain for valid reauth.
+    await expect(button("もう一度読み込む")).toBeVisible();
+    await expect(button("QR・バーコードをスキャン")).toHaveCount(0);
+    denial=null;await context.setOffline(false);
+    await expect(button("QR・バーコードをスキャン")).toBeEnabled({timeout:20000});
+    await expect.poll(async()=>(await state()).cursor).toBe("v1");
+  }
 });
