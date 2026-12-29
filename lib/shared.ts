@@ -1,3 +1,4 @@
+import {isTransientIdbError, retryIdbRead, sharedStorageMessage, syncReason} from "./shared-recovery";
 import {capturePageLifecycle,pageLifecycleEnded,isNavigationInterruption,isInterruptedNetworkRead} from "./page-lifecycle";
 import {confirmDiscardApproval,authorizedReload} from "./unsaved-drafts";
 import { isStorageQuotaError, noteStorageFailure } from "./device-storage";
@@ -125,6 +126,31 @@ export async function selectShared(id?: string, recovery = false) {
   authorizedReload();
 }
 export class SharedNetworkError extends Error {}
+class SharedScopeError extends SharedNetworkError {}
+class SharedPermissionError extends Error {}
+const scopeBlockedKey=()=> "pos.sharedScopeBlocked:"+remoteId;
+export const confirmedRoleKey=()=> "pos.sharedConfirmedRole:"+remoteId;
+function roleMatches(role:Role){const confirmed=localStorage.getItem(confirmedRoleKey());return !confirmed||confirmed===role;}
+function selectedScope(){return localStorage.getItem("pos.remote")??sessionStorage.getItem("pos.remote");}
+function currentScope(token:string){return localStorage.getItem("pos.session")===token&&(!remoteId||selectedScope()===remoteId);}
+function assertRefreshScope(token:string,lifecycle:number){
+  if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
+  if(!currentScope(token))throw new SharedScopeError("店舗またはログイン状態が変更されました");
+}
+function blockSharedStorage(error=""){
+  useShared.setState({active:null,account:null,offline:false,error,syncingInitial:false,syncProgress:null,cachedCheckoutDiscounts:false,cachedCheckoutNotes:false});
+}
+export function sharedStorageReadFailed(error:unknown){
+  if(!remoteId||isNavigationInterruption(error))return;
+  if(isStorageQuotaError(error))noteStorageFailure(error);
+  blockSharedStorage(isStorageQuotaError(error)?"端末の保存容量が不足しています。空き容量を確保して再同期してください":sharedStorageMessage);
+}
+function denyScope(){
+  if(remoteId)localStorage.setItem(scopeBlockedKey(),"1");
+  blockSharedStorage();
+}
+class SharedConcurrentCommit extends Error {}
+
 class SharedNavigationInterrupted extends SharedNetworkError {
   constructor(){super("画面の移動に伴い同期を中断しました");this.name="SharedNavigationInterrupted";}
 }
@@ -154,7 +180,7 @@ export async function api<T = void>(
     await assertOnlineMutation();
   if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
   if (!navigator.onLine) throw new SharedNetworkError("共有店舗に接続できませんでした");
-  if(expectedToken !== undefined && localStorage.getItem("pos.session") !== expectedToken) throw new SharedNetworkError("ログイン状態が変更されました");
+  if(expectedToken !== undefined && !currentScope(expectedToken)) throw new SharedScopeError("ログイン状態が変更されました");
   if (authorization) assertCheckoutAuthorization(authorization);
   const token = authorization?.token ?? expectedToken ?? localStorage.getItem("pos.session");
   const res = await fetch("https://neglegere.com/api/pos", {
@@ -176,18 +202,23 @@ export async function api<T = void>(
     if(isInterruptedNetworkRead(error,lifecycle))throw new SharedNavigationInterrupted();
     throw new SharedNetworkError("共有店舗からの応答を読み取れませんでした。");
   });
-  if (!result || typeof result !== "object" || localStorage.getItem("pos.session") !== token)
-    throw new SharedNetworkError("共有店舗からの応答またはログイン状態を確認できませんでした");
+  if(localStorage.getItem("pos.session") !== token||(expectedToken!==undefined&&!currentScope(expectedToken)))
+    throw new SharedScopeError("ログイン状態が変更されました");
+  if (!result || typeof result !== "object")
+    throw new SharedNetworkError("共有店舗からの応答を確認できませんでした");
 
   if (
     !res.ok &&
     action === "account" &&
     result.error === "ログインまたは再招待が必要です"
   ) {
+    denyScope();
     localStorage.removeItem("pos.session");
-    useShared.setState({ account: null, active: null, offline: false });
   }
-  if (!res.ok) throw Error(result.error || "共有に失敗しました");
+  if (!res.ok) {
+    if((action==="account"||action==="read")&&(res.status===401||res.status===403))throw new SharedPermissionError(result.error||"店舗の権限がありません");
+    throw Error(result.error || "共有に失敗しました");
+  }
   if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
   if (result.token) localStorage.setItem("pos.session", result.token);
   return result;
@@ -206,21 +237,24 @@ const dataTables = (db: typeof shopDatabase) => db.tables.filter((table) =>
   !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports", "cartDrafts", "refundSignatures", "receiptRecords"].includes(table.name),
 );
 
-async function forgetSnapshot(db: typeof shopDatabase) {
+async function forgetSnapshot(db: typeof shopDatabase, guard:()=>void=()=>{}) {
+  guard();
   useShared.setState({ active: null, cachedCheckoutNotes:false,cachedCheckoutDiscounts:false });
   usePOS.setState({ cart: [], discount: "", discountMode:"yen",notes:undefined, id: "" });
   await db.transaction("rw", db.tables, async () => {
+    guard();
     for (const table of dataTables(db)) await table.clear();
     await db.refundSignatures.clear();
     await db.receiptRecords.clear();
     await db.sharedSync.clear();
     await db.sharedCache.clear();
+    guard();
   });
 }
 
 // The durable reference list and pending downloads are changed in the same
 // transaction as the catalog. Binary images can be retried independently.
-async function syncProductImages(db: typeof shopDatabase, snapshot: SharedSync, token: string) {
+async function syncProductImages(db: typeof shopDatabase, snapshot: SharedSync, token: string, lifecycle:number) {
   if (!snapshot.imageRefs || !snapshot.pendingImageIds?.length) return;
   const expected = new Map(snapshot.imageRefs.map((ref) => [ref.id, ref]));
   const downloads = snapshot.pendingImageIds.flatMap((id) => {
@@ -230,11 +264,12 @@ async function syncProductImages(db: typeof shopDatabase, snapshot: SharedSync, 
   for (let start = 0; start < downloads.length; start += 4) {
     const batch = downloads.slice(start, start + 4);
     const received = await Promise.allSettled(batch.map((reference) =>
-      api<Photo>("productImage", { id: reference.id, updatedAt: reference.updatedAt }, snapshot.shop.id),
+      api<Photo>("productImage", { id: reference.id, updatedAt: reference.updatedAt }, snapshot.shop.id, 20000,undefined,token),
     ));
     await db.transaction("rw", db.productImages, db.sharedSync, async () => {
       const current = await db.sharedSync.get("snapshot");
-      if (!current || current.revision !== snapshot.revision || localStorage.getItem("pos.session") !== token) return;
+      if (!current || current.revision !== snapshot.revision) return;
+      assertRefreshScope(token,lifecycle);
       const images = received.flatMap((result, index) => result.status === "fulfilled" &&
         result.value.id === batch[index].id && sameImage(result.value, batch[index]) ? [result.value] : []);
       await db.productImages.bulkPut(images);
@@ -242,6 +277,7 @@ async function syncProductImages(db: typeof shopDatabase, snapshot: SharedSync, 
       await db.sharedSync.update("snapshot", {
         pendingImageIds: current.pendingImageIds?.filter((id) => !done.has(id)),
       });
+      assertRefreshScope(token,lifecycle);
     });
   }
 }
@@ -282,14 +318,17 @@ async function offlineCache(error: unknown) {
   if(pageLifecycleEnded(lifecycle)||isNavigationInterruption(error))return;
   const { db } = await import("./db");
   const token = localStorage.getItem("pos.session");
-  const cache = await db.sharedCache.get("catalog");
-  const pendingCount = await db.pendingSales.count();
+  const [cache,pendingCount] = await retryIdbRead(()=>db.transaction("r",db.sharedCache,db.pendingSales,async()=>Promise.all([db.sharedCache.get("catalog"),db.pendingSales.count()])));
+  if(!token||!currentScope(token)||localStorage.getItem(scopeBlockedKey())){
+    blockSharedStorage("店舗の権限を確認できません。再接続してください");
+    return;
+  }
   const message = error instanceof Error ? error.message : "共有店舗に接続できませんでした";
   if (cache && token && cache.shop.id === remoteId &&
-      cache.tokenHash === await sessionHash(token)) {
+      cache.tokenHash === await sessionHash(token)&&roleMatches(cache.shop.role)) {
     try {
       capturedTime(cache);
-      if (localStorage.getItem("pos.session") !== token||pageLifecycleEnded(lifecycle)) return;
+      if (!currentScope(token)||localStorage.getItem(scopeBlockedKey())||!roleMatches(cache.shop.role)||pageLifecycleEnded(lifecycle)) return;
       useShared.setState({
         catalogVersion: useShared.getState().catalogVersion + 1,
         active: cache.shop,
@@ -313,7 +352,7 @@ export function sharedDisconnected() {
   const lifecycle=capturePageLifecycle();
   if (remoteId)
     void offlineCache(new SharedNetworkError("再接続してください"))
-      .catch(error => {if(!isNavigationInterruption(error,lifecycle)&&!pageLifecycleEnded(lifecycle))useShared.setState({ active: null, account: null, offline: true, cachedCheckoutNotes: false,cachedCheckoutDiscounts:false, error: "再接続してください" });});
+      .catch(error => {if(!isNavigationInterruption(error,lifecycle)&&!pageLifecycleEnded(lifecycle))sharedStorageReadFailed(error);});
 }
 
 type SharedRead = {
@@ -355,11 +394,13 @@ function canApplyDelta(request: ReadRequest, shop: SharedShop, tokenHash: string
 
 async function applyRead(
   db: typeof shopDatabase, request: ReadRequest, shop: SharedShop, tokenHash: string,
-  token: string, expected: SharedSync | undefined, checkoutNotes: boolean, checkoutDiscounts:boolean,
+  token: string, expected: SharedSync | undefined, checkoutNotes: boolean, checkoutDiscounts:boolean,lifecycle:number,
 ) {
   const { result } = request;
   return db.transaction("rw", db.tables, async () => {
-    if (localStorage.getItem("pos.session") !== token || await db.pendingSales.count()) return;
+    assertRefreshScope(token,lifecycle);
+    if(!roleMatches(shop.role))throw new SharedScopeError("店舗の権限が変更されました");
+    if (await db.pendingSales.count()) return;
     const previous = await db.sharedSync.get("snapshot");
     // In browsers without Web Locks, a competing tab or staged checkout may
     // have already committed newer data while this response was in flight.
@@ -449,6 +490,8 @@ async function applyRead(
       version: result.version, cursor: result.cursor, imageRefs: refs, pendingImageIds,
     };
     await db.sharedSync.put(snapshot);
+    assertRefreshScope(token,lifecycle);
+    if(!roleMatches(shop.role))throw new SharedScopeError("店舗の権限が変更されました");
     return snapshot;
   });
 }
@@ -550,17 +593,25 @@ async function collectSnapshot(
   };
 }
 
+let inFlight:{token:string|null;lifecycle:number;promise:Promise<void>}|undefined;
 export function refresh() {
   const lifecycle=capturePageLifecycle();
-  return withSharedOperation(async () => {
+  const requestedToken=localStorage.getItem("pos.session");
+  if(inFlight?.token===requestedToken&&inFlight.lifecycle===lifecycle)return inFlight.promise;
+  const promise=withSharedOperation(async () => {
+    for(let recoveryAttempt=0;;recoveryAttempt++){
+    let attemptedReplay=false;
     try {
       useShared.setState({ refreshing: Boolean(remoteId), archived: sharedDestination(currentShopId) });
-      const token = localStorage.getItem("pos.session");
+      const token = requestedToken;
+      if (token!==localStorage.getItem("pos.session"))throw new SharedScopeError("ログイン状態が変更されました");
       if (!token) {
-        if (remoteId) throw Error("再ログインしてください");
+        if (remoteId) throw new SharedPermissionError("再ログインしてください");
         return;
       }
-      let account = await api<Account>("account", undefined, remoteId, 10000);
+      assertRefreshScope(token,lifecycle);
+      let account = await api<Account>("account", undefined, remoteId, 10000,undefined,token);
+      assertRefreshScope(token,lifecycle);
       // Match pre-upgrade stores by the owner-only migration UUID, never by name.
       if (account.owner) {
         for (const local of shops()) {
@@ -573,6 +624,8 @@ export function refresh() {
         }
       }
       const archived = sharedDestination(currentShopId);
+      const priorShop=useShared.getState().active;
+      if(remoteId&&priorShop&&!account.stores.some(shop=>shop.id===remoteId&&shop.role===priorShop.role))denyScope();
       useShared.setState({ account, archived });
       if (!remoteId && !localStorage.getItem("pos.pick") && archived &&
           account.stores.some((s) => s.id === archived)) {
@@ -581,24 +634,30 @@ export function refresh() {
       }
       if (!remoteId) return;
       let active = account.stores.find((s) => s.id === remoteId);
-      if (!active) throw Error("店舗の権限がありません");
+      if (!active) {denyScope();throw new SharedPermissionError("店舗の権限がありません");}
+      localStorage.setItem(confirmedRoleKey(),active.role);
+      const displayed=useShared.getState().active;
+      if(displayed&&displayed.role!==active.role)denyScope();
       const { db } = await import("./db");
       const tokenHash = await sessionHash(token);
-      if (token !== localStorage.getItem("pos.session"))
-        throw Error("ログイン状態が変更されました");
-      let expected = await db.sharedSync.get("snapshot");
-      let cache = await db.sharedCache.get("catalog");
-      if ((expected && !sameScope(expected, active, tokenHash)) ||
+      assertRefreshScope(token,lifecycle);
+      let [expected,cache,queued]=await db.transaction("r",db.sharedSync,db.sharedCache,db.pendingSales,async()=>Promise.all([
+        db.sharedSync.get("snapshot"),db.sharedCache.get("catalog"),db.pendingSales.orderBy("startedAt").toArray(),
+      ]));
+      if (localStorage.getItem(scopeBlockedKey())||(expected && !sameScope(expected, active, tokenHash)) ||
           (cache && !sameScope(cache, active, tokenHash))) {
-        await forgetSnapshot(db);
+        syncReason("scope");
+        denyScope();
+        assertRefreshScope(token,lifecycle);
+        await forgetSnapshot(db,()=>assertRefreshScope(token,lifecycle));
         expected = undefined;
         cache = undefined;
       }
       // A recovered outbox may have committed just before a crash. Never use a
       // delta after replaying it, even if the queue is now empty.
-      const queued = await db.pendingSales.orderBy("startedAt").toArray();
       if (queued.length && expected) {
-        await db.sharedSync.delete("snapshot");
+        syncReason("outbox");
+        await db.transaction("rw",db.sharedSync,async()=>{assertRefreshScope(token,lifecycle);await db.sharedSync.delete("snapshot");assertRefreshScope(token,lifecycle);});
         expected = undefined;
       }
       // Account permission is confirmed. A completed same-scope snapshot
@@ -616,7 +675,8 @@ export function refresh() {
           // Expired grants cannot make a missing snapshot usable.
         }
       }
-      if (token !== localStorage.getItem("pos.session")) throw new SharedNetworkError("ログイン状態が変更されました");
+      assertRefreshScope(token,lifecycle);
+      if (!roleMatches(active.role))throw new SharedScopeError("店舗の権限が変更されました");
       if ((expected && sameScope(expected, active, tokenHash)) || validCachedCatalog) {
         useShared.setState({
           catalogVersion: useShared.getState().catalogVersion + 1,
@@ -641,24 +701,28 @@ export function refresh() {
           } : {}),
           ...((pageForced ?? (base?.cursor ? base.dirtyProductIds : undefined))?.length
             ? { forceProductIds: pageForced ?? base?.dirtyProductIds } : {}),
-        }, remoteId, 10000);
+        }, remoteId, 10000,undefined,token);
+        assertRefreshScope(token,lifecycle);
         return { result, base, startedAt };
       };
-      async function confirmPermission(role?: Role) {
+      const confirmPermission=async (role?: Role)=>{
         // Role is also checked on every server page/final validation. If the
         // account shrank during a multi-page sync, invalidate the prior view.
-        const latest = await api<Account>("account", undefined, remoteId, 10000);
+        const latest = await api<Account>("account", undefined, remoteId, 10000,undefined,token);
+        assertRefreshScope(token,lifecycle);
         account = latest;
         const shop = latest.stores.find((s) => s.id === remoteId);
-        if (!shop || (role && shop.role !== role)) throw Error("店舗の権限がありません");
+        if (!shop || (role && shop.role !== role)) {denyScope();throw new SharedPermissionError("店舗の権限がありません");}
+        localStorage.setItem(confirmedRoleKey(),shop.role);
         if (active?.role !== shop.role) {
-          await forgetSnapshot(db);
+          syncReason("scope");denyScope();
+          await forgetSnapshot(db,()=>assertRefreshScope(token,lifecycle));
           expected = undefined;
           cache = undefined;
           active = shop;
           useShared.setState({ account: latest, syncingInitial: true, syncProgress: null, error: "" });
         }
-      }
+      };
       const read = async (base?: SharedSync): Promise<ReadRequest> => {
         for (let attempt = 0; ; attempt++) {
           try {
@@ -671,6 +735,7 @@ export function refresh() {
             if (!(error instanceof Error) ||
                 !/更新が競合しました|同期中に店舗データが変更|同期中にオフライン情報が変更|店舗の権限が変更/.test(error.message))
               throw error;
+            syncReason("server-conflict");
             await confirmPermission();
             if (attempt >= 2) throw new SharedNetworkError("共有店舗のデータ更新が続いています。再同期してください");
           }
@@ -679,14 +744,15 @@ export function refresh() {
       const base = account.deltaSync && !queued.length &&
         (expected?.dirtyProductIds?.length ?? 0) <= 200 &&
         (!account.offlineCheckout || cache) ? expected : undefined;
+      if(!base?.cursor)syncReason(!expected?"initial":queued.length?"outbox":"unsupported-cursor");
       let request = await read(base);
-      if (!active) throw Error("店舗の権限がありません");
-      if (!canApplyDelta(request, active, tokenHash, cache)) request = await read();
+      if(base?.cursor&&!request.result.delta)syncReason("server-full");
+      if (!active) throw new SharedPermissionError("店舗の権限がありません");
+      if (!canApplyDelta(request, active, tokenHash, cache)) {syncReason("invalid-delta");request = await read();}
       if (!canApplyDelta(request, active, tokenHash, cache))
         throw new SharedNetworkError("共有店舗の更新を確認できませんでした");
       let result = request.result;
-      if (token !== localStorage.getItem("pos.session"))
-        throw Error("ログイン状態が変更されました");
+      assertRefreshScope(token,lifecycle);
       let syncError = "";
       if (queued.length) {
         if (!result.offlineGrant || queued.some((entry) =>
@@ -701,10 +767,12 @@ export function refresh() {
               throw Error("会計メモに対応するまで未同期会計を保存します");
             if((entry.payload.cartDiscount || entry.payload.lines.some(line=>line.discount))&&!account.checkoutDiscounts)
               throw Error("割引機能に対応するまで未同期会計を保存します");
-            await api("checkout", checkoutReplayPayload(entry), remoteId);
+            attemptedReplay=true;
+            assertRefreshScope(token,lifecycle);
+            await api("checkout", checkoutReplayPayload(entry), remoteId,20000,undefined,token);
             await settleCheckout(db, entry.id);
           } catch (error) {
-            if (error instanceof SharedNetworkError) throw error;
+            if (error instanceof SharedNetworkError||error instanceof SharedPermissionError||isTransientIdbError(error)) throw error;
             syncError = error instanceof Error ? error.message : "会計を同期できません";
             break;
           }
@@ -718,17 +786,18 @@ export function refresh() {
       const pendingCount = await db.pendingSales.count();
       const shop = { ...active, role: result.role };
       let snapshot: SharedSync | undefined;
-      if (!pendingCount) snapshot = await applyRead(db, request, shop, tokenHash, token, expected, account.checkoutNotes === true,account.checkoutDiscounts===true);
+      if (!pendingCount) snapshot = await applyRead(db, request, shop, tokenHash, token, expected, account.checkoutNotes === true,account.checkoutDiscounts===true,lifecycle);
       if (!pendingCount && !snapshot) {
         // A different tab committed a newer snapshot; retry rather than
         // rendering local rows under the losing response's permissions.
-        throw new SharedNetworkError("共有店舗を再同期しています");
+        throw new SharedConcurrentCommit();
       }
       if (pendingCount && cache && sameScope(cache, shop, tokenHash)) capturedTime(cache);
       if (pendingCount && (!cache || !sameScope(cache, shop, tokenHash)))
         throw Error("未同期の会計があります。元のアカウントで再ログインしてください");
-      if (token !== localStorage.getItem("pos.session"))
-        throw Error("ログイン状態が変更されました");
+      assertRefreshScope(token,lifecycle);
+      if(!roleMatches(shop.role))throw new SharedScopeError("店舗の権限が変更されました");
+      if(snapshot)localStorage.removeItem(scopeBlockedKey());
       useShared.setState({
         catalogVersion: useShared.getState().catalogVersion + 1,
         active: shop,
@@ -743,17 +812,46 @@ export function refresh() {
         syncProgress: null,
       });
       if (snapshot) {
-        try { await syncProductImages(db, snapshot, token); }
+        try { await syncProductImages(db, snapshot, token,lifecycle); }
         catch(error) {
           if(!noteStorageFailure(error))throw error;
           notify("端末の空き容量が不足し、一部の商品画像を保存できませんでした");
         }
       }
+      return;
     } catch (error) {
       useShared.setState({ syncingInitial: false, syncProgress: null });
-      if(isNavigationInterruption(error,lifecycle)||(error instanceof SharedNetworkError&&pageLifecycleEnded(lifecycle)))
+      if(isNavigationInterruption(error,lifecycle)||pageLifecycleEnded(lifecycle))
         throw new SharedNavigationInterrupted();
       if (remoteId) {
+        if(isTransientIdbError(error)||error instanceof SharedConcurrentCommit){
+          // All local snapshot writes are atomic. Preserve the last completed
+          // rows/cursor and the durable outbox; block UI until revalidated.
+          blockSharedStorage();
+          syncReason(error instanceof SharedConcurrentCommit?"concurrent-commit":"storage-retry");
+          if(!attemptedReplay&&recoveryAttempt<2&&!document.hidden){
+            await new Promise(resolve=>setTimeout(resolve,50*(recoveryAttempt+1)));
+            continue; // fresh account + fresh IDB transaction, no replay duplicated
+          }
+          syncReason("storage-failed");
+          sharedStorageReadFailed(error);
+          throw new Error(sharedStorageMessage);
+        }
+        if(error instanceof SharedScopeError||error instanceof SharedPermissionError){
+          // Never purge newly authorized rows from a stale request in another
+          // tab. A definitive rejection blocks the old grant immediately.
+          const stillSelected=()=>selectedScope()===remoteId&&
+            (localStorage.getItem("pos.session")===requestedToken||
+            (localStorage.getItem("pos.session")===null&&Boolean(localStorage.getItem(scopeBlockedKey()))));
+          if(error instanceof SharedPermissionError&&stillSelected()){
+            denyScope();
+            const {db}=await import("./db");
+            try{await forgetSnapshot(db,()=>{if(!stillSelected()||pageLifecycleEnded(lifecycle))throw new SharedScopeError("店舗またはログイン状態が変更されました");});}
+            catch(e){if(isStorageQuotaError(e))noteStorageFailure(e);}
+          }
+          blockSharedStorage(error.message);
+          throw error;
+        }
         if (isStorageQuotaError(error)) {
           noteStorageFailure(error);
           // Do not purge or overwrite durable records on storage pressure.
@@ -763,24 +861,23 @@ export function refresh() {
             error:"端末の保存容量が不足しています。空き容量を確保して再同期してください",
           });
         } else if (error instanceof SharedNetworkError) {
-          await offlineCache(error);
+          try{await offlineCache(error);}catch(e){sharedStorageReadFailed(e);throw new Error(sharedStorageMessage);}
         } else {
-          const { db } = await import("./db");
-          await forgetSnapshot(db);
-          useShared.setState({
-            active: null,
-            account: null,
-            offline: false,
-            pendingCount: await db.pendingSales.count(),
-            error: error instanceof Error ? error.message : "共有店舗に接続できませんでした",
-          });
+          // No proof of invalid data or revoked access. Keep the durable
+          // completed snapshot, fail closed, and retry on the next refresh.
+          blockSharedStorage(error instanceof Error ? error.message : sharedStorageMessage);
         }
       }
       throw error;
     } finally {
       useShared.setState({ refreshing: false });
     }
+    }
   });
+  const entry={token:requestedToken,lifecycle,promise};
+  inFlight=entry;
+  void promise.finally(()=>{if(inFlight===entry)inFlight=undefined;}).catch(()=>undefined);
+  return promise;
 }
 
 export type CheckoutAuthorization = { store: string; token: string; role: string; actor?: string };

@@ -7,7 +7,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { InstallGuide } from "../components/install-guide";
 import { LoadingOverlay } from "../components/loading-overlay";
 import { useLoading, withLoading } from "../lib/loading";
-import { useShared, remoteId, refresh, selectShared } from "../lib/shared";
+import { useShared, remoteId, refresh, selectShared,sharedStorageReadFailed } from "../lib/shared";
+import {retryIdbRead} from "../lib/shared-recovery";
 import { useSharing, ExternalInvite, Sharing } from "../components/sharing";
 import { ShopSwitcher } from "../components/shops";
 import { usePullToRefresh } from "../components/use-pull-to-refresh";
@@ -125,17 +126,20 @@ export default function App() {
   const shopLoading = Boolean(sharedId && !active && !error);
   const canRefresh = Boolean(sharedId && !external && !shopLoading);
   usePullToRefresh(gestures.ref, canRefresh, tab);
-  const loadedProducts =
-    useLiveQuery(() =>
-      db.products
-        .orderBy("updatedAt")
-        .reverse()
-        .filter((p) => !p.deleted)
-        .toArray(),
-    );
+  const canReadCatalog=sharedId!==undefined&&(!sharedId||active?.id===sharedId);
+  const loadedProducts = useLiveQuery(async()=>{
+    if(!canReadCatalog)return undefined;
+    try{return await retryIdbRead(()=>db.products.orderBy("updatedAt").reverse().filter(p=>!p.deleted).toArray());}
+    catch(error){if(sharedId){sharedStorageReadFailed(error);return undefined;}throw error;}
+  },[canReadCatalog,sharedId,active?.role]);
   const products = loadedProducts ?? [];
   const preparedQuick = useQuickPreparation(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
-  const pendingCount = useLiveQuery(() => db.pendingSales.count()) ?? 0;
+  const cachedPendingCount=useShared(s=>s.pendingCount);
+  const pendingCount = useLiveQuery(async()=>{
+    if(!canReadCatalog||!sharedId)return undefined;
+    try{return await retryIdbRead(()=>db.pendingSales.count());}
+    catch(error){sharedStorageReadFailed(error);return undefined;}
+  },[canReadCatalog,sharedId,active?.role]) ?? cachedPendingCount;
   const message = usePOS((s) => s.message);
   const operation = useLoading((s) => s.operations.at(-1));
   const blocked = shopLoading || Boolean(operation);

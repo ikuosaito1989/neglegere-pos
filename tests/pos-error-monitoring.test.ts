@@ -97,3 +97,20 @@ it("pagehide/BFCache generation distinguishes navigation interruptions from conn
     }
   }
 });
+
+import { isTransientIdbError,retryIdbRead } from "../lib/shared-recovery";
+it("IndexedDBトランザクション中断だけ有限回の新規読み込みを行う",async()=>{
+  const fault=new DOMException("Attempt to get count from database without an in-progress transaction","UnknownError");
+  expect(isTransientIdbError(fault)).toBe(true);
+  expect(isTransientIdbError({name:"DexieError",inner:fault})).toBe(true);
+  expect(isTransientIdbError(new DOMException("aborted","AbortError"))).toBe(true);
+  expect(isTransientIdbError(new DOMException("quota","QuotaExceededError"))).toBe(false);
+  expect(isTransientIdbError(new DOMException("invalid data","DataError"))).toBe(false);
+  expect(isTransientIdbError(new Error("店舗の権限がありません"))).toBe(false);
+  let attempts=0;
+  expect(await retryIdbRead(async()=>{if(++attempts===1)throw fault;return 42})).toBe(42);
+  expect(attempts).toBe(2);
+  attempts=0;
+  await expect(retryIdbRead(async()=>{attempts++;throw fault;})).rejects.toBe(fault);
+  expect(attempts).toBe(3);
+});
