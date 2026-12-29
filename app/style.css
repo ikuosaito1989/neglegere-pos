@@ -9,21 +9,21 @@
   --app-width: 510px;
   --bg: #faf8f3;
   --paper: #fff;
-  --ink: #352c22;
+  --ink: #4b2e1e;
   --sub: #6d6052;
   --line: #e2d6c7;
-  --brand-ink: #285942;
-  --brand-muted: #dce7d0;
-  --primary: #285942;
+  --brand-ink: #2e5a45;
+  --brand-muted: #f0e7d8;
+  --primary: #2e5a45;
   --primary-text: #fff;
   --neutral-muted: #f0e7d8;
-  --success: #285942;
-  --success-bg: #e2ecd9;
+  --success: #2e5a45;
+  --success-bg: #e8efe6;
   --success-line: #b8d0b1;
-  --red: #a64532;
-  --warning: #795017;
-  --warning-bg: #f6edd8;
-  --warning-line: #e5cea3;
+  --red: #a94031;
+  --warning: #a94031;
+  --warning-bg: #f7e9e2;
+  --warning-line: #e6bfb1;
   --danger-bg: #fceae4;
   --danger-line: #e9b5a7;
   --cloud: #245f9f;
@@ -32,29 +32,33 @@
   --offline: #246b4b;
   --offline-bg: #e5f0e8;
   --offline-line: #c5dec9;
-  --accent-yellow: #f8e7a8;
+  --accent-yellow: #f4e7cc;
+  --accent-gold: #e2b957;
+  --chart-current: #825d3c;
+  --danger-action: #a94031;
+  --danger-action-text: #fff;
   --accent-yellow-ink: #65492c;
-  --camera-frame: #f8e7a8;
+  --camera-frame: #e2b957;
   --camera-found: #b6e5be55;
-  --scan-paper: var(--accent-yellow);
-  --scan-ink: #65492c;
-  --scan-muted: #785b38;
-  --scan-border: #e7d386;
-  --scan-line: #b68a3e;
-  --install-bg: var(--warning-bg);
+  --scan-paper: #f3eddf;
+  --scan-ink: var(--ink);
+  --scan-muted: #66513d;
+  --scan-border: var(--line);
+  --scan-line: var(--accent-gold);
+  --install-bg: var(--neutral-muted);
   --install-paper: var(--paper);
   --install-ink: var(--ink);
   --install-muted: var(--neutral-muted);
-  --install-line: var(--warning-line);
+  --install-line: var(--line);
   --install-accent: var(--primary);
-  --install-icon: var(--brand-ink);
-  --shadow: 0 3px 12px #352c2208;
-  --shadow-color: #352c221c;
-  --backdrop: #352c2260;
-  --toast: #352c22;
+  --install-icon: var(--ink);
+  --shadow: 0 3px 12px #4b2e1e08;
+  --shadow-color: #4b2e1e1c;
+  --backdrop: #4b2e1e60;
+  --toast: #4b2e1e;
   --control-off: #807362;
   --camera-bg: #161510;
-  --camera-accent: #285942;
+  --camera-accent: #2e5a45;
 }
 /* On touch, keep DOM focus and the text caret but suppress accidental
    outlines, including programmatically focused native dialog controls.
@@ -70,16 +74,16 @@
 }
 :root[data-theme="dark"] {
     color-scheme: dark;
-    --bg: #1d211c;
-    --paper: #292f27;
+    --bg: #211c18;
+    --paper: #2e251e;
     --ink: #f8f1e6;
-    --line: #515a4d;
+    --line: #594a3c;
     --sub: #c9c2b3;
     --brand-ink: #b5dcb5;
-    --brand-muted: #394e35;
+    --brand-muted: #46382d;
     --primary: #a7d4b1;
     --primary-text: #203929;
-    --neutral-muted: #3c3d32;
+    --neutral-muted: #46382d;
     --success: #b5dcb5;
     --success-bg: #354a36;
     --success-line: #64805e;
@@ -95,13 +99,15 @@
     --offline: #bbe5c5;
     --offline-bg: #304937;
     --offline-line: #4d6b51;
-    --accent-yellow: #514328;
+    --accent-yellow: #453623;
+    --accent-gold: #d9b56b;
+    --chart-current: #d8b28a;
     --accent-yellow-ink: #f4d394;
-    --scan-paper: var(--accent-yellow);
-    --scan-ink: #f4d394;
-    --scan-muted: #ebcc8c;
-    --scan-border: #79643d;
-    --scan-line: #cfa663;
+    --scan-paper: #393026;
+    --scan-ink: var(--ink);
+    --scan-muted: #d2c1ad;
+    --scan-border: #5f5044;
+    --scan-line: var(--accent-gold);
     --toast: #f8f1e6;
     --control-off: #8d8d80;
     --shadow-color: #0003;
@@ -204,7 +210,7 @@ h2 {
 }
 h2 svg {
   width: 21px;
-  color: var(--brand-ink);
+  color: var(--ink);
 }
 h3 {
   font-weight: 700;
@@ -245,7 +251,7 @@ nav button {
   flex: 1;
   min-width: 0;
   font-weight: bold;
-  color: var(--sub);
+  color: var(--ink);
   font-size: clamp(10px, 3vw, 12px);
   height: 58px;
   white-space: nowrap;
@@ -320,13 +326,13 @@ button:disabled {
   color: var(--primary-text);
 }
 .outlineBtn {
-  color: var(--brand-ink);
+  color: var(--ink);
   border: 1px solid var(--line);
   background: var(--paper);
 }
 .ghost {
   padding: 6px;
-  color: var(--brand-ink);
+  color: var(--ink);
 }
 .danger {
   color: var(--red);
@@ -343,6 +349,7 @@ select {
   border-radius: 12px;
   min-width: 0;
 }
+input[type="range"], input[type="radio"] { accent-color: var(--brand-ink); }
 input[type="checkbox"] {
   appearance: none;
   display: inline-grid;
@@ -415,7 +422,7 @@ summary {
   border-radius: 13px;
   object-fit: cover;
   background: var(--neutral-muted);
-  color: var(--brand-ink);
+  color: var(--ink);
   flex: none;
 }
 .total {
@@ -618,7 +625,7 @@ body > .scanner.active[data-full="true"] .scanCamera video {
   pointer-events: none;
   border: 3px solid var(--camera-frame);
   border-radius: 12px;
-  box-shadow: 0 0 0 1px #352c22aa;
+  box-shadow: 0 0 0 1px #4b2e1eaa;
 }
 .searchFrame {
   animation: focusBox 1s ease-in-out infinite alternate;
@@ -736,7 +743,7 @@ body > .scanner.active[data-full="true"] .scanCamera video {
   padding: 4px;
 }
 .scanCart button.scanCart-view {
-  color: #20242a;
+  color: var(--ink);
   flex: 1;
   flex-direction: column;
   gap: 2px;
@@ -982,7 +989,7 @@ dialog[open]::backdrop,
   color: #86efac;
   margin-right: 8px;
 }
-html[data-theme="dark"] .notification-toast svg { color: #285942; }
+html[data-theme="dark"] .notification-toast svg { color: var(--camera-accent); }
 @keyframes pop {
   from {
     opacity: 0.4;
@@ -1180,6 +1187,7 @@ html[data-theme="dark"] .notification-toast svg { color: #285942; }
 }
 .shop-menu-panel [aria-current="true"] {
   background: var(--brand-muted);
+  color: var(--brand-ink);
 }
 
 @media (any-pointer: coarse) {
@@ -1238,9 +1246,9 @@ body:not([data-swiping]) > .back-preview {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(to left, #352c2235, transparent 16px) right / 100% 100%
+    linear-gradient(to left, #4b2e1e35, transparent 16px) right / 100% 100%
       no-repeat,
-    #352c2212;
+    #4b2e1e12;
   transform: translateX(calc(var(--swipe-x, 0px) - min(100vw, var(--app-width))));
 }
 body[data-swiping="settle"] > main,
@@ -1837,8 +1845,8 @@ body[data-swiping="settle"] .back-preview {
   height: 54px;
   min-height: 44px;
   border-radius: 11px;
-  background: #a64532;
-  color: white;
+  background: var(--danger-action);
+  color: var(--danger-action-text);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2130,8 +2138,8 @@ body[data-swiping="settle"] .back-preview {
   min-width: 44px;
   min-height: 44px;
   border-radius: 11px;
-  color: var(--brand-ink);
-  background: color-mix(in srgb, var(--brand-muted) 55%, var(--paper));
+  color: var(--ink);
+  background: color-mix(in srgb, var(--neutral-muted) 65%, var(--paper));
 }
 .cash-tender-buttons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .cash-tender-buttons button { min-width: 0; padding-inline: 4px; white-space: nowrap; font-size: clamp(12px, 3.5vw, 14px); }
@@ -2178,7 +2186,7 @@ body[data-swiping="settle"] .back-preview {
 .cart-header-actions .cart-hold-button { min-height: 44px; padding: 8px 10px; font-size: 13px; gap: 4px; }
 .cart-header-actions .ghost { padding: 6px; font-size: 13px; min-height: 44px; }
 .held-carts-open { width: 100%; padding: 12px; min-height: 50px; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); }
-.held-carts-count { border-radius: 999px; background: var(--brand-muted); color: var(--brand-ink); min-width: 26px; padding: 2px 8px; text-align: center; font-weight: 700; }
+.held-carts-count { border-radius: 999px; background: var(--danger-action); color: var(--danger-action-text); min-width: 26px; padding: 2px 8px; text-align: center; font-weight: 700; }
 .held-carts-dialog {
   position: fixed; inset: auto 0 0; margin: 0 auto; width: min(100vw, var(--app-width));
   max-width: 100%; max-height: min(86dvh, 720px); padding: 0;
@@ -2199,8 +2207,10 @@ body[data-swiping="settle"] .back-preview {
 /* Storage gauges are informational; daily AI usage shows the real existing limit. */
 .shared-storage-usage { gap: 16px; }
 .storage-usage-row { display: grid; gap: 8px; min-width: 0; }
-.storage-usage-label { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--brand-ink); }
-.storage-usage-count { margin-left: auto; padding-left: 6px; color: var(--brand-ink); font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 15px; }
+.storage-usage-label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 15px; color: var(--ink); min-width: 0; }
+.storage-usage-label > svg { flex: none; }
+.storage-usage-label > strong:not(.storage-usage-count) { flex: 1 1 8ch; min-width: 0; overflow-wrap: anywhere; }
+.storage-usage-count { flex: 0 0 auto; margin-left: auto; color: var(--ink); font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: clamp(12px,3.8vw,15px); }
 .storage-usage-track {
   height: 16px;
   border-radius: 999px;
@@ -2456,6 +2466,8 @@ main:has(.cart) .payment-screen,
 }
 .payment-screen .payment-amount-summary {
   padding: 0 0 4px;
+  background: var(--neutral-muted);
+  border-radius: 10px;
   border-bottom: 1px solid var(--line);
 }
 .payment-screen .payment-amount-summary > p:first-child { line-height: 1.2; }
@@ -2574,7 +2586,7 @@ main:has(.cart) .payment-screen,
   min-height: 48px;
 }
 .product-code-scan-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; min-width: 0; width: 100%; }
-.product-code-scan-row > svg { flex: none; color: var(--brand-ink); }
+.product-code-scan-row > svg { flex: none; color: var(--ink); }
 .product-code-scan-row .productScanText b { font-size: 14px; overflow-wrap: anywhere; }
 .product-code-card .registrationScanner .product-code-scan-row .productRescan {
   width: auto;
@@ -2601,7 +2613,7 @@ main:has(.cart) .payment-screen,
 
 
 /* Brand semantics: keep printable documents white, style only surrounding UI. */
-.shop-ai-help { color: var(--brand-ink); }
+.shop-ai-help { color: var(--ink); }
 .product-stock-status { display: inline-block; border-radius: 5px; }
 .product-stock-status[data-in-stock] {
   background: var(--success-bg); color: var(--success); padding: 1px 5px;
@@ -2609,10 +2621,16 @@ main:has(.cart) .payment-screen,
 .product-stock-status[data-out-of-stock] {
   background: var(--danger-bg); color: var(--red); padding: 1px 5px;
 }
-.sales-overview { background: var(--success-bg); border-color: var(--success-line); }
+.sales-overview { background: var(--neutral-muted); border-color: var(--line); }
 .sales-overview > h2, .sales-overview .total, .paybar .total,
-.paybar input.total-input { color: var(--success); }
-.sales-overview .line { border-color: var(--success-line); }
+.paybar input.total-input { color: var(--ink); }
+.sales-overview .line { border-color: var(--line); }
+/* A small mustard underline, with no change to heading layout or touch target. */
+.sales-overview > h2, .payment-screen > div:first-child h2 { position: relative; }
+.sales-overview > h2::after, .payment-screen > div:first-child h2::after {
+  content: ""; position: absolute; inset-inline-start: 0; bottom: -3px; height: 3px; width: 28px;
+  border-radius: 2px; background: var(--accent-gold); pointer-events: none;
+}
 .required-legend { color: var(--sub); text-align: end; margin: 0; font-size: 12px; }
 .required-mark { display: inline-block; color: var(--red); font-size: .9em; font-weight: 750; }
 /* Decorative required indicator: native/ARIA required supplies semantics,
@@ -2650,7 +2668,7 @@ main:has(.cart) .payment-screen,
 .quick-product-tile>b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;line-height:1.25}
 .quick-tile-icons{display:flex;align-items:center;justify-content:flex-end;gap:4px;color:var(--sub)}
 .quick-tile-plus{display:grid;place-items:center;border-radius:50%;background:var(--line);width:23px;height:23px;color:var(--ink)}
-.quick-tile-price{font-size:15px;font-weight:750;color:var(--primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.quick-tile-price{font-size:15px;font-weight:750;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .quick-pin-open{width:100%;margin:10px 0;justify-content:flex-start;gap:8px}
 .quick-pin-open small{margin-left:auto;color:var(--sub)}
 .quick-pin-editor{margin-top:12px}
@@ -2662,20 +2680,20 @@ main:has(.cart) .payment-screen,
 .quick-pin-option{min-height:48px;width:100%;justify-content:space-between;white-space:normal;text-align:left}
 .quick-pin-option>span:first-child{min-width:0;display:flex;flex-direction:column;overflow-wrap:anywhere}
 .quick-pin-option>span:last-child{flex-shrink:0}
-.quick-pin-option[aria-pressed=true]{background:var(--line)}
+.quick-pin-option[aria-pressed=true]{background:var(--brand-muted);color:var(--brand-ink);border-color:var(--brand-ink)}
 
-/* CM-derived accents stay semantic: green actions/selection, yellow scanning
-   and period/date selection, restrained red for cart count and danger. */
+/* CM B palette: brown information, green action/selection, mustard small accents,
+   restrained terracotta for counts and danger. */
 section[aria-label="カート"] > .between h2 .quantity,
 .scanCart-summary .quantity { color: var(--red); font-weight: 750; }
-.quick-product-tile .quick-tile-plus { background: var(--brand-muted); color: var(--brand-ink); }
+.quick-product-tile .quick-tile-plus { background: var(--primary); color: var(--primary-text); }
 :root[data-theme="dark"] .scanCart-summary .quantity { color: var(--red); }
 
 /* Contact and legal actions share the settings row language without a nested card. */
 .contact-settings-rows { border:0; border-radius:0; box-shadow:none; }
 .contact-settings-rows > .setting-row { min-height:54px; padding:9px 4px; }
-.contact-setting-icon { width:36px; height:36px; flex:none; display:grid; place-items:center; color:var(--brand-ink); background:var(--brand-muted); border-radius:10px; }
-.contact-settings-rows .setting-row-chevron { color:var(--brand-ink); opacity:1; }
+.contact-setting-icon { width:36px; height:36px; flex:none; display:grid; place-items:center; color:var(--ink); background:var(--neutral-muted); border-radius:10px; }
+.contact-settings-rows .setting-row-chevron { color:var(--ink); opacity:1; }
 
 /* Read-only transition preparation, never the initial sync or save overlay. */
 .navigation-preparation-overlay{position:fixed;inset:0 0 calc(78px + env(safe-area-inset-bottom)) 0;z-index:35;display:grid;place-items:center;padding:16px;background:color-mix(in srgb,var(--bg) 62%,transparent);}

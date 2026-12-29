@@ -1,7 +1,7 @@
 // Browser chrome and launch background share the paper palette. A persisted
 // explicit theme applies before hydration and is restored on resume.
 export const launchBackground = "#faf8f3";
-export const darkBackground = "#1d211c";
+export const darkBackground = "#211c18";
 
 export const themeInitialization = `
   (() => {
@@ -11,8 +11,9 @@ export const themeInitialization = `
     const updateChrome = () => {
       if (isLP()) return;
       const color = root.dataset.theme === "dark" ? "${darkBackground}" : "${launchBackground}";
-      const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta && meta.content !== color) meta.content = color;
+      for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+        if (meta.content !== color) meta.content = color;
+      }
     };
     const apply = () => {
       const mode = root.dataset.themePreference;

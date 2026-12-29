@@ -1535,3 +1535,18 @@ it("chunked CSV download preserves all bytes including BOM, CRLF and formula esc
   const expected=new Uint8Array(await new Blob(["\ufeff",csv(rows)]).arrayBuffer());
   expect(actual).toEqual(expected);
 });
+
+it("first guide only claims explicit new-store markers once and moves an unconsumed logical store to the same creator's shared scope",async()=>{
+ const {markLocalGuidePending,transferPendingGuide,guidePending,claimGuide,firstGuideKey}=await import("../lib/first-guide-state");
+ const map=new Map<string,string>();const storage={getItem:(k:string)=>map.get(k)??null,setItem:(k:string,v:string)=>{map.set(k,v);}} as Storage;
+ const a={kind:"local",id:"a"} as const,b={kind:"local",id:"b"} as const,shared={kind:"shared",id:"remote"} as const;
+ expect(guidePending(storage,a)).toBe(false);expect(claimGuide(storage,a)).toBe(false);
+ transferPendingGuide(storage,"a",undefined,"remote","a".repeat(64));expect(guidePending(storage,shared)).toBe(false);
+ markLocalGuidePending(storage,"a");expect(guidePending(storage,a)).toBe(true);expect(claimGuide(storage,a)).toBe(true);expect(claimGuide(storage,a)).toBe(false);
+ markLocalGuidePending(storage,"a");transferPendingGuide(storage,"a",undefined,"remote","a".repeat(64));expect(guidePending(storage,shared)).toBe(false);
+ markLocalGuidePending(storage,"b","restored-generation");expect(guidePending(storage,b)).toBe(false);
+ markLocalGuidePending(storage,"b");transferPendingGuide(storage,"b",undefined,"remote","a".repeat(64));
+ expect(guidePending(storage,b)).toBe(false);expect(guidePending(storage,shared)).toBe(true);
+ expect(claimGuide(storage,shared,"b".repeat(64))).toBe(false);expect(claimGuide(storage,shared)).toBe(false);expect(claimGuide(storage,shared,"a".repeat(64))).toBe(true);
+ expect(storage.getItem(firstGuideKey(shared))).toBe("shown");expect(claimGuide(storage,shared,"a".repeat(64))).toBe(false);
+});

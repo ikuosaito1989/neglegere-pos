@@ -29,6 +29,7 @@ if (process.argv.includes("--sw")) {
     "/help",
     "/manual-content/ja.json",
     ...new Set(manual.articles.map(article => article.figure.src)),
+    ...readdirSync("public/first-guide").filter(name => name.endsWith(".svg")).map(name => "/first-guide/" + name),
     "/",
     "/reader.js",
     "/reader.wasm",

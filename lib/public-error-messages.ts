@@ -1,7 +1,9 @@
 // Reviewed, exact POS business messages from the client and shared API contract.
 // Do not replace this allowlist with a Unicode/Japanese-text heuristic: raw
 // exceptions can contain identifiers or personal data even in Japanese.
+import {storeTimeoutMessage,storeCancelledMessage} from "./store-confirmation";
 export const publicBusinessMessages = new Set([
+  storeTimeoutMessage,storeCancelledMessage,
   "ログアウト処理中です。処理が完了するまでお待ちください。",
   "ログアウトの確認情報を読み込めませんでした",
   "共有店舗に未同期の会計・保留・未確定の保存があります。すべての店舗で処理を完了してからログアウトしてください。",

@@ -1,3 +1,6 @@
+import {StoreConfirmationStopped,storeTimeoutMessage} from "../lib/store-confirmation";
+import {guidePending,transferPendingGuide} from "../lib/first-guide-state";
+import {sessionHash} from "../lib/shared-offline";
 import { sharedLogout } from "../lib/shared-logout";
 import { logoutBlocked } from "../lib/logout-state";
 import { confirmDiscardApproval } from "../lib/unsaved-drafts";
@@ -29,7 +32,7 @@ import {
   api,
   confirmedRoleKey,scopeBlockedKey,
   labels,
-  refresh,
+  refresh,interruptStoreConfirmation,
   remoteId,
   selectShared,
   sharedDisconnected,
@@ -39,7 +42,7 @@ import {
 } from "../lib/shared";
 import { notify, fail, usePOS, download } from "../lib/store";
 import {
-  currentShopId,
+  currentShopId,shopGeneration,
   shops,
   sourceKey,
   archiveKey,
@@ -100,16 +103,28 @@ export function useSharing(tab: number | undefined) {
     function forgetDisplayedSession(){
       observedToken=localStorage.getItem("pos.session");
       usePOS.setState({ cart: [], discount: "", discountMode:"yen", notes:undefined, id: "" });
-      useShared.setState({ account: null, active: null, offline: false });
+      interruptStoreConfirmation();
+      useShared.setState({ account: null, active: null, offline: false, pendingCount:0 });
+    }
+    function selectedStoreCurrent(){
+      // Shared operations already require the origin's selected remote ID;
+      // keep the document pinned, but never expose its previous store after
+      // another tab selects a different one. Do not reload/redirect a draft.
+      if(!remoteId||(localStorage.getItem("pos.remote")??sessionStorage.getItem("pos.remote"))===remoteId)return true;
+      interruptStoreConfirmation();
+      useShared.setState({active:null,account:null,offline:false,refreshing:false,syncingInitial:false,syncProgress:null,pendingCount:0,cachedCheckoutDiscounts:false,cachedCheckoutNotes:false,confirmationPaused:true,error:"店舗またはログイン状態が変更されました"});
+      return false;
     }
     async function resume() {
       if (disposed||document.hidden||pageLifecycleEnded()||logoutBlocked()) return;
+      if(!selectedStoreCurrent())return;
       // A frozen/BFCache document may not have delivered another tab's
       // storage event. Never retain an old account's visible store on resume.
       if(observedToken!==localStorage.getItem("pos.session"))forgetDisplayedSession();
       const lifecycle=capturePageLifecycle(), token=localStorage.getItem("pos.session");
       if(running){
-        if(lifecycle!==runningLifecycle||token!==runningToken||wakeEpoch!==runningWake)again=true;
+        if(lifecycle!==runningLifecycle||token!==runningToken){again=true;interruptStoreConfirmation();}
+        else if(wakeEpoch!==runningWake)again=true;
         return;
       }
       running = true;runningLifecycle=lifecycle;runningToken=token;runningWake=wakeEpoch;
@@ -119,22 +134,32 @@ export function useSharing(tab: number | undefined) {
           if (Date.now() > Number(localStorage.getItem("pos.until"))) {
             localStorage.removeItem(pending);
             notify("承認期限が切れました");
-          } else if ((await api<{ token?: string }>("exchange", v)).token) {
-            localStorage.removeItem(pending);
-            localStorage.removeItem("pos.pick");
-            if(observedToken!==localStorage.getItem("pos.session"))forgetDisplayedSession();
-            notify("ログインしました");
+          } else {
+            // Login exchange changes authentication, so never abort/replay
+            // a request whose result could be uncertain. Unblock only UI.
+            const timeout=remoteId?setTimeout(()=>{
+              if(!disposed&&!pageLifecycleEnded(lifecycle)&&!useShared.getState().active&&token===localStorage.getItem("pos.session"))
+                useShared.setState({error:storeTimeoutMessage,confirmationPaused:true});
+            },5000):undefined;
+            try {
+              if ((await api<{ token?: string }>("exchange", v)).token) {
+                localStorage.removeItem(pending);
+                localStorage.removeItem("pos.pick");
+                if(observedToken!==localStorage.getItem("pos.session"))forgetDisplayedSession();
+                notify("ログインしました");
+              }
+            }finally{clearTimeout(timeout);}
           }
         }
         await refresh(true);
         observedToken=localStorage.getItem("pos.session");
       } catch (e) {
-        if (!disposed && navigator.onLine && !document.hidden && !isNavigationInterruption(e)) fail(e);
+        if (!disposed && navigator.onLine && !document.hidden && !isNavigationInterruption(e) && !(e instanceof StoreConfirmationStopped)) fail(e);
       } finally {
         running = false;
         // pageshow may arrive before Safari has rejected the suspended
         // request. Do not lose the resume; reconcile immediately afterwards.
-        if(again){again=false;void resume();}
+        if(again){again=false;if(!useShared.getState().confirmationPaused||runningLifecycle!==capturePageLifecycle()||runningToken!==localStorage.getItem("pos.session"))void resume();}
       }
     }
     void resume();
@@ -156,25 +181,30 @@ export function useSharing(tab: number | undefined) {
     }
     function onOnline(){wakeEpoch++;scheduleResume();}
     const timer = setInterval(() => {
-      if (localStorage.getItem(pending) || (remoteId && (useShared.getState().offline || useShared.getState().pendingCount))) void resume();
+      if (!useShared.getState().confirmationPaused && (localStorage.getItem(pending) || (remoteId && (useShared.getState().offline || useShared.getState().pendingCount)))) void resume();
     }, 5000);
     function offline() {
       if(!document.hidden&&!pageLifecycleEnded())sharedDisconnected();
     }
     function pageShow(event:PageTransitionEvent){if(event.persisted)scheduleResume();}
+    function pageHide(){interruptStoreConfirmation();}
     document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("pageshow",pageShow);
+    window.addEventListener("pageshow",pageShow);window.addEventListener("pagehide",pageHide);
     function sessionChanged(e: StorageEvent) {
+      if(e.key==="pos.remote"&&remoteId){
+        if(!selectedStoreCurrent())return;
+        if(!useShared.getState().active){wakeEpoch++;scheduleResume();}
+      }
       if (e.key === archiveKey(currentShopId)) {
         useShared.setState({ archived: sharedDestination(currentShopId) });
         void resume();
       }
       if(e.key===scopeBlockedKey()&&remoteId){
-        if(e.newValue)useShared.setState({active:null,account:null,offline:false,error:"店舗の権限を確認できません。再接続してください"});
+        if(e.newValue){interruptStoreConfirmation();useShared.setState({active:null,account:null,offline:false,error:"店舗の権限を確認できません。再接続してください"});}
         else if(localStorage.getItem("pos.session")){wakeEpoch++;scheduleResume();}
       }
       if(e.key===confirmedRoleKey()&&remoteId&&useShared.getState().active&&useShared.getState().active?.role!==e.newValue){
-        useShared.setState({active:null,account:null,offline:false});void resume();
+        interruptStoreConfirmation();useShared.setState({active:null,account:null,offline:false});void resume();
       }
       if (e.key === "pos.session") {
         forgetDisplayedSession();
@@ -186,10 +216,10 @@ export function useSharing(tab: number | undefined) {
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", offline);
     return () => {
-      disposed=true;resumeRef.current=()=>{};
+      disposed=true;resumeRef.current=()=>{};interruptStoreConfirmation();
       clearInterval(timer);clearTimeout(resumeTimer);
       document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("pageshow",pageShow);
+      window.removeEventListener("pageshow",pageShow);window.removeEventListener("pagehide",pageHide);
       window.removeEventListener("storage", sessionChanged);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", offline);
@@ -748,6 +778,8 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     if(receipts.length&&(!navigator.locks||!(await api<Account>("account")).receipts))throw Error("領収書発行履歴の共有移行に対応していません。店舗は端末内に残ります");
     const issuedReceipts=await Promise.all(receipts.map(async r=>({saleId:r.saleId,firstIssueId:r.firstIssueId,issuedAt:r.issuedAt,contentHash:await receiptContentHash(r.saleId,r.fields)})));
     if(JSON.stringify(refundSignatures) !== JSON.stringify(localSignatures) || localStorage.getItem("pos.session") !== transferToken || localShopSelectionStamp() !== transferStamp) throw Error("署名またはログイン状態が変更されました。確認し直してください。");
+    const guideCreator=guidePending(localStorage,{kind:"local",id:currentShopId,generation:shopGeneration})?await sessionHash(transferToken).catch(()=>undefined):undefined;
+    if(localStorage.getItem("pos.session")!==transferToken||localShopSelectionStamp()!==transferStamp)throw Error("店舗またはログイン状態が変更されました。確認し直してください。");
     const key = sourceKey(currentShopId);
     const source = localStorage.getItem(key) || crypto.randomUUID();
     localStorage.setItem(key, source);
@@ -763,6 +795,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     await assertNoCartDrafts(db);
     if(JSON.stringify(await db.receiptRecords.toArray())!==JSON.stringify(receipts))throw Error("領収書発行履歴が変更されました。元の店舗で共有状況を確認してください");
     if(JSON.stringify(await db.refundSignatures.toArray()) !== JSON.stringify(localSignatures)) throw Error("受領サインが変更されました。店舗は端末内に残ります。元の店舗で共有状況を確認してください。");
+    if(guideCreator&&localStorage.getItem("pos.session")===transferToken)transferPendingGuide(localStorage,currentShopId,shopGeneration,id,guideCreator);
     localStorage.setItem(archiveKey(currentShopId), id);
     useShared.setState({ archived: id });
     await selectShared(id);
