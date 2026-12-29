@@ -107,12 +107,14 @@ test("全共有店舗の1万件キャッシュ・認証履歴を削除し、別�
   await expect(other.locator(".shop-select")).toContainText("合成共有A");
   await btn(other,"商品").click();await expect(other.getByText("合成旧アカウント商品",{exact:true})).toBeVisible();
   await btn(page,"設定").click();await btn(page,"アカウント管理").click();
-  await startLogout(page);
-  await expect.poll(()=>page.evaluate(()=>localStorage.getItem("pos.session")),{timeout:30000}).toBeNull();
-  await expect.poll(()=>page.evaluate(k=>localStorage.getItem(k),marker),{timeout:30000}).toBeNull();
+  const completed=page.waitForEvent("framenavigated",{predicate:f=>f===page.mainFrame(),timeout:30000});
+  await startLogout(page);await completed;await page.waitForLoadState("domcontentloaded");
+  await expect(btn(page,"設定")).toBeVisible();
+  expect(await page.evaluate(()=>localStorage.getItem("pos.session"))).toBeNull();
+  expect(await page.evaluate(k=>localStorage.getItem(k),marker)).toBeNull();
   expect(state.logouts).toBe(1);
   await expect(other.getByText("合成旧アカウント商品",{exact:true})).toHaveCount(0);
-  await expect.poll(()=>other.evaluate(()=>sessionStorage.getItem("pos.remote"))).toBeNull();
+  await expect.poll(()=>other.evaluate(()=>sessionStorage.getItem("pos.remote")).catch(()=>"navigation"),{timeout:20000}).toBeNull();
   expect((await names(page)).filter(n=>n?.startsWith(remotePrefix))).toEqual([]);
   expect(await count(page,"neglegere-pos","products")).toBe(1);
   const persisted=await page.evaluate(async()=>new Promise<string[]>((resolve,reject)=>{
@@ -156,8 +158,10 @@ test("ログアウト応答欠落時は消さず、再起動後の失効済み�
   expect(await count(page,remotePrefix+storeA,"products")).toBe(1);
   expect(await page.evaluate(()=>localStorage.getItem("pos.session"))).toBe(tokenA);
   await page.reload();await expect(page.getByRole("heading",{name:"ログアウト処理中"})).toBeVisible();
-  await btn(page,"もう一度試す").click();
-  await expect.poll(()=>page.evaluate(k=>localStorage.getItem(k),marker),{timeout:30000}).toBeNull();
+  const completed=page.waitForEvent("framenavigated",{predicate:f=>f===page.mainFrame(),timeout:30000});
+  await btn(page,"もう一度試す").click();await completed;await page.waitForLoadState("domcontentloaded");
+  await expect(btn(page,"設定")).toBeVisible();
+  expect(await page.evaluate(k=>localStorage.getItem(k),marker)).toBeNull();
   expect(state.logouts).toBe(2);
   expect(await page.evaluate(()=>localStorage.getItem("pos.session"))).toBeNull();
   expect((await names(page)).filter(n=>n?.startsWith(remotePrefix))).toEqual([]);
@@ -180,8 +184,10 @@ test("別画面のDB削除が保留されたら成功表示せず、閉じて再
   expect(await page.evaluate(()=>localStorage.getItem("pos.session"))).toBeNull();
   expect(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)!).phase,marker)).toBe("cleanup");
   await other.evaluate(()=>{(window as unknown as {heldDb:IDBDatabase}).heldDb.close();});
-  await btn(page,"もう一度試す").click();
-  await expect.poll(()=>page.evaluate(k=>localStorage.getItem(k),marker),{timeout:30000}).toBeNull();
+  const completed=page.waitForEvent("framenavigated",{predicate:f=>f===page.mainFrame(),timeout:30000});
+  await btn(page,"もう一度試す").click();await completed;await page.waitForLoadState("domcontentloaded");
+  await expect(btn(page,"設定")).toBeVisible();
+  expect(await page.evaluate(k=>localStorage.getItem(k),marker)).toBeNull();
   expect(state.logouts).toBe(1);
   expect((await names(page)).filter(n=>n?.startsWith(remotePrefix))).toEqual([]);
   await other.close();
