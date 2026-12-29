@@ -63,7 +63,6 @@ export function Register({
   useRegisterWakeLock(!preview);
   const [manualList,setManualList]=useState<{key:string;page:number}>();
   const [cartPage,setCartPage]=useState(0);
-  const { filtered, controls, filterKey } = useProductFilter(products,()=>setManualList(undefined));
   const { cart, discount, discountMode,id: checkoutId } = usePOS();
   const discountsAvailable=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&(s.account?.checkoutDiscounts||(s.offline&&s.cachedCheckoutDiscounts))));
   const checkoutNotesAvailable = useShared(s => !remoteId || Boolean(s.active && (s.account?.checkoutNotes || (s.offline && s.cachedCheckoutNotes))));
@@ -75,6 +74,7 @@ export function Register({
     [method, choose] = useState("現金"),
     [busy, lock] = useState(false),
     [manual, toggle] = useState(false), [editPins,setEditPins]=useState(false);
+  const { filtered, controls, filterKey,searchPending } = useProductFilter(products,()=>setManualList(undefined),manual&&!preview);
   // The ranking is frozen for this register visit; the app prepares a fresh
   // snapshot before the next visit. Only an explicit save or completed checkout
   // refreshes the current ordering (security changes take precedence).
@@ -359,19 +359,20 @@ export function Register({
               <BackHeading title={editPins?"固定商品を編集":"商品一覧"} protect={action=>editPins?pinProtection.current(action):action()} onBack={() => editPins?setEditPins(false):toggle(false)} />
               {products.length>0&&controls}
               {editPins&&visibleQuick ? <QuickPinEditor products={products} filtered={filtered} initial={visibleQuick.pins} filterKey={filterKey}
-                disabled={cartLocked||!quickPinsEditable(visibleQuick.scope)} save={savePins} cancel={()=>void detailTransition("back",()=>setEditPins(false))} guardBridgeRef={pinProtection}/> : <>
+                disabled={cartLocked||searchPending||!quickPinsEditable(visibleQuick.scope)} save={savePins} cancel={()=>void detailTransition("back",()=>setEditPins(false))} guardBridgeRef={pinProtection}/> : <>
               {visibleQuick&&<Button variant="outline" className="quick-pin-open" disabled={cartLocked||!quickPinsEditable(visibleQuick.scope)}
                 onClick={()=>void detailTransition("forward",()=>setEditPins(true))}><Pin size={18}/>固定商品を編集 <small>{visibleQuick.pins.length} / 3</small></Button>}
+              <div inert={searchPending} aria-busy={searchPending||undefined} style={{display:"contents"}}>
               {filtered.length ? (
                 <List key={filterKey} hideSearch products={filtered} page={manualList?.key===filterKey?manualList.page:0} onPageChange={page=>setManualList({key:filterKey,page})} select={async (p) => {
-                    if (!cartLocked && await add(p)) {
+                    if (!cartLocked && !searchPending && await add(p)) {
                       void detailTransition("back",()=>{toggle(false);scrollToPageTop();});
                     }
                   }}
                 />
               ) : (
-                <p>{products.length?"該当する商品はありません。":"下の「商品」から商品を登録してください。"}</p>
-              )}</>}
+                !searchPending&&<p>{products.length?"該当する商品はありません。":"下の「商品」から商品を登録してください。"}</p>
+              )}</div></>}
             </section>
           )}
           <AdHocItemEntry disabled={cartLocked} add={addAdHoc}/>

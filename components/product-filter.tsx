@@ -1,21 +1,21 @@
-import { useState } from "react";
+import { useMemo,useState } from "react";
 import type { Product } from "../lib/db";
+import {createProductSearch} from "../lib/product-search";
+import {useProductSearchQuery} from "./product-search-query";
 import { ClearableInput } from "./clearable-input";
 
-export function useProductFilter(products: Product[],onFilterChange?:()=>void) {
+export function useProductFilter(products: Product[],onFilterChange?:()=>void,enabled=true) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
-  const categories = [
-    ...new Set(products.map((p) => p.category).filter(Boolean)),
-  ].sort((a, b) => a.localeCompare(b, "ja"));
-  const filtered = products.filter(
-    (p) =>
-      (category === "all" || category === "category:" + p.category) &&
-      [p.name, p.category, p.id, p.scanCode]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
-  );
+  const {effectiveQuery,pending,compositionEvents}=useProductSearchQuery(query);
+  const categories=useMemo(()=>[...new Set(products.map(p=>p.category).filter(Boolean))]
+    .sort((a,b)=>a.localeCompare(b,"ja")),[products]);
+  // The register remains free of index setup until a picker is actually used.
+  const search=useMemo(()=>enabled?createProductSearch(products):undefined,[enabled,products]);
+  const filtered=useMemo(()=>{
+    const matches=search?.search(effectiveQuery)??products;
+    return category==="all"?matches:matches.filter(p=>category==="category:"+p.category);
+  },[search,products,effectiveQuery,category]);
   const controls = (
     <>
       <label>
@@ -32,12 +32,14 @@ export function useProductFilter(products: Product[],onFilterChange?:()=>void) {
       </label>
       <ClearableInput
         aria-label="商品検索"
-        placeholder="商品名・カテゴリー・商品コードで検索"
+        placeholder="商品名・カテゴリー・商品番号・コードで検索"
         type="search"
         value={query}
         onValueChange={value=>{if(value!==query)onFilterChange?.();setQuery(value);}}
+        {...compositionEvents}
       />
+      {pending&&<small role="status">検索中…</small>}
     </>
   );
-  return { filtered, controls, filterKey: JSON.stringify([category, query]) };
+  return { filtered, controls, filterKey: JSON.stringify([category,effectiveQuery]),searchPending:pending };
 }
