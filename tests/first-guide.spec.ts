@@ -62,7 +62,10 @@ test("明示新規店舗だけガイド一度、全5枚・スキップ・再開�
   await button(page,"設定").click();await button(page,"はじめてガイド").click();await slide(page,1,"売りたい商品を登録しよう","商品");
   await modal.getByRole("button",{name:"スキップ"}).click();await expect(modal).toHaveCount(0);
   await page.getByRole("link",{name:"操作マニュアル",exact:true}).click();
-  await page.getByRole("button",{name:/はじめてガイド/}).click();await slide(page,1,"売りたい商品を登録しよう","商品");
+  const manual=page.getByRole("dialog",{name:"操作マニュアル",exact:true});
+  await expect(manual).toBeVisible({timeout:20000});
+  await manual.getByRole("button",{name:/はじめてガイド/}).click();await slide(page,1,"売りたい商品を登録しよう","商品");
+  await expect(manual.getByRole("dialog",{name:"はじめてガイド",exact:true})).toBeVisible();
   await page.keyboard.press("Escape");await expect(modal).toHaveCount(0);await expect(page.getByRole("dialog",{name:"操作マニュアル"})).toBeVisible();
   await page.getByRole("dialog",{name:"操作マニュアル"}).getByRole("link",{name:"戻る",exact:true}).click();
   await expect(page.getByRole("dialog",{name:"操作マニュアル"})).not.toBeVisible();
