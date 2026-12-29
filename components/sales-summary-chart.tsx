@@ -10,7 +10,7 @@ function axisValue(value:number){
 }
 function ValueList({rows,todayKey,currentLabel}:{rows:SummaryRow[];todayKey?:string;currentLabel?:string}){
   return <details className="summary-chart-values">
-    <summary>グラフの数値を見る</summary>
+    <summary aria-label="グラフの数値を見る">数値を見る</summary>
     <ul>{rows.map((row,i)=><li key={i}><span>{row.label}{row.label===todayKey?"（"+currentLabel+"）":""}</span><span>{row.count} 点</span><strong>{yen(row.value)}</strong></li>)}</ul>
   </details>;
 }

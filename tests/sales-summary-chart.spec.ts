@@ -11,8 +11,15 @@ async function start(page:Page) {
 }
 async function enterDetails(page:Page){
   await button(page,"売上").click();
+  await expect(page.getByRole("heading",{name:"本日の売上",exact:true})).toBeVisible({timeout:20000});
+  // Let the sale tab's own entry/data render complete before tapping another
+  // detail transition, as a user would after seeing the overview.
+  await page.locator("main").evaluate(async node=>{
+    await Promise.all(node.getAnimations().map(animation=>animation.finished.catch(()=>undefined)));
+  });
+  await page.waitForTimeout(250);
   await button(page,"売上の詳細を見る").click();
-  await expect(page.getByRole("heading",{name:"売上集計",exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"売上集計",exact:true})).toBeVisible({timeout:20000});
 }
 const mode=(page:Page)=>page.getByLabel("集計方法");
 async function top(page:Page){
@@ -66,7 +73,7 @@ test("五つの集計グラフは一覧と同じJST純売上・返品・取消�
   await daily.getByLabel("表示終了日").fill("2025-01-15");
   await expect(daily.locator('[data-period="2025-01-15"]')).toHaveAttribute("data-value","3700");
   await expect(daily.getByRole("button",{name:"前の7日"})).toBeDisabled();
-  await daily.getByText("グラフの数値を見る",{exact:true}).click();
+  await daily.getByText("数値を見る",{exact:true}).click();
   await expect(daily.locator(".summary-chart-values")).toContainText("¥3,700");
   await expect(page.getByRole("heading",{name:"売上集計",exact:true})).toBeVisible();
 

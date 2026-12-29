@@ -1,7 +1,7 @@
 /* Existing report card stays intact. Chart controls use shared Button/input and theme. */
-.summary-chart { position:relative; display:grid; gap:8px; min-width:0; margin:4px 0 2px; color:var(--ink); }
+.summary-chart { position:relative; display:grid; gap:7px; min-width:0; margin:-3px 0 2px; color:var(--ink); }
 .summary-chart-heading { display:flex; align-items:baseline; justify-content:space-between; gap:5px 8px; flex-wrap:wrap; }
-.summary-chart:has(.summary-chart-values) .summary-chart-heading { min-height:44px; align-content:center; padding-inline-end:125px; }
+.summary-chart:has(.summary-chart-values) .summary-chart-heading { min-height:44px; align-content:center; padding-inline-end:90px; }
 .summary-chart-heading h3 { font-size:15px; font-weight:750; margin:0; }
 .summary-chart-heading small,.summary-chart-range { font-size:12px; color:var(--sub); }
 .summary-chart-range { margin:0; text-align:center; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
@@ -10,7 +10,7 @@
 .summary-chart-period-field { display:grid; min-width:0; gap:2px; }
 .summary-chart-period-field label { font-size:12px; color:var(--sub); }
 .summary-chart-period-field input { width:100%; min-width:0; max-width:100%; min-height:44px; padding-inline:8px; font-size:16px; }
-.summary-calendar-chart { display:grid; grid-template-columns:auto minmax(0,1fr); gap:5px; height:104px; margin:5px 0 27px; min-width:0; }
+.summary-calendar-chart { display:grid; grid-template-columns:auto minmax(0,1fr); gap:5px; height:100px; margin:4px 0 25px; min-width:0; }
 .summary-calendar-axis { position:relative; min-width:3em; font-size:11px; color:var(--sub); text-align:right; font-variant-numeric:tabular-nums; }
 .summary-axis-width { visibility:hidden; white-space:nowrap; }
 .summary-axis-label { position:absolute; inset-inline-end:0; transform:translateY(-50%); white-space:nowrap; }
@@ -36,7 +36,7 @@
 .summary-horizontal-bar[data-negative] { background:var(--red); border-radius:4px 0 0 4px; }
 .summary-breakdown-navigation { display:grid; grid-template-columns:44px minmax(0,1fr) 44px; align-items:center; text-align:center; gap:8px; }
 .summary-chart-values { min-width:0; }
-.summary-chart-values:not([open]) { height:0; }
+.summary-chart-values:not([open]) { height:0; margin-top:-7px; }
 .summary-chart-values summary { position:absolute; inset-block-start:0; inset-inline-end:0; cursor:pointer; padding-block:10px; min-height:44px; align-content:center; font-size:12px; color:var(--brand-ink); font-weight:650; }
 .summary-chart-values[open] ul { border-top:1px solid var(--line); padding-top:8px; }
 .summary-chart-values ul { display:grid; gap:6px; margin:0 0 8px; padding:0; list-style:none; }
