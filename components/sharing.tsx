@@ -9,7 +9,7 @@ import {permission} from "../lib/insights"
 import { assertNoCartDrafts, withCartWriteLock } from "../lib/cart-drafts";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
-import { withLoading } from "../lib/loading";
+import { startLoading,withLoading } from "../lib/loading";
 import { invitationMessage, invitationCode, invitationImage, invitationError, shareCancelled } from "../lib/invite";
 import { detailTransition } from "../lib/detail-transition";
 import {discardDetailScroll,scrollToPageTop} from "../lib/scroll";
@@ -253,8 +253,9 @@ export function ExternalInvite({ code }: { code: string }) {
     const parsed=invitationCode(code);
     if(!parsed){queueMicrotask(()=>message("招待コードを確認してください"));return}
     let current=true;
-    api<Preview>("preview", { code:parsed }).then(value=>{if(current)set(value)}, e=>{if(current)message(invitationError(e))});
-    return()=>{current=false};
+    const stop=startLoading("招待内容を確認中…");
+    void api<Preview>("preview", { code:parsed }).then(value=>{if(current)set(value)}, e=>{if(current)message(invitationError(e))}).finally(stop);
+    return()=>{current=false;stop();};
   }, [code]);
   return (
     <section>
@@ -295,6 +296,7 @@ function Join({onBack}: {onBack?: () => void}) {
   async function check(input:string|File) {
     if(working.current)return;
     working.current=true;setBusy(true);showError("");
+    const stop=startLoading("招待内容を確認中…");
     try{
       let raw:string|undefined;
       if(typeof input==="string")raw=input;
@@ -311,9 +313,10 @@ function Join({onBack}: {onBack?: () => void}) {
       // Only the normalized code reaches the authoritative existing preview.
       const result=await api<Preview>("preview",{code:parsed});
       if(!result.stores?.length||result.stores.some(store=>store.role!=="staff"&&store.role!=="cashier")||!Number.isFinite(result.expires))throw Error("招待が無効です。再発行を依頼してください");
+      stop();
       if(alive.current)await detailTransition("forward",()=>{show(result);if(parsed!==code)rename("");});
     }catch(e){if(alive.current)showError(invitationError(e));}
-    finally{working.current=false;if(alive.current)setBusy(false);}
+    finally{stop();working.current=false;if(alive.current)setBusy(false);}
   }
   async function join() {
     if(!data||working.current||(!data.name&&!name.trim()))return;
@@ -664,6 +667,8 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     }
   }
   async function share() {
+    let stop=startLoading("共有店舗を確認中…");
+    try {
     if (usePOS.getState().cart.length) throw Error("カートを空にしてください");
     if (sharedDestination(currentShopId)) throw Error("この店舗は共有済みです");
     const { db } = await import("../lib/db");
@@ -680,6 +685,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     if(localSignatures.length && !navigator.locks) throw Error("署名付き店舗の共有移行には新しいブラウザが必要です。店舗は端末内に残ります。");
     if(localSignatures.length && !(await api<Account>("account")).refundSignatures) throw Error("受領サインの共有移行に対応していません。店舗は端末内に残ります。");
     if(localSignatures.length>256 || localSignatures.reduce((n,s)=>n+signatureBytes(s.signature).length,0)>4*1024*1024) throw Error("署名の共有移行上限（256件・4MB）を超えています。店舗は端末内に残ります。");
+    stop();
     if (
       !await confirmAction(
         `「${name}」を共有店舗に切り替えますか？\n\n商品・在庫・写真・売上・決済QRはそのまま引き継ぎます。データは消えません。\n\n通信切断時は最後に取得した商品で会計を一時継続でき、復旧時に同期します。商品編集や管理にはインターネット接続が必要です。`,
@@ -687,6 +693,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     )
       return;
     if(localSignatures.length && !await confirmAction("受領サイン "+localSignatures.length+"件も共有店舗へ移行しますか？\n署名は共有店舗の管理者のみ閲覧できます。キャンセルした場合、店舗と署名は端末内に残ります。")) return;
+    stop=startLoading("共有店舗に切り替え中…");
     await withCartWriteLock(db.name,async()=>{
     await assertNoCartDrafts(db);
     const snapshot = JSON.parse(await backup());
@@ -723,6 +730,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     useShared.setState({ archived: id });
     await selectShared(id);
     });
+    }finally{stop();}
   }
   async function downloadArchive() {
     const token = localStorage.getItem("pos.session");
@@ -773,7 +781,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
                 disabled={busy}
                 onClick={() => {
                   setBusy(true);
-                  void withLoading("共有店舗に切り替え中…", share)
+                  void share()
                     .catch(fail)
                     .finally(() => setBusy(false));
                 }}

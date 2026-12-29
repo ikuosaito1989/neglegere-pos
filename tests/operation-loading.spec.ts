@@ -84,3 +84,25 @@ test("短いCSV確認は表示なし、長い処理は先にロックし300ms後
   const receiptFile=await receiptOut;const receiptDoc=await PDFDocument.load(await readFile(await receiptFile.path()));expect(receiptDoc.getPageCount()).toBe(1);expect(receiptDoc.getPage(0).getHeight()).toBeCloseTo(841.89);
   await receipt.getByRole("button",{name:"閉じる",exact:true}).click();
 });
+
+test("外部招待リンクでも照合中の操作ロックと遅延overlayが有効",async({page})=>{
+  test.setTimeout(90000);
+  await page.route("**/*",route=>{const url=new URL(route.request().url());return url.hostname==="localhost"||url.hostname==="127.0.0.1"?route.continue():route.abort()});
+  let release:()=>void=()=>{};const gate=new Promise<void>(resolve=>{release=resolve;});
+  let calls=0;
+  const headers={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, content-type","access-control-allow-methods":"POST, OPTIONS"};
+  await page.route("https://neglegere.com/api/pos",async route=>{
+    if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
+    const body=route.request().postDataJSON();expect(body.action).toBe("preview");expect(body.payload).toEqual({code:"MOCKA234"});calls++;
+    await gate;await route.fulfill({headers,json:{stores:[{id:crypto.randomUUID(),name:"合成招待店舗",role:"staff"}],expires:Date.now()+1800000}});
+  });
+  try{
+    await page.goto("/#invite=MOCKA234");
+    await expect(overlay(page)).toContainText("招待内容を確認中…",{timeout:20000});
+    await expect(page.locator("body > main")).toHaveAttribute("inert","");
+    expect(calls).toBe(1);
+  }finally{release();}
+  await expect(page.getByText("合成招待店舗",{exact:true})).toBeVisible({timeout:20000});
+  await expect(overlay(page)).toHaveCount(0);
+  await expect(page.locator("body > main")).not.toHaveAttribute("inert","");
+});

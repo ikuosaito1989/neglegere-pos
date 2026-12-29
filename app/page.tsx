@@ -178,9 +178,10 @@ export default function App() {
   const initialSync = shopLoading && syncingInitial;
   if (external)
     return (
-      <main>
-        <ExternalInvite code={external} />
-      </main>
+      <>
+        <main inert={Boolean(operation)}><ExternalInvite code={external} /></main>
+        {visibleOperation&&<LoadingOverlay label={visibleOperation.label} progress={visibleOperation.progress} progressUnit="ページ" cancel={visibleOperation.cancel}/>}
+      </>
     );
   function screen(index: number, isPreview = false) {
     if (!sharedId && archived)
