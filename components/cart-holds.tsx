@@ -1,3 +1,5 @@
+import {withLoading,useVisibleLoading} from "../lib/loading";
+import {LoadingOverlay} from "./loading-overlay";
 import { publicErrorMessage, reportPublicError } from "../lib/public-error";
 import { isNavigationInterruption } from "../lib/page-lifecycle";
 import { safeCartTotals } from "../lib/checkout-discounts";
@@ -15,7 +17,7 @@ const date = new Intl.DateTimeFormat("ja-JP", { dateStyle: "short", timeStyle: "
 export function HoldCartButton({ disabled }: { disabled: boolean }) {
   return <Button type="button" variant="outline" className="cart-hold-button" disabled={disabled}
     onClick={async () => {
-      try { await holdActiveCart(); notify("会計を保留しました"); } catch (error) { fail(error); }
+      try { await withLoading("会計を保留中…",holdActiveCart); notify("会計を保留しました"); } catch (error) { fail(error); }
     }}>
     <Pause size={17} aria-hidden="true" />保留
   </Button>;
@@ -34,6 +36,7 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
   const [plan, setPlan] = useState<ResumePlan>();
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState("");
+  const visibleLoading=useVisibleLoading();
   const showProblem = (error: unknown) => {if(isNavigationInterruption(error))return;reportPublicError(error);setProblem(publicErrorMessage(error,"保留中の会計を確認できませんでした"));};
   function close() {
     dialog.current?.close();
@@ -46,7 +49,7 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
     setWorking(true);
     setProblem("");
     try {
-      await resumeHeldCart(plan, mode);
+      await withLoading("会計を再開中…",()=>resumeHeldCart(plan, mode),"dialog");
       close();
       onResume();
       notify("保留中の会計を再開しました");
@@ -66,8 +69,8 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
       <span className="held-carts-count" aria-label={records.length + "件"}>{records.length}</span>
       <ChevronRight size={18} aria-hidden="true" />
     </button>
-    <dialog className="held-carts-dialog" ref={dialog} aria-label="保留中の会計" onClose={() => setPlan(undefined)}>
-      <div className="held-carts-content" tabIndex={-1} ref={node => { node?.setAttribute("autofocus", ""); }}>
+    <dialog className="held-carts-dialog" ref={dialog} aria-label="保留中の会計" onClose={() => setPlan(undefined)} onCancel={e=>{if(working)e.preventDefault();}}>
+      <div className="held-carts-content" inert={working} tabIndex={-1} ref={node => { node?.setAttribute("autofocus", ""); }}>
         <div className="held-carts-grip" aria-hidden="true" onPointerDown={event => {
           if (!event.isPrimary || working) return;
           drag.current = { x: event.clientX, y: event.clientY };
@@ -75,7 +78,7 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
         }} onPointerCancel={() => { drag.current = null; }} onPointerUp={event => {
           const start = drag.current;
           drag.current = null;
-          if (start && event.clientY - start.y > 70 && Math.abs(event.clientX - start.x) < (event.clientY - start.y) / 2) close();
+          if (!working && start && event.clientY - start.y > 70 && Math.abs(event.clientX - start.x) < (event.clientY - start.y) / 2) close();
         }}><div className="held-carts-handle" /></div>
         <div className="between">
           <h2>保留中の会計</h2>
@@ -106,9 +109,13 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
                   setWorking(true);
     setProblem("");
                   try {
-                    const next = await previewHeldCart(row.id);
-                    if (!next.changes.length && !hasCart) {
-                      await resumeHeldCart(next, "empty");
+                    const {next,resumed}=await withLoading("保留中の会計を確認中…",async()=>{
+                      const next=await previewHeldCart(row.id);
+                      const resumed=!next.changes.length&&!hasCart;
+                      if(resumed)await resumeHeldCart(next,"empty");
+                      return {next,resumed};
+                    },"dialog");
+                    if (resumed) {
                       close();
                       onResume();
                       notify("保留中の会計を再開しました");
@@ -121,7 +128,7 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
                     if (!await confirmAction("この保留中の会計を削除しますか？")) return;
                     setWorking(true);
     setProblem("");
-                    try { await deleteHeldCart(row.id); notify("保留を削除しました"); }
+                    try { await withLoading("保留を削除中…",()=>deleteHeldCart(row.id),"dialog"); notify("保留を削除しました"); }
                     catch (error) { showProblem(error); }
                     finally { setWorking(false); }
                   }}><Trash2 size={16} aria-hidden="true" />削除</Button>
@@ -132,6 +139,7 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
         <Button variant="outline" onClick={close}>閉じる</Button>
         <small>保留はこの端末だけに保存されます。売上登録まで在庫は変更されません。</small>
       </div>
+      {working&&visibleLoading?.presentation==="dialog"&&<LoadingOverlay label={visibleLoading.label}/>}
     </dialog>
   </>;
 }

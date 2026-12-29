@@ -404,8 +404,10 @@ function BackupSettings({onBack}: {onBack: () => void}) {
                         all
                           ? "このPOSの全店舗とカートを置き換えます。他のタブを閉じてから復元してください。"
                           : "単一店舗のバックアップです。選択中の店舗のデータとカートを置き換えますか？",
-                      ),
-                    );
+                      );
+                      if(approved)stop=startLoading("バックアップを復元中…");
+                      return approved;
+                    });
                     if (result === "device") window.location.reload();
                     else if (result) {
                       usePOS.setState({ cart: [], id: "", discount: "", discountMode:"yen", notes:undefined });

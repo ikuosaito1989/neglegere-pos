@@ -1,3 +1,4 @@
+import { csvDownloadBlob } from "./csv-download";
 import { csvFormulaPrefix } from "./csv-safety";
 import { nextProductNumber } from "./product-number";
 import Papa from "papaparse";
@@ -9,11 +10,10 @@ import { remoteId, useShared, canExportSharedProducts, withSharedOperation, prev
 import { sessionHash } from "./shared-offline";
 export const csv = (rows: object[]) =>
   Papa.unparse(rows, { escapeFormulae: csvFormulaPrefix });
-export function exportRows(rows: object[], name: string) {
-  download(
-    new Blob(["\ufeff", csv(rows)], { type: "text/csv;charset=utf-8" }),
-    name + ".csv",
-  );
+export async function exportRows(rows: object[], name: string,assertCurrent=()=>{}) {
+  const blob=await csvDownloadBlob(Object.keys(rows[0]??{}),rows);
+  assertCurrent();
+  download(blob,name+".csv");
 }
 export const productRows = (products: Product[]) =>
   products.map((p) => ({
@@ -60,7 +60,7 @@ export async function exportSharedProductCsv() {
     });
     assertCurrent();
     if (!products.length) throw Error("保存する商品がありません");
-    exportRows(productRows(products), "商品");
+    await exportRows(productRows(products), "商品",assertCurrent);
   });
 }
 

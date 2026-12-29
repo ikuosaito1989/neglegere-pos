@@ -434,7 +434,7 @@ export function Products({
       if (selectedRemote && (localStorage.getItem("pos.session") !== session || !navigator.onLine ||
         state.active?.id !== remoteId || state.active.role === "cashier" || state.offline || state.pendingCount))
         throw Error("店舗または権限を確認し、開き直してください");
-      await remove(product.id, product.updatedAt);
+      await withLoading("商品を削除中…",()=>remove(product.id, product.updatedAt));
       set(current => current?.id === product.id ? undefined : current);
       notify("商品を削除しました");
     } catch (error) {
@@ -549,7 +549,7 @@ export function Products({
                   wait(true);
                   try {
                     await withLoading("商品CSVを作成中…",async()=>{await yieldToBrowser();
-                      if(remoteId)await exportSharedProductCsv();else exportRows(productRows(products), "商品");
+                      if(remoteId)await exportSharedProductCsv();else await exportRows(productRows(products), "商品");
                     });
                   } catch (error) {
                     fail(error);

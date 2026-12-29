@@ -1,3 +1,4 @@
+import {canvasPngBytes} from "./pdf-canvas";
 import { browserWorkBudget,yieldToBrowser } from "./loading";
 import { PDFDocument } from "pdf-lib";
 import type { Period, ReportName, ReportTable } from "./sales-documents";
@@ -53,7 +54,7 @@ export async function reportPdf(
     ctx!.fillStyle = "#475569";
     ctx!.fillText(String(++pageNumber), width - margin - 18, height - 26);
     await checkpoint();
-    const image = await doc.embedPng(canvas.toDataURL("image/png"));
+    const image = await doc.embedPng(await canvasPngBytes(canvas));
     doc
       .addPage(pageSize)
       .drawImage(image, { width: pageSize[0], height: pageSize[1] });

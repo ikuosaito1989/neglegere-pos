@@ -1,3 +1,4 @@
+import {canvasPngBytes} from "./pdf-canvas";
 import { browserWorkBudget,yieldToBrowser } from "./loading";
 import { formatProductNumber } from "./product-number";
 import { PDFDocument } from "pdf-lib";
@@ -16,7 +17,7 @@ export async function receiptPdf(snapshot:ReceiptSnapshot,fields:ReceiptFields){
  function line(value:string,x=margin,align:CanvasTextAlign="left"){ctx.textAlign=align;ctx.fillText(value,x,y);ctx.textAlign="left";}
  function rule(){ctx.strokeStyle="#cbd5e1";ctx.beginPath();ctx.moveTo(margin,y);ctx.lineTo(right,y);ctx.stroke();y+=12;}
  function start(){ctx.fillStyle="#fff";ctx.fillRect(0,0,width,height);ctx.fillStyle="#172033";y=margin;font(26,true);line(title+(snapshot.reissued?"（再発行）":""),width/2,"center");y+=46;font(14);line(receiptDate(sale.createdAt));y+=24;font(12);if(snapshot.issuedAt!==undefined){line("初回発行日 "+receiptDate(snapshot.issuedAt));y+=22;}y+=8;}
- async function finish(){font(12);ctx.textAlign="center";ctx.fillText(String(++page),width/2,height-33);ctx.textAlign="left";await checkpoint();const image=await doc.embedPng(canvas.toDataURL("image/png"));doc.addPage([595.28,841.89]).drawImage(image,{width:595.28,height:841.89});}
+ async function finish(){font(12);ctx.textAlign="center";ctx.fillText(String(++page),width/2,height-33);ctx.textAlign="left";await checkpoint();const image=await doc.embedPng(await canvasPngBytes(canvas));doc.addPage([595.28,841.89]).drawImage(image,{width:595.28,height:841.89});}
  async function need(n:number){if(y+n>height-margin-30){await finish();start();}}
  async function paragraph(value:string,size=16,bold=false){font(size,bold);for(const row of wrap(value,right-margin)){await need(size+8);font(size,bold);line(row);y+=size+8;}}
  async function row(label:string,value:string){await need(27);font(16);line(label);line(value,right,"right");y+=26;}

@@ -12,9 +12,8 @@ type Operation = {
 };
 let sequence=0;
 export const useLoading = create<{ operations: Operation[] }>(() => ({operations: []}));
-const current=()=>useLoading.getState().operations.at(-1);
-export function visibleLoadingOperation(now=performance.now(),operation=current()){
-  return operation&&now-operation.startedAt>=loadingDelay?operation:undefined;
+export function visibleLoadingOperation(now=performance.now()){
+  return useLoading.getState().operations.findLast(operation=>now-operation.startedAt>=loadingDelay);
 }
 // The store locks the controls immediately. Only its visual projection waits.
 // Progress replacements retain id and start time; stopping a short operation
@@ -23,8 +22,9 @@ function subscribeVisible(notify:()=>void){
   let timer:ReturnType<typeof setTimeout>|undefined;
   function schedule(){
     clearTimeout(timer);
-    const operation=current();
-    if(operation){const remaining=loadingDelay-(performance.now()-operation.startedAt);if(remaining>0)timer=setTimeout(schedule,Math.ceil(remaining));}
+    const now=performance.now();
+    const remaining=Math.min(...useLoading.getState().operations.map(operation=>loadingDelay-(now-operation.startedAt)).filter(delay=>delay>0));
+    if(Number.isFinite(remaining))timer=setTimeout(schedule,Math.ceil(remaining));
     notify();
   }
   const unsubscribe=useLoading.subscribe(schedule);schedule();
