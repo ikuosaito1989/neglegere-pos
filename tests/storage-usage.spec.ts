@@ -43,7 +43,7 @@ async function fixture(page: Page, role: "owner" | "staff" | "cashier" = "owner"
   });
   return {stores,calls,helpCalls,setUsage,setStorage};
 }
-test("共有店舗管理者の目安バーは設定画面だけに表示し、アカウント全体を取得",async ({page})=>{
+test("共有店舗管理者の目安バーは設定画面だけに表示し、アカウント全体を取得",async ({page},info)=>{
   const {calls,helpCalls,setUsage}=await fixture(page);
   await page.goto("/");
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
@@ -81,6 +81,8 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   await expect(ai.locator("xpath=..").locator(".storage-usage-count")).toHaveText("使用率 7.4%");
   await expect(card.getByText("現在のAI利用枠：310問／日（残り287問）",{exact:true})).toBeVisible();
   expect(helpCalls).toEqual(["account"]);
+  await page.setViewportSize({width:375,height:667});
+  await card.screenshot({path:info.outputPath("account-usage-375.png"),animations:"disabled"});
   setUsage({staffCount:2,used:31,limit:30,remaining:0});
   await page.evaluate(()=>window.dispatchEvent(new Event("pos:help-usage-changed")));
   await expect(ai.locator("xpath=..").locator(".storage-usage-count")).toHaveText("使用率 103.3%");
@@ -208,7 +210,7 @@ test("使用率の正確な0・ごく少量・下限・超過・日付変更で�
     try{
       await page.clock.setFixedTime(new Date("2026-12-29T23:59:57+09:00"));
       const {setUsage,setStorage,helpCalls}=await fixture(page);
-      setStorage(sample);
+      setStorage({databaseBytes:sample.databaseBytes,databaseAtLeast:sample.databaseAtLeast,imageBytes:sample.imageBytes,imageAtLeast:sample.imageAtLeast});
       setUsage({staffCount:2,used:8,limit:10,remaining:2});
       await page.goto("/");
       await expect(page.locator(".shop-select")).toContainText("共有本店");
