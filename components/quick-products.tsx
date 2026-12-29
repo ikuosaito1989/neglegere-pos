@@ -1,4 +1,5 @@
-import { useState } from "react";
+import {useUnsavedGuard} from "./unsaved-guard";
+import { useState,useRef } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, LayoutGrid, Plus, Search, Pin, X } from "lucide-react";
 import { Button } from "./button";
 import { Paginated } from "./paginated";
@@ -41,6 +42,8 @@ export function QuickPinEditor({products,filtered,initial,filterKey,disabled,sav
   save:(pins:string[])=>Promise<boolean>;cancel:()=>void;
 }) {
   const [pins,setPins]=useState(initial);
+  const original=useRef(JSON.stringify(initial));
+  const guard=useUnsavedGuard(()=>JSON.stringify(pins)===original.current?undefined:JSON.stringify(pins));
   const [saving,setSaving]=useState(false);
   const byId=new Map(products.filter(p=>!p.deleted).map(p=>[p.id,p]));
   const selected=pins.filter(id=>byId.has(id));
@@ -62,7 +65,7 @@ export function QuickPinEditor({products,filtered,initial,filterKey,disabled,sav
       <Button variant="ghost" disabled={disabled||saving} aria-label={byId.get(id)?.name+"の固定を解除"} onClick={()=>setPins(selected.filter(p=>p!==id))}><X size={19}/></Button>
     </div>)}
     <div className="quick-pin-save"><Button disabled={disabled||saving} onClick={async()=>{setSaving(true);try{await save(selected)}finally{setSaving(false)}}}>固定を保存</Button>
-    <Button variant="outline" disabled={saving} onClick={cancel}>キャンセル</Button></div>
+    <Button variant="outline" disabled={saving} onClick={()=>guard(cancel)}>キャンセル</Button></div>
     <Paginated key={filterKey} items={filtered.filter(p=>!p.deleted)} label="固定商品候補" render={page=>page.map(p=>{
       const pinned=selected.includes(p.id);
       return <Button key={p.id} variant="outline" className="quick-pin-option" aria-pressed={pinned}

@@ -4171,6 +4171,7 @@ test("招待・スタッフ編集の権限比較が正確で選択を変えな�
   await dialog.getByRole("button",{name:"閉じる",exact:true}).click();
   await expect(select).toHaveValue("");
   await button("戻る").click();
+  await page.getByRole("dialog",{name:"変更を破棄しますか？"}).getByRole("button",{name:"破棄して戻る"}).click();
   await page.getByText("招待を発行", { exact: true }).click();
   await expect(select).toHaveValue("cashier");
   expect(writes).toBe(0);
@@ -4220,6 +4221,7 @@ test("お支払いの鉛筆で金額だけを変更し現金・領収書・反�
   await input.fill("299");
   await expect(dialog).toContainText("−¥101");
   await dialog.getByRole("button",{name:"金額変更を閉じる"}).click();
+  await page.getByRole("dialog",{name:"変更を破棄しますか？"}).getByRole("button",{name:"破棄して戻る"}).click();
   await expect(summary).toContainText("¥400");
   await pencil.click();
   await input.fill("399");
@@ -4369,6 +4371,7 @@ test("商品画像の中央プレビュー・写真絵文字シート・44px削�
   await expect(img).toHaveCount(0);
   await expect(button("画像を追加")).toBeVisible();
   await button("戻る").click();
+  await page.getByRole("dialog",{name:"変更を破棄しますか？"}).getByRole("button",{name:"破棄して戻る"}).click();
   await page.getByRole("button",{name:/画像カードテスト/}).click();
   await expect(img).toHaveAttribute("src",original!);
   await button("画像を外す").tap();

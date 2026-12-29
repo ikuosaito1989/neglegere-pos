@@ -1,3 +1,4 @@
+import {useUnsavedGuard} from "./unsaved-guard";
 import { Pencil, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { type Line, fail, notify, usePOS, yen } from "../lib/store";
@@ -21,6 +22,8 @@ export function PaymentAmountEditor({
   const id = useId();
   const snapshot = useRef<{ cart: Line[]; discount: string; discountMode:DiscountMode; subtotal: number } | null>(null);
   const [draft, setDraft] = useState("");
+  const originalAmount=useRef("");
+  const guard=useUnsavedGuard(()=>dialog.current?.open&&draft!==originalAmount.current?draft:undefined);
   const calc=safeCartTotals(cart,discount,discountMode);
   const discountBase=calc?.subtotal??subtotal;
   const parsed = parseAdjustedAmount(draft, discountBase);
@@ -31,6 +34,7 @@ export function PaymentAmountEditor({
     const state = usePOS.getState();
     if (state.cart !== cart || state.discount !== discount||state.discountMode!==discountMode) return;
     snapshot.current = { cart, discount,discountMode, subtotal };
+    originalAmount.current=String(total);
     setDraft(String(total));
     dialog.current?.showModal();
     dialog.current?.querySelector<HTMLElement>(".payment-amount-content")?.focus({ preventScroll: true });
@@ -82,12 +86,12 @@ export function PaymentAmountEditor({
       </div>
       <dialog className="payment-amount-editor" ref={dialog}
         aria-labelledby={id + "-title"}
-        onClose={() => { if (!dialog.current?.open) snapshot.current = null; }}>
+        onClose={() => { if (!dialog.current?.open) snapshot.current = null; }} onCancel={e=>{e.preventDefault();if(!disabled)guard(close);}}>
         <div className="payment-amount-content" tabIndex={-1} ref={node => { node?.setAttribute("autofocus", ""); }}>
           <div className="payment-amount-handle" aria-hidden="true" />
           <div className="payment-amount-heading">
             <h2 id={id + "-title"}>会計金額を変更</h2>
-            <Button type="button" size="icon" variant="ghost" aria-label="金額変更を閉じる" onClick={close}><X aria-hidden="true" /></Button>
+            <Button type="button" size="icon" variant="ghost" aria-label="金額変更を閉じる" onClick={()=>guard(close)}><X aria-hidden="true" /></Button>
           </div>
           <div className="between payment-amount-original"><span>{discountBase===subtotal?"商品合計":"商品値引き後の合計"}</span><b>{yen(discountBase)}</b></div>
           <form className="stack" onSubmit={event => { event.preventDefault(); apply(); }}>

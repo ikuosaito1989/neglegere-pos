@@ -1,6 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
 import { DeviceStorageWarning, DeviceStorageDialog, useStorageMonitoring } from "../components/device-storage";
+import { guardUnsaved } from "../lib/unsaved-drafts";
 import { confirmAction } from "../components/confirmation-dialog";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { InstallGuide } from "../components/install-guide";
@@ -303,8 +304,8 @@ export default function App() {
                 aria-current={i === tab}
                 disabled={disabledTabs.includes(i)}
                 onClick={() => {
-                  if (i === 4 && tab === 4) setSettingsMenuVisit(n => n + 1);
-                  visit(i);
+                  if (i === 4 && tab === 4) guardUnsaved(() => {setSettingsMenuVisit(n => n + 1);visit(i);});
+                  else visit(i);
                 }}
               >
                 <I />

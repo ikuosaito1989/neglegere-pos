@@ -1,3 +1,4 @@
+import {useFormGuard} from "./unsaved-guard";
 import { RequiredMark, RequiredLegend } from "./required-field";
 import { formatProductNumber } from "../lib/product-number";
 import { ProductPriceFields, ProductMemoField } from "./product-details-fields";
@@ -221,6 +222,7 @@ export function Products({
   const listSection = useRef<HTMLElement>(null);
   const returnView = useRef<{ view: ProductListView; scope: string; database: typeof db } | undefined>(undefined);
   const draftId = draft?.id;
+  const productGuard=useFormGuard(draftId,[src,draft?.scanCode ?? null]);
 
   // Both the back button and the existing swipe invoke the same detail close.
   // Restore when React has committed the list, before the browser paints it.
@@ -562,6 +564,7 @@ export function Products({
   const p = draft;
   return (
     <form
+      ref={productGuard.ref}
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy) return;
@@ -815,7 +818,7 @@ export function Products({
               type="button"
               variant="outline"
               disabled={busy}
-              onClick={() => {
+              onClick={() => productGuard.guard(() => {
                 const names = new Set(
                   products.map((product) => productNameKey(product.name)),
                 );
@@ -828,7 +831,7 @@ export function Products({
                   index++;
                 } while (names.has(productNameKey(name)));
                 void open({ ...p, ...stampCopy(), name, scanCode: null }, false, src).then(() => setPhotoKind(photoKind));
-              }}
+              })}
             >
               <Copy />
               複製

@@ -1,3 +1,4 @@
+import {guardUnsaved,hasUnsavedDrafts} from "../lib/unsaved-drafts";
 import {withoutDetailTransition} from "../lib/detail-transition";
 import { flushSync } from "react-dom";
 import { animate } from "motion/mini";
@@ -64,12 +65,13 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
   function visit(next: number) {
     clear();
     if (disabled.includes(next)) return;
-    if (next !== tab) {
+    if (next !== tab) guardUnsaved(() => {
       history.current = [...history.current.filter((t) => t !== tab), tab];
       fade.current = true;
       setTab(next);
-    }
-    scrollToPageTop();
+      scrollToPageTop();
+    });
+    else scrollToPageTop();
   }
   const menu = useMenuDrag(visit);
   useLayoutEffect(() => {
@@ -139,6 +141,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       // Native fullscreen and confirmation sheets stay in their own layer.
       if (
         reduced() ||
+        hasUnsavedDrafts() ||
         document.fullscreenElement ||
         (g.back && g.back.dataset.back !== "screen")
       )
@@ -164,11 +167,11 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       if (!commit || !g) return;
       if (g.back) {
         if (g.back.isConnected && !g.back.disabled) withoutDetailTransition(()=>g.back!.click());
-      } else {
+      } else guardUnsaved(() => {
         history.current.length = history.current.lastIndexOf(g.destination);
         setTab(g.destination);
         scrollToPageTop();
-      }
+      });
     }
     if (!g.moving) return done();
     document.body.dataset.swiping = "settle";

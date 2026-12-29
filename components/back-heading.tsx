@@ -1,3 +1,4 @@
+import {guardUnsaved} from "../lib/unsaved-drafts";
 import {detailTransition} from "../lib/detail-transition";
 import { ChevronLeft } from "lucide-react";
 import { Button } from "./button";
@@ -7,11 +8,13 @@ export function BackHeading({
   onBack,
   disabled,
   slide = true,
+  protect = guardUnsaved,
 }: {
   title?: string;
   onBack: () => void;
   disabled?: boolean;
   slide?: boolean;
+  protect?: (action:()=>void)=>void;
 }) {
   return (
     <div className="flex items-center gap-1">
@@ -22,7 +25,7 @@ export function BackHeading({
         data-back="screen"
         disabled={disabled}
         aria-label="戻る"
-        onClick={() => slide ? void detailTransition("back", onBack) : onBack()}
+        onClick={() => slide ? protect(() => void detailTransition("back", onBack)) : onBack()}
       >
         <ChevronLeft />
       </Button>
