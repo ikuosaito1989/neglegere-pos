@@ -124,3 +124,50 @@ for(const role of ["staff","owner"] as const)test(`共有${role==="staff"?"ス�
   await page.goto("/");await expect(page.locator(".shop-select")).toContainText(role==="owner"?"管理者":"スタッフ",{timeout:20000});await expect(button(page,"レジ")).toBeEnabled();await expect(guide(page)).toHaveCount(0);
   expect(await page.evaluate(key=>localStorage.getItem(key),firstGuideKey({kind:"shared",id:store.id}))).toBe("pending:"+creatorHash);
 });
+
+
+test.describe("初回ガイドのオフライン利用",()=>{
+  test.use({serviceWorkers:"allow"});
+  test("初回同期済みの端末でオフライン店舗を作成して全5イラストを表示・再読み込みしても再表示しない",async({page,context},info)=>{
+    test.setTimeout(180000);
+    const origin=new URL(info.project.use.baseURL??"http://localhost:3000").origin;
+    await context.route(url=>url.origin!==origin,route=>route.abort());
+    await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true,configurable:true}));
+    await page.goto("/");
+    await expect(button(page,"商品一覧から追加")).toBeEnabled({timeout:20000});
+    await expect(guide(page)).toHaveCount(0);
+    // A fresh context must be controlled by the actual installed worker before
+    // losing its connection; no guide has been displayed to warm image caches.
+    await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>undefined));
+    await expect.poll(()=>page.evaluate(()=>navigator.serviceWorker.controller?.state),{timeout:60000}).toBe("activated");
+    const arts=["product","label","register","sales","settings"].map(name=>"/first-guide/"+name+".svg");
+    const precached=await page.evaluate(async paths=>{
+      const keys=await caches.keys();
+      const requests=(await Promise.all(keys.filter(name=>name.includes("precache")).map(async name=>(await caches.open(name)).keys()))).flat();
+      return paths.map(path=>requests.some(request=>new URL(request.url).pathname===path));
+    },arts);
+    expect(precached).toEqual([true,true,true,true,true]);
+    await context.setOffline(true);
+    await expect.poll(()=>page.evaluate(()=>navigator.onLine)).toBe(false);
+    await newShop(page,"合成オフライン店舗");
+    const expected=[
+      ["売りたい商品を登録しよう","商品"],["値札やQRコードを作る","バーコード"],
+      ["ピッと読み取って会計","レジ"],["売上がひと目でわかる","売上"],
+      ["自分のお店に合わせて設定","設定"],
+    ];
+    for(const [index,[title,tab]] of expected.entries()){
+      await slide(page,index+1,title,tab);
+      const modal=guide(page);
+      await expect(modal.locator(".first-guide-art img")).toHaveAttribute("src",arts[index]);
+      await modal.getByRole("button",{name:index===4?"はじめる":"次へ",exact:true}).click();
+    }
+    await expect(guide(page)).toHaveCount(0);
+    const localId=await page.evaluate(()=>localStorage.getItem("neglegere-pos:active")!);
+    expect(await page.evaluate(key=>localStorage.getItem(key),firstGuideKey({kind:"local",id:localId}))).toBe("shown");
+    await page.reload();
+    await expect(page.locator(".shop-select")).toContainText("合成オフライン店舗");
+    await expect(button(page,"商品一覧から追加")).toBeEnabled({timeout:20000});
+    await expect(guide(page)).toHaveCount(0);
+    await expect.poll(()=>page.evaluate(()=>navigator.onLine)).toBe(false);
+  });
+});
