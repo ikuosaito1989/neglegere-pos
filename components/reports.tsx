@@ -1,5 +1,6 @@
 import {guardUnsaved} from "../lib/unsaved-drafts";
 import { discountYen } from "../lib/checkout-discounts";
+import {FirstGuideDialog} from "./first-guide";
 import {StoreInfoScreen,prepareStoreInfo,type PreparedStoreInfo} from "./store-info-screen";
 import {prepareNavigation,cancelNavigationPreparation} from "../lib/navigation-preparation";
 import {readSound,type ScanSound} from "../lib/scan-sound";
@@ -456,6 +457,7 @@ export function Preferences({ preview = false, onHelp, onManual }: { preview?: b
   const hasSharedUsage = canSeeSharedStorageUsage(account);
   const theme = useThemeLabel();
   const [panel, setPanel] = useState<SettingPanel>();
+  const [firstGuide,setFirstGuide]=useState(false);
   const [prepared,setPrepared]=useState<{store?:PreparedStoreInfo;payment?:PaymentQr[];sound?:ScanSound;usage?:PreparedUsage}>({});
   const alive=useRef(true);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
@@ -527,11 +529,13 @@ export function Preferences({ preview = false, onHelp, onManual }: { preview?: b
       <div className="settings-group" role="group" aria-label="サポート・情報">
         <h2 className="settings-group-title">サポート・情報</h2>
         <div className="settings-rows">
+          <SettingRow title="はじめてガイド" Icon={BookOpen} disabled={preview} onClick={()=>setFirstGuide(true)}/>
           <SettingRow title="操作マニュアル" Icon={BookOpen} href="/manual" onClick={onManual}/>
           <SettingRow title="AIチャット" Icon={MessageCircle} href="/help" onClick={onHelp}/>
           <SettingRow title="お問い合わせ・運営" Icon={Info} disabled={preview} onClick={()=>open("contact")}/>
         </div>
       </div>
+      {!preview&&firstGuide&&<FirstGuideDialog onDismiss={()=>setFirstGuide(false)}/>}
         <footer className="col-span-full py-3 text-center">
           <p>neglegere POS</p>
           <small>バージョン {release.version} <span className="settings-beta-badge">ベータ版</span></small>

@@ -7,6 +7,7 @@ import { guardUnsaved } from "../lib/unsaved-drafts";
 import { confirmAction } from "../components/confirmation-dialog";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {flushSync} from "react-dom";
+import {AutomaticFirstGuide} from "../components/first-guide-auto";
 import { InstallGuide } from "../components/install-guide";
 import { LoadingOverlay } from "../components/loading-overlay";
 import { NavigationOverlay } from "../components/navigation-overlay";
@@ -108,7 +109,7 @@ export default function App() {
   const [scanEdit, setScanEdit] = useState<Product>();
   const [scanNew, setScanNew] = useState<ProductRegistrationHandoff>();
   const [productReturnView, setProductReturnView] = useState<ProductListView>();
-  const { active, error, archived, offline, syncError, syncingInitial, syncProgress } = useShared();
+  const { active, error, archived, offline, syncError, syncingInitial, syncProgress,refreshing,account } = useShared();
   const disabledTabs = offline && active ? offlineDisabledTabs :
     active?.role === "cashier" ? cashierDisabledTabs : allTabsEnabled;
   const [preparedReports,setPreparedReports]=useState<{data:PreparedReports;scope:string}>();
@@ -375,6 +376,8 @@ export default function App() {
           })}
         </div>
       </nav>
+      <AutomaticFirstGuide authorized={sharedId!==undefined&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}
+        ready={sharedId!==undefined&&loadedProducts!==undefined&&!blocked&&!navigationPending&&!external&&!helpOpen&&!manualOpen&&!syncingInitial&&!refreshing&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}/>
       <DeviceStorageDialog/>
       <OperationRecovery/>
       {helpMounted && <HelpOverlay open={helpOpen} close={closeHelp} />}

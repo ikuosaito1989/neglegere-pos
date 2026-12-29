@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ArrowLeft, BookOpen, Package, Barcode, ScanLine, ChartColumn, Settings, ChevronRight, Search, X, Lightbulb } from "lucide-react";
+import {FirstGuideDialog} from "../../components/first-guide";
 import { ManualRuriSearch } from "../../components/manual-ruri-search";
 import guide from "../../public/manual-content/ja.json";
 import { createTextSearch, normalizeSearchText } from "../../lib/product-search";
@@ -51,6 +52,8 @@ function findArticles(words:string[], category?:string) {
 }
 export function Manual({ localAiOnly=false, embedded=false, active=true, onExit }: { localAiOnly?: boolean; embedded?:boolean; active?:boolean; onExit?:()=>void }) {
   const [view,setView] = useState<View>(localAiOnly ? {...home,ai:true} : home);
+  const [firstGuide,setFirstGuide]=useState(false);
+  useEffect(()=>{if(!active)queueMicrotask(()=>setFirstGuide(false));},[active]);
   const composing=useRef(false);
   const [composition,setComposition]=useState<string>();
   const href=(v:View)=>guideHref(v,localAiOnly);
@@ -141,10 +144,12 @@ export function Manual({ localAiOnly=false, embedded=false, active=true, onExit 
       {category && !words.length ? [...new Set(results.map(a=>a.section))].map(section=><div key={section}><h2>{section}</h2><div className="guide-list">{results.filter(a=>a.section===section).map(a=>row(a.id))}</div></div>) : words.length ? <><h2>検索結果 <small>{results.length}件</small></h2>
         {results.length ? <div className="guide-list">{results.map(a=>row(a.id,true))}</div> : <p role="status">該当する記事はありません。「在庫」「返品」など短い言葉で検索してください。</p>}</>
         : <><h2>はじめに</h2><a className="guide-start" href={href({category:"start",q:""})} onClick={e=>follow(e,{category:"start",q:""})}><BookOpen size={28} aria-hidden="true"/><span><strong>初めてスマホレジ「ぽす」を使う方</strong></span><ChevronRight aria-hidden="true"/></a>
+        <button type="button" className="guide-start first-guide-manual-open" onClick={()=>setFirstGuide(true)}><BookOpen size={28} aria-hidden="true"/><span><strong>はじめてガイド</strong><small>5つのタブをイラストで確認</small></span><ChevronRight aria-hidden="true"/></button>
         <h2>機能別ガイド</h2><div className="guide-list">{guide.categories.filter(c=>c.id!=="start").map(c=>{
           const Icon=icons[c.id as keyof typeof icons];const v={category:c.id,q:""};
           return <a href={href(v)} onClick={e=>follow(e,v)} className="guide-row" key={c.id}><i><Icon size={22} aria-hidden="true"/></i><span><strong>{c.title}</strong><small>{c.summary}</small></span><ChevronRight aria-hidden="true"/></a>;})}</div></>}
       </>}
     </div>}
+    {active&&!localAiOnly&&firstGuide&&<FirstGuideDialog onDismiss={()=>setFirstGuide(false)}/>}
   </main>;
 }

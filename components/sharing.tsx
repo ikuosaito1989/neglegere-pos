@@ -1,3 +1,5 @@
+import {guidePending,transferPendingGuide} from "../lib/first-guide-state";
+import {sessionHash} from "../lib/shared-offline";
 import { sharedLogout } from "../lib/shared-logout";
 import { logoutBlocked } from "../lib/logout-state";
 import { confirmDiscardApproval } from "../lib/unsaved-drafts";
@@ -39,7 +41,7 @@ import {
 } from "../lib/shared";
 import { notify, fail, usePOS, download } from "../lib/store";
 import {
-  currentShopId,
+  currentShopId,shopGeneration,
   shops,
   sourceKey,
   archiveKey,
@@ -748,6 +750,8 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     if(receipts.length&&(!navigator.locks||!(await api<Account>("account")).receipts))throw Error("領収書発行履歴の共有移行に対応していません。店舗は端末内に残ります");
     const issuedReceipts=await Promise.all(receipts.map(async r=>({saleId:r.saleId,firstIssueId:r.firstIssueId,issuedAt:r.issuedAt,contentHash:await receiptContentHash(r.saleId,r.fields)})));
     if(JSON.stringify(refundSignatures) !== JSON.stringify(localSignatures) || localStorage.getItem("pos.session") !== transferToken || localShopSelectionStamp() !== transferStamp) throw Error("署名またはログイン状態が変更されました。確認し直してください。");
+    const guideCreator=guidePending(localStorage,{kind:"local",id:currentShopId,generation:shopGeneration})?await sessionHash(transferToken).catch(()=>undefined):undefined;
+    if(localStorage.getItem("pos.session")!==transferToken||localShopSelectionStamp()!==transferStamp)throw Error("店舗またはログイン状態が変更されました。確認し直してください。");
     const key = sourceKey(currentShopId);
     const source = localStorage.getItem(key) || crypto.randomUUID();
     localStorage.setItem(key, source);
@@ -763,6 +767,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     await assertNoCartDrafts(db);
     if(JSON.stringify(await db.receiptRecords.toArray())!==JSON.stringify(receipts))throw Error("領収書発行履歴が変更されました。元の店舗で共有状況を確認してください");
     if(JSON.stringify(await db.refundSignatures.toArray()) !== JSON.stringify(localSignatures)) throw Error("受領サインが変更されました。店舗は端末内に残ります。元の店舗で共有状況を確認してください。");
+    if(guideCreator&&localStorage.getItem("pos.session")===transferToken)transferPendingGuide(localStorage,currentShopId,shopGeneration,id,guideCreator);
     localStorage.setItem(archiveKey(currentShopId), id);
     useShared.setState({ archived: id });
     await selectShared(id);
