@@ -3721,6 +3721,9 @@ test("商品写真の背景編集は明示選択まで元画像を保持し、�
   await page.getByLabel("商品写真",{exact:true}).setInputFiles({name:"product.png",mimeType:"image/png",buffer:await QR.toBuffer("background test")});
   const photo = page.getByAltText("商品画像プレビュー");
   await expect(photo).toBeVisible();
+  // The previous emoji preview remains visible while the new photo is resized.
+  // Capture the actual photo only after its background action becomes enabled.
+  await expect(button("背景を変更")).toBeEnabled();
   const original = await photo.getAttribute("src");
   expect(requests).toBe(0);
   const dialog=page.getByRole("dialog",{name:"背景を編集"});
