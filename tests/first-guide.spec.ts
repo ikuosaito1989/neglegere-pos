@@ -147,9 +147,15 @@ test.describe("初回ガイドのオフライン利用",()=>{
       return paths.map(path=>requests.some(request=>new URL(request.url).pathname===path));
     },arts);
     expect(precached).toEqual([true,true,true,true,true]);
+    // Chromium can recreate its renderer on reload; block any request that
+    // falls through the installed service worker as well as setting offline.
+    await context.route("**/*",route=>route.abort("internetdisconnected"));
     await context.setOffline(true);
     await expect.poll(()=>page.evaluate(()=>navigator.onLine)).toBe(false);
+    const unreachable=()=>page.evaluate(async()=>{try{await fetch("/first-guide/offline-probe-"+crypto.randomUUID(),{cache:"no-store"});return false;}catch{return true;}});
+    expect(await unreachable()).toBe(true);
     await newShop(page,"合成オフライン店舗");
+    expect(await unreachable()).toBe(true);
     const expected=[
       ["売りたい商品を登録しよう","商品"],["値札やQRコードを作る","バーコード"],
       ["ピッと読み取って会計","レジ"],["売上がひと目でわかる","売上"],
@@ -168,6 +174,6 @@ test.describe("初回ガイドのオフライン利用",()=>{
     await expect(page.locator(".shop-select")).toContainText("合成オフライン店舗");
     await expect(button(page,"商品一覧から追加")).toBeEnabled({timeout:20000});
     await expect(guide(page)).toHaveCount(0);
-    await expect.poll(()=>page.evaluate(()=>navigator.onLine)).toBe(false);
+    expect(await unreachable()).toBe(true);
   });
 });
