@@ -133,20 +133,20 @@ test("カメラと保存画像の招待QRは端末内解析し、サーバーの
    await input.setInputFiles({name:"mock-qr.png",mimeType:"image/png",buffer:await QR.toBuffer(value,{width:360})});
  }
  await load(image,"https://example.invalid/#invite=MOCKA234");
- await expect(page.getByRole("alert")).toContainText("商品や決済のQRは参加に使えません");
+ await expect(page.locator(".invite-error[role=alert]")).toContainText("商品や決済のQRは参加に使えません");
  await load(image,"P0000000000000001");
- await expect(page.getByRole("alert")).toContainText("商品や決済のQRは参加に使えません");
+ await expect(page.locator(".invite-error[role=alert]")).toContainText("商品や決済のQRは参加に使えません");
  expect(previews).toEqual([]);
  await image.setInputFiles({name:"invalid.png",mimeType:"image/png",buffer:Buffer.from("not an image")});
- await expect(page.getByRole("alert")).toContainText("QR画像を読み込めませんでした");
+ await expect(page.locator(".invite-error[role=alert]")).toContainText("QR画像を読み込めませんでした");
  await load(camera,"OLDX1234");
- await expect(page.getByRole("alert")).toContainText("期限切れ・使用済み・取消済み");
+ await expect(page.locator(".invite-error[role=alert]")).toContainText("期限切れ・使用済み・取消済み");
  await load(image,"RACE1234");
  await expect(page.getByText("招待内容を確認",{exact:true})).toBeVisible();
  await expect(page.getByText("合成一号店 ・ レジのみ",{exact:true})).toBeVisible();
  expect(joins).toEqual([]);
  await page.getByPlaceholder("表示名").fill("合成スタッフ");await button(page,"参加する").click();
- await expect(page.getByRole("alert")).toContainText("期限切れ・使用済み・取消済み");
+ await expect(page.locator(".invite-error[role=alert]")).toContainText("期限切れ・使用済み・取消済み");
  expect(joins).toEqual(["RACE1234"]);
  await button(page,"招待を確認し直す").click();
  await load(image,"https://pos.neglegere.com/#invite=MOCKA234");
@@ -154,7 +154,7 @@ test("カメラと保存画像の招待QRは端末内解析し、サーバーの
  await page.getByPlaceholder("表示名").fill("合成スタッフ");await button(page,"参加する").click();
  await expect(page.getByText("店舗に参加しました",{exact:true})).toBeVisible();
  await expect(button(page,"招待を確認")).toBeVisible();
- await load(image,"MOCKA234");await expect(page.getByRole("alert")).toContainText("期限切れ・使用済み・取消済み");
+ await load(image,"MOCKA234");await expect(page.locator(".invite-error[role=alert]")).toContainText("期限切れ・使用済み・取消済み");
  expect(previews).toEqual(["OLDX1234","RACE1234","MOCKA234","MOCKA234"]);expect(joins).toEqual(["RACE1234","MOCKA234"]);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
