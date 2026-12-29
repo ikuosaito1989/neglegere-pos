@@ -78,7 +78,7 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
       return notify("カートを空にしてください");
     try { await assertNoCartDrafts(db); } catch (error) { fail(error); return; }
     const warning = shared
-      ? "共有店舗の商品・在庫・売上・画像・決済QRがすべて削除され、スタッフはアクセスできなくなります。この店舗を含む未使用の招待も無効になります。この端末に共有前のデータがあれば削除します。"
+      ? "共有店舗の商品・在庫・売上・画像・決済QRがすべて削除され、スタッフはアクセスできなくなります。スタッフ本人だけが閲覧できるこの店舗のクラウドAI履歴も削除されます。事前に全員に知らせてください。この店舗を含む未使用の招待も無効になります。この端末に共有前のデータがあれば削除します。"
       : "端末内のこの店舗の商品・在庫・売上・画像・設定・決済QRがすべて削除されます。";
     if (!await confirmAction(`「${active.name}」を削除しますか？\n\n${warning}\n削除は取り消せません。`))
       return;

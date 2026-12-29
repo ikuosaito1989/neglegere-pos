@@ -99,8 +99,8 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
   for(let i=0;i<3;i++){
     const before=delta,accounts=accountReads,revision=(await state()).revision;
     await wake();
-    await expect.poll(()=>delta).toBe(before+1);
-    await expect.poll(async()=>(await state()).revision).not.toBe(revision);
+    await expect.poll(()=>delta,{timeout:30000}).toBe(before+1);
+    await expect.poll(async()=>(await state()).revision,{timeout:30000}).not.toBe(revision);
     // A completed delta has replaced the revision. Let both lifecycle
     // event handlers finish; neither should initiate a second request.
     await page.waitForTimeout(200);

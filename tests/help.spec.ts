@@ -296,7 +296,8 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
   if(role==="owner"){
     await page.getByText("アカウントの退会",{exact:true}).click();
     await expect(page.getByRole("link",{name:"退会手続きへ"})).toHaveAttribute("href","https://neglegere.com/me/settings");
-    await expect(page.getByText(/店舗データの一括削除ではありません/)).toBeVisible();
+    await expect(page.getByText(/所有するすべての共有店舗を廃止/)).toBeVisible();
+    await expect(page.getByText(/スタッフ本人だけが閲覧できる/)).toBeVisible();
   } else {
     await expect(page.getByText("アカウントの退会",{exact:true})).toHaveCount(0);
   }

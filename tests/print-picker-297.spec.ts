@@ -113,7 +113,8 @@ test("1万商品の印刷選択、登録日/番号/カテゴリ/バーコード�
   await dialog.getByLabel("印刷商品の並び順").selectOption("created-old");
   for(const name of ["手作りポーチ","オリジナル巾着","ミニトート"]){
     await search.fill(name);
-    await dialog.getByRole("checkbox").check();
+    await expect(dialog.locator(".print-picker-results")).not.toHaveAttribute("inert","");
+    await dialog.getByRole("checkbox",{name:new RegExp(name+" ¥")}).check();
   }
   await search.fill("");
   await dialog.getByRole("button",{name:"選択済み（3）",exact:true}).click();
