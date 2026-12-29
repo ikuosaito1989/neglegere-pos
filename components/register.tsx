@@ -127,7 +127,7 @@ export function Register({
   async function quickAdd(p:Product) {
     if(cartLocked||!visibleQuick)return;
     if(sound?.enabled&&sound.volume)audio.current=prepareAudio(audio.current);
-    if(await add(p,visibleQuick.scope)&&sound)playSound(audio.current,sound);
+    if(await add(p,visibleQuick.scope)&&sound){try{playSound(audio.current,sound)}catch(error){console.warn(error)}}
   }
   async function savePins(pins:string[]) {
     try {

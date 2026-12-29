@@ -13,7 +13,7 @@ function salesAllowed(scope: CartPreferenceScope) {
   if (!scope.store) return true;
   const state = useShared.getState();
   return Boolean(scope.role !== "cashier" && state.active?.id === scope.store &&
-    state.active.role === scope.role && !state.offline && !state.error &&
+    state.active.role === scope.role && !state.offline && !state.error && navigator.onLine &&
     state.account?.stores.some(store => store.id === scope.store && store.role === scope.role));
 }
 

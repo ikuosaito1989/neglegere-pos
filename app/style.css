@@ -2630,7 +2630,7 @@ main:has(.cart) .payment-screen,
 .register-actions > .scanner:not(.active) .scanIllustration{min-height:108px;width:min(76%,280px);padding:13px 10px}
 .register-actions > .scanner:not(.active) .scanIllustration > svg{width:min(64px,42%)}
 .register-actions > .scanner:not(.active) .startScan{gap:8px;padding:8px 0;font-size:16px}
-.quick-products-card{padding:0;overflow:hidden}
+.register-actions > .quick-products-card{padding:0;gap:0;overflow:hidden}
 .quick-products-list-button{display:flex;width:100%;min-height:49px;justify-content:space-between;padding:10px 13px;border-radius:0;color:var(--ink)}
 .quick-products-list-button>span,.quick-pin-option>span:last-child{display:flex;align-items:center;gap:7px}
 .quick-products-body{border-top:1px solid var(--line);padding:10px 12px 12px}
