@@ -2669,3 +2669,9 @@ section[aria-label="カート"] > .between h2 .quantity,
 .scanCart-summary .quantity { color: var(--red); font-weight: 750; }
 .quick-product-tile .quick-tile-plus { background: var(--brand-muted); color: var(--brand-ink); }
 :root[data-theme="dark"] .scanCart-summary .quantity { color: var(--red); }
+
+/* Contact and legal actions share the settings row language without a nested card. */
+.contact-settings-rows { border:0; border-radius:0; box-shadow:none; }
+.contact-settings-rows > .setting-row { min-height:54px; padding:9px 4px; }
+.contact-setting-icon { width:36px; height:36px; flex:none; display:grid; place-items:center; color:var(--brand-ink); background:var(--brand-muted); border-radius:10px; }
+.contact-settings-rows .setting-row-chevron { color:var(--brand-ink); opacity:1; }

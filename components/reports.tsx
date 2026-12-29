@@ -4,8 +4,7 @@ import {StoreInfoScreen} from "./store-info-screen";
 import {detailTransition} from "../lib/detail-transition";
 import { ReceiptIssuance, type ReceiptRequest } from "./receipt-preview";
 import { captureReceiptScope } from "../lib/receipts";
-import { LegalLinks } from "./legal-links";
-import { MessageCircle } from "lucide-react";
+import { MessageCircle, FileText, ShieldCheck } from "lucide-react";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { startLoading, withLoading } from "../lib/loading";
@@ -407,22 +406,17 @@ function ContactSettings({onBack}: {onBack: () => void}) {
   return (
         <section>
           <BackHeading title="お問い合わせ・運営" onBack={onBack} />
-          <div className="settings-links">
-            <LegalLinks />
-            <a
-              href="https://neglegere.com/contact"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              お問い合わせ
-            </a>
-            <a
-              href="https://festive-yonath-a04e1e.netlify.app/"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              運営
-            </a>
+          <div className="settings-rows contact-settings-rows">
+            {[
+              {title:"利用規約", href:"https://neglegere.com/terms#pos", Icon:FileText},
+              {title:"プライバシーポリシー", href:"https://neglegere.com/privacy#pos", Icon:ShieldCheck},
+              {title:"お問い合わせ", href:"https://neglegere.com/contact", Icon:MessageCircle},
+              {title:"運営情報", href:"https://festive-yonath-a04e1e.netlify.app/", Icon:Info},
+            ].map(({title,href,Icon})=><a key={title} className="setting-row" href={href} target="_blank" rel="noopener noreferrer">
+              <span className="contact-setting-icon"><Icon size={22} aria-hidden="true"/></span>
+              <span className="setting-row-title">{title}</span>
+              <ChevronRight className="setting-row-chevron" size={19} aria-hidden="true"/>
+            </a>)}
           </div>
         </section>
   );

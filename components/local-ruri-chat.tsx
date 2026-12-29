@@ -14,6 +14,16 @@ import guide from "../public/manual-content/ja.json";
 const LIMIT=100;
 const unsupported="オフラインAIではこの質問に回答できません。操作方法について質問してください。";
 const articleFor=(id?:string)=>guide.articles.find(a=>a.id===id);
+// The published usage guide is authoritative for static usage limits. Handle
+// explicit question-count requests before semantic retrieval, never a live
+// cloud balance. Other operational and store-data requests follow normal search.
+function asksQuestionLimit(q:string){
+  const normalized=q.normalize("NFKC").toLowerCase();
+  const subject=/ai|チャット|質問/;
+  const count=/何回|何問|回数|質問数|利用枠|制限|無制限|使い放題|残り|上限/;
+  const store=/売上|売り上げ|在庫|会計|返品|商品|取引|販売/;
+  return subject.test(normalized)&&count.test(normalized)&&!store.test(normalized);
+}
 // A narrow guard for requests for actual store figures; how-to questions can
 // still retrieve the relevant operation manual. No store data is accessed.
 function asksActualData(q:string){
@@ -91,7 +101,9 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
     locked.current=true;setBusy(true);setStatus("");if(document.documentElement.hasAttribute("data-pos-touch-focus"))input.current?.blur();setDraft("");startTurn(id);setAnimatedQuestion(id);setAnimatedReply(undefined);setTurns([...prior,{id,q}]);
     try{
       let result:LocalTurn={id,q,unavailable:true};
-      if(!asksActualData(q)){
+      if(asksQuestionLimit(q)){
+        result={id,q,article:"ai-chat-usage"};
+      }else if(!asksActualData(q)){
         await boot(false);if(!valid(s,n))return;
         const r=await client.current!.request({operation:"search",query:q});if(!valid(s,n))return;
         const ids=(r.results??[]).filter(x=>articleFor(x));const scores=r.scores??[];
@@ -133,7 +145,8 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
       {drawer&&scope&&<HistoryDrawer model="local" switchModel={m=>onModel(m,true)} shop="オフラインAI" current={thread?.id} load={load} select={select} modify={modify} close={()=>setDrawer(false)}/>}
       {ready?<form onSubmit={e=>{e.preventDefault();void ask();}}><small>質問は外部AIに送信しません。<span className="chat-privacy-detail">履歴は端末内だけに保存します。</span>操作案内のみ対応。</small>
         <div className="help-composer"><textarea ref={input} rows={1} aria-label="質問" value={draft} disabled={!usable||busy} placeholder="使い方を質問" onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.nativeEvent.isComposing&&!e.shiftKey&&(!document.documentElement.hasAttribute("data-pos-touch-focus")||e.ctrlKey||e.metaKey)){e.preventDefault();void ask();}}}/><div className="help-composer-actions"><button type="submit" aria-label="送信" disabled={!usable||busy||!draft.trim()||Array.from(draft).length>LIMIT}><Send size={20}/></button></div></div>
-        <small><span style={{float:"left"}}>質問回数制限なし</span>{Array.from(draft).length}/100</small></form>:<p>モデルの準備後、オフラインでも利用できます。</p>}
+        <small className="chat-composer-counts"><span className="chat-question-quota">質問回数制限なし</span><span className="chat-character-count" data-over-limit={Array.from(draft).length>LIMIT?"":undefined}>{Array.from(draft).length}/{LIMIT}文字</span></small>
+        {Array.from(draft).length>LIMIT&&<small className="chat-character-error" role="status">100文字以内にしてください</small>}</form>:<p>モデルの準備後、オフラインでも利用できます。</p>}
       {ready&&<div className="local-ruri-footer-actions"><button type="button" disabled={busy} onClick={()=>void remove()}><Trash2 size={13}/>モデルを削除</button><a href="/ruri-license.txt" target="_blank" rel="noopener noreferrer">ライセンス</a></div>}
     </footer>
   </div>;
