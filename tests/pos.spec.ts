@@ -1600,7 +1600,7 @@ test("共有店舗の管理者が名前変更と削除の確認を行える", as
     await expect(progress).not.toHaveAttribute("aria-valuenow", /.+/);
     await expect(progress).toHaveAttribute("data-indeterminate", "");
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-    await expect(saving).toHaveCSS("background-color", "rgba(2, 6, 23, 0.89)");
+    await expect(saving).toHaveCSS("background-color", "color(srgb 0.113725 0.129412 0.109804 / 0.9)");
     await expect(progress.locator(".loading-fill")).toHaveCSS("animation-name", "none");
     await expect(page.locator("main")).toHaveAttribute("inert", "");
   } finally {
@@ -2590,7 +2590,7 @@ test("商品候補は手入力を上書きせず、長い名前と読み込み�
   await expect(apply).toContainText(candidate);
   await expect(name).toHaveValue("");
   expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
-  await expect(apply).toHaveCSS("background-color", "rgb(40, 91, 69)");
+  await expect(apply).toHaveCSS("background-color", "rgb(41, 47, 39)");
   await apply.click();
   await expect(name).toHaveValue(candidate);
   await expect(apply).toHaveCount(0);
@@ -2815,7 +2815,7 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   await expect(progress).not.toHaveAttribute("aria-valuenow", /.+/);
   await expect(page.getByText("件数を確認中…", { exact: true })).toBeVisible();
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.locator(".initial-sync-overlay")).toHaveCSS("background-color", "rgba(2, 6, 23, 0.89)");
+  await expect(page.locator(".initial-sync-overlay")).toHaveCSS("background-color", "color(srgb 0.113725 0.129412 0.109804 / 0.9)");
   releasePlan();
   await expect(progress).toHaveAttribute("aria-valuemax", "2001");
   await expect(progress).toHaveAttribute("aria-valuenow", "0");
@@ -4411,7 +4411,7 @@ test("商品登録ボタンは一覧カードの外、短いネイティブソ�
   const rows=page.locator(".product-swipe-row");
   await expect(rows).toHaveCount(4);
   await expect(card).toHaveCSS("background-color","rgb(41, 47, 39)");
-  await expect(create).toHaveCSS("background-color","rgb(41, 47, 39)");
+  await expect(create).toHaveCSS("background-color","rgb(167, 212, 177)");
   await expect(sort.locator("option")).toHaveText(["更新日（新）","更新日（旧）","登録日（新）","登録日（旧）","名前順","名前逆順","安い順","高い順"]);
   expect(await sort.evaluate(el=>el.tagName)).toBe("SELECT");
   for(const [width,height] of [[320,667],[375,667],[390,844]]) {
@@ -6109,7 +6109,7 @@ test("モバイルの会計・商品コードのコンパクト画面で従来�
   await expect(cash).toContainText("¥500");
   await payment.getByRole("button",{name:/会計メモ・値引き理由/}).click();
   const memo=page.getByRole("dialog",{name:"会計メモ・値引き理由"});
-  await memo.getByLabel("会計メモ").fill("サンプル");
+  await memo.getByLabel("会計メモ", {exact:true}).fill("サンプル");
   await button("メモを反映").click();
   await expect(payment.locator(".payment-option-row").first()).toContainText("入力済み");
   await button("領収書（見本・発行）").click();
