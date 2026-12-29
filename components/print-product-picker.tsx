@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type RefObject, type PointerEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type RefObject, type PointerEvent } from "react";
 import { ChevronLeft, Package, Minus, Plus, Search } from "lucide-react";
 import type { Product } from "../lib/db";
 import { productPrice } from "../lib/store";
@@ -85,7 +85,24 @@ export function PrintProductPicker({
   const [bulkCount, setBulkCount] = useState("1");
   const bulkDialog = useRef<HTMLDialogElement>(null);
   const bulkTitle = useId();
-  const nowDay = Math.floor((Date.now() + PRINT_JST) / PRINT_DAY);
+  // Calendar filters follow JST midnight and a resumed background page;
+  // keep render pure and never reuse yesterday's date window on return.
+  const [nowDay,setNowDay]=useState(()=>Math.floor((Date.now()+PRINT_JST)/PRINT_DAY));
+  useEffect(()=>{
+    let timer:number;
+    const schedule=()=>{
+      window.clearTimeout(timer);
+      const now=Date.now(), day=Math.floor((now+PRINT_JST)/PRINT_DAY);
+      timer=window.setTimeout(refresh,Math.max(1,(day+1)*PRINT_DAY-PRINT_JST-now+20));
+    };
+    const refresh=()=>{setNowDay(Math.floor((Date.now()+PRINT_JST)/PRINT_DAY));schedule()};
+    const visibility=()=>{if(!document.hidden)refresh()};
+    schedule();
+    window.addEventListener("focus",refresh);
+    window.addEventListener("pageshow",refresh);
+    document.addEventListener("visibilitychange",visibility);
+    return()=>{window.clearTimeout(timer);window.removeEventListener("focus",refresh);window.removeEventListener("pageshow",refresh);document.removeEventListener("visibilitychange",visibility)};
+  },[]);
   const categories = useMemo(() => [...new Set(products.map(p => p.category).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, "ja")), [products]);
   const filterKey = JSON.stringify([query, category, dateFilter, sort, selectedOnly, nowDay]);

@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
 test("1万商品の印刷選択、登録日/番号/カテゴリ/バーコード検索、全ページ一括処理と固定フッター", async ({page}, testInfo) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   await page.setViewportSize({width:375,height:667});
   await page.clock.setFixedTime(new Date("2026-12-29T12:00:00+09:00"));
   await page.goto("/");

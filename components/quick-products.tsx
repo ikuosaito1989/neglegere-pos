@@ -53,14 +53,14 @@ export function QuickProductCard({products,selection,loading,loadingFailed,cart,
   </section>;
 }
 
-export function QuickPinEditor({products,filtered,initial,filterKey,disabled,save,cancel,guardBridge}:{
+export function QuickPinEditor({products,filtered,initial,filterKey,disabled,save,cancel,guardBridgeRef}:{
   products:Product[];filtered:Product[];initial:string[];filterKey:string;disabled:boolean;
-  save:(pins:string[])=>Promise<boolean>;cancel:()=>void;guardBridge:RefObject<(action:()=>void)=>void>;
+  save:(pins:string[])=>Promise<boolean>;cancel:()=>void;guardBridgeRef:RefObject<(action:()=>void)=>void>;
 }) {
   const [pins,setPins]=useState(initial);
   const original=useRef(JSON.stringify(initial));
   const guard=useUnsavedGuard(()=>JSON.stringify(pins)===original.current?undefined:JSON.stringify(pins));
-  useLayoutEffect(()=>{guardBridge.current=guard;return()=>{guardBridge.current=action=>action()}},[guard,guardBridge]);
+  useLayoutEffect(()=>{guardBridgeRef.current=guard;return()=>{guardBridgeRef.current=action=>action()}},[guard,guardBridgeRef]);
   const [saving,setSaving]=useState(false);
   const byId=new Map(products.filter(p=>!p.deleted).map(p=>[p.id,p]));
   const selected=pins.filter(id=>byId.has(id));
