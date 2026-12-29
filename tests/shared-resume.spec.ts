@@ -160,3 +160,51 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
   expect(full).toBe(3);expect(returnedProducts).toBe(3*total+3);
   console.log(JSON.stringify({firstMs,requests:{full,delta,pageReads,completionReads,accountReads},returnedProducts}));
 });
+
+test("自動同期の応答待ちでもスタッフ権限保存後の明示同期は新しく取得する",async({page})=>{
+  test.setTimeout(60000);
+  const store={id:crypto.randomUUID(),name:"架空スタッフ店舗",role:"owner"};
+  const member={staff:crypto.randomUUID(),store:store.id,name:"架空スタッフ",role:"staff"};
+  let accounts=0,reads=0,writes=0,holdNext=false,held=false;
+  const gate=Promise.withResolvers<void>();
+  await page.addInitScript(id=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","f".repeat(64));},store.id);
+  await page.route("https://neglegere.com/api/pos",async route=>{
+    const {action,payload}=route.request().postDataJSON();
+    let json:unknown;
+    if(action==="account"){
+      accounts++;
+      json={owner:true,stores:[store],members:[{...member}],invitations:[],deltaSync:true};
+    }else if(action==="read"){
+      reads++;
+      if(holdNext){holdNext=false;held=true;await gate.promise;}
+      json={role:"owner",version:1,cursor:"same",serverTime:Date.now(),...(payload.cursor?{delta:true}:{}),data:{products:[]},deleted:{}};
+    }else if(action==="access"){
+      expect(payload).toMatchObject({staff:member.staff,role:"cashier"});
+      member.role="cashier";writes++;json={};
+    }else throw Error("Unexpected API call: "+action);
+    await route.fulfill({json,headers:{"access-control-allow-origin":"*"}});
+  });
+  const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  await page.goto("/");
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled({timeout:20000});
+  await button("設定").click();
+  await button("スタッフ・招待").click();
+  await page.getByRole("button",{name:/スタッフ一覧/}).click();
+  await page.getByRole("button",{name:/架空スタッフ.*スタッフ.*権限を編集/}).click();
+  const select=page.getByLabel(store.name,{exact:true});
+  await select.selectOption("cashier");
+  const before=accounts;
+  holdNext=true;
+  await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(()=>held).toBe(true);
+  try{
+    await button("権限を保存").click();
+    await expect.poll(()=>writes).toBe(1);
+    // The original account response predates the mutation. A second account
+    // read must run after the held response, not just reuse that promise.
+  }finally{gate.resolve();}
+  await expect(page.getByRole("button",{name:/架空スタッフ.*レジのみ.*権限を編集/})).toBeVisible({timeout:20000});
+  expect(accounts).toBeGreaterThanOrEqual(before+2);
+  expect(reads).toBeGreaterThanOrEqual(3);
+  expect(writes).toBe(1);
+});

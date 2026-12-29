@@ -87,7 +87,7 @@ test("描画時の未知例外を日本語だけ表示し、再試行して保�
   },rawSecret);
   await button("商品").click();
   await expect(page.getByRole("heading",{name:"画面を表示できませんでした"})).toBeVisible();
-  await expect(page.getByRole("alert")).toContainText("保存済みのデータは削除しません。");
+  await expect(page.getByRole("alert").filter({hasText:"画面を表示できませんでした"})).toContainText("保存済みのデータは削除しません。");
   await expect(page.locator("body")).not.toContainText(rawSecret);
   await expect(page.locator("body")).not.toContainText("unexpected render failure");
   await page.evaluate(()=>{(window as unknown as {restoreNumberFormat:()=>void}).restoreNumberFormat();});
