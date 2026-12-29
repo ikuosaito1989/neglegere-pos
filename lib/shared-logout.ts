@@ -89,9 +89,9 @@ async function withDrainLocks<T>(names:string[],fn:()=>Promise<T>){
     ...known.map(id=>"pos-shared-"+id),logoutApiLock];
   const controller=new AbortController();
   let timer:ReturnType<typeof setTimeout>|undefined=setTimeout(()=>controller.abort(),10000);
-  const acquire=(i:number):Promise<T>=>i===locks.length?
+  const acquire=async(i:number):Promise<T>=>i===locks.length?
     (clearTimeout(timer),timer=undefined,fn()):
-    navigator.locks.request(locks[i],{signal:controller.signal},()=>acquire(i+1));
+    await navigator.locks.request(locks[i],{signal:controller.signal},()=>acquire(i+1));
   try{return await acquire(0);}finally{clearTimeout(timer);}
 }
 async function deleteRemoteDatabase(name:string) {
@@ -100,7 +100,11 @@ async function deleteRemoteDatabase(name:string) {
   // durable; no login can recreate the namespace until a later successful
   // delete (queued behind it) verifies completion.
   let timer:ReturnType<typeof setTimeout>|undefined;
-  try{await Promise.race([Dexie.delete(name),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error(retryMessage)),5000);})]);}
+  const removal=typeof indexedDB.databases==="function"?new Promise<void>((resolve,reject)=>{
+    const request=indexedDB.deleteDatabase(name);
+    request.onsuccess=()=>resolve();request.onerror=()=>reject(Error(retryMessage));
+  }):Dexie.delete(name);
+  try{await Promise.race([removal,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error(retryMessage)),5000);})]);}
   finally{clearTimeout(timer);}
 
 }
