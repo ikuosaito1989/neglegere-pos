@@ -5,7 +5,10 @@ import { assertNoCartDrafts, withCartWriteLock } from "../lib/cart-drafts";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { withLoading } from "../lib/loading";
-import { invitationMessage } from "../lib/invite";
+import { invitationMessage, invitationCode, invitationImage, invitationError, shareCancelled } from "../lib/invite";
+import { detailTransition } from "../lib/detail-transition";
+import { ChevronRight, ScanLine, ImageIcon, Keyboard, UserRoundPlus, UsersRound, Store, Clock, Share, Download, Copy as CopyIcon, Laptop, Wallet, History, RefreshCw, X } from "lucide-react";
+import "./invitation.css";
 import { useEffect, useId, useRef, useState } from "react";
 import { RoleGuide } from "./role-guide";
 import QR from "qrcode";
@@ -131,20 +134,24 @@ export function useSharing(tab: number | undefined) {
   }, [tab]);
   return external;
 }
-function Countdown({ expires }: { expires: number }) {
-  const [now, set] = useState(Date.now);
-  useEffect(() => {
-    const t = setInterval(() => set(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const seconds = Math.ceil((expires - now) / 1000);
-  return (
-    <small>
-      {seconds > 0
-        ? "残り " + Math.floor(seconds / 60) + "分 " + (seconds % 60) + "秒"
-        : "期限切れです。再発行を依頼してください"}
-    </small>
-  );
+function useInviteClock() {
+  const [now,set]=useState(Date.now);
+  useEffect(()=>{
+    const update=()=>set(Date.now());
+    const timer=setInterval(update,1000);
+    document.addEventListener("visibilitychange",update);
+    window.addEventListener("focus",update);
+    return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",update);window.removeEventListener("focus",update)};
+  },[]);
+  return now;
+}
+function remaining(expires:number,now:number) {
+  const seconds=Math.max(0,Math.ceil((expires-now)/1000));
+  return seconds>0?"残り "+Math.floor(seconds/60)+"分 "+(seconds%60)+"秒":"期限切れ";
+}
+function Countdown({expires}: {expires:number}) {
+  const now=useInviteClock();
+  return <small>{expires>now?remaining(expires,now):"期限切れです。再発行を依頼してください"}</small>;
 }
 function Stores({ stores }: { stores: SharedShop[] }) {
   return (
@@ -157,19 +164,20 @@ function Stores({ stores }: { stores: SharedShop[] }) {
     </>
   );
 }
-function Copy({ text }: { text: string }) {
+function Copy({ text, label="コピー", allowed }: { text: string; label?:string; allowed?:()=>boolean }) {
   const [copied, set] = useState(false);
   return (
     <Button
       variant="outline"
-      onClick={() =>
-        navigator.clipboard.writeText(text).then(
+      onClick={() => {
+        if(allowed&&!allowed()){notify("ログイン状態を確認してください");return;}
+        void navigator.clipboard.writeText(text).then(
           () => set(true),
           () => notify("長押ししてコピーしてください"),
-        )
-      }
+        );
+      }}
     >
-      {copied ? "コピーしました" : "コピー"}
+      <CopyIcon size={16} aria-hidden="true"/>{copied ? "コピーしました" : label}
     </Button>
   );
 }
@@ -177,7 +185,11 @@ export function ExternalInvite({ code }: { code: string }) {
   const [data, set] = useState<Preview>();
   const [error, message] = useState("");
   useEffect(() => {
-    api<Preview>("preview", { code }).then(set, (e) => message(e.message));
+    const parsed=invitationCode(code);
+    if(!parsed){queueMicrotask(()=>message("招待コードを確認してください"));return}
+    let current=true;
+    api<Preview>("preview", { code:parsed }).then(value=>{if(current)set(value)}, e=>{if(current)message(invitationError(e))});
+    return()=>{current=false};
   }, [code]);
   return (
     <section>
@@ -209,102 +221,87 @@ export function ExternalInvite({ code }: { code: string }) {
   );
 }
 function Join({onBack}: {onBack?: () => void}) {
-  const [code, set] = useState(""),
-    [name, rename] = useState(""),
-    [data, show] = useState<Preview>();
-  const accepted=useRef(false);
+  const [code,set]=useState(""),[name,rename]=useState(""),[data,show]=useState<Preview>();
+  const [busy,setBusy]=useState(false),[error,showError]=useState("");
+  const accepted=useRef(false),working=useRef(false),alive=useRef(true);
+  const now=useInviteClock();
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
   useUnsavedGuard(()=>!accepted.current&&(code!==""||name!=="")?JSON.stringify([code,name]):undefined);
-  async function preview(s: string) {
-    accepted.current=false;
-    set(s);
-    show(await api<Preview>("preview", { code: s }));
+  async function check(input:string|File) {
+    if(working.current)return;
+    working.current=true;setBusy(true);showError("");
+    try{
+      let raw:string|undefined;
+      if(typeof input==="string")raw=input;
+      else {
+        // The existing decoder uses local canvas + Worker/WASM; never upload
+        // the image, image metadata, or a QR-supplied URL to any endpoint.
+        try{raw=await fromPhoto(input)}catch{if(alive.current)showError("QR画像を読み込めませんでした。画像を選び直してください。");return}
+        if(!raw){if(alive.current)showError("招待QRを読み取れませんでした。QRが1つ写った画像を選んでください。");return}
+      }
+      const parsed=invitationCode(raw??"");
+      if(!parsed){if(alive.current)showError("ぽすの招待QRまたは英数字8桁の招待コードを確認してください。商品や決済のQRは参加に使えません。");return}
+      if(!alive.current)return;
+      accepted.current=false;set(parsed);show(undefined);
+      // Only the normalized code reaches the authoritative existing preview.
+      const result=await api<Preview>("preview",{code:parsed});
+      if(!result.stores?.length||result.stores.some(store=>store.role!=="staff"&&store.role!=="cashier")||!Number.isFinite(result.expires))throw Error("招待が無効です。再発行を依頼してください");
+      if(alive.current)await detailTransition("forward",()=>{show(result);if(parsed!==code)rename("");});
+    }catch(e){if(alive.current)showError(invitationError(e));}
+    finally{working.current=false;if(alive.current)setBusy(false);}
   }
-  return (
-    <section>
-      {onBack ? <BackHeading title="店舗に参加する" onBack={onBack} /> : <h2>店舗に参加する</h2>}
-      {data ? (
-        <>
-          <Stores stores={data.stores} />
-          <Countdown expires={data.expires} />
-          {data.name ? (
-            <p>{data.name} として参加</p>
-          ) : (
-            <label>
-              店舗内で他のスタッフと異なる表示名
-              <input
-                placeholder="表示名"
-                maxLength={40}
-                value={name}
-                onChange={(e) => rename(e.target.value)}
-              />
-            </label>
-          )}
-          <Button
-            disabled={!data.name && !name.trim()}
-            onClick={() =>
-              api("join", { code, name: data.name ? undefined : name })
-                .then(() => {
-                  accepted.current=true;
-                  show(undefined);
-                  set("");rename("");
-                  notify("店舗に参加しました");
-                  if (
-                    data.stores.length === 1 &&
-                    !usePOS.getState().cart.length
-                  ) {
-                    selectShared(data.stores[0].id);
-                    return;
-                  }
-                  return refresh();
-                })
-                .catch(fail)
-            }
-          >
-            参加する
-          </Button>
-          <Button variant="ghost" onClick={() => show(undefined)}>
-            戻る
-          </Button>
-        </>
-      ) : (
-        <>
-          <input
-            placeholder="招待コード（英数字8桁）"
-            value={code}
-            onChange={(e) => {accepted.current=false;set(inviteCode(e.target.value));}}
-          />
-          <Button
-            disabled={!/^[A-Z0-9]{8}$/.test(code)}
-            onClick={() => preview(code).catch(fail)}
-          >
-            招待を確認
-          </Button>
-          <Button asChild variant="outline">
-            <label>
-              QRコードを撮影
-              <input
-                type="file"
-                hidden
-                accept="image/*"
-                capture="environment"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f)
-                    fromPhoto(f)
-                      .then((s) => {
-                        if (!s) throw Error("QRを読み取れませんでした");
-                        return preview(inviteCode(s));
-                      })
-                      .catch(fail);
-                  e.target.value = "";
-                }}
-              />
-            </label>
-          </Button>
-        </>
-      )}
-    </section>
-  );
+  async function join() {
+    if(!data||working.current||(!data.name&&!name.trim()))return;
+    working.current=true;setBusy(true);showError("");
+    try {
+      await withLoading("店舗への参加を確認中…",async()=>{
+        // Preview is never permission to join. The same server action must
+        // revalidate expiration, one-time use, targets and current identity.
+        await api("join",{code,name:data.name?undefined:name.trim()});
+        accepted.current=true;
+        if(alive.current){show(undefined);set("");rename("");}
+        notify("店舗に参加しました");
+        try{if(data.stores.length===1&&!usePOS.getState().cart.length)await selectShared(data.stores[0].id);
+        else await refresh();}
+        catch{notify("店舗に参加しました。店舗一覧を読み込み直してください。");}
+      });
+    }catch(e){if(alive.current)showError(invitationError(e,true));}
+    finally{working.current=false;if(alive.current)setBusy(false);}
+  }
+  const backToMethods=()=>{show(undefined);showError("");};
+  return <section className="invite-screen">
+    {onBack?<BackHeading title="店舗に参加する" disabled={busy} protect={data?action=>action():undefined} onBack={data?backToMethods:onBack}/>:<h2>店舗に参加する</h2>}
+    {error&&<p className="invite-error" role="alert">{error}</p>}
+    {data?<div className="invite-card invite-join-confirmation">
+      <h3>招待内容を確認</h3>
+      <Stores stores={data.stores}/>
+      <div className="invite-expiry"><Clock size={16} aria-hidden="true"/>{remaining(data.expires,now)}・1回限り</div>
+      {data.name?<p>{data.name} として参加</p>:<label>店舗内で他のスタッフと異なる表示名<input placeholder="表示名" maxLength={40} value={name} disabled={busy} onChange={e=>rename(e.target.value)}/></label>}
+      <Button disabled={busy||(!data.name&&!name.trim())||data.expires<=now} onClick={()=>void join()}>参加する</Button>
+      <Button variant="ghost" disabled={busy} onClick={()=>void detailTransition("back",backToMethods)}>招待を確認し直す</Button>
+    </div>:<>
+      <p className="muted">招待を受け取った方法を選んでください。</p>
+      <label className="invite-method invite-method-primary" aria-disabled={busy}>
+        <ScanLine size={28} aria-hidden="true"/><span><b>QRを読み取る</b><small>相手の画面をカメラで読み取る</small></span><ChevronRight aria-hidden="true"/>
+        <input type="file" accept="image/*" capture="environment" aria-label="QRを読み取る" disabled={busy} onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file)void check(file)}}/>
+      </label>
+      <label className="invite-method" aria-disabled={busy}>
+        <ImageIcon size={28} aria-hidden="true"/><span><b>QR画像から参加</b><small>送られてきた画像を選ぶ</small></span><ChevronRight aria-hidden="true"/>
+        <input type="file" accept="image/*" aria-label="QR画像を読み込む" disabled={busy} onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file)void check(file)}}/>
+      </label>
+      <div className="invite-card invite-code-entry">
+        <h3><Keyboard size={24} aria-hidden="true"/>招待コードで参加</h3>
+        <form onSubmit={e=>{e.preventDefault();void check(code)}}>
+          <label className="sr-only" htmlFor="invite-code-input">招待コード</label>
+          <input id="invite-code-input" placeholder="招待コード（英数字8桁）" autoCapitalize="characters" autoComplete="off" spellCheck={false} value={code} disabled={busy} aria-invalid={Boolean(code&&!/^[A-Z0-9]{8}$/.test(code))||undefined} onChange={e=>{accepted.current=false;showError("");set(invitationCode(e.target.value)??e.target.value.trim().toUpperCase())}}/>
+          {code&&!/^[A-Z0-9]{8}$/.test(code)&&<small className="invite-error">英数字8桁の招待コードを入力してください。</small>}
+          <Button disabled={busy||!/^[A-Z0-9]{8}$/.test(code)} type="submit">招待を確認</Button>
+        </form>
+      </div>
+      {busy&&<p role="status" className="muted">招待を確認中…</p>}
+      <small className="invite-footnote">招待は発行から30分間・1回限りです。</small>
+    </>}
+  </section>;
 }
 function RolePicker({
   stores,
@@ -341,104 +338,166 @@ function RolePicker({
     </>
   );
 }
+type IssuedInvite = {code:string;expires:number;qr?:string;message:string;stores:SharedShop[]};
+type HistoryInvite = Account["invitations"][number]&{roles:Roles};
+function inviteRoles(targets:string):Roles {
+  try{
+    const parsed=JSON.parse(targets);
+    if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return {};
+    return Object.fromEntries(Object.entries(parsed).filter(entry=>entry[1]==="staff"||entry[1]==="cashier")) as Roles;
+  }catch{return {}}
+}
+function historyStatus(invitation:HistoryInvite,now:number) {
+  return invitation.consumed?"使用済み":invitation.revoked?"取消済み":invitation.expires<=now?"期限切れ":"未使用";
+}
 function Management({ account, store, onBack }: { account: Account; store: SharedShop; onBack?: () => void }) {
-  const stores = [store];
-  const members = account.members.filter((member) => member.store === store.id);
-  const invitations = account.invitations
-    .map((invitation) => ({ ...invitation, roles: JSON.parse(invitation.targets) as Roles }))
-    .filter((invitation) => invitation.roles[store.id]);
-  const [roles, set] = useState<Roles>({}),
-    [person, edit] = useState(""),
-    [assign, change] = useState<Roles>({});
-  const [issued, show] = useState<{
-      code: string;
-      expires: number;
-      qr: string;
-      message: string;
-      stores: SharedShop[];
-    }>(),
-    [mode, switchMode] = useState("QR");
-  const initialRole=useRef("");
+  const stores=[store];
+  const members=account.members.filter(member=>member.store===store.id);
+  const invitations=account.invitations.map(invitation=>({...invitation,roles:inviteRoles(invitation.targets)})).filter(invitation=>invitation.roles[store.id]).sort((a,b)=>b.expires-a.expires);
+  const [roles,set]=useState<Roles>({}),[person,edit]=useState(""),[assign,change]=useState<Roles>({});
+  const [panel,setPanel]=useState<"overview"|"members"|"history">("overview");
+  const [issued,show]=useState<IssuedInvite>(),[sharing,setSharing]=useState(false);
+  const initialRole=useRef(""),shareLock=useRef(false),mutationLock=useRef(false),issuedScope=useRef<()=>boolean>(()=>false);
+  const now=useInviteClock(),roleChoiceId=useId();
   const memberGuard=useUnsavedGuard(()=>person&&String(assign[store.id]??"")!==initialRole.current?JSON.stringify([person,assign]):undefined);
   const inviteGuard=useUnsavedGuard(()=>Object.keys(roles).length&&!issued?JSON.stringify(roles):undefined);
-  const targetsFor = (r: Roles) =>
-    stores
-      .filter((s) => r[s.id])
-      .map((s) => ({ ...s, role: r[s.id] as SharedShop["role"] }));
-  async function issue(targets: Roles, previous?: string) {
-    const result = await api<{ code: string; expires: number }>("invite", {
-      targets,
-      previous,
+  const targetsFor=(r:Roles)=>stores.filter(s=>r[s.id]).map(s=>({...s,role:r[s.id] as SharedShop["role"]}));
+  function currentOwner(token:string|null) {
+    const current=useShared.getState();
+    return Boolean(token&&localStorage.getItem("pos.session")===token&&remoteId===store.id&&current.active?.id===store.id&&current.active.role==="owner"&&current.account?.owner);
+  }
+  async function issue(targets:Roles,previous?:string) {
+    const token=localStorage.getItem("pos.session");
+    if(!currentOwner(token)||!token||!targets[store.id])throw Error("招待する店舗を確認してください");
+    const result=await api<{code:string;expires:number}>("invite",{targets,previous},store.id,20000,undefined,token);
+    if(!currentOwner(token))return;
+    const parsed=invitationCode(result.code);
+    if(!parsed||parsed!==result.code||!Number.isFinite(result.expires))throw Error("招待の発行結果を確認できませんでした");
+    const targetsStores=targetsFor(targets);
+    let qr:string|undefined;
+    try{qr=await QR.toDataURL(parsed,{type:"image/png",width:360,margin:4,errorCorrectionLevel:"M"})}
+    catch{notify("QR画像を作成できませんでした。招待コードをご利用ください");}
+    if(!currentOwner(token))return;
+    // A single server invitation backs the code, text and PNG. Generating or
+    // saving the image cannot reissue the code or extend the expiry.
+    issuedScope.current=()=>currentOwner(token);
+    await detailTransition("forward",()=>{
+      show({...result,code:parsed,qr,message:invitationMessage(targetsStores.map(s=>s.name),parsed),stores:targetsStores});
+      set({});
+      setPanel("overview");
     });
-    const stores = targetsFor(targets);
-    show({
-      ...result,
-      message: invitationMessage(stores.map((s) => s.name), result.code),
-      qr: await QR.toDataURL(result.code, { width: 360 }),
-      stores,
-    });
-    set({});
-    await refresh();
+    try{await refresh()}catch{notify("招待を発行しました。招待履歴の更新を確認してください")}
+  }
+  async function issueOnce(targets:Roles,previous?:string) {
+    if(mutationLock.current)return;
+    mutationLock.current=true;
+    try{await withLoading("招待を発行中…",()=>issue(targets,previous))}
+    catch{notify("招待を発行できませんでした。店舗・通信状況を確認し、招待履歴を確認してください")}
+    finally{mutationLock.current=false;}
   }
   async function save() {
-    const role = assign[store.id] || null;
-    if (!role && !await confirmAction(`このスタッフを「${store.name}」から退出させますか？`))
-      return;
-    await api("access", { staff: person, role }, store.id);
-    edit("");
-    await refresh();
-    notify("権限を保存しました");
+    const role=assign[store.id]||null;
+    if(!role&&!await confirmAction(`このスタッフを「${store.name}」から退出させますか？`))return;
+    await api("access",{staff:person,role},store.id);
+    edit("");await refresh();notify("権限を保存しました");
   }
-  function confirmLegacyInvite(roles: Roles, reissue = false) {
-    if (Object.keys(roles).length <= 1) return true;
-    return confirmAction(
-      "この招待コードは複数の店舗を対象にしています。取り消すと、このコードはすべての対象店舗で使えなくなります。" +
-        (reissue ? `新しいコードの対象は「${store.name}」のみです。` : "") +
-        "続けますか？",
-    );
+  async function confirmHistory(invitation:HistoryInvite,reissue=false) {
+    const r=invitation.roles;
+    if(Object.keys(r).length>1)return confirmAction(
+      "この招待コードは複数の店舗を対象にしています。取り消すと、このコードはすべての対象店舗で使えなくなります。"+
+      (reissue?`新しいコードの対象は「${store.name}」のみです。`:"")+"続けますか？");
+    return confirmAction(reissue?"現在の招待コードを無効にして再発行しますか？":"この招待コードを取り消しますか？");
   }
-  const text = mode === "コード" ? issued?.code : issued?.message;
-  return (
-    <section>
-      {onBack ? <BackHeading title="スタッフ・招待" protect={person?memberGuard:inviteGuard} onBack={() => person ? edit("") : issued ? show(undefined) : onBack()} /> : <h2>スタッフ・招待</h2>}
-      {issued && text ? (
-        <>
-          <Stores stores={issued.stores} />
-          <Countdown expires={issued.expires} />
-          <div className="flex gap-2">
-            {["QR", "コード", "招待文"].map((m) => (
-              <Button
-                key={m}
-                variant={m === mode ? "default" : "outline"}
-                onClick={() => switchMode(m)}
-              >
-                {m}
-              </Button>
-            ))}
-          </div>
-          {mode === "QR" ? (
-            <img className="mx-auto w-52" alt="招待QRコード" src={issued.qr} />
-          ) : (
-            <strong className="whitespace-pre-wrap break-all">{text}</strong>
-          )}
-          <Copy key={text} text={text} />
-          <Button
-            onClick={() =>
-              navigator.share
-                ? navigator.share({ text: issued.message }).catch(fail)
-                : notify("コピーをご利用ください")
-            }
-          >
-            共有
-          </Button>
-          <Button variant="outline" onClick={() => show(undefined)}>
-            完了
-          </Button>
-        </>
-      ) : person ? (
-        <>
-          <strong>{members.find((m) => m.staff === person)?.name}</strong>
-          <RolePicker roles={assign} set={change} stores={stores} />
+  async function revoke(invitation:HistoryInvite) {
+    if(mutationLock.current||historyStatus(invitation,Date.now())!=="未使用")return;
+    mutationLock.current=true;
+    const token=localStorage.getItem("pos.session");
+    try{
+      if(!await confirmHistory(invitation)||!currentOwner(token)||!token)return;
+      await withLoading("招待を取り消し中…",async()=>{
+        await api("revoke",invitation.id,store.id,20000,undefined,token);await refresh();
+      });
+      notify("招待を取り消しました");
+    }catch{notify("招待を取り消せませんでした。招待履歴と通信状況を確認してください");}
+    finally{mutationLock.current=false}
+  }
+  async function reissue(invitation:HistoryInvite) {
+    if(invitation.consumed||invitation.revoked||mutationLock.current)return;
+    const token=localStorage.getItem("pos.session");
+    if(!await confirmHistory(invitation,true)||!currentOwner(token))return;
+    await issueOnce({[store.id]:invitation.roles[store.id]},invitation.id);
+  }
+  async function shareInvite(image=false) {
+    if(!issued||!issuedScope.current()||issued.expires<=Date.now()||shareLock.current)return;
+    shareLock.current=true;setSharing(true);
+    try{
+      if(image) {
+        if(!issued.qr)throw Error("QR画像がありません");
+        const file=invitationImage(issued.qr);
+        if(navigator.share&&navigator.canShare?.({files:[file]})){
+          await navigator.share({files:[file]});
+          if(issuedScope.current())notify("QR画像の共有が完了しました");
+        }else{
+          download(file,file.name);
+          if(issuedScope.current())notify("QR画像の保存を開始しました");
+        }
+      }else{
+        if(!navigator.share){notify("招待文を確認してコピーしてください");return}
+        await navigator.share({text:issued.message});
+        if(issuedScope.current())notify("招待の共有が完了しました");
+      }
+    }catch(error){
+      // Closing the native share sheet is normal, never a snackbar/incident.
+      // Error strings may contain invitation data; do not send them to monitoring.
+      if(!shareCancelled(error)&&issuedScope.current())notify(image?"QR画像を保存・共有できませんでした。もう一度お試しください。":"招待を共有できませんでした。招待文をコピーしてください。");
+    }finally{shareLock.current=false;setSharing(false);}
+  }
+  function historyRow(invitation:HistoryInvite) {
+    const status=historyStatus(invitation,now);
+    const canReissue=!invitation.consumed&&!invitation.revoked;
+    return <div className="invite-history-row" key={invitation.id}>
+      <div className="invite-history-heading"><span className="invite-state" data-state={status}>{status}</span><strong>{labels[invitation.roles[store.id] as SharedShop["role"]]}</strong></div>
+      {status==="未使用"&&<div className="invite-expiry"><Clock size={16} aria-hidden="true"/>{remaining(invitation.expires,now)}</div>}
+      {canReissue&&<div className="invite-history-actions">
+        <Button variant="outline" onClick={()=>void reissue(invitation)}><RefreshCw size={17} aria-hidden="true"/>再発行</Button>
+        {status==="未使用"&&<Button variant="outline" className="invite-danger" onClick={()=>void revoke(invitation)}><X size={17} aria-hidden="true"/>招待を取消</Button>}
+      </div>}
+    </div>;
+  }
+  const go=(next:typeof panel)=>void detailTransition("forward",()=>setPanel(next));
+  const finishIssued=()=>{show(undefined);issuedScope.current=()=>false;};
+  const internal=Boolean(issued||panel!=="overview");
+  const screenTitle=issued?"スタッフを招待":person?"スタッフの権限編集":panel==="members"?"スタッフ一覧":panel==="history"?"招待履歴":"スタッフ・招待";
+  const back=()=>person?edit(""):issued?finishIssued():panel!=="overview"?setPanel("overview"):onBack?.();
+  const protect=person?memberGuard:internal?(action:()=>void)=>action():inviteGuard;
+  const expired=Boolean(issued&&issued.expires<=now);
+  return <section className="invite-screen">
+    {onBack||internal?<BackHeading title={screenTitle} disabled={sharing} protect={protect} onBack={back}/>:<h2>{screenTitle}</h2>}
+    {issued?<>
+      <div className="invite-card invite-issued-summary">
+        {issued.stores.map(s=><div key={s.id} className="invite-store-row"><Store size={23} aria-hidden="true"/><b>{s.name}</b><span className="invite-role-badge">{labels[s.role]}</span></div>)}
+        <div className="invite-expiry"><Clock size={16} aria-hidden="true"/>{remaining(issued.expires,now)}・1回限り</div>
+      </div>
+      <div className="invite-card invite-qr-card">
+        <h3>相手にこのQRを見せる</h3>
+        <ol className="invite-steps"><li>相手のぽすで 設定 → 店舗に参加する</li><li>QRを読み取ってもらう</li></ol>
+        {issued.qr?<img className="invite-qr-image" alt="招待QRコード" src={issued.qr}/>:<p className="muted">QR画像を作成できませんでした。招待コードをご利用ください。</p>}
+        <strong className="invite-code">{issued.code}</strong>
+        <Copy key={issued.code} text={issued.code} label="コードをコピー" allowed={issuedScope.current}/>
+      </div>
+      {expired&&<p className="invite-error" role="status">期限切れです。招待履歴から再発行してください。</p>}
+      <Button disabled={expired||sharing} onClick={()=>void shareInvite()}><Share size={20} aria-hidden="true"/>招待を共有</Button>
+      <Button variant="outline" disabled={expired||sharing||!issued.qr} onClick={()=>void shareInvite(true)}><Download size={20} aria-hidden="true"/>QR画像を保存</Button>
+      <small className="invite-footnote">招待QRとコードは受け取る相手以外に共有しないでください。</small>
+      <details className="invite-message-details">
+        <summary>招待文を確認 <ChevronRight size={18} aria-hidden="true"/></summary>
+        <p className="whitespace-pre-wrap break-all">{issued.message}</p>
+        <Copy key={issued.message} text={issued.message} label="招待文をコピー" allowed={issuedScope.current}/>
+      </details>
+      <Button variant="outline" disabled={sharing} onClick={()=>void detailTransition("back",finishIssued)}>完了</Button>
+    </>:person?<>
+      <strong>{members.find(m=>m.staff===person)?.name}</strong>
+      <RolePicker roles={assign} set={change} stores={stores}/>
           {members.some(m=>m.staff===person&&m.role==="staff") && assign[store.id]==="staff" && <Button variant="outline" onClick={async()=>{
             const code=prompt("本人の店舗分析画面にある16桁のコードを入力してください。空欄で許可を解除します。")?.trim().toLowerCase();
             if(code===undefined)return;
@@ -446,75 +505,37 @@ function Management({ account, store, onBack }: { account: Account; store: Share
             if(store.id!==remoteId||!await confirmAction(store.name+" の店舗分析を"+(code?"10分間許可":"解除")+"しますか？"))return;
             try{const r=await permission(crypto.randomUUID(),{insight:"permit",staff:person,code:code||null});if(!r.updated)throw Error();notify(code?"許可を登録しました":"許可を解除しました")}catch{notify("管理者のログインと接続を確認してください")}
           }}>店舗分析の許可・解除</Button>}
-          <Button onClick={() => withLoading("権限を保存中…", save).catch(fail)}>権限を保存</Button>
-          {!onBack && <Button variant="ghost" onClick={() => memberGuard(()=>edit(""))}>
-            戻る
-          </Button>}
-        </>
-      ) : (
-        <>
-          <Paginated items={members} label="店舗メンバー" render={(page) => page.map((member) => (
-            <Button
-              key={member.staff}
-              variant="outline"
-              onClick={() => {
-                edit(member.staff);initialRole.current=member.role;change({ [store.id]: member.role });
-              }}
-            >
-              {member.name} ・ {labels[member.role]}　権限を編集
-            </Button>
-          ))} />
-          <details>
-            <summary>招待を発行</summary>
-            <RolePicker stores={stores} roles={roles} set={set} />
-            <Button
-              disabled={!Object.keys(roles).length}
-              onClick={() => withLoading("招待を発行中…", () => issue(roles)).catch(fail)}
-            >
-              発行する（30分・1回限り）
-            </Button>
-          </details>
-          <details>
-            <summary>招待履歴</summary>
-            <Paginated items={invitations} label="招待履歴" render={(page) => page.map((i) => {
-              const r = i.roles;
-              return (
-                <div key={i.id} className="grid gap-2 py-2">
-                  <Stores stores={targetsFor(r)} />
-                  {i.consumed ? (
-                    "使用済み"
-                  ) : i.revoked ? (
-                    "取消済み"
-                  ) : (
-                    <>
-                      <Countdown expires={i.expires} />
-                      <Button
-                        variant="outline"
-                        onClick={async () => {
-                          if (await confirmLegacyInvite(r))
-                            void api("revoke", i.id).then(refresh).catch(fail);
-                        }}
-                      >
-                        招待を取消
-                      </Button>
-                      <Button onClick={async () => {
-                        if (await confirmLegacyInvite(r, true))
-                          void withLoading("招待を発行中…", () =>
-                            issue({ [store.id]: r[store.id] }, i.id),
-                          ).catch(fail);
-                      }}>
-                        再発行
-                      </Button>
-                    </>
-                  )}
-                </div>
-              );
-            })} />
-          </details>
-        </>
-      )}
-    </section>
-  );
+
+      <Button onClick={()=>withLoading("権限を保存中…",save).catch(fail)}>権限を保存</Button>
+    </>:panel==="members"?<>
+      {!members.length&&<p className="muted">登録済みスタッフはありません。</p>}
+      <Paginated items={members} label="店舗メンバー" render={page=>page.map(member=><Button key={member.staff} variant="outline" onClick={()=>void detailTransition("forward",()=>{edit(member.staff);initialRole.current=member.role;change({[store.id]:member.role})})}>{member.name} ・ {labels[member.role]}　権限を編集</Button>)}/>
+    </>:panel==="history"?<>
+      {!invitations.length&&<p className="muted">招待履歴はありません。</p>}
+      <Paginated items={invitations} label="招待履歴" render={page=>page.map(historyRow)}/>
+    </>:<>
+      <Button variant="outline" className="invite-staff-link" onClick={()=>go("members")}><UsersRound size={24} aria-hidden="true"/><b>スタッフ一覧</b><small>登録済みスタッフを見る</small><ChevronRight size={18} aria-hidden="true"/></Button>
+      <div className="invite-card invite-create">
+        <h3><UserRoundPlus size={26} aria-hidden="true"/>スタッフを招待</h3>
+        <p className="muted">招待する相手の権限を選んでください。</p>
+        <div className="invite-store-row muted"><Store size={20} aria-hidden="true"/><span>{store.name}</span></div>
+        <fieldset className="invite-role-cards" aria-label="招待する権限">
+          <legend className="sr-only">招待する権限</legend>
+          {([{value:"staff",name:"スタッフ",description:"会計・商品管理・売上確認",Icon:Laptop},{value:"cashier",name:"レジのみ",description:"スキャン・会計のみ",Icon:Wallet}] as const).map(({value,name,description,Icon})=><label className="invite-role-card" data-selected={roles[store.id]===value} key={value}>
+            <input type="radio" name={roleChoiceId} value={value} checked={roles[store.id]===value} onChange={()=>set({[store.id]:value})}/>
+            <Icon size={28} aria-hidden="true"/><span><b>{name}</b><small>{description}</small></span>
+          </label>)}
+        </fieldset>
+        <RoleGuide text/>
+        <Button disabled={!roles[store.id]} onClick={()=>void issueOnce(roles)}><Share size={21} aria-hidden="true"/>招待を発行</Button>
+        <small className="invite-footnote">発行から30分間・1回限り</small>
+      </div>
+      <div className="invite-card invite-history">
+        <div className="invite-history-title"><h3><History size={24} aria-hidden="true"/>招待履歴</h3><Button variant="ghost" disabled={!invitations.length} onClick={()=>go("history")}>すべて見る <ChevronRight size={17} aria-hidden="true"/></Button></div>
+        {invitations.length?historyRow(invitations[0]):<p className="muted">招待履歴はありません。</p>}
+      </div>
+    </>}
+  </section>;
 }
 export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" | "staff" | "join"; onBack?: () => void } = {}) {
   const { account: a, active, archived } = useShared();
