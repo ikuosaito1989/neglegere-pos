@@ -26,6 +26,16 @@ export function confirmDiscardChanges(): Promise<boolean> {
 export function ConfirmationDialog() {
   const request = useConfirmation((state) => state.request);
   const dialog = useRef<HTMLDialogElement>(null);
+  const expectedClose = useRef(0);
+  function settle(confirmed:boolean) {
+    const current=useConfirmation.getState().request;
+    if(!current)return;
+    // Release the request synchronously. A rapid second navigation after a
+    // user cancellation must not accidentally see the previous request.
+    useConfirmation.setState({request:null});
+    if(dialog.current?.open){expectedClose.current++;dialog.current.close();}
+    current.resolve(confirmed);
+  }
   useEffect(() => {
     if (request && !dialog.current?.open) {
       dialog.current?.showModal();
@@ -39,25 +49,21 @@ export function ConfirmationDialog() {
       onClick={event => {
         if (!request?.discard || event.target !== event.currentTarget) return;
         const box = event.currentTarget.getBoundingClientRect();
-        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.current?.close();
+        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) settle(false);
       }}
       aria-labelledby="confirmation-title"
       aria-describedby="confirmation-message"
-      onClose={(event) => {
-        const confirmed = event.currentTarget.returnValue === "confirmed";
-        event.currentTarget.returnValue = "";
-        useConfirmation.setState({ request: null });
-        request?.resolve(confirmed);
-      }}
+      onCancel={event=>{event.preventDefault();settle(false);}}
+      onClose={()=>{if(expectedClose.current>0){expectedClose.current--;return;}settle(false);}}
     >
       <h2 id="confirmation-title">{request?.discard ? "変更を破棄しますか？" : "確認"}</h2>
       <p id="confirmation-message">{request?.message}</p>
       {request?.discard ? <>
-        <Button key="continue-edit" autoFocus onClick={() => dialog.current?.close()}>編集を続ける</Button>
-        <Button key="discard-edit" variant="outline" style={{color:"var(--red)",borderColor:"var(--red)"}} onClick={() => dialog.current?.close("confirmed")}>破棄して戻る</Button>
+        <Button key="continue-edit" autoFocus onClick={() => settle(false)}>編集を続ける</Button>
+        <Button key="discard-edit" variant="outline" style={{color:"var(--red)",borderColor:"var(--red)"}} onClick={() => settle(true)}>破棄して戻る</Button>
       </> : <>
-        <Button onClick={() => dialog.current?.close("confirmed")}>続ける</Button>
-        <Button autoFocus variant="outline" onClick={() => dialog.current?.close()}>キャンセル</Button>
+        <Button onClick={() => settle(true)}>続ける</Button>
+        <Button autoFocus variant="outline" onClick={() => settle(false)}>キャンセル</Button>
       </>}
     </dialog>
   );

@@ -45,7 +45,7 @@ test("決済QRの変更を保持または破棄し、保存後と方法変更時
  const method=page.getByRole("combobox").filter({visible:true}),name=page.getByLabel("表示名");
  await name.fill("試験決済");
  await method.selectOption("楽天ペイ");await expect(confirm).toBeVisible();await b("編集を続ける").click();
- await expect(method).toHaveValue("PayPay");await expect(name).toHaveValue("試験決済");
+ await expect(confirm).not.toBeVisible();await expect(method).toHaveValue("PayPay");await expect(name).toHaveValue("試験決済");
  await method.selectOption("楽天ペイ");await b("破棄して戻る").click();await expect(method).toHaveValue("楽天ペイ");
  await name.fill("保存済み試験決済");
  await page.getByLabel("QRコード画像").setInputFiles({name:"qr.png",mimeType:"image/png",buffer:await QR.toBuffer("synthetic")});
