@@ -727,8 +727,11 @@ export function refresh(coalesce=false) {
     // An interrupted local catalog commit must not be treated as an
     // authoritatively complete snapshot even on reload. Preserve durable
     // pending rows and require a fresh full reconciliation before reuse.
-    if(check.currentStage==="snapshot-save"||check.currentStage==="outbox-settle")
-      localStorage.setItem(scopeBlockedKey(),crypto.randomUUID());
+    const uncertainCommit=check.currentStage==="snapshot-save"||check.currentStage==="outbox-settle";
+    if(uncertainCommit){
+      try{localStorage.setItem(scopeBlockedKey(),crypto.randomUUID());}
+      catch(error){noteStorageFailure(error);}
+    }
     if(pageLifecycleEnded(lifecycle))return;
     // Post-catalog binary image downloads never invalidate an already
     // authorized snapshot, and are retried on the next explicit refresh.
@@ -739,7 +742,7 @@ export function refresh(coalesce=false) {
     const message=reason==="cancel"?storeCancelledMessage:storeTimeoutMessage;
     blockSharedStorage(message);
     useShared.setState({refreshing:false,confirmationPaused:reason!=="scope"});
-    if(reason!=="scope")validateOfflineAfterStop(new SharedNetworkError(message),epoch,requestedToken,lifecycle);
+    if(reason!=="scope"&&!uncertainCommit)validateOfflineAfterStop(new SharedNetworkError(message),epoch,requestedToken,lifecycle);
   });
   function reading<T>(stage:ConfirmationStage,operation:()=>Promise<T>,advance=true){
     check.phase(stage);
