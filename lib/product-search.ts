@@ -52,7 +52,7 @@ function createSearch<T>(
   // Store only search fields and references to the caller's rows. No image/memo
   // copies, persistent index, network, AI, or module-level cache.
   let entries: Entry<T>[] | undefined;
-  let fuzzyIndex: { fuse: Fuse<string>; byText: Map<string, Entry<T>[]> } | undefined;
+  let byText: Map<string, Entry<T>[]> | undefined;
   function prepare() {
     // Categories and names can repeat; normalize identical text only once.
     const normalized = new Map<string, string>();
@@ -95,8 +95,8 @@ function createSearch<T>(
     if (!budget || codeMatch || literal.size === entries.length) return groups;
     // Lazy in both stages: default list pays zero indexing cost. Deduplicate
     // repeated names/categories in the Fuse index and recover original rows.
-    if (!fuzzyIndex) {
-      const byText = new Map<string, Entry<T>[]>();
+    if (!byText) {
+      byText = new Map<string, Entry<T>[]>();
       for (const entry of entries) {
         for (const field of new Set(entry.text)) {
           const existing = byText.get(field);
@@ -104,13 +104,29 @@ function createSearch<T>(
           else byText.set(field, [entry]);
         }
       }
-      fuzzyIndex = {byText, fuse: new Fuse([...byText.keys()], {
-        includeScore: true, ignoreLocation: true, ignoreFieldNorm: true, threshold: .25,
-      })};
     }
+    // A bounded edit can remove/substitute at most one distinct query code unit.
+    // Reject fields missing too many distinct units before creating a small
+    // per-query Fuse index. This cannot exclude any budget-valid substring and
+    // avoids running Bitap over common exact rows or unrelated categories.
+    const distinct = [...new Set(term.split(""))];
+    const candidateFields: string[] = [];
+    for (const [field, candidates] of byText) {
+      if (field.length < term.length - budget) continue;
+      let missing = 0;
+      for (const unit of distinct) {
+        if (!field.includes(unit) && ++missing > budget) break;
+      }
+      if (missing > budget || candidates.every(entry => literal.has(entry))) continue;
+      candidateFields.push(field);
+    }
+    if (!candidateFields.length) return groups;
+    const fuse = new Fuse(candidateFields, {
+      includeScore: true, ignoreLocation: true, ignoreFieldNorm: true, threshold: .25,
+    });
     const seen = new Set(literal);
-    for (const match of fuzzyIndex.fuse.search(term)) {
-      const candidates = fuzzyIndex.byText.get(match.item)!;
+    for (const match of fuse.search(term)) {
+      const candidates = byText.get(match.item)!;
       if (candidates.every(entry => seen.has(entry)) ||
           !withinEditBudget(term, match.item, budget)) continue;
       for (const entry of candidates) {
