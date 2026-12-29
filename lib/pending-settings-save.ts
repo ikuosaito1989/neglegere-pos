@@ -8,7 +8,22 @@ export type SettingsOwner={store:string;token:string;tokenHash:string;actor?:str
 type RecordBase={id:string;store:string;tokenHash:string;actor?:string;role:"owner";createdAt:number;operationId:string};
 export type PendingStoreProfile=RecordBase&{kind:"profile";initial:StoreProfileRecord;name:string;profile:StoreProfileRecord["profile"]};
 export type PendingPaymentQr=RecordBase&{kind:"payment";initial:PaymentQr|null;value:PaymentQr|null};
-export type PendingSettingsSave=PendingStoreProfile|PendingPaymentQr;
+export type PendingMemberName=RecordBase&{kind:"memberName";staff:string;initial:{name:string;revision:number};name:string};
+export type MemberRole="staff"|"cashier";
+export type PendingMemberAccess=RecordBase&{kind:"memberAccess";staff:string;initialRole:MemberRole;nextRole:MemberRole|null};
+export type PendingMemberSettings=PendingMemberName|PendingMemberAccess;
+export type PendingSettingsSave=PendingStoreProfile|PendingPaymentQr|PendingMemberSettings;
+export function isMemberSettings(row:PendingSettingsSave):row is PendingMemberSettings{return row.kind==="memberName"||row.kind==="memberAccess";}
+function memberPrefixes(scope:SettingsOwner){
+  return [...new Set(["member:t:"+encodeURIComponent(scope.tokenHash)+":",...(scope.actor?["member:a:"+encodeURIComponent(scope.actor)+":"]:[])])];
+}
+function memberKeys(scope:SettingsOwner,staff:string){
+  return memberPrefixes(scope).flatMap(prefix=>[prefix+"name:"+staff,prefix+"access:"+staff]);
+}
+export function memberPendingId(scope:SettingsOwner,staff:string,kind:PendingMemberSettings["kind"]){
+  return memberPrefixes(scope).at(-1)!+(kind==="memberName"?"name:":"access:")+staff;
+}
+
 export class SettingsSaveUncertain extends Error {
   constructor(){super("保存結果を確認できませんでした。入力内容は保持されています。通信を確認し、保存結果を確認してください。");this.name="SettingsSaveUncertain";}
 }
@@ -41,12 +56,23 @@ export async function readPendingSettings(id:string,scope:SettingsOwner){
   if(!scope.current())throw new SettingsSaveUncertain();
   return row&&owned(row,scope)?row:undefined;
 }
+// Read only scoped primary-key prefixes; no other owner's pending values are loaded.
+export async function listPendingMemberSettings(scope:SettingsOwner){
+  if(!scope.current())throw new SettingsSaveUncertain();
+  const rows=(await Promise.all(memberPrefixes(scope).map(prefix=>db.pendingSettingsSaves.where("id").startsWith(prefix).toArray()))).flat();
+  if(!scope.current())throw new SettingsSaveUncertain();
+  return rows.filter((row):row is PendingMemberSettings=>isMemberSettings(row)&&owned(row,scope));
+}
 export function pendingRecordBase(id:string,scope:SettingsOwner):RecordBase{
   return {id,store:scope.store,tokenHash:scope.tokenHash,actor:scope.actor,role:"owner",createdAt:Date.now(),operationId:crypto.randomUUID()};
 }
 export async function stageSettingsSave(row:PendingSettingsSave,scope:SettingsOwner){
   if(!scope.current()||!owned(row,scope))throw new SettingsSaveUncertain();
   await db.transaction("rw",db.pendingSettingsSaves,async()=>{
+    if(isMemberSettings(row)){
+      const related=await db.pendingSettingsSaves.bulkGet(memberKeys(scope,row.staff));
+      if(related.some(other=>other&&(!owned(other,scope)||other.operationId!==row.operationId)))throw new SettingsSaveUncertain();
+    }
     const prior=await db.pendingSettingsSaves.get(row.id);
     if(prior&&(!owned(prior,scope)||prior.operationId!==row.operationId))throw new SettingsSaveUncertain();
     if(!scope.current())throw new SettingsSaveUncertain();
