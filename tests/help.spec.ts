@@ -250,7 +250,7 @@ test("支払い画面の入力と会計カートをAIチャットから戻って
   await expect(page.getByLabel("お預かり")).toHaveValue("500");
   await expect(page.getByText("¥150",{exact:true})).toBeVisible();
   await button("戻る").click();
-  await expect(page.getByText("ヘルプ試験商品",{exact:true})).toBeVisible();
+  await expect(page.getByRole("region",{name:"カート"}).getByText("ヘルプ試験商品",{exact:true})).toBeVisible();
 });
 
 for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質問だけで意図判定し、集計値を送らず、権限変更後の応答を破棄する",async({page})=>{
