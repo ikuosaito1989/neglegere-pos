@@ -200,12 +200,27 @@ export async function api<T = void>(
     throw new SharedNetworkError("共有店舗に接続できませんでした。通信状況をご確認ください。");
   });
   if (res.status >= 500 || res.status === 408 || res.status === 429) throw new SharedNetworkError("共有店舗に接続できませんでした。");
+  const denied=(action==="account"||action==="read")&&(res.status===401||res.status===403);
+  const assertResponseScope=()=>{
+    if(localStorage.getItem("pos.session") !== token||(expectedToken!==undefined&&!currentScope(expectedToken)))
+      throw new SharedScopeError("ログイン状態が変更されました");
+    if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
+  };
+  const rejectUnverifiedAuthorization=()=>{
+    // An HTTP denial with an HTML/proxy/invalid body cannot authorize an
+    // offline grant, but it isn't evidence that durable rows should be erased.
+    assertResponseScope();
+    denyScope();
+    throw new SharedScopeError("店舗の権限を確認できません。再接続してください");
+  };
   const result = await res.json().catch(error => {
+    if(denied)return rejectUnverifiedAuthorization();
     if(isInterruptedNetworkRead(error,lifecycle))throw new SharedNavigationInterrupted();
     throw new SharedNetworkError("共有店舗からの応答を読み取れませんでした。");
   });
-  if(localStorage.getItem("pos.session") !== token||(expectedToken!==undefined&&!currentScope(expectedToken)))
-    throw new SharedScopeError("ログイン状態が変更されました");
+  assertResponseScope();
+  if(denied&&(!result||typeof result!=="object"||Array.isArray(result)||typeof result.error!=="string"||!result.error))
+    rejectUnverifiedAuthorization();
   if (!result || typeof result !== "object")
     throw new SharedNetworkError("共有店舗からの応答を確認できませんでした");
 
