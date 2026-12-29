@@ -18,12 +18,12 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
   });
   await page.addInitScript(() => {
     const original = CanvasRenderingContext2D.prototype.fillText;
-    const printed: Array<{ text: string; y: number; baseline: string }> = [];
+    const printed: Array<{ text: string; y: number; baseline: string; font: string }> = [];
     Object.assign(window, { labelPrintText: printed });
     CanvasRenderingContext2D.prototype.fillText = function(text, x, y, maxWidth?) {
       if (this.canvas.width === 2520 && this.canvas.height === 3564) {
         const t = this.getTransform();
-        printed.push({ text, y: t.b * x + t.d * y + t.f, baseline: this.textBaseline });
+        printed.push({ text, y: t.b * x + t.d * y + t.f, baseline: this.textBaseline, font: this.font });
       }
       return maxWidth === undefined ? original.call(this, text, x, y) : original.call(this, text, x, y, maxWidth);
     };
@@ -35,12 +35,20 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
     const open = indexedDB.open("neglegere-pos");
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
-      const tx = open.result.transaction("products", "readwrite");
+      const tx = open.result.transaction(["products", "productImages"], "readwrite");
       tx.oncomplete = () => { open.result.close(); resolve(); };
       tx.onabort = () => reject(tx.error);
       rows.forEach((p, index) => tx.objectStore("products").add({
         ...p, stock: 1, category: "雑貨", createdAt: index + 1, updatedAt: index + 1,
       }));
+      // Exercise the photo layout as well as text-only cards, without using
+      // any real product or store image.
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 128;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#ebe6d9"; ctx.fillRect(0, 0, 128, 128);
+      ctx.fillStyle = "#607d8b"; ctx.fillRect(25, 32, 78, 70);
+      tx.objectStore("productImages").add({ id: rows[1].id, src: canvas.toDataURL("image/jpeg"), createdAt: 1, updatedAt: 1 });
     };
   }), products);
   await page.reload();
@@ -56,11 +64,20 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
     await expect(preview).toBeVisible();
     await preview.evaluate(async (el: HTMLImageElement) => { await el.decode(); });
     const printed = await page.evaluate(() => (window as unknown as {
-      labelPrintText: Array<{ text: string; y: number; baseline: string }>
+      labelPrintText: Array<{ text: string; y: number; baseline: string; font: string }>
     }).labelPrintText);
     expect(printed.filter(x => x.text.startsWith("No.")).map(x => x.text).sort()).toEqual(["No.001", "No.032", "No.100005"]);
     expect(printed.filter(x => products.some(p => p.id === x.text)).map(x => x.text).sort()).toEqual(products.map(p => p.id).sort());
+    const serials = printed.filter(x => x.text.startsWith("No."));
+    expect(serials.every(x => !/\bbold\b|\b[6-9]00\b/i.test(x.font))).toBe(true);
     if (checkPrice) {
+      for (const p of products) {
+        const serial = serials.find(x => x.text === "No." + String(p.productNumber).padStart(3, "0"));
+        const title = printed.find(x => x.text && p.name.startsWith(x.text));
+        expect(serial).toBeDefined();
+        expect(title).toBeDefined();
+        expect(serial!.y).toBeLessThan(title!.y);
+      }
       const tax = printed.filter(x => x.text === "税込");
       const amounts = printed.filter(x => ["¥900", "¥500"].includes(x.text));
       expect(tax).toHaveLength(2);
@@ -74,11 +91,20 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
     const download = page.waitForEvent("download");
     await b("PDFを保存").click();
     const data = await readFile(await (await download).path());
-    const pdfPrinted = await page.evaluate(() => (window as unknown as {
-      labelPrintText: Array<{ text: string }>
-    }).labelPrintText.map(x => x.text));
-    expect(pdfPrinted.filter(x => x.startsWith("No.")).sort()).toEqual(["No.001", "No.032", "No.100005"]);
-    expect(pdfPrinted.filter(x => products.some(p => p.id === x)).sort()).toEqual(products.map(p => p.id).sort());
+    const pdfText = await page.evaluate(() => (window as unknown as {
+      labelPrintText: Array<{ text: string; y: number; font: string }>
+    }).labelPrintText);
+    const pdfSerials = pdfText.filter(x => x.text.startsWith("No."));
+    expect(pdfSerials.map(x => x.text).sort()).toEqual(["No.001", "No.032", "No.100005"]);
+    expect(pdfSerials.every(x => !/\bbold\b|\b[6-9]00\b/i.test(x.font))).toBe(true);
+    if (checkPrice) for (const p of products) {
+      const serial = pdfSerials.find(x => x.text === "No." + String(p.productNumber).padStart(3, "0"));
+      const title = pdfText.find(x => x.text && p.name.startsWith(x.text));
+      expect(serial).toBeDefined();
+      expect(title).toBeDefined();
+      expect(serial!.y).toBeLessThan(title!.y);
+    }
+    expect(pdfText.filter(x => products.some(p => p.id === x.text)).map(x => x.text).sort()).toEqual(products.map(p => p.id).sort());
     await writeFile(testInfo.outputPath(name + ".pdf"), data);
     const pdf = await PDFDocument.load(data);
     expect(pdf.getPageCount()).toBe(1);
