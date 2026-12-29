@@ -2263,7 +2263,8 @@ body[data-swiping="settle"] .back-preview {
 
 /* Receipt issuance never adds a screen to the normal checkout path. */
 .receipt-editor { width:min(460px,94vw); padding:16px; }
-.receipt-editor > .between { margin-bottom:12px; }
+.receipt-editor > .between, .receipt-issuance-content > .between { margin-bottom:12px; }
+.receipt-issuance-content { display:contents; }
 .ad-hoc-editor {
   position: fixed;
   inset: 0;

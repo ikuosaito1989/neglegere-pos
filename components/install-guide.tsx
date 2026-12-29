@@ -39,7 +39,7 @@ function platform() {
   return null;
 }
 
-export function InstallGuide() {
+export function InstallGuide({inert=false}:{inert?:boolean}={}) {
   const device = useSyncExternalStore(subscribe, platform, () => null);
   const prompt = useSyncExternalStore(
     subscribe,
@@ -74,7 +74,7 @@ export function InstallGuide() {
   }
 
   return (
-    <aside className="install-guide">
+    <aside inert={inert} className="install-guide">
       <div className="install-banner">
         <Smartphone size={21} />
         <strong>アプリ版なら、もっと快適</strong>

@@ -9,7 +9,7 @@ import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { rateOnePeriod } from "../lib/tax-rate";
 import { useRateOneActive } from "./use-rate-one-active";
-import { startLoading } from "../lib/loading";
+import { startLoading,withLoading,yieldToBrowser,useLoading } from "../lib/loading";
 import { remoteId, useShared, canExportSharedProducts } from "../lib/shared";
 import { BackHeading } from "./back-heading";
 import { ClearableInput } from "./clearable-input";
@@ -518,8 +518,9 @@ export function Products({
                 wait(true);
                 try {
                   if (remoteId && f.size > maxSharedCsvBytes) throw Error("CSVは4MB以内にしてください");
-                  const data = await f.text();
-                  const preview = await previewImport(data);
+                  const {data,preview}=await withLoading("商品CSVを確認中…",async()=>{
+                    const data=await f.text();return {data,preview:await previewImport(data)};
+                  });
                   const message = preview.retry
                     ? `前回のCSV取込結果が未確定です。同じ${preview.rows}件の結果を確認しますか？`
                     : `${preview.rows}件（新規${preview.inserted}件・更新${preview.updated}件）を取り込みますか？ 同じIDの商品は上書きします。`;
@@ -544,11 +545,12 @@ export function Products({
                 disabled={busy || !products.length || Boolean(remoteId && (!sharedExportReady || !sharedSnapshot ||
                   sharedSnapshot.shop.id !== remoteId || sharedSnapshot.dirtyProductIds?.length))}
                 onClick={async () => {
-                  if (!remoteId) return exportRows(productRows(products), "商品");
-                  if (busy) return;
+                  if (busy || useLoading.getState().operations.length) return;
                   wait(true);
                   try {
-                    await exportSharedProductCsv();
+                    await withLoading("商品CSVを作成中…",async()=>{await yieldToBrowser();
+                      if(remoteId)await exportSharedProductCsv();else exportRows(productRows(products), "商品");
+                    });
                   } catch (error) {
                     fail(error);
                   } finally {

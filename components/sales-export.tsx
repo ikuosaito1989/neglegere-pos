@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef,useState } from "react";
 import type { Item, Sale } from "../lib/db";
 import { day } from "../lib/sales";
 import {
@@ -8,6 +8,7 @@ import {
   salesDetailCsvTable,
   type ReportName,
 } from "../lib/sales-documents";
+import { withLoading,yieldToBrowser } from "../lib/loading";
 import { reportPdf } from "../lib/report-pdf";
 import { download, fail } from "../lib/store";
 import { Button } from "./button";
@@ -29,6 +30,7 @@ export function SalesExport({
   const [start, setStart] = useState(today);
   const [end, setEnd] = useState(today);
   const [busy, setBusy] = useState(false);
+  const saving=useRef(false);
   const validDate = (value: string) => {
     const parsed = new Date(value + "T00:00:00");
     return (
@@ -55,9 +57,11 @@ export function SalesExport({
     period.start <= period.end;
 
   async function save(format: "pdf" | "csv") {
-    if (!valid || busy) return;
-    setBusy(true);
+    if (!valid || saving.current) return;
+    saving.current=true;setBusy(true);
     try {
+      await withLoading("帳票を作成中…",async()=>{
+      await yieldToBrowser();
       const state = useShared.getState();
       const includeNotes = !remoteId || Boolean(state.active && state.active.role !== "cashier" && !state.offline && !state.error && state.account?.stores.some(store => store.id === remoteId && store.role === state.active?.role));
       const table = salesDocuments(sales, items, period)[name];
@@ -69,10 +73,11 @@ export function SalesExport({
         blob,
         name + "_" + period.start + "_" + period.end + "." + format,
       );
+      });
     } catch (error) {
       fail(error);
     } finally {
-      setBusy(false);
+      saving.current=false;setBusy(false);
     }
   }
 

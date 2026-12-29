@@ -1,3 +1,5 @@
+import { LoadingOverlay } from "./loading-overlay";
+import { startLoading,useVisibleLoading,yieldToBrowser } from "../lib/loading";
 import {prepareNavigation} from "../lib/navigation-preparation";
 import { shareCancelled } from "../lib/invite";
 import { publicErrorMessage, reportPublicError } from "../lib/public-error";
@@ -117,21 +119,26 @@ export function ReceiptIssuance({request,onClose}:{request:ReceiptRequest;onClos
   return()=>{alive.current=false;clearInterval(timer);};
  },[request]);
  const valid=fields&&receiptFields.safeParse(fields).success;
+ const preparing=useRef(false),sharing=useRef(false);
+ const visibleLoading=useVisibleLoading();
  async function prepare(){
-  if(!fields||busy||!valid)return;
-  setBusy(true);setError("");
+  if(!fields||preparing.current||!valid)return;
+  preparing.current=true;setBusy(true);setError("");
+  const stop=startLoading("領収書PDFを作成中…","dialog");
   try{
    const result=await issueReceipt(request.scope,request.saleId,fields,id.current);
    if(!alive.current||!receiptScopeCurrent(request.scope))return;
    setSnapshot(result);setIssued(true);setEditing(false);
+   await yieldToBrowser();
    const pdf=await receiptPdf(result,fields);if(alive.current&&receiptScopeCurrent(request.scope))setFile(pdf);
   }catch(e){if(isNavigationInterruption(e))return;reportPublicError(e);if(alive.current)setError(publicErrorMessage(e,"領収書を作成できませんでした"));}
-  finally{if(alive.current)setBusy(false);}
+  finally{stop();preparing.current=false;if(alive.current)setBusy(false);}
  }
  function ensure(){if(!receiptScopeCurrent(request.scope)){setError("店舗を確認してください");return false;}return true;}
  async function share(){
-  if(!file||!ensure())return;
-  try{if(navigator.share&&navigator.canShare?.({files:[file]})){await navigator.share({files:[file]});return;}download(file,file.name);}catch(e){if(!shareCancelled(e))setError("PDFを共有できませんでした。保存して共有してください");}
+  if(!file||sharing.current||!ensure())return;
+  sharing.current=true;
+  try{if(navigator.share&&navigator.canShare?.({files:[file]})){await navigator.share({files:[file]});return;}download(file,file.name);}catch(e){if(!shareCancelled(e))setError("PDFを共有できませんでした。保存して共有してください");}finally{sharing.current=false;}
  }
  function print(){
   if(!file||!ensure())return;
@@ -142,11 +149,12 @@ export function ReceiptIssuance({request,onClose}:{request:ReceiptRequest;onClos
   setTimeout(()=>URL.revokeObjectURL(url),10*60_000);
  }
  return <dialog ref={dialog} className="receipt-preview receipt-editor" aria-label="領収書の発行" onClose={onClose} onCancel={e=>{e.preventDefault();if(!busy)guard(()=>dialog.current?.close());}}>
-  <div className="between"><h2>領収書の発行</h2><Button size="icon" variant="ghost" aria-label="閉じる" disabled={busy} onClick={()=>guard(()=>dialog.current?.close())}><X/></Button></div>
+  <div inert={busy} className="receipt-issuance-content"><div className="between"><h2>領収書の発行</h2><Button size="icon" variant="ghost" aria-label="閉じる" disabled={busy} onClick={()=>guard(()=>dialog.current?.close())}><X/></Button></div>
   {snapshot&&fields?<>{editing?<><div className="receipt-summary"><small>会計済み</small><strong>{yen(snapshot.sale.total)}</strong></div>{snapshot.issuedAt!==undefined&&!snapshot.fields&&<p>発行済みです。別の端末などで入力した場合は初回と同じ内容を入力してください。宛名等は端末内にのみ保存します。</p>}<Fields value={fields} change={setFields} locked={issued} scope={request.scope}/><div className="receipt-actions"><Button className="w-full" disabled={!valid} onClick={()=>setEditing(false)}>プレビューへ</Button></div></>:<>
    <small>会計済み　実際の領収書を発行できます。</small><ReceiptDocument snapshot={snapshot} fields={fields}/>
    {!issued&&!snapshot.fields&&<Button variant="ghost" onClick={()=>setEditing(true)}>発行内容を編集する</Button>}{snapshot.issuedAt!==undefined&&!issued&&<p>再発行する場合は初回と同じ内容で発行します。</p>}
    <div className="receipt-actions">{file?<><div className="row"><Button variant="outline" onClick={print}><Printer size={17}/>印刷</Button><Button onClick={()=>void share()}><Share size={17}/>PDF保存・共有</Button></div><small>閉じれば元の画面に戻ります。</small></>:<Button disabled={busy||!valid} onClick={()=>void prepare()}>{busy?"作成中…":issued?"PDFを作成し直す":snapshot.issuedAt!==undefined?"再発行してPDFを作成":"発行してPDFを作成"}</Button>}</div>
   </>}</>:!error?<p role="status">会計内容を確認中…</p>:null}{error&&<p role="alert">{error}</p>}
+  </div>{busy&&visibleLoading?.presentation==="dialog"&&<LoadingOverlay label={visibleLoading.label}/>}
  </dialog>;
 }

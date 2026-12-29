@@ -13,7 +13,7 @@ import { NavigationOverlay } from "../components/navigation-overlay";
 import { OperationRecovery } from "../components/operation-recovery";
 import {closeOperationRecovery} from "../lib/operation-recovery";
 import { useNavigationPreparation,cancelNavigationPreparation,prepareNavigation } from "../lib/navigation-preparation";
-import { useLoading, withLoading } from "../lib/loading";
+import { useLoading, useVisibleLoading, withLoading } from "../lib/loading";
 import { useShared, remoteId, refresh, selectShared,sharedStorageReadFailed,sharedStorageReadInterrupted } from "../lib/shared";
 import {retryIdbRead} from "../lib/shared-recovery";
 import { useSharing, ExternalInvite, Sharing } from "../components/sharing";
@@ -171,6 +171,7 @@ export default function App() {
   },[canReadCatalog,sharedId,active?.role]) ?? cachedPendingCount;
   const message = usePOS((s) => s.message);
   const operation = useLoading((s) => s.operations.at(-1));
+  const visibleOperation=useVisibleLoading();
   const navigationPending=useNavigationPreparation(s=>s.visible);
   useEffect(()=>{cancelNavigationPreparation();if(!active?.id&&sharedId)closeOperationRecovery();},[sharedId,active?.id,active?.role]);
   const blocked = shopLoading || Boolean(operation);
@@ -301,7 +302,7 @@ export default function App() {
           </a>
         </div>
       </header>
-      {!blocked && <InstallGuide />}
+      {!shopLoading && <InstallGuide inert={Boolean(operation)} /> }
       <main
         {...gestures}
         key={tab}
@@ -321,12 +322,12 @@ export default function App() {
         {screen(tab)}
       </main>
       {!blocked&&<NavigationOverlay/>}
-      {blocked && (
+      {(shopLoading || visibleOperation && visibleOperation.presentation!=="dialog") && (
         <LoadingOverlay
-          label={initialSync ? "店舗データを同期中" : operation?.label ?? "店舗を確認中…"}
-          progress={initialSync ? syncProgress : operation?.progress}
+          label={initialSync ? "店舗データを同期中" : visibleOperation?.label ?? "店舗を確認中…"}
+          progress={initialSync ? syncProgress : visibleOperation?.progress}
           progressUnit={initialSync ? "件" : "ページ"}
-          cancel={initialSync ? undefined : operation?.cancel}
+          cancel={initialSync ? undefined : visibleOperation?.cancel}
         />
       )}
       {preview !== null && !disabledTabs.includes(preview.tab) && (
