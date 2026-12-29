@@ -107,7 +107,7 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
             // closed/deleted and must not be re-opened by the switch guard.
             localStorage.setItem("pos.pick", "1");
             clearSharedSelection();
-            authorizedReload();
+            authorizedReload(true);
           }
         });
       } else {

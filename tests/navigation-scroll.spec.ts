@@ -6,7 +6,7 @@ const rootY=(page:Page)=>page.evaluate(()=>document.documentElement.hasAttribute
 const rootTop=(page:Page)=>expect.poll(()=>rootY(page)).toBeLessThanOrEqual(1);
 const restored=(page:Page,top:number)=>expect.poll(async()=>Math.abs(await rootY(page)-top)).toBeLessThanOrEqual(3);
 async function clickAt(page:Page,target:Locator) {
-  await target.scrollIntoViewIfNeeded();
+  await target.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
   const top=await rootY(page);
   await target.click();
   return top;
@@ -52,6 +52,7 @@ async function checkPage(page:Page,group:Locator,pageNumber:string) {
 for(const standalone of [true,false])test(`ページ切替と新規/戻る位置は正しく分離する（${standalone?"PWA":"通常ブラウザ"}）`,async({page})=>{
   test.setTimeout(120000);
   await setup(page,standalone);
+  await page.addInitScript(id=>{if(location.protocol==="http:"||location.protocol==="https:")localStorage.setItem("neglegere-pos:shop:"+id,JSON.stringify({id,name:"合成別店舗"}));},crypto.randomUUID());
   await seed(page);
   await button(page,"売上").click();
   await rootTop(page);
@@ -93,7 +94,7 @@ for(const standalone of [true,false])test(`ページ切替と新規/戻る位置
   await button(page,"バーコード").click();
   await rootTop(page);
   const pick=button(page,"印刷する商品を選ぶ");
-  await pick.scrollIntoViewIfNeeded();
+  await pick.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
   const printTop=await rootY(page);
   await pick.click();
   const dialog=page.getByRole("dialog",{name:"印刷する商品"});
@@ -128,6 +129,16 @@ for(const standalone of [true,false])test(`ページ切替と新規/戻る位置
   await checkPage(page,productPaging,"2 / 3 ページ");
   await button(page,"戻る").click();
   await restored(page,manualTop);
+  await button(page,"設定").click();
+  // The sticky store menu stays visible when the long settings list is
+  // scrolled; selecting a different real local store must clear old offset.
+  await button(page,"お問い合わせ・運営").evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  expect(await rootY(page)).toBeGreaterThan(100);
+  await page.locator(".shop-select").click();
+  await page.getByRole("button",{name:"合成別店舗",exact:true}).click();
+  await expect(page.locator(".shop-select")).toContainText("合成別店舗");
+  await expect(button(page,"バックアップ")).toBeAttached();
+  await rootTop(page);
 });
 
 test("招待発行・再発行とメンバー詳細は先頭で開き、戻ると履歴ページと位置を復元",async({page})=>{
@@ -199,4 +210,78 @@ test("招待発行・再発行とメンバー詳細は先頭で開き、戻る�
   await rootTop(page);
   await button(page,"設定").click();
   await rootTop(page);
+});
+
+test("カート・締め履歴・返品各ページと返品確認の段階遷移は一覧先頭/元位置を保持",async({page})=>{
+  test.setTimeout(180000);
+  await setup(page,true);
+  await seed(page);
+  await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
+    const req=indexedDB.open("neglegere-pos");
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{
+      const db=req.result,tx=db.transaction(["products","sales","saleItems","cashSessions","cartDrafts"],"readwrite");
+      tx.onabort=()=>{db.close();reject(tx.error)};tx.oncomplete=()=>{db.close();resolve()};
+      const now=Date.now(),products=tx.objectStore("products").getAll();
+      products.onsuccess=()=>tx.objectStore("cartDrafts").put({id:"active:local:neglegere-pos",scope:"local:neglegere-pos",status:"active",checkoutId:crypto.randomUUID(),revision:crypto.randomUUID(),createdAt:now,updatedAt:now,cart:products.result.slice(0,25).map(p=>({p,q:1})),discount:"",discountMode:"yen"});
+      const totals={sales:0,returns:0,returnCancellations:0};
+      for(let i=0;i<25;i++)tx.objectStore("cashSessions").put({id:"closure"+i,opening:0,openedAt:now-i*86400000-3600000,openedBy:"合成担当",baseline:totals,close:{at:now-i*86400000,by:"合成担当",actual:0,summary:{...totals,deposits:0,withdrawals:0,expected:0},difference:0}});
+      const saleId="返品検証会計",lines=Array.from({length:25},(_,i)=>({id:"refund-line"+i,saleId,productId:"P"+String(i+1).padStart(16,"0"),name:"返品商品"+String(i+1).padStart(2,"0"),createdAt:now+100,updatedAt:now+100,taxRate:0,price:1,quantity:3,tracked:false,net:3}));
+      for(const item of lines)tx.objectStore("saleItems").put(item);
+      const refunds=[{id:"many-lines",createdAt:now,restock:false,lines:lines.map(l=>({itemId:l.id,quantity:1,net:1}))},...lines.slice(0,24).map((l,i)=>({id:"refund-"+i,createdAt:now-i,restock:false,lines:[{itemId:l.id,quantity:1,net:1}]}))];
+      tx.objectStore("sales").put({id:saleId,createdAt:now+100,updatedAt:now+100,total:75,paid:75,discount:0,method:"現金",void:false,refunds});
+    };
+  }));
+  await page.reload();
+  const cart=page.getByRole("group",{name:"カートのページ切り替え"});
+  await expect(cart).toBeAttached();
+  await cart.getByRole("button",{name:"次へ"}).click();
+  await checkPage(page,cart,"2 / 2 ページ");
+  const cartTop=await clickAt(page,button(page,"会計へ進む"));
+  await expect(page.getByRole("heading",{name:"お支払い",exact:true})).toBeVisible();
+  await rootTop(page);
+  await button(page,"戻る").click();
+  await expect(cart).toContainText("2 / 2 ページ");
+  await restored(page,cartTop);
+  await button(page,"売上").click();
+  await rootTop(page);
+  const closing=page.getByRole("button",{name:/レジ締め/});
+  const cashTop=await clickAt(page,closing);
+  await rootTop(page);
+  const sessions=page.getByRole("group",{name:"締め履歴のページ切り替え"});
+  await sessions.getByRole("button",{name:"次へ"}).click();
+  await checkPage(page,sessions,"2 / 2 ページ");
+  await button(page,"戻る").click();
+  await restored(page,cashTop);
+  const sale=page.locator("main details:not(.shop-menu)").first();
+  await sale.locator("summary").click();
+  const refunds=sale.getByRole("group",{name:"返品履歴のページ切り替え"});
+  const refundLines=sale.getByRole("group",{name:"返品明細のページ切り替え"});
+  await refundLines.getByRole("button",{name:"次へ"}).click();
+  await checkPage(page,refundLines,"2 / 2 ページ");
+  await refunds.getByRole("button",{name:"次へ"}).click();
+  await checkPage(page,refunds,"2 / 2 ページ");
+  const returnOrigin=await clickAt(page,sale.getByRole("button",{name:"商品を返品",exact:true}));
+  const selection=page.getByLabel("返品する商品",{exact:true});
+  const selectPaging=selection.getByRole("group",{name:"返品する商品のページ切り替え"});
+  await expect(selectPaging).toContainText("1 / 2 ページ");
+  const increments=selection.getByRole("button",{name:/返品数量を増やす/});
+  for(let i=0;i<20;i++)await increments.nth(i).click();
+  await selectPaging.getByRole("button",{name:"次へ"}).click();
+  await checkPage(page,selectPaging,"2 / 2 ページ");
+  await increments.first().click();
+  const stepOrigin=await clickAt(page,button(page,"返品内容を確認"));
+  const confirmed=page.getByLabel("返品の確認",{exact:true});
+  await expect(confirmed).toBeVisible();
+  const confirmationPaging=confirmed.getByRole("group",{name:"返品確認の明細のページ切り替え"});
+  await expect(confirmationPaging).toContainText("1 / 2 ページ");
+  await confirmationPaging.getByRole("button",{name:"次へ"}).click();
+  await checkPage(page,confirmationPaging,"2 / 2 ページ");
+  await button(page,"商品選択に戻る").click();
+  await expect(selectPaging).toContainText("2 / 2 ページ");
+  await restored(page,stepOrigin);
+  await button(page,"取引詳細に戻る").click();
+  await page.getByRole("dialog").getByRole("button",{name:"破棄して戻る",exact:true}).click();
+  await expect(sale.getByRole("button",{name:"商品を返品",exact:true})).toBeAttached();
+  await restored(page,returnOrigin);
 });

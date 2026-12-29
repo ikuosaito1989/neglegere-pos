@@ -124,7 +124,7 @@ export async function selectShared(id?: string, recovery = false) {
     localStorage.setItem("pos.pick", "1");
     clearSharedSelection();
   }
-  authorizedReload();
+  authorizedReload(true);
 }
 export class SharedNetworkError extends Error {}
 class SharedScopeError extends SharedNetworkError {}

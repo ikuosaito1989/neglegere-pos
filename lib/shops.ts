@@ -113,7 +113,7 @@ export function switchShop(id: string) {
     throw Error("店舗が見つかりません");
   clearSharedSelection();
   localStorage.setItem(activeKey, id);
-  authorizedReload();
+  authorizedReload(true);
 }
 
 

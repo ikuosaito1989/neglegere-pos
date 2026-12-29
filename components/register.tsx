@@ -61,6 +61,7 @@ export function Register({
 }) {
   useRegisterWakeLock(!preview);
   const [manualList,setManualList]=useState<{key:string;page:number}>();
+  const [cartPage,setCartPage]=useState(0);
   const { filtered, controls, filterKey } = useProductFilter(products,()=>setManualList(undefined));
   const { cart, discount, discountMode,id: checkoutId } = usePOS();
   const discountsAvailable=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&(s.account?.checkoutDiscounts||(s.offline&&s.cachedCheckoutDiscounts))));
@@ -201,6 +202,7 @@ export function Register({
       cash("");
       choose("現金");
       clearDetailScroll();
+      setCartPage(0);
       set(false);
       toggle(false);
       setEditPins(false);
@@ -370,7 +372,7 @@ export function Register({
             </section>
           )}
           <AdHocItemEntry disabled={cartLocked} add={addAdHoc}/>
-          <HeldCarts disabled={cartLocked} onResume={() => { clearDetailScroll();cash(""); choose("現金"); set(false); toggle(false); setEditPins(false); scrollToPageTop(); }} />
+          <HeldCarts disabled={cartLocked} onResume={() => { clearDetailScroll();setCartPage(0);cash(""); choose("現金"); set(false); toggle(false); setEditPins(false); scrollToPageTop(); }} />
         </div>
         <section ref={cartSection} tabIndex={-1} aria-label="カート">
           <div className="between">
@@ -400,7 +402,7 @@ export function Register({
           ) : (
             <>
               <div className="cart">
-                <Paginated items={cart} label="カート" render={(page) => page.map((x) => (
+                <Paginated items={cart} label="カート" page={cartPage} onPageChange={setCartPage} render={(page) => page.map((x) => (
                   <div className="line" key={x.p.id}>
                     <div className="flex-1">
                       <b>{x.p.name}</b>{x.adHoc&&<small className="block muted">未登録商品</small>}

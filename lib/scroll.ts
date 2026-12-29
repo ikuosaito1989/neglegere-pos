@@ -115,3 +115,41 @@ export function restoreTabPosition(position:TabPosition|undefined){
   const pane=pagePane();
   scrollToPagePosition(position&&pane&&scope()===position.scope&&rootView(pane)===position.view?position.top:0);
 }
+
+/** Scoped nested-step return position, without altering the outer navigation
+ * stack. The parent pane and authorized scope must still be current. */
+export function rememberPageScrollPosition() {
+  const pane=pagePane(),stamp=scope(),top=getPageScrollPosition();
+  return ()=>{
+    if(pane&&pane.isConnected&&pagePane()===pane&&scope()===stamp){
+      scrollToPagePosition(top);
+      return true;
+    }
+    return false;
+  };
+}
+
+const freshScrollKey="pos.freshScrollAfterReload";
+export function prepareFreshScrollReload(){
+  try {
+    sessionStorage.setItem(freshScrollKey,history.scrollRestoration);
+    history.scrollRestoration="manual";
+  }catch{}
+  scrollToPageTop();
+}
+if(typeof window!=="undefined"){
+  try {
+    const previous=sessionStorage.getItem(freshScrollKey);
+    if(previous==="auto"||previous==="manual"){
+      sessionStorage.removeItem(freshScrollKey);
+      history.scrollRestoration="manual";
+      scrollToPageTop();
+      const finish=()=>requestAnimationFrame(()=>{
+        scrollToPageTop();
+        history.scrollRestoration=previous;
+      });
+      if(document.readyState==="complete")finish();
+      else window.addEventListener("pageshow",finish,{once:true});
+    }
+  }catch{}
+}

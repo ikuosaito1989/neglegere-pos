@@ -26,9 +26,10 @@ import { BackHeading } from "./back-heading";
 import { SoundSettings } from "./sound-settings";
 import { ThemeSettings, useThemeLabel } from "./theme-settings";
 import { PaymentQrSettings } from "./payment-qr";
-import { useState } from "react";
+import { useState, useRef } from "react";
+import { flushSync } from "react-dom";
 import { useLiveQuery } from "dexie-react-hooks";
-import { scrollToPageTop } from "../lib/scroll";
+import { scrollToPageTop, rememberPageScrollPosition } from "../lib/scroll";
 import { db, type Sale, type Item } from "../lib/db";
 import { backupDevice, restoreDevice } from "../lib/backup";
 import {
@@ -159,6 +160,7 @@ export function Reports() {
 }
 export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sale[]; items: Item[]; preview?: boolean; refundId?:string }) {
   const [returnId, setReturnId] = useState<string>();
+  const returnOrigin=useRef<{saleId:string;restore:()=>boolean}|undefined>(undefined);
   const [receiptRequest,setReceiptRequest]=useState<ReceiptRequest>();
   const receiptAvailable=useShared(s=>!preview && (!remoteId||Boolean(s.account?.receipts&&!s.offline&&!s.error&&s.active?.role!=="cashier")));
   const canCancel = useShared((s) => !preview && (!remoteId || s.active?.role === "owner"));
@@ -298,10 +300,15 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
                 <SaleReturn
                   sale={s}
                   items={items}
-                  close={() => setReturnId(undefined)}
+                  close={() => {
+                    const prior=returnOrigin.current;
+                    returnOrigin.current=undefined;
+                    flushSync(()=>setReturnId(undefined));
+                    if(prior?.saleId===s.id)prior.restore();
+                  }}
                 />
               ) : (
-                <Button variant="outline" onClick={() => guardUnsaved(()=>setReturnId(s.id))}>
+                <Button variant="outline" onClick={() => guardUnsaved(()=>{returnOrigin.current={saleId:s.id,restore:rememberPageScrollPosition()};setReturnId(s.id);})}>
                   商品を返品
                 </Button>
               ))}
