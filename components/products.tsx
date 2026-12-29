@@ -96,6 +96,7 @@ export function List({
     <>
       {!hideSearch && (
         <ClearableInput
+          aria-label="商品検索"
           placeholder="商品名・カテゴリー・商品番号・コードで検索"
           type="search"
           value={query}
