@@ -599,10 +599,12 @@ async function collectSnapshot(
 }
 
 let inFlight:{token:string|null;lifecycle:number;promise:Promise<void>}|undefined;
-export function refresh() {
+export function refresh(coalesce=false) {
   const lifecycle=capturePageLifecycle();
   const requestedToken=localStorage.getItem("pos.session");
-  if(inFlight?.token===requestedToken&&inFlight.lifecycle===lifecycle)return inFlight.promise;
+  // Only automatic wake requests coalesce. Explicit refreshes after a
+  // mutation must wait for any older in-flight read and fetch again.
+  if(coalesce&&inFlight?.token===requestedToken&&inFlight.lifecycle===lifecycle)return inFlight.promise;
   const promise=withSharedOperation(async () => {
     for(let recoveryAttempt=0;;recoveryAttempt++){
     let attemptedReplay=false;

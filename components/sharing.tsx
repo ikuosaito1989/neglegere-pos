@@ -118,7 +118,7 @@ export function useSharing(tab: number | undefined) {
             notify("ログインしました");
           }
         }
-        await refresh();
+        await refresh(true);
         observedToken=localStorage.getItem("pos.session");
       } catch (e) {
         if (!disposed && navigator.onLine && !document.hidden && !isNavigationInterruption(e)) fail(e);
