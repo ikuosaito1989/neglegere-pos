@@ -168,7 +168,7 @@ test("権限編集の2択と店舗から外す操作は独立し、確認と再�
   await expect(page.getByText("他の店舗やアカウントは削除されません")).toBeVisible();
   await roles.getByRole("radio",{name:/レジのみ/}).check();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
-  if(process.env.POS_CAPTURE_ROLE){await page.waitForTimeout(450);await page.screenshot({path:process.env.POS_CAPTURE_ROLE});}
+  if(process.env.POS_CAPTURE_ROLE){await page.addStyleTag({content:"nextjs-portal{display:none!important}"});await page.waitForTimeout(450);await page.screenshot({path:process.env.POS_CAPTURE_ROLE});}
   await btn("変更を保存").click();await expect(memberButton()).toContainText("レジのみ");
   expect(accesses).toHaveLength(1);
   await memberButton().click();await expect(roles.getByRole("radio",{name:/レジのみ/})).toBeChecked();
@@ -221,14 +221,14 @@ test("送信中に通信断・再起動しても同一管理者の表示名操�
   await expect(page.getByText("オフライン（会計のみ）",{exact:true})).toBeVisible({timeout:20000});
   await context.setOffline(false);
   await page.evaluate(token=>localStorage.setItem("pos.session",token),tokenB);await page.reload();
-  await expect(btn("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});await staffOverview();
+  await expect(btn("設定")).toBeEnabled({timeout:25000});await staffOverview();
   await expect(page.getByText("未確定の入力",{exact:false})).toHaveCount(0);
   await expect(btn("保存結果を確認する")).toHaveCount(0);
   await page.getByRole("button",{name:/スタッフ一覧/}).click();await btn("別管理者の名前の表示名を編集").click();
   await expect(page.getByRole("textbox",{name:"表示名",exact:true})).toHaveValue("別管理者の名前");
   expect(await pending()).toBe(1);
   await page.evaluate(token=>localStorage.setItem("pos.session",token),tokenA);await page.reload();
-  await expect(btn("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});await staffOverview();
+  await expect(btn("設定")).toBeEnabled({timeout:25000});await staffOverview();
   await expect(page.getByText("表示名：未確定の入力",{exact:true})).toBeVisible();
   await btn("保存結果を確認する").click();
   await expect.poll(pending,{timeout:20000}).toBe(0);expect(writes).toBe(1);
@@ -255,7 +255,7 @@ test("外す操作の応答欠落後は対象者がいなくても一覧から�
   await btn("設定").click();await btn("スタッフ・招待").click();await page.getByRole("button",{name:/スタッフ一覧/}).click();
   await page.getByRole("button",{name:/合成スタッフ.*権限を編集/}).click();await btn("この店舗から外す").click();await page.getByRole("dialog",{name:"確認"}).getByRole("button",{name:"続ける",exact:true}).click();
   await expect.poll(()=>writes).toBe(1);await context.setOffline(true);release.resolve();await context.setOffline(false);await page.reload();
-  await expect(btn("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});await btn("設定").click();await btn("スタッフ・招待").click();
+  await expect(btn("設定")).toBeEnabled({timeout:25000});await btn("設定").click();await btn("スタッフ・招待").click();
   await expect(page.getByText("スタッフ一覧に現在ありません",{exact:true})).toBeVisible();
   await btn("保存結果を確認する").click();
   await expect(btn("保存結果を確認する")).toHaveCount(0);
