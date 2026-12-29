@@ -18,7 +18,7 @@ import { BackHeading } from "./back-heading";
 import { fromPhoto } from "./scan-tools";
 import {
   api,
-  confirmedRoleKey,
+  confirmedRoleKey,scopeBlockedKey,
   labels,
   refresh,
   remoteId,
@@ -86,6 +86,7 @@ export function useSharing(tab: number | undefined) {
     }
     let running = false, again = false, disposed = false;
     let runningLifecycle=-1, runningToken:string|null=null;
+    let wakeEpoch=0,runningWake=-1;
     let resumeTimer:ReturnType<typeof setTimeout>|undefined;
     let observedToken=localStorage.getItem("pos.session");
     function forgetDisplayedSession(){
@@ -100,10 +101,10 @@ export function useSharing(tab: number | undefined) {
       if(observedToken!==localStorage.getItem("pos.session"))forgetDisplayedSession();
       const lifecycle=capturePageLifecycle(), token=localStorage.getItem("pos.session");
       if(running){
-        if(lifecycle!==runningLifecycle||token!==runningToken)again=true;
+        if(lifecycle!==runningLifecycle||token!==runningToken||wakeEpoch!==runningWake)again=true;
         return;
       }
-      running = true;runningLifecycle=lifecycle;runningToken=token;
+      running = true;runningLifecycle=lifecycle;runningToken=token;runningWake=wakeEpoch;
       try {
         const v = localStorage.getItem(pending);
         if (v) {
@@ -135,6 +136,11 @@ export function useSharing(tab: number | undefined) {
       // pageshow and visibilitychange commonly describe the same wake.
       resumeTimer=setTimeout(()=>{void resume();},30);
     }
+    function onVisibility(){
+      if(document.hidden){wakeEpoch++;return;}
+      scheduleResume();
+    }
+    function onOnline(){wakeEpoch++;scheduleResume();}
     const timer = setInterval(() => {
       if (localStorage.getItem(pending) || (remoteId && (useShared.getState().offline || useShared.getState().pendingCount))) void resume();
     }, 5000);
@@ -142,12 +148,15 @@ export function useSharing(tab: number | undefined) {
       if(!document.hidden&&!pageLifecycleEnded())sharedDisconnected();
     }
     function pageShow(event:PageTransitionEvent){if(event.persisted)scheduleResume();}
-    document.addEventListener("visibilitychange", scheduleResume);
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pageshow",pageShow);
     function sessionChanged(e: StorageEvent) {
       if (e.key === archiveKey(currentShopId)) {
         useShared.setState({ archived: sharedDestination(currentShopId) });
         void resume();
+      }
+      if(e.key===scopeBlockedKey()&&remoteId&&e.newValue){
+        useShared.setState({active:null,account:null,offline:false,error:"店舗の権限を確認できません。再接続してください"});
       }
       if(e.key===confirmedRoleKey()&&remoteId&&useShared.getState().active&&useShared.getState().active?.role!==e.newValue){
         useShared.setState({active:null,account:null,offline:false});void resume();
@@ -159,15 +168,15 @@ export function useSharing(tab: number | undefined) {
     }
     resumeRef.current=scheduleResume;
     window.addEventListener("storage", sessionChanged);
-    window.addEventListener("online", scheduleResume);
+    window.addEventListener("online", onOnline);
     window.addEventListener("offline", offline);
     return () => {
       disposed=true;resumeRef.current=()=>{};
       clearInterval(timer);clearTimeout(resumeTimer);
-      document.removeEventListener("visibilitychange", scheduleResume);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pageshow",pageShow);
       window.removeEventListener("storage", sessionChanged);
-      window.removeEventListener("online", scheduleResume);
+      window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", offline);
     };
   }, [ready]);

@@ -128,7 +128,7 @@ export async function selectShared(id?: string, recovery = false) {
 export class SharedNetworkError extends Error {}
 class SharedScopeError extends SharedNetworkError {}
 class SharedPermissionError extends Error {}
-const scopeBlockedKey=()=> "pos.sharedScopeBlocked:"+remoteId;
+export const scopeBlockedKey=()=> "pos.sharedScopeBlocked:"+remoteId;
 export const confirmedRoleKey=()=> "pos.sharedConfirmedRole:"+remoteId;
 function roleMatches(role:Role){const confirmed=localStorage.getItem(confirmedRoleKey());return !confirmed||confirmed===role;}
 function selectedScope(){return localStorage.getItem("pos.remote")??sessionStorage.getItem("pos.remote");}
@@ -146,7 +146,7 @@ export function sharedStorageReadFailed(error:unknown){
   blockSharedStorage(isStorageQuotaError(error)?"端末の保存容量が不足しています。空き容量を確保して再同期してください":sharedStorageMessage);
 }
 function denyScope(){
-  if(remoteId)localStorage.setItem(scopeBlockedKey(),"1");
+  if(remoteId)localStorage.setItem(scopeBlockedKey(),crypto.randomUUID());
   blockSharedStorage();
 }
 class SharedConcurrentCommit extends Error {}
@@ -216,7 +216,7 @@ export async function api<T = void>(
     localStorage.removeItem("pos.session");
   }
   if (!res.ok) {
-    if((action==="account"||action==="read")&&(res.status===401||res.status===403))throw new SharedPermissionError(result.error||"店舗の権限がありません");
+    if((action==="account"||action==="read")&&(res.status===401||res.status===403||result.error==="店舗の権限がありません"||result.error==="ログインまたは再招待が必要です"))throw new SharedPermissionError(result.error||"店舗の権限がありません");
     throw Error(result.error || "共有に失敗しました");
   }
   if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
@@ -270,6 +270,7 @@ async function syncProductImages(db: typeof shopDatabase, snapshot: SharedSync, 
       const current = await db.sharedSync.get("snapshot");
       if (!current || current.revision !== snapshot.revision) return;
       assertRefreshScope(token,lifecycle);
+      if(!roleMatches(snapshot.shop.role))throw new SharedScopeError("店舗の権限が変更されました");
       const images = received.flatMap((result, index) => result.status === "fulfilled" &&
         result.value.id === batch[index].id && sameImage(result.value, batch[index]) ? [result.value] : []);
       await db.productImages.bulkPut(images);
@@ -394,11 +395,11 @@ function canApplyDelta(request: ReadRequest, shop: SharedShop, tokenHash: string
 
 async function applyRead(
   db: typeof shopDatabase, request: ReadRequest, shop: SharedShop, tokenHash: string,
-  token: string, expected: SharedSync | undefined, checkoutNotes: boolean, checkoutDiscounts:boolean,lifecycle:number,
+  token: string, expected: SharedSync | undefined, checkoutNotes: boolean, checkoutDiscounts:boolean,assertScope:()=>void,
 ) {
   const { result } = request;
   return db.transaction("rw", db.tables, async () => {
-    assertRefreshScope(token,lifecycle);
+    assertScope();
     if(!roleMatches(shop.role))throw new SharedScopeError("店舗の権限が変更されました");
     if (await db.pendingSales.count()) return;
     const previous = await db.sharedSync.get("snapshot");
@@ -490,7 +491,7 @@ async function applyRead(
       version: result.version, cursor: result.cursor, imageRefs: refs, pendingImageIds,
     };
     await db.sharedSync.put(snapshot);
-    assertRefreshScope(token,lifecycle);
+    assertScope();
     if(!roleMatches(shop.role))throw new SharedScopeError("店舗の権限が変更されました");
     return snapshot;
   });
@@ -609,9 +610,16 @@ export function refresh() {
         if (remoteId) throw new SharedPermissionError("再ログインしてください");
         return;
       }
-      assertRefreshScope(token,lifecycle);
+      let scopeStamp=localStorage.getItem(scopeBlockedKey());
+      const assertScope=()=>{
+        assertRefreshScope(token,lifecycle);
+        if(remoteId&&localStorage.getItem(scopeBlockedKey())!==scopeStamp)
+          throw new SharedScopeError("店舗の権限が変更されました");
+      };
+      const denyCurrentScope=()=>{denyScope();scopeStamp=localStorage.getItem(scopeBlockedKey());};
+      assertScope();
       let account = await api<Account>("account", undefined, remoteId, 10000,undefined,token);
-      assertRefreshScope(token,lifecycle);
+      assertScope();
       // Match pre-upgrade stores by the owner-only migration UUID, never by name.
       if (account.owner) {
         for (const local of shops()) {
@@ -625,7 +633,7 @@ export function refresh() {
       }
       const archived = sharedDestination(currentShopId);
       const priorShop=useShared.getState().active;
-      if(remoteId&&priorShop&&!account.stores.some(shop=>shop.id===remoteId&&shop.role===priorShop.role))denyScope();
+      if(remoteId&&priorShop&&!account.stores.some(shop=>shop.id===remoteId&&shop.role===priorShop.role))denyCurrentScope();
       useShared.setState({ account, archived });
       if (!remoteId && !localStorage.getItem("pos.pick") && archived &&
           account.stores.some((s) => s.id === archived)) {
@@ -634,22 +642,22 @@ export function refresh() {
       }
       if (!remoteId) return;
       let active = account.stores.find((s) => s.id === remoteId);
-      if (!active) {denyScope();throw new SharedPermissionError("店舗の権限がありません");}
+      if (!active) {denyCurrentScope();throw new SharedPermissionError("店舗の権限がありません");}
       localStorage.setItem(confirmedRoleKey(),active.role);
       const displayed=useShared.getState().active;
-      if(displayed&&displayed.role!==active.role)denyScope();
+      if(displayed&&displayed.role!==active.role)denyCurrentScope();
       const { db } = await import("./db");
       const tokenHash = await sessionHash(token);
-      assertRefreshScope(token,lifecycle);
+      assertScope();
       let [expected,cache,queued]=await db.transaction("r",db.sharedSync,db.sharedCache,db.pendingSales,async()=>Promise.all([
         db.sharedSync.get("snapshot"),db.sharedCache.get("catalog"),db.pendingSales.orderBy("startedAt").toArray(),
       ]));
       if (localStorage.getItem(scopeBlockedKey())||(expected && !sameScope(expected, active, tokenHash)) ||
           (cache && !sameScope(cache, active, tokenHash))) {
         syncReason("scope");
-        denyScope();
-        assertRefreshScope(token,lifecycle);
-        await forgetSnapshot(db,()=>assertRefreshScope(token,lifecycle));
+        denyCurrentScope();
+        assertScope();
+        await forgetSnapshot(db,()=>assertScope());
         expected = undefined;
         cache = undefined;
       }
@@ -657,7 +665,7 @@ export function refresh() {
       // delta after replaying it, even if the queue is now empty.
       if (queued.length && expected) {
         syncReason("outbox");
-        await db.transaction("rw",db.sharedSync,async()=>{assertRefreshScope(token,lifecycle);await db.sharedSync.delete("snapshot");assertRefreshScope(token,lifecycle);});
+        await db.transaction("rw",db.sharedSync,async()=>{assertScope();await db.sharedSync.delete("snapshot");assertScope();});
         expected = undefined;
       }
       // Account permission is confirmed. A completed same-scope snapshot
@@ -675,7 +683,7 @@ export function refresh() {
           // Expired grants cannot make a missing snapshot usable.
         }
       }
-      assertRefreshScope(token,lifecycle);
+      assertScope();
       if (!roleMatches(active.role))throw new SharedScopeError("店舗の権限が変更されました");
       if ((expected && sameScope(expected, active, tokenHash)) || validCachedCatalog) {
         useShared.setState({
@@ -702,21 +710,21 @@ export function refresh() {
           ...((pageForced ?? (base?.cursor ? base.dirtyProductIds : undefined))?.length
             ? { forceProductIds: pageForced ?? base?.dirtyProductIds } : {}),
         }, remoteId, 10000,undefined,token);
-        assertRefreshScope(token,lifecycle);
+        assertScope();
         return { result, base, startedAt };
       };
       const confirmPermission=async (role?: Role)=>{
         // Role is also checked on every server page/final validation. If the
         // account shrank during a multi-page sync, invalidate the prior view.
         const latest = await api<Account>("account", undefined, remoteId, 10000,undefined,token);
-        assertRefreshScope(token,lifecycle);
+        assertScope();
         account = latest;
         const shop = latest.stores.find((s) => s.id === remoteId);
-        if (!shop || (role && shop.role !== role)) {denyScope();throw new SharedPermissionError("店舗の権限がありません");}
+        if (!shop || (role && shop.role !== role)) {denyCurrentScope();throw new SharedPermissionError("店舗の権限がありません");}
         localStorage.setItem(confirmedRoleKey(),shop.role);
         if (active?.role !== shop.role) {
-          syncReason("scope");denyScope();
-          await forgetSnapshot(db,()=>assertRefreshScope(token,lifecycle));
+          syncReason("scope");denyCurrentScope();
+          await forgetSnapshot(db,()=>assertScope());
           expected = undefined;
           cache = undefined;
           active = shop;
@@ -726,8 +734,9 @@ export function refresh() {
       const read = async (base?: SharedSync): Promise<ReadRequest> => {
         for (let attempt = 0; ; attempt++) {
           try {
-            const initial = await fetchRead(attempt ? undefined : base);
-            if (initial.result.role !== active?.role) await confirmPermission(initial.result.role);
+            const usableBase=base&&expected?.revision===base.revision&&active?.role===base.shop.role?base:undefined;
+            const initial = await fetchRead(usableBase);
+            if (initial.result.role !== active?.role) {denyCurrentScope();await confirmPermission(initial.result.role);}
             return initial.result.snapshotPlan
               ? await collectSnapshot(initial, (snapshot) => fetchRead(undefined, snapshot, initial.base?.dirtyProductIds))
               : initial;
@@ -736,6 +745,7 @@ export function refresh() {
                 !/更新が競合しました|同期中に店舗データが変更|同期中にオフライン情報が変更|店舗の権限が変更/.test(error.message))
               throw error;
             syncReason("server-conflict");
+            if(error.message.includes("店舗の権限が変更"))denyCurrentScope();
             await confirmPermission();
             if (attempt >= 2) throw new SharedNetworkError("共有店舗のデータ更新が続いています。再同期してください");
           }
@@ -752,7 +762,7 @@ export function refresh() {
       if (!canApplyDelta(request, active, tokenHash, cache))
         throw new SharedNetworkError("共有店舗の更新を確認できませんでした");
       let result = request.result;
-      assertRefreshScope(token,lifecycle);
+      assertScope();
       let syncError = "";
       if (queued.length) {
         if (!result.offlineGrant || queued.some((entry) =>
@@ -768,7 +778,7 @@ export function refresh() {
             if((entry.payload.cartDiscount || entry.payload.lines.some(line=>line.discount))&&!account.checkoutDiscounts)
               throw Error("割引機能に対応するまで未同期会計を保存します");
             attemptedReplay=true;
-            assertRefreshScope(token,lifecycle);
+            assertScope();
             await api("checkout", checkoutReplayPayload(entry), remoteId,20000,undefined,token);
             await settleCheckout(db, entry.id);
           } catch (error) {
@@ -786,7 +796,7 @@ export function refresh() {
       const pendingCount = await db.pendingSales.count();
       const shop = { ...active, role: result.role };
       let snapshot: SharedSync | undefined;
-      if (!pendingCount) snapshot = await applyRead(db, request, shop, tokenHash, token, expected, account.checkoutNotes === true,account.checkoutDiscounts===true,lifecycle);
+      if (!pendingCount) snapshot = await applyRead(db, request, shop, tokenHash, token, expected, account.checkoutNotes === true,account.checkoutDiscounts===true,assertScope);
       if (!pendingCount && !snapshot) {
         // A different tab committed a newer snapshot; retry rather than
         // rendering local rows under the losing response's permissions.
@@ -795,7 +805,7 @@ export function refresh() {
       if (pendingCount && cache && sameScope(cache, shop, tokenHash)) capturedTime(cache);
       if (pendingCount && (!cache || !sameScope(cache, shop, tokenHash)))
         throw Error("未同期の会計があります。元のアカウントで再ログインしてください");
-      assertRefreshScope(token,lifecycle);
+      assertScope();
       if(!roleMatches(shop.role))throw new SharedScopeError("店舗の権限が変更されました");
       if(snapshot)localStorage.removeItem(scopeBlockedKey());
       useShared.setState({

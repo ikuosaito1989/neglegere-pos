@@ -5,7 +5,9 @@ type State={count:number;cursor?:string;role?:string;sales:number};
 const total=10_221;
 function localState(page:Page,id:string):Promise<State>{
   return page.evaluate(store=>new Promise<State>((resolve,reject)=>{
-    const req=indexedDB.open("neglegere-pos-remote-"+store);
+    const name="neglegere-pos-remote-"+store;
+    const req=indexedDB.open(name);
+    req.onupgradeneeded=()=>{req.transaction?.abort();};
     req.onerror=()=>reject(req.error);
     req.onsuccess=()=>{
       const db=req.result,tx=db.transaction(["products","sharedSync","sales"]);
@@ -32,7 +34,7 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
     const fault={remaining:0,name:"UnknownError",hits:0};
     Object.defineProperty(window,"sharedCountFault",{value:fault});
     IDBObjectStore.prototype.count=function(...args:Parameters<typeof count>){
-      if(this.name==="pendingSales"&&fault.remaining!==0){
+      if(this.name==="pendingSales"&&this.transaction.mode==="readwrite"&&fault.remaining!==0){
         fault.hits++;if(fault.remaining>0)fault.remaining--;
         throw new DOMException("Attempt to get count from database without an in-progress transaction",fault.name);
       }
