@@ -133,6 +133,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("閉じる").click();
   await expect(page.getByLabel("お預かり")).toHaveValue("500");
   await button("設定").click();
+  await button("破棄して戻る").click();
   await expect(page.locator("main footer")).toContainText(
     `バージョン ${release.version}`,
   );
@@ -4307,6 +4308,7 @@ test("商品画像の中央プレビュー・写真絵文字シート・44px削�
   await picker.getByRole("button",{name:"絵文字を使う"}).click();
   await picker.getByLabel("好きな絵文字").fill("🎁");
   await picker.getByRole("button",{name:"画像選択を閉じる"}).click();
+  await page.getByRole("dialog",{name:"変更を破棄しますか？"}).getByRole("button",{name:"破棄して戻る"}).click();
   await expect(img).toHaveAttribute("src",emoji!);
   // The photo chooser is opened by an explicit tap from the native sheet.
   await button("画像を変更").click();
@@ -5251,7 +5253,7 @@ test("領収書は希望時だけ発行、売上履歴から再発行できる",
  await add();await b("領収書（見本・発行）").click();
  await page.getByLabel("宛名").fill("宛名サンプル");await page.getByLabel("発行者名",{exact:true}).fill("お店サンプル");
  await b("発行者情報を保存").click();await expect(page.getByText("発行者情報をこの端末に保存しました")).toBeVisible();
- await b("閉じる").click();await b("領収書（見本・発行）").click();
+ await b("閉じる").click();await b("破棄して戻る").click();await b("領収書（見本・発行）").click();
  await expect(page.getByLabel("発行者名",{exact:true})).toHaveValue("お店サンプル");await expect(page.getByLabel("宛名")).toHaveValue("");
  expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith("pos.receiptIssuer.")).map(k=>localStorage.getItem(k)).join())).not.toContain("宛名サンプル");
  await page.getByLabel("宛名").fill("宛名サンプル");
