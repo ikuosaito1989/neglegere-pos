@@ -28,10 +28,10 @@ test("SE幅：起動時の明示ライト、画面復帰、OSテーマ切替",as
  const root=page.locator("html");
  await expect(root).toHaveAttribute("data-theme","light");
  await expect(root).toHaveCSS("background-color","rgb(250, 248, 243)");
- await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content","#faf8f3");
+ await expect.poll(()=>page.locator('meta[name="theme-color"]').evaluateAll(nodes=>[...new Set(nodes.map(n=>n.getAttribute("content")))] )).toEqual(["#faf8f3"]);
  await page.evaluate(()=>{localStorage.setItem("pos.theme","dark");window.dispatchEvent(new Event("pageshow"));});
  await expect(root).toHaveAttribute("data-theme","dark");
- await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content","#211c18");
+ await expect.poll(()=>page.locator('meta[name="theme-color"]').evaluateAll(nodes=>[...new Set(nodes.map(n=>n.getAttribute("content")))] )).toEqual(["#211c18"]);
  await page.evaluate(()=>{localStorage.setItem("pos.theme","system");document.dispatchEvent(new Event("visibilitychange"));});
  await page.emulateMedia({colorScheme:"light"});
  await expect(root).toHaveAttribute("data-theme","light");
@@ -107,4 +107,58 @@ test("B配色：全5タブの温かい背景、選択と主要操作の緑、小
    }
   }
  }
+});
+
+test("B配色：商品フォームと破棄確認の主/副/危険・必須表示を明暗で維持",async({page},info)=>{
+ await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
+ await page.emulateMedia({reducedMotion:"reduce",colorScheme:"light"});
+ await page.goto("/");
+ await page.getByRole("button",{name:"商品",exact:true}).click();
+ await page.getByRole("button",{name:"商品を登録",exact:true}).click();
+ const name=page.getByLabel("商品名",{exact:true}),price=page.getByLabel("価格（円）",{exact:true});
+ await name.fill("架空の雑貨");await price.fill("450");
+ await expect(page.locator(".required-mark").first()).toHaveCSS("color","rgb(169, 64, 49)");
+ await expect(name).toHaveCSS("background-color","rgb(250, 248, 243)");
+ await page.getByRole("button",{name:"戻る",exact:true}).click();
+ const confirm=page.getByRole("dialog",{name:"変更を破棄しますか？"});
+ await expect(confirm).toBeVisible();await expect(confirm).toHaveCSS("background-color","rgb(255, 255, 255)");
+ await expect(confirm.getByRole("button",{name:"編集を続ける"})).toHaveCSS("background-color","rgb(46, 90, 69)");
+ await expect(confirm.getByRole("button",{name:"破棄して戻る"})).toHaveCSS("color","rgb(169, 64, 49)");
+ await page.screenshot({animations:"disabled",path:info.outputPath("light-form-confirm.png")});
+ await page.evaluate(()=>{localStorage.setItem("pos.theme","dark");window.dispatchEvent(new Event("pageshow"));});
+ await expect(confirm).toHaveCSS("background-color","rgb(46, 37, 30)");
+ await expect(confirm.getByRole("button",{name:"編集を続ける"})).toHaveCSS("background-color","rgb(181, 220, 181)");
+ await expect(confirm.getByRole("button",{name:"破棄して戻る"})).toHaveCSS("color","rgb(255, 177, 158)");
+ await page.screenshot({animations:"disabled",path:info.outputPath("dark-form-confirm.png")});
+ await confirm.getByRole("button",{name:"編集を続ける"}).click();await expect(name).toHaveValue("架空の雑貨");
+ await expect(name).toHaveCSS("background-color","rgb(33, 28, 24)");
+ await expect(page.locator(".required-mark").first()).toHaveCSS("color","rgb(255, 177, 158)");
+});
+
+test("B配色：今日が返品による負の売上でも茶色に上書きせず赤・負値を保持",async({page})=>{
+ await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
+ await page.emulateMedia({reducedMotion:"reduce",colorScheme:"light"});
+ await page.clock.setFixedTime(new Date("2026-12-29T15:30:00Z"));
+ await page.goto("/");
+ await expect(page.getByRole("button",{name:"商品一覧から追加",exact:true})).toBeEnabled();
+ await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
+   const req=indexedDB.open("neglegere-pos");req.onerror=()=>reject(req.error);
+   req.onsuccess=()=>{
+     const db=req.result,tx=db.transaction(["sales","saleItems"],"readwrite"),createdAt=Date.parse("2026-12-28T11:00:00Z");
+     tx.oncomplete=()=>{db.close();resolve()};tx.onabort=()=>reject(tx.error);
+     tx.objectStore("sales").add({id:"sample",createdAt,updatedAt:createdAt,total:1200,paid:1200,discount:0,method:"現金",void:false,refunds:[{id:"sample-return",createdAt:Date.parse("2026-12-29T15:10:00Z"),returnDate:"2026-12-30",restock:false,lines:[{itemId:"sample-item",quantity:1,net:1200}]}]});
+     tx.objectStore("saleItems").add({id:"sample-item",saleId:"sample",productId:"P0000000000000001",name:"合成品",price:1200,quantity:1,net:1200,taxRate:0,tracked:false,createdAt,updatedAt:createdAt});
+   };
+ }));
+ await page.getByRole("button",{name:"売上",exact:true}).click();
+ await expect(page.locator(".sales-overview .total")).toHaveText("¥-1,200");
+ const today=page.locator(".sales-chart-column[data-today] .sales-bar[data-negative]");
+ await expect(today).toHaveCSS("background-color","rgb(169, 64, 49)");
+ await page.getByRole("button",{name:"売上の詳細を見る",exact:true}).click();
+ const detail=page.locator(".summary-chart-column[data-current] .summary-vertical-bar[data-negative]");
+ await expect(detail).toHaveCSS("background-color","rgb(169, 64, 49)");
+ await page.evaluate(()=>{localStorage.setItem("pos.theme","dark");window.dispatchEvent(new Event("pageshow"));});
+ await expect(detail).toHaveCSS("background-color","rgb(255, 177, 158)");
+ await page.getByRole("button",{name:"戻る",exact:true}).click();
+ await expect(today).toHaveCSS("background-color","rgb(255, 177, 158)");
 });

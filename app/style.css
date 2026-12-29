@@ -349,6 +349,7 @@ select {
   border-radius: 12px;
   min-width: 0;
 }
+input[type="range"], input[type="radio"] { accent-color: var(--brand-ink); }
 input[type="checkbox"] {
   appearance: none;
   display: inline-grid;
