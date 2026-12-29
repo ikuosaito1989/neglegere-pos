@@ -104,8 +104,18 @@ export function useSharing(tab: number | undefined) {
       interruptStoreConfirmation();
       useShared.setState({ account: null, active: null, offline: false, pendingCount:0 });
     }
+    function selectedStoreCurrent(){
+      // Shared operations already require the origin's selected remote ID;
+      // keep the document pinned, but never expose its previous store after
+      // another tab selects a different one. Do not reload/redirect a draft.
+      if(!remoteId||(localStorage.getItem("pos.remote")??sessionStorage.getItem("pos.remote"))===remoteId)return true;
+      interruptStoreConfirmation();
+      useShared.setState({active:null,account:null,offline:false,refreshing:false,syncingInitial:false,syncProgress:null,pendingCount:0,cachedCheckoutDiscounts:false,cachedCheckoutNotes:false,confirmationPaused:true,error:"店舗またはログイン状態が変更されました"});
+      return false;
+    }
     async function resume() {
       if (disposed||document.hidden||pageLifecycleEnded()||logoutBlocked()) return;
+      if(!selectedStoreCurrent())return;
       // A frozen/BFCache document may not have delivered another tab's
       // storage event. Never retain an old account's visible store on resume.
       if(observedToken!==localStorage.getItem("pos.session"))forgetDisplayedSession();
@@ -179,6 +189,10 @@ export function useSharing(tab: number | undefined) {
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pageshow",pageShow);window.addEventListener("pagehide",pageHide);
     function sessionChanged(e: StorageEvent) {
+      if(e.key==="pos.remote"&&remoteId){
+        if(!selectedStoreCurrent())return;
+        if(!useShared.getState().active){wakeEpoch++;scheduleResume();}
+      }
       if (e.key === archiveKey(currentShopId)) {
         useShared.setState({ archived: sharedDestination(currentShopId) });
         void resume();

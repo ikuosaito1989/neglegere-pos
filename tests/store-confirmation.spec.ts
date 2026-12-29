@@ -4,11 +4,12 @@ const id="11111111-1111-4111-8111-111111111111", token="a".repeat(64);
 const timeout="店舗の確認が止まりました。もう一度読み込むか、店舗を選び直してください。";
 const cancelled="店舗の確認を中止しました。もう一度読み込むか、店舗を選び直してください。";
 const shop={id,name:"架空確認店舗",role:"owner"};
+const alternate={id:"22222222-2222-4222-8222-222222222222",name:"別の合成共有店舗",role:"owner"};
 const now=Date.now();
 const rows=Array.from({length:10_221},(_,i)=>({id:"P"+String(i+1).padStart(16,"0"),name:"架空商品"+i,productNumber:i+1,price:100,stock:10,taxRate:0,category:"",createdAt:1,updatedAt:1}));
 const btn=(page:Page,name:string)=>page.getByRole("button",{name,exact:true});
 const scan=(page:Page)=>btn(page,"QR・バーコードをスキャン");
-type Fixture={holdAccount?:Promise<void>;holdRead?:Promise<void>;holdCheckout?:Promise<void>;checkoutIds?:string[];role?:"owner"|"cashier";version:number;large?:boolean;pageDelay?:number;accounts:number;reads:number;pages:number;writes:number;grant?:boolean};
+type Fixture={holdAccount?:Promise<void>;holdRead?:Promise<void>;holdCheckout?:Promise<void>;checkoutIds?:string[];alternate?:boolean;role?:"owner"|"cashier";version:number;large?:boolean;pageDelay?:number;accounts:number;reads:number;pages:number;writes:number;grant?:boolean};
 async function api(context:BrowserContext,f:Fixture){
   await context.route("https://neglegere.com/**",r=>r.abort());
   await context.route("https://neglegere.com/api/pos",async r=>{
@@ -19,8 +20,8 @@ async function api(context:BrowserContext,f:Fixture){
     // Capture the response at request start, so a late old response remains
     // genuinely stale even after the synthetic server changes permission.
     const role=f.role??"owner",version=f.version;
-    if(store!==id&&store!==undefined)throw Error("unexpected store");
-    if(action==="account"){f.accounts++;const gate=f.holdAccount;if(gate)await gate;return reply({owner:role==="owner",name:"合成",stores:[{...shop,role}],members:[],invitations:[],deltaSync:true,offlineCheckout:f.grant===true});}
+    if(store!==id&&store!==undefined&&!(f.alternate&&store===alternate.id))throw Error("unexpected store");
+    if(action==="account"){f.accounts++;const gate=f.holdAccount;if(gate)await gate;return reply({owner:role==="owner",name:"合成",stores:[{...shop,role},...(f.alternate?[alternate]:[])],members:[],invitations:[],deltaSync:true,offlineCheckout:f.grant===true});}
     if(action==="read"){
       f.reads++;const gate=f.holdRead;if(gate)await gate;
       const summary={role,version,serverTime:Date.now(),cursor:"v"+version};
@@ -30,7 +31,7 @@ async function api(context:BrowserContext,f:Fixture){
         if(payload.snapshot){f.pages++;if(f.pageDelay)await new Promise(resolve=>setTimeout(resolve,f.pageDelay));const products=rows.slice(payload.snapshot.offset,payload.snapshot.offset+500);return reply({...summary,data:{products},...grant(products)});}
         return reply({...summary,data:{},...grant([]),snapshotPlan:{token:"plan",collections:{products:rows.length},pageSize:500}});
       }
-      const products=rows.slice(0,1);return reply({...summary,data:{products},...(payload.cursor?{delta:true,deleted:{}}:{}),...grant(products)});
+      const products=store===alternate.id?[{...rows[0],id:"P2222222222222222",name:"別店舗限定合成商品"}]:rows.slice(0,1);return reply({...summary,data:{products},...(payload.cursor?{delta:true,deleted:{}}:{}),...grant(products)});
     }
     if(action==="checkout"&&f.checkoutIds){f.writes++;f.checkoutIds.push(payload.id);if(f.holdCheckout)await f.holdCheckout;return reply({});}
     f.writes++;throw Error("unexpected mutation");
@@ -184,5 +185,25 @@ test("共有APIの別タブロック待ちも5秒で中断し固定診断段階�
   expect(diagnostics).toContain("[pos store confirmation] api-lock timeout");expect(f.accounts).toBe(0);
   await other.evaluate(()=>(window as unknown as {watchdogApiLock:{release:()=>void}}).watchdogApiLock.release());
   await btn(page,"もう一度読み込む").click();await expect(scan(page)).toBeEnabled({timeout:15000});expect(f.writes).toBe(0);
+  await other.close();
+});
+
+
+test("別タブの共有店舗切替は元店舗の表示と操作を安全停止し、別店舗に誤転送しない",async({page,context})=>{
+  const f:Fixture={version:1,accounts:0,reads:0,pages:0,writes:0,alternate:true};await api(context,f);
+  await select(page);await page.goto("/");await expect(scan(page)).toBeEnabled({timeout:15000});
+  await btn(page,"商品").click();await expect(page.getByText("架空商品0",{exact:true})).toBeVisible();
+  const other=await context.newPage();await other.goto("/");await expect(scan(other)).toBeEnabled({timeout:15000});
+  await other.locator(".shop-select").click();
+  await Promise.all([other.waitForNavigation(),btn(other,"別の合成共有店舗 ・ 管理者").click()]);
+  await expect(other.locator(".shop-select")).toContainText("別の合成共有店舗");
+  await btn(other,"商品").click();await expect(other.getByText("別店舗限定合成商品",{exact:true})).toBeVisible();
+  await expect(other.getByText("架空商品0",{exact:true})).toHaveCount(0);
+  await page.bringToFront();await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  await errorScreen(page,"店舗またはログイン状態が変更されました");
+  await expect(page.getByText("架空商品0",{exact:true})).toHaveCount(0);
+  await expect(page.getByText("別店舗限定合成商品",{exact:true})).toHaveCount(0);
+  expect(await dataCount(page,"products")).toBe(1);
+  expect(f.writes).toBe(0);
   await other.close();
 });
