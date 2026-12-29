@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import Papa from "papaparse";
 
 test("会計メモ・値引き理由は会計履歴とCSVへ保存、顧客表示には出さない", async ({page})=>{
+  // この試験の対象は日本の店舗でのメモ保存。日次帳票とブラウザーの会計日を一致させる。
+  await page.clock.setFixedTime(new Date("2026-12-29T12:00:00+09:00"));
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
   await page.goto("/");
   await button("商品").click();
