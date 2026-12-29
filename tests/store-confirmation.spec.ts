@@ -207,3 +207,32 @@ test("別タブの共有店舗切替は元店舗の表示と操作を安全停�
   expect(f.writes).toBe(0);
   await other.close();
 });
+
+test("別タブの共有店舗選択変更で開いていたAIモーダルと旧履歴の表示を閉じる",async({page,context})=>{
+  const f:Fixture={version:1,accounts:0,reads:0,pages:0,writes:0,alternate:true};await api(context,f);
+  let questions=0;
+  await context.route("https://neglegere.com/api/pos/help",async route=>{
+    const headers={"access-control-allow-origin":new URL(page.url()).origin,"access-control-allow-credentials":"true","access-control-allow-headers":"content-type,x-pos-store,x-pos-session","access-control-allow-methods":"POST, OPTIONS"};
+    if(route.request().method()==="OPTIONS")return route.fulfill({headers,status:204});
+    const body=route.request().postDataJSON();
+    if(body.question)questions++;
+    return route.fulfill({headers,status:401,json:{}});
+  });
+  await select(page);await page.goto("/");await expect(scan(page)).toBeEnabled({timeout:15000});
+  await btn(page,"AIチャット").click();
+  const chat=page.getByRole("dialog",{name:"AIチャット",exact:true});
+  await expect(chat).toBeVisible();
+  await chat.getByRole("combobox",{name:"チャットのモデル"}).selectOption("local");
+  await expect(chat.locator(".local-ruri-chat")).toBeVisible();
+  // No question, history mutation, or model download is performed.
+  const other=await context.newPage();await other.goto("/");await expect(scan(other)).toBeEnabled({timeout:15000});
+  await other.locator(".shop-select").click();
+  await Promise.all([other.waitForNavigation(),btn(other,"別の合成共有店舗 ・ 管理者").click()]);
+  await expect(other.locator(".shop-select")).toContainText("別の合成共有店舗");
+  await page.bringToFront();await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  await expect(chat).toBeHidden({timeout:10000});
+  await expect.poll(()=>page.evaluate(()=>Boolean(history.state?.posAiHelp))).toBe(false);
+  await errorScreen(page,"店舗またはログイン状態が変更されました");
+  expect(questions).toBe(0);expect(f.writes).toBe(0);
+  await other.close();
+});

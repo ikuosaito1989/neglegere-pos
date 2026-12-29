@@ -175,6 +175,13 @@ export default function App() {
   const visibleOperation=useVisibleLoading();
   const navigationPending=useNavigationPreparation(s=>s.visible);
   useEffect(()=>{cancelNavigationPreparation();if(!active?.id&&sharedId)closeOperationRecovery();},[sharedId,active?.id,active?.role]);
+  // Never leave a mounted conversation displaying a prior shared scope
+  // when another tab changes the store, account, or its authorization.
+  useEffect(()=>{
+    if(!sharedId||active?.id===sharedId||!helpOpen)return;
+    setHelpOpen(false);
+    if(!helpClosing.current&&history.state?.posAiHelp){helpClosing.current=true;history.back();}
+  },[sharedId,active?.id,helpOpen]);
   const blocked = shopLoading || Boolean(operation);
   const initialSync = shopLoading && syncingInitial;
   if (external)
@@ -381,7 +388,7 @@ export default function App() {
         ready={sharedId!==undefined&&loadedProducts!==undefined&&!blocked&&!navigationPending&&!external&&!helpOpen&&!manualOpen&&!syncingInitial&&!refreshing&&(!sharedId||!syncError)&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}/>
       <DeviceStorageDialog/>
       <OperationRecovery/>
-      {helpMounted && <HelpOverlay open={helpOpen} close={closeHelp} />}
+      {helpMounted && (!sharedId || active?.id===sharedId) && <HelpOverlay open={helpOpen} close={closeHelp} />}
       {manualMounted && <ManualOverlay open={manualOpen} close={closeManual} />}
     </>
   );
