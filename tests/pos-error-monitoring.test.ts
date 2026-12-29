@@ -63,3 +63,37 @@ describe("POS monitoring privacy", () => {
     expect(shouldReportHandledError(new TypeError("unexpected"))).toBe(true);
   });
 });
+
+it("pagehide/BFCache generation distinguishes navigation interruptions from connectivity failure", async () => {
+  const {capturePageLifecycle,pageLifecycleEnded,isNavigationInterruption,isInterruptedNetworkRead}=await import("../lib/page-lifecycle");
+  const previousWindow=Object.getOwnPropertyDescriptor(globalThis,"window");
+  const previousDocument=Object.getOwnPropertyDescriptor(globalThis,"document");
+  const previousNavigator=Object.getOwnPropertyDescriptor(globalThis,"navigator");
+  const target=new EventTarget(),document={hidden:false};
+  try{
+    Object.defineProperty(globalThis,"window",{value:target,configurable:true});
+    Object.defineProperty(globalThis,"document",{value:document,configurable:true});
+    Object.defineProperty(globalThis,"navigator",{value:{onLine:true},configurable:true});
+    const first=capturePageLifecycle();
+    target.dispatchEvent(new Event("pageshow")); // initial load, not a departure
+    expect(pageLifecycleEnded(first)).toBe(false);
+    expect(isInterruptedNetworkRead(new TypeError("Failed to fetch"),first)).toBe(false);
+    expect(isNavigationInterruption(new DOMException("aborted","AbortError"),first)).toBe(false);
+    expect(isNavigationInterruption(new DOMException("Promise was rejected because the browsing context is going away","AbortError"),first)).toBe(true);
+    target.dispatchEvent(new Event("pagehide"));
+    target.dispatchEvent(new Event("pageshow")); // BFCache may resume before a rejection arrives
+    expect(pageLifecycleEnded(first)).toBe(true);
+    expect(isInterruptedNetworkRead(new TypeError("Load failed"),first)).toBe(true);
+    const resumed=capturePageLifecycle();
+    expect(pageLifecycleEnded(resumed)).toBe(false);
+    expect(isInterruptedNetworkRead(new TypeError("Failed to fetch"),resumed)).toBe(false);
+    document.hidden=true;
+    expect(isInterruptedNetworkRead(new TypeError("Load failed"),resumed)).toBe(true);
+    document.hidden=false;
+    expect(isInterruptedNetworkRead(new TypeError("Load failed"),resumed)).toBe(false);
+  }finally{
+    for(const [key,descriptor] of [["window",previousWindow],["document",previousDocument],["navigator",previousNavigator]] as const){
+      if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);
+    }
+  }
+});

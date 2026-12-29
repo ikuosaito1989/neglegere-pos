@@ -1,3 +1,4 @@
+import {isNavigationInterruption,pageLifecycleEnded} from "../lib/page-lifecycle";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { receiptContentHash, type ReceiptRecord } from "../lib/receipt-model";
 import {permission} from "../lib/insights"
@@ -76,9 +77,19 @@ export function useSharing(tab: number | undefined) {
         notify("ホーム画面から「ぽす」を開くとログインが完了します");
       }
     }
-    let running = false;
+    let running = false, again = false, disposed = false;
+    let observedToken=localStorage.getItem("pos.session");
+    function forgetDisplayedSession(){
+      observedToken=localStorage.getItem("pos.session");
+      usePOS.setState({ cart: [], discount: "", discountMode:"yen", notes:undefined, id: "" });
+      useShared.setState({ account: null, active: null, offline: false });
+    }
     async function resume() {
-      if (document.hidden || running) return;
+      if (disposed||document.hidden||pageLifecycleEnded()) return;
+      // A frozen/BFCache document may not have delivered another tab's
+      // storage event. Never retain an old account's visible store on resume.
+      if(observedToken!==localStorage.getItem("pos.session"))forgetDisplayedSession();
+      if(running){again=true;return;}
       running = true;
       try {
         const v = localStorage.getItem(pending);
@@ -89,14 +100,19 @@ export function useSharing(tab: number | undefined) {
           } else if ((await api<{ token?: string }>("exchange", v)).token) {
             localStorage.removeItem(pending);
             localStorage.removeItem("pos.pick");
+            if(observedToken!==localStorage.getItem("pos.session"))forgetDisplayedSession();
             notify("ログインしました");
           }
         }
         await refresh();
+        observedToken=localStorage.getItem("pos.session");
       } catch (e) {
-        if (navigator.onLine) fail(e);
+        if (!disposed && navigator.onLine && !document.hidden && !isNavigationInterruption(e)) fail(e);
       } finally {
         running = false;
+        // pageshow may arrive before Safari has rejected the suspended
+        // request. Do not lose the resume; reconcile immediately afterwards.
+        if(again){again=false;void resume();}
       }
     }
     void resume();
@@ -104,17 +120,18 @@ export function useSharing(tab: number | undefined) {
       if (localStorage.getItem(pending) || (remoteId && (useShared.getState().offline || useShared.getState().pendingCount))) void resume();
     }, 5000);
     function offline() {
-      sharedDisconnected();
+      if(!document.hidden&&!pageLifecycleEnded())sharedDisconnected();
     }
+    function pageShow(event:PageTransitionEvent){if(event.persisted)void resume();}
     document.addEventListener("visibilitychange", resume);
+    window.addEventListener("pageshow",pageShow);
     function sessionChanged(e: StorageEvent) {
       if (e.key === archiveKey(currentShopId)) {
         useShared.setState({ archived: sharedDestination(currentShopId) });
         void resume();
       }
       if (e.key === "pos.session") {
-        usePOS.setState({ cart: [], discount: "", discountMode:"yen", notes:undefined, id: "" });
-        useShared.setState({ account: null, active: null, offline: false });
+        forgetDisplayedSession();
         void resume();
       }
     }
@@ -122,8 +139,10 @@ export function useSharing(tab: number | undefined) {
     window.addEventListener("online", resume);
     window.addEventListener("offline", offline);
     return () => {
+      disposed=true;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("pageshow",pageShow);
       window.removeEventListener("storage", sessionChanged);
       window.removeEventListener("online", resume);
       window.removeEventListener("offline", offline);

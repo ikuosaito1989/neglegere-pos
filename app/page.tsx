@@ -36,6 +36,7 @@ import { usePOS, fail } from "../lib/store";
 import { initializeCartDrafts, invalidateCartDrafts, useCartDrafts } from "../lib/cart-drafts";
 import { canRegisterScannedProduct, currentRegistrationHandoff, type ProductRegistrationHandoff } from "../lib/product-registration";
 const HelpOverlay = dynamic(() => import("../components/help-overlay"), { ssr: false });
+const ManualOverlay = dynamic(() => import("../components/manual-overlay"), { ssr: false });
 const tabs = ["商品", "バーコード", "レジ", "売上", "設定"];
 const icons = [Package, Barcode, ScanLine, ChartNoAxesColumn, Settings];
 const cashierDisabledTabs = [0, 1, 3];
@@ -48,6 +49,9 @@ export default function App() {
   const [settingsMenuVisit, setSettingsMenuVisit] = useState(0);
   const [helpMounted, setHelpMounted] = useState(false);
   const helpClosing = useRef(false);
+  const [manualOpen,setManualOpen]=useState(false);
+  const [manualMounted,setManualMounted]=useState(false);
+  const manualClosing=useRef(false);
   useEffect(() => {
     // Same-URL history entries keep the mounted POS screen and its draft state.
     function sync() {
@@ -55,13 +59,17 @@ export default function App() {
       const opened = history.state?.posAiHelp === true;
       if (opened) setHelpMounted(true);
       setHelpOpen(opened);
+      manualClosing.current=false;
+      const manual=history.state?.posManual===true;
+      if(manual)setManualMounted(true);
+      setManualOpen(manual);
     }
     sync();
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
   }, []);
   function openHelp() {
-    if (helpClosing.current || history.state?.posAiHelp) return;
+    if (helpClosing.current || history.state?.posAiHelp || history.state?.posManual) return;
     history.pushState({ ...history.state, posAiHelp: true }, "", location.href);
     setHelpMounted(true);
     setHelpOpen(true);
@@ -72,6 +80,18 @@ export default function App() {
       helpClosing.current = true;
       history.back();
     }
+  }
+  function openManual(){
+    if(manualClosing.current||history.state?.posManual||history.state?.posAiHelp)return;
+    // Same URL: opening documentation never tears down the mounted POS,
+    // its cart, store scope, form state or the active sync.
+    history.pushState({...history.state,posManual:true,guideDepth:0,guideY:0,guideView:{q:""}},"",location.href);
+    setManualMounted(true);setManualOpen(true);
+  }
+  function closeManual(){
+    if(manualClosing.current||!history.state?.posManual)return;
+    manualClosing.current=true;
+    history.back();
   }
   const [scanEdit, setScanEdit] = useState<Product>();
   const [scanNew, setScanNew] = useState<ProductRegistrationHandoff>();
@@ -226,7 +246,7 @@ export default function App() {
         ) : index === 3 ? (
           <Reports />
         ) : (
-          <Preferences key={db.name + ":" + (active?.role ?? "local") + ":" + settingsMenuVisit + ":" + (isPreview ? "preview" : "live")} preview={isPreview} onHelp={isPreview ? undefined : openHelp} />
+          <Preferences key={db.name + ":" + (active?.role ?? "local") + ":" + settingsMenuVisit + ":" + (isPreview ? "preview" : "live")} preview={isPreview} onHelp={isPreview ? undefined : openHelp} onManual={isPreview ? undefined : openManual} />
         )}
       </>
     );
@@ -319,6 +339,7 @@ export default function App() {
       </nav>
       <DeviceStorageDialog/>
       {helpMounted && <HelpOverlay open={helpOpen} close={closeHelp} />}
+      {manualMounted && <ManualOverlay open={manualOpen} close={closeManual} />}
     </>
   );
 }

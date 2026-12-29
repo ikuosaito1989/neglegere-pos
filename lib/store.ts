@@ -1,3 +1,4 @@
+import {isNavigationInterruption} from "./page-lifecycle";
 import { create } from "zustand";
 import { noteStorageFailure, type StorageDialog } from "./device-storage";
 import type { Product } from "./db";
@@ -24,6 +25,7 @@ export function notify(message: string) {
   timer = setTimeout(() => usePOS.setState({ message: "" }), 2600);
 }
 export function fail(e: unknown, quotaDialog:StorageDialog="save") {
+  if(isNavigationInterruption(e))return;
   if (posBrowserMonitoringEnabled() && shouldReportHandledError(e)) {
     void import("@sentry/nextjs").then(Sentry => {
       Sentry.captureException(e, { tags: { pos_source: "handled" } });
