@@ -2626,10 +2626,11 @@ main:has(.cart) .payment-screen,
 }
 
 /* Compact, touch-friendly register quick products. The active camera is unchanged. */
+.register-actions{gap:10px}
 .register-actions > .scanner:not(.active){padding:clamp(10px,3vw,16px);gap:8px}
-.register-actions > .scanner:not(.active) .scanIllustration{min-height:108px;width:min(76%,280px);padding:13px 10px}
+.register-actions > .scanner:not(.active) .scanIllustration{min-height:96px;width:min(76%,280px);padding:11px 10px}
 .register-actions > .scanner:not(.active) .scanIllustration > svg{width:min(64px,42%)}
-.register-actions > .scanner:not(.active) .startScan{gap:8px;padding:8px 0;font-size:16px}
+.register-actions > .scanner:not(.active) .startScan{gap:7px;padding:6px 0;font-size:16px}
 .register-actions > .quick-products-card{padding:0;gap:0;overflow:hidden}
 .quick-products-list-button{display:flex;width:100%;min-height:49px;justify-content:space-between;padding:10px 13px;border-radius:0;color:var(--ink)}
 .quick-products-list-button>span,.quick-pin-option>span:last-child{display:flex;align-items:center;gap:7px}
@@ -2637,7 +2638,7 @@ main:has(.cart) .payment-screen,
 .quick-products-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
 .quick-products-heading small{font-size:11px;color:var(--sub)}
 .quick-products-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.quick-product-tile{height:auto;min-height:88px;min-width:0;display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;gap:4px;white-space:normal;text-align:left;padding:7px 8px;border-radius:13px;font-size:12px;overflow:hidden}
+.quick-product-tile{height:auto;min-height:84px;min-width:0;display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;gap:4px;white-space:normal;text-align:left;padding:7px 8px;border-radius:13px;font-size:12px;overflow:hidden}
 .quick-product-tile>b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;line-height:1.25}
 .quick-tile-icons{display:flex;align-items:center;justify-content:flex-end;gap:4px;color:var(--sub)}
 .quick-tile-plus{display:grid;place-items:center;border-radius:50%;background:var(--line);width:23px;height:23px;color:var(--ink)}

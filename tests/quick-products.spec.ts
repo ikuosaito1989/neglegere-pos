@@ -47,7 +47,7 @@ test("レジの売れ筋から即時追加・在庫制限・固定の順番変�
  await page.reload();
  await expect(tiles(page).locator("b")).toHaveText(["紙袋","クッキー","コーヒー"]);
  await expect(tiles(page).last()).toBeDisabled();
- await expect(page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 test("固定商品と売れ筋が異なるローカル店舗へ漏れない",async({page})=>{
  await seed(page);
@@ -81,12 +81,16 @@ test("商品削除・価格変更が表示後に起きても古い情報で追�
    tx.onabort=()=>reject(tx.error);
    const table=tx.objectStore("products"),get=table.get("P0000000000000003");
    get.onsuccess=()=>table.put({...get.result,deleted:true});
+   const changed=table.get("P0000000000000002");
+   changed.onsuccess=()=>table.put({...changed.result,price:999});
   };
  }));
  // Raw IndexedDB mutation intentionally does not invalidate the current React
  // snapshot. The protected cart transaction must still reject the deleted row.
  await tiles(page).first().click();
  await expect(page.getByText("商品が変更されました。商品一覧を確認してください")).toBeVisible();
+ await expect(page.getByRole("region",{name:"カート"})).toContainText("カートは空です");
+ await tiles(page).nth(1).click();
  await expect(page.getByRole("region",{name:"カート"})).toContainText("カートは空です");
 });
 
