@@ -14,7 +14,7 @@ import { OperationRecovery } from "../components/operation-recovery";
 import {closeOperationRecovery} from "../lib/operation-recovery";
 import { useNavigationPreparation,cancelNavigationPreparation,prepareNavigation } from "../lib/navigation-preparation";
 import { useLoading, useVisibleLoading, withLoading } from "../lib/loading";
-import { useShared, remoteId, refresh, selectShared,sharedStorageReadFailed,sharedStorageReadInterrupted } from "../lib/shared";
+import { useShared, remoteId, refresh, selectShared,sharedStorageReadFailed,sharedStorageReadInterrupted,cancelStoreConfirmation } from "../lib/shared";
 import {retryIdbRead} from "../lib/shared-recovery";
 import { useSharing, ExternalInvite, Sharing } from "../components/sharing";
 import { ShopSwitcher } from "../components/shops";
@@ -328,7 +328,7 @@ export default function App() {
           label={initialSync ? "店舗データを同期中" : visibleOperation?.label ?? "店舗を確認中…"}
           progress={initialSync ? syncProgress : visibleOperation?.progress}
           progressUnit={initialSync ? "件" : "ページ"}
-          cancel={initialSync ? undefined : visibleOperation?.cancel}
+          cancel={shopLoading ? cancelStoreConfirmation : visibleOperation?.cancel}
         />
       )}
       {preview !== null && !disabledTabs.includes(preview.tab) && (
