@@ -465,6 +465,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     const role=remove?null:chosen==="staff"||chosen==="cashier"?chosen:undefined;
     const target=members.find(member=>member.staff===staff);
     if(!target||!token||!currentOwner(token)||mutationLock.current||!navigator.onLine||useShared.getState().offline||role===undefined||(!remove&&role===expectedRole)||(expectedRole!=="staff"&&expectedRole!=="cashier"))return;
+    if(useShared.getState().pendingCount){notify("未同期の会計を同期してから操作してください");return;}
     mutationLock.current=true;setRoleBusy(true);setRoleError("");
     const valid=()=>currentOwner(token)&&useShared.getState().account?.members.some(member=>member.store===store.id&&member.staff===staff&&member.role===expectedRole);
     let durable:PendingMemberAccess|undefined;
@@ -498,6 +499,10 @@ function Management({ account, store, onBack }: { account: Account; store: Share
           await clearPendingSettings(row,scope);await done();
         }catch(error){
           if(!scope.current()||isNavigationInterruption(error))return;
+          if(error instanceof Error&&error.message==="未同期の会計を同期してから操作してください"){
+            // assertOnlineMutation stopped before the request; definitively not sent.
+            await clearPendingSettings(row,scope);setRoleError(error.message);return;
+          }
           try{
             const result=await verifyAndResolveMember(row,scope);
             if(result==="applied"){await done();return;}

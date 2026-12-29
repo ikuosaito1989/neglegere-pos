@@ -50,7 +50,7 @@ export function StaffDisplayName({edit,store,onBack}:{edit:NameEdit;store:Shared
   function close(){forgetDraft();onBack();}
   // An actual connectivity loss can route Settings to the register. Retain
   // unsent input only in this same live session, not across account changes.
-  useEffect(()=>{alive.current=true;return()=>{alive.current=false;if(navigator.onLine&&!useShared.getState().offline&&sameDraft(edit.scope,member))draft=undefined}},[edit.scope,member]);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;if((localStorage.getItem("pos.session")!==edit.token||navigator.onLine&&!useShared.getState().offline)&&sameDraft(edit.scope,member))draft=undefined}},[edit.scope,member]);
   async function saved(result:{name:string;revision:number},row:PendingMemberName,scope:SettingsOwner){
     if(!scope.current())throw new SettingsSaveUncertain();
     await clearPendingSettings(row,scope);
