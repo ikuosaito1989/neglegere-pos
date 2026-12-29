@@ -136,3 +136,67 @@ test("オフライン履歴のタイトルだけを検索し、スコープと�
   expect(questions).toBe(0);
 
 });
+
+test("クラウド履歴: 元の検索語をサーバーへ送り順位ページング、IME・古い応答・アカウント切替を保護",async({page})=>{
+  await page.setViewportSize({width:375,height:667});
+  const a="a".repeat(64),b="b".repeat(64);
+  let viewer=a, questions=0;
+  const requested:{viewer:string;search:string;offset:number}[]=[];
+  const rows=Array.from({length:51},(_,i)=>({id:"ordered-"+i,revision:1,title:"バーコード "+String(i+1).padStart(2,"0"),updated:new Date(Date.now()-i*60000).toISOString()}));
+  const stale={id:"stale",title:"古い応答で出てはいけない",revision:1,updated:new Date().toISOString()};
+  let releaseOld!:()=>void, releaseAccount!:()=>void;
+  const old=new Promise<void>(resolve=>releaseOld=resolve),account=new Promise<void>(resolve=>releaseAccount=resolve);
+  await page.route("https://neglegere.com/api/pos/help",async route=>{
+    const body=route.request().postDataJSON();
+    const headers={"Access-Control-Allow-Origin":new URL(page.url()).origin,"Access-Control-Allow-Credentials":"true"};
+    const reply=(json:unknown)=>route.fulfill({headers,json});
+    if(body.check)return reply({viewer,limit:10,remaining:10});
+    if(body.thread!=="list"){questions++;return route.fulfill({headers,status:400,json:{}});}
+    requested.push({viewer:body.viewer,search:body.search,offset:body.offset});
+    if(body.viewer===a&&body.search==="遅い検索"){await old;return reply({threads:[stale],more:false,locked:false});}
+    if(body.viewer===a&&body.search==="切替中検索"){await account;return reply({threads:[stale],more:false,locked:false});}
+    if(body.viewer===a&&body.search==="ﾊﾞｰｺｰﾄﾞ"){
+      return reply({threads:rows.slice(body.offset,body.offset+20),more:body.offset+20<rows.length,locked:false});
+    }
+    return reply({threads:[],more:false,locked:false});
+  });
+  try{
+    await page.goto("/");
+    await page.getByRole("button",{name:"AIチャット",exact:true}).click();
+    await page.getByRole("button",{name:"チャット履歴",exact:true}).click();
+    const dialog=page.getByRole("dialog",{name:"チャット履歴"});
+    const q=dialog.getByRole("searchbox",{name:"履歴を検索"});
+    await expect(dialog.getByText("まだ履歴はありません")).toBeVisible();
+    await q.fill("遅い検索");
+    await expect.poll(()=>requested.some(r=>r.search==="遅い検索")).toBe(true);
+    await q.fill("ﾊﾞｰｺｰﾄﾞ");
+    await expect(dialog.getByRole("button",{name:"バーコード 01",exact:true})).toBeVisible();
+    releaseOld();
+    await expect(dialog.getByRole("button",{name:"バーコード 20",exact:true})).toBeVisible();
+    await expect(dialog.getByText(stale.title)).toHaveCount(0);
+    await dialog.getByRole("button",{name:"さらに表示",exact:true}).click();
+    await expect(dialog.getByRole("button",{name:"バーコード 40",exact:true})).toBeVisible();
+    await dialog.getByRole("button",{name:"さらに表示",exact:true}).click();
+    await expect(dialog.getByRole("button",{name:"バーコード 51",exact:true})).toBeVisible();
+    expect(await dialog.locator(".thread-item button:first-child span").allTextContents()).toEqual(rows.map(r=>r.title));
+    expect(requested.filter(r=>r.search==="ﾊﾞｰｺｰﾄﾞ").map(r=>r.offset)).toEqual([0,20,40]);
+    const count=requested.length;
+    await q.dispatchEvent("compositionstart");
+    await q.fill("切替中検索");
+    await page.waitForTimeout(400);
+    expect(requested).toHaveLength(count);
+    await q.dispatchEvent("compositionend",{data:"切替中検索"});
+    await expect.poll(()=>requested.some(r=>r.search==="切替中検索")).toBe(true);
+    viewer=b;
+    await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+    await expect(dialog).toHaveCount(0);
+    releaseAccount();
+    await page.getByRole("button",{name:"チャット履歴",exact:true}).click();
+    await expect(dialog.getByText("まだ履歴はありません")).toBeVisible();
+    await q.fill("ﾊﾞｰｺｰﾄﾞ");
+    await expect(dialog.getByText("該当する履歴はありません")).toBeVisible();
+    expect(requested.at(-1)).toEqual({viewer:b,search:"ﾊﾞｰｺｰﾄﾞ",offset:0});
+    await expect(dialog.getByText(stale.title)).toHaveCount(0);
+    expect(questions).toBe(0);
+  }finally{releaseOld();releaseAccount();}
+});
