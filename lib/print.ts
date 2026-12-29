@@ -5,7 +5,7 @@ import {
 } from "./catalog";
 import { useShared } from "./shared";
 import { currentShopId, shops } from "./shops";
-import { drawLabel, dimensions, drawLabelName, drawLabelNumber, drawLabelQrId, drawPriceBlock } from "./label";
+import { drawLabel, dimensions, drawLabelName, drawLabelNumber, drawLabelQrId, drawPriceBlock, labelNumber } from "./label";
 import QR from "qrcode";
 import { PDFDocument } from "pdf-lib";
 import { db, type Product } from "./db";
@@ -215,7 +215,6 @@ export async function renderPrintPage(
         else {
           const qrTop = (height - q - 6.6) / 2;
           ctx.drawImage(qr, 1, qrTop, q, q);
-          drawLabelNumber(ctx, p, 1 + q / 2, qrTop + q + 2.55, q, 2.2);
           drawLabelQrId(ctx, p, 1 + q / 2, qrTop + q + 4.6, q, 1.55);
           let x = q + 2;
           const img = snapshot.photos.get(p.id);
@@ -247,7 +246,8 @@ export async function renderPrintPage(
             }
           }
           const available = width - x - 2;
-          const sectionHeight = 4 + (o.name ? 8 : 0) + (o.price ? (p.taxRate ? 10 : 6) : 0);
+          const numberHeight = labelNumber(p) ? 3 : 0;
+          const sectionHeight = 4 + numberHeight + (o.name ? 8 : 0) + (o.price ? (p.taxRate ? 10 : 6) : 0);
           const top = (height - sectionHeight) / 2;
           ctx.textBaseline = "middle";
           ctx.textAlign = "left";
@@ -256,6 +256,8 @@ export async function renderPrintPage(
           ctx.fillText(p.category || "未分類", x, top + 2, available);
           let y = top + 4;
           ctx.fillStyle = "#000";
+          drawLabelNumber(ctx, p, x, y + 2.1, available, 2.0, "left");
+          y += numberHeight;
           if (o.name) {
             drawLabelName(ctx, p.name, x, y + 4, available, 3.4, "left", "bold");
             y += 8;

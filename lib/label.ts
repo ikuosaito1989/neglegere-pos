@@ -110,10 +110,10 @@ export function drawLabelNumber(
   ctx.fillStyle = "#000";
   ctx.textAlign = align;
   ctx.textBaseline = "alphabetic";
-  ctx.font = "bold " + size + "px sans-serif";
+  ctx.font = size + "px sans-serif";
   const measured = ctx.measureText(text).width;
   if (measured > width) {
-    ctx.font = "bold " + (size * width / measured * 0.99) + "px sans-serif";
+    ctx.font = (size * width / measured * 0.99) + "px sans-serif";
   }
   ctx.fillText(text, x, baseline, width);
   ctx.restore();
@@ -216,21 +216,23 @@ export function drawLabel(
   const available = portrait ? 17 : framed ? 18.2 : 19.5;
   const align = portrait ? "center" : "left";
   const x = portrait ? 10 : left;
-  // Keep the QR and its original full ID together; reserve the other column
-  // (or the region above a portrait QR) for the prominent product number.
-  const serialBaseline = portrait ? (hasText ? 18.5 : 8.65) : hasText ? 18.65 : 10.8;
-  const serialAlign = portrait || !hasText ? "center" : "left";
-  const serialX = portrait ? 10 : !hasText ? left + available / 2 : left;
-  drawLabelNumber(ctx, product, serialX, serialBaseline, available, 2.0, serialAlign);
+  // The number is secondary metadata immediately above the title (or the
+  // price when the title is hidden). Keep the full original QR ID under QR.
+  const serialBaseline = !hasText ? (portrait ? 8.65 : 10.8) :
+    name && price ? 2.15 : name ? 7.05 : 6.1;
+  const serialAlign = portrait || market || !hasText ? "center" : "left";
+  const serialX = portrait ? 10 : serialAlign === "center" ? left + available / 2 : left;
+  drawLabelNumber(ctx, product, serialX, serialBaseline, available, 1.55, serialAlign);
   if (!hasText) return;
   if (name) {
-    const centerY = price ? 4.25 : 10;
+    const centerY = price ? (hasNumber ? 5.25 : 4.25) : (hasNumber ? 10.7 : 10);
     if (market) {
-      // Keep the banner away from the QR and the number even in the smallest
-      // horizontal label. Previously it painted across the code's top edge.
-      ctx.fillRect(left, centerY - 3.15, available, 6.3);
+      // Reserve a narrow top row for the number outside the inverse banner.
+      const bannerHeight = price && hasNumber ? 5.2 : 6.3;
+      ctx.fillRect(left, centerY - bannerHeight / 2, available, bannerHeight);
       ctx.fillStyle = "#fff";
-      drawLabelName(ctx, product.name, left + available / 2, centerY, available - 1.4, 2.3, "center", "bold");
+      drawLabelName(ctx, product.name, left + available / 2, centerY, available - 1.4,
+        price && hasNumber ? 2.15 : 2.3, "center", "bold");
       ctx.fillStyle = "#000";
     } else {
       drawLabelName(ctx, product.name, x, centerY, available, 2.3, align);
@@ -239,8 +241,8 @@ export function drawLabel(
   if (!price) return;
   if (framed && name) {
     ctx.beginPath();
-    ctx.moveTo(left, 7.6);
-    ctx.lineTo(left + available, 7.6);
+    ctx.moveTo(left, hasNumber ? 8.05 : 7.6);
+    ctx.lineTo(left + available, hasNumber ? 8.05 : 7.6);
     ctx.stroke();
   }
   drawPriceBlock(ctx, product, {
