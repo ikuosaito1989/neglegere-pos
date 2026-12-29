@@ -40,7 +40,13 @@ test("1万商品一覧の正規化・順位・番号・絞込・並べ替え・I
   await page.getByLabel("カテゴリーで絞り込む").selectOption("category:雑貨");
   await expect(page.getByText("該当する商品はありません。")).toBeVisible();
   await page.getByLabel("カテゴリーで絞り込む").selectOption("all");
+  const fuzzyStart=await page.evaluate(()=>performance.now());
   await input.fill("ホトコーヒー");await expect(rows(page).filter({hasText:"ホットコーヒー"}).first()).toBeVisible();
+  timings.push({query:"ホトコーヒー",elapsedMs:Math.round(await page.evaluate(()=>performance.now())-fuzzyStart)});
+  const rapidStart=await page.evaluate(()=>performance.now());
+  for(const q of ["ホ","ホッ","ホット","ホトコーヒー","あめ２"])await input.fill(q);
+  await expect(first(page)).toHaveText("あめ2");
+  timings.push({query:"5連続入力",elapsedMs:Math.round(await page.evaluate(()=>performance.now())-rapidStart)});
   await input.dispatchEvent("compositionstart",{data:""});await input.fill("あ");
   await expect(page.locator("main [inert][aria-busy=true]")).toHaveCount(1);
   await expect(page.getByText("検索中…",{exact:true})).toBeVisible();
