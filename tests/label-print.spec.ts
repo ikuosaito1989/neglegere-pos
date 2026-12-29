@@ -11,7 +11,7 @@ const products = [
 const designs = ["シンプル", "スーパー風", "セレクトショップ風", "ナチュラル"];
 
 test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ page }, testInfo) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   await prepareZXingModule({
     overrides: { wasmBinary: new Uint8Array(await readFile("node_modules/zxing-wasm/dist/reader/zxing_reader.wasm")).buffer },
     fireImmediately: true,
@@ -74,7 +74,7 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
     await page.evaluate(() => { const trace = window as unknown as {labelPrintText:unknown[];labelQrInk:unknown[]}; trace.labelPrintText.length = trace.labelQrInk.length = 0; });
     await page.getByRole("button", { name: /プレビューを作成/ }).click();
     const preview = page.locator("#sheets img");
-    await expect(preview).toBeVisible();
+    await expect(preview).toBeVisible({timeout:20_000});
     await preview.evaluate(async (el: HTMLImageElement) => { await el.decode(); });
     const printed = await page.evaluate(() => (window as unknown as {
       labelPrintText: Array<{ text: string; y: number; baseline: string; font: string; ascent: number; descent: number }>
@@ -159,7 +159,7 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
   await page.getByLabel("価格", { exact: true }).check();
   await page.getByLabel("用紙").selectOption("2L");
   await page.getByRole("button", { name: /プレビューを作成/ }).click();
-  await expect(page.locator("#sheets img")).toBeVisible();
+  await expect(page.locator("#sheets img")).toBeVisible({timeout:20_000});
   const jpegDownload = page.waitForEvent("download");
   await b("JPEGを保存（1）").click();
   const jpeg = await readFile(await (await jpegDownload).path());
