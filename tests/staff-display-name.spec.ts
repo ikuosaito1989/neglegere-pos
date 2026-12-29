@@ -82,6 +82,7 @@ test("管理者だけ店舗別スタッフ表示名を編集し、結果不明�
   next="lost";await input.fill("応答不明の名前");await btn("表示名を保存").click();
   await expect(btn("保存結果を確認")).toBeVisible();
   await expect(input).toHaveValue("応答不明の名前");
+  await page.getByRole("dialog",{name:"操作の確認と回復"}).getByRole("button",{name:"戻る",exact:true}).click();
   accountAvailable=true;await btn("保存結果を確認").click();
   await expect(btn("応答不明の名前の表示名を編集")).toBeVisible();
   expect(payloads).toHaveLength(3);
@@ -89,8 +90,13 @@ test("管理者だけ店舗別スタッフ表示名を編集し、結果不明�
   await btn("表示名を保存").click();
   await expect(page.getByRole("alert").filter({hasText:"開き直して確認"})).toBeVisible();
   await expect(btn("表示名を保存")).toBeDisabled();
-  await btn("キャンセル").click();await btn("破棄して戻る").click();
+  await btn("キャンセル").click();
   await expect(btn("別端末の変更の表示名を編集")).toBeVisible();
+  await btn("保存結果を確認する").click();
+  await expect(btn("未確定の操作を破棄")).toBeVisible();
+  await btn("未確定の操作を破棄").click();
+  await page.getByRole("dialog",{name:"確認"}).getByRole("button",{name:"続ける",exact:true}).click();
+  await expect(btn("未確定の操作を破棄")).toHaveCount(0);
   capability=false;
   await page.reload();await enter();
   await expect(btn("別端末の変更の表示名を編集")).toHaveCount(0);
@@ -121,6 +127,7 @@ test("スタッフ・レジのみには表示名編集を表示しない",async(
 test("権限編集の2択と店舗から外す操作は独立し、確認と再招待は対象店舗だけ",async({page})=>{
   test.setTimeout(90000);
   await page.setViewportSize({width:375,height:667});
+  await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
   page.setDefaultTimeout(10000);
   const store={id:crypto.randomUUID(),name:"合成店舗A",role:"owner"};
   const other={id:crypto.randomUUID(),name:"合成店舗B",role:"owner"};
@@ -173,6 +180,7 @@ test("権限編集の2択と店舗から外す操作は独立し、確認と再�
   expect(accesses).toHaveLength(1);
   await btn("この店舗から外す").click();await dialog.getByRole("button",{name:"続ける",exact:true}).click();
   await expect(page.getByRole("alert").filter({hasText:"変更結果を確認できませんでした"})).toBeVisible();
+  await page.getByRole("dialog",{name:"操作の確認と回復"}).getByRole("button",{name:"戻る",exact:true}).click();
   expect(included).toBe(true);
   failRemoval=false;
   await btn("この店舗から外す").click();await dialog.getByRole("button",{name:"続ける",exact:true}).click();
@@ -183,4 +191,73 @@ test("権限編集の2択と店舗から外す操作は独立し、確認と再�
   await page.getByRole("group",{name:"招待する権限"}).getByRole("radio",{name:/スタッフ/}).check();
   await btn("招待を発行").click();await expect(page.getByText("相手にこのQRを見せる",{exact:true})).toBeVisible();
   expect(inviteCount).toBe(1);
+});
+
+test("送信中に通信断・再起動しても同一管理者の表示名操作だけ復元し再送しない",async({page,context})=>{
+  test.setTimeout(90000);
+  const store={id:crypto.randomUUID(),name:"合成店舗",role:"owner"},staff=crypto.randomUUID();
+  const tokenA="a".repeat(64),tokenB="b".repeat(64);
+  const member={staff,store:store.id,name:"変更前",role:"staff",nameRevision:0};
+  let writes=0;
+  const release=Promise.withResolvers<void>();
+  await page.addInitScript(({id,token})=>{if(!localStorage.getItem("pos.remote"))localStorage.setItem("pos.remote",id);if(!localStorage.getItem("pos.session"))localStorage.setItem("pos.session",token);Object.defineProperty(navigator,"standalone",{value:true});},{id:store.id,token:tokenA});
+  await page.route("https://neglegere.com/api/pos",async route=>{
+    const headers={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, content-type","access-control-allow-methods":"POST, OPTIONS"};
+    if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
+    const {action,payload}=route.request().postDataJSON(),a=route.request().headers().authorization==="Bearer "+tokenA;
+    if(action==="account")return route.fulfill({headers,json:{owner:true,stores:[store],members:[a?member:{...member,name:"別管理者の名前",nameRevision:0}],invitations:[],staffDisplayNames:true,offlineCheckout:true}});
+    if(action==="read")return route.fulfill({headers,json:{role:"owner",version:1,serverTime:Date.now(),data:{products:[],categories:[],sales:[],saleItems:[],productImages:[],paymentQrs:[]},offlineGrant:{actor:a?"synthetic-owner-a":"synthetic-owner-b",issuedAt:Date.now(),expiresAt:Date.now()+600000,proofs:{}}}});
+    expect(action).toBe("staffDisplayName");expect(a).toBe(true);expect(payload.revision).toBe(0);
+    writes++;member.name=payload.name;member.nameRevision++;await release.promise;return route.abort("failed");
+  });
+  const btn=(name:string)=>page.getByRole("button",{name,exact:true});
+  const pending=()=>page.evaluate(id=>new Promise<number>((resolve,reject)=>{const req=indexedDB.open("neglegere-pos-remote-"+id);req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result,tx=db.transaction("pendingSettingsSaves"),r=tx.objectStore("pendingSettingsSaves").count();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);tx.oncomplete=()=>db.close();};}),store.id);
+  const staffOverview=async()=>{await btn("設定").click();await btn("スタッフ・招待").click();};
+  await page.goto("/");await expect(btn("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});
+  await staffOverview();await page.getByRole("button",{name:/スタッフ一覧/}).click();
+  await btn("変更前の表示名を編集").click();await page.getByRole("textbox",{name:"表示名",exact:true}).fill("未確定の入力");
+  await btn("表示名を保存").click();await expect.poll(()=>writes).toBe(1);expect(await pending()).toBe(1);
+  await context.setOffline(true);release.resolve();
+  await expect(page.getByText("オフライン（会計のみ）",{exact:true})).toBeVisible({timeout:20000});
+  await context.setOffline(false);
+  await page.evaluate(token=>localStorage.setItem("pos.session",token),tokenB);await page.reload();
+  await expect(btn("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});await staffOverview();
+  await expect(page.getByText("未確定の入力",{exact:false})).toHaveCount(0);
+  await expect(btn("保存結果を確認する")).toHaveCount(0);
+  await page.getByRole("button",{name:/スタッフ一覧/}).click();await btn("別管理者の名前の表示名を編集").click();
+  await expect(page.getByRole("textbox",{name:"表示名",exact:true})).toHaveValue("別管理者の名前");
+  expect(await pending()).toBe(1);
+  await page.evaluate(token=>localStorage.setItem("pos.session",token),tokenA);await page.reload();
+  await expect(btn("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});await staffOverview();
+  await expect(page.getByText("表示名：未確定の入力",{exact:true})).toBeVisible();
+  await btn("保存結果を確認する").click();
+  await expect.poll(pending,{timeout:20000}).toBe(0);expect(writes).toBe(1);
+});
+
+test("外す操作の応答欠落後は対象者がいなくても一覧から照合できる",async({page,context})=>{
+  test.setTimeout(90000);
+  const store={id:crypto.randomUUID(),name:"合成店舗",role:"owner"},member={staff:crypto.randomUUID(),name:"合成スタッフ",role:"staff",nameRevision:0,store:""};
+  member.store=store.id;
+  let included=true,writes=0;
+  const release=Promise.withResolvers<void>();
+  await page.addInitScript(id=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","a".repeat(64));Object.defineProperty(navigator,"standalone",{value:true});},store.id);
+  await page.route("https://neglegere.com/api/pos",async route=>{
+    const headers={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, content-type","access-control-allow-methods":"POST, OPTIONS"};
+    if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
+    const {action,payload}=route.request().postDataJSON();
+    if(action==="account")return route.fulfill({headers,json:{owner:true,stores:[store],members:included?[member]:[],invitations:[],offlineCheckout:true}});
+    if(action==="read")return route.fulfill({headers,json:{role:"owner",version:1,serverTime:Date.now(),data:{products:[],categories:[],sales:[],saleItems:[],productImages:[],paymentQrs:[]},offlineGrant:{actor:"synthetic-owner",issuedAt:Date.now(),expiresAt:Date.now()+600000,proofs:{}}}});
+    expect(action).toBe("access");expect(payload.staff).toBe(member.staff);expect(payload.role).toBeNull();expect(payload.expectedRole).toBe("staff");
+    writes++;included=false;await release.promise;return route.abort("failed");
+  });
+  const btn=(name:string)=>page.getByRole("button",{name,exact:true});
+  await page.goto("/");await expect(btn("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});
+  await btn("設定").click();await btn("スタッフ・招待").click();await page.getByRole("button",{name:/スタッフ一覧/}).click();
+  await page.getByRole("button",{name:/合成スタッフ.*権限を編集/}).click();await btn("この店舗から外す").click();await page.getByRole("dialog",{name:"確認"}).getByRole("button",{name:"続ける",exact:true}).click();
+  await expect.poll(()=>writes).toBe(1);await context.setOffline(true);release.resolve();await context.setOffline(false);await page.reload();
+  await expect(btn("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});await btn("設定").click();await btn("スタッフ・招待").click();
+  await expect(page.getByText("スタッフ一覧に現在ありません",{exact:true})).toBeVisible();
+  await btn("保存結果を確認する").click();
+  await expect(btn("保存結果を確認する")).toHaveCount(0);
+  expect(writes).toBe(1);
 });
