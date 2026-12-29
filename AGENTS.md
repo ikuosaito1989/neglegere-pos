@@ -1,5 +1,7 @@
 # 開発ガイド
 
+- UI・LP・画面やコンポーネントの追加・修正時は必ず [ぽす UIデザインガイドライン](docs/design-guidelines.md) を読み、実装の共通CSSトークン・余白・操作・アクセシビリティ方針に準拠する。承認済みデザイン画像の省略を理由に既存機能を削除しない。例外はPRに理由と検証を明示する。
+
 - Node.js 24 で npm ci。機能・共通コード・依存関係・ワークフロー変更時は npm run check、npm run lint、npm test、npm run build、npm run e2e、npm run worker を実行する。
 - LPの表示変更（app/lp/page.tsx、app/lp/landing.css、public/lp 配下の画像・動画）だけの場合は、version.json のバージョン・日付更新を含めて検証CIを省略できる。通常の機能、カメラや動画プレイヤーの処理、依存関係、設定を含む変更は全CI。main公開時は最後に正常に公開されたコミットからの全差分で判定し、不明時は全CI。公開に必要なbuild・worker・本番配信照合は常に実行する。
 - app は画面構成、components は表示と入力、lib/db.ts は永続化、lib/sales.ts は会計と集計を担当する。主要操作にネットワークを要求しない。
