@@ -3,6 +3,9 @@ import { createHash } from "node:crypto";
 
 test("マニュアル検索: 表記ゆれ・AND・同義語・厳格な誤字候補・IME・カテゴリを維持",async({page,context})=>{
   await page.setViewportSize({width:375,height:667});
+  await page.goto("/");
+  await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
+  if(!await page.evaluate(()=>Boolean(navigator.serviceWorker.controller)))await page.reload();
   await page.goto("/manual#category=products");
   await expect(page.getByRole("heading",{name:"商品",exact:true})).toBeVisible();
   const search=page.getByRole("searchbox",{name:"機能名・操作で検索"});
@@ -25,8 +28,6 @@ test("マニュアル検索: 表記ゆれ・AND・同義語・厳格な誤字候
   await expect(row("商品CSVを一括で取り込む")).toBeVisible();
   await search.dispatchEvent("compositionend",{data:"ぜったいにない検索語"});
   await expect(page.getByText(/該当する記事はありません/)).toBeVisible();
-  await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
-  if(!await page.evaluate(()=>Boolean(navigator.serviceWorker.controller)))await page.reload();
   await context.setOffline(true);
   await search.fill("ﾊﾞｰｺｰﾄﾞ");
   await expect(row("バーコードを商品に割り当てる")).toBeVisible();
