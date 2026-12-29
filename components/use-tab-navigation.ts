@@ -1,3 +1,4 @@
+import {guardUnsaved,hasUnsavedDrafts} from "../lib/unsaved-drafts";
 import {withoutDetailTransition} from "../lib/detail-transition";
 import { flushSync } from "react-dom";
 import { animate } from "motion/mini";
@@ -11,6 +12,7 @@ type Gesture = {
   back?: HTMLButtonElement;
   destination: number;
   moving: boolean;
+  protectDraft: boolean;
 };
 
 function reduced() {
@@ -61,15 +63,17 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     document.body.style.removeProperty("--swipe-x");
     showPreview(null);
   }
-  function visit(next: number) {
+  function visit(next: number, before?:()=>void|boolean) {
     clear();
     if (disabled.includes(next)) return;
-    if (next !== tab) {
+    if (next !== tab) guardUnsaved(() => {
+      if(before?.()===false)return;
       history.current = [...history.current.filter((t) => t !== tab), tab];
       fade.current = true;
       setTab(next);
-    }
-    scrollToPageTop();
+      scrollToPageTop();
+    });
+    else scrollToPageTop();
   }
   const menu = useMenuDrag(visit);
   useLayoutEffect(() => {
@@ -122,6 +126,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       back,
       destination,
       moving: false,
+      protectDraft: hasUnsavedDrafts(),
     };
   }
 
@@ -139,6 +144,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       // Native fullscreen and confirmation sheets stay in their own layer.
       if (
         reduced() ||
+        g.protectDraft ||
         document.fullscreenElement ||
         (g.back && g.back.dataset.back !== "screen")
       )
@@ -164,11 +170,11 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       if (!commit || !g) return;
       if (g.back) {
         if (g.back.isConnected && !g.back.disabled) withoutDetailTransition(()=>g.back!.click());
-      } else {
+      } else guardUnsaved(() => {
         history.current.length = history.current.lastIndexOf(g.destination);
         setTab(g.destination);
         scrollToPageTop();
-      }
+      });
     }
     if (!g.moving) return done();
     document.body.dataset.swiping = "settle";

@@ -52,7 +52,7 @@ test("SE幅：クラウドAIとオフラインAIを色・アイコン・範囲�
  expect(await picker.evaluate(e=>getComputedStyle(e).color)).not.toBe(cloud);
 });
 
-test("LPの価格カード直後に匿名の7行比較表：SEからPCまで横にはみ出さず出典確認",async({page})=>{
+test("LPの価格カード直後に匿名の7行比較表：SEからPCまで横にはみ出さず比較対象名を匿名化",async({page})=>{
  await page.goto("/lp");
  const table=page.getByRole("table",{name:"無料プランのスマホレジ機能比較"});
  await expect(table).toBeVisible();
@@ -65,7 +65,34 @@ test("LPの価格カード直後に匿名の7行比較表：SEからPCまで横�
  }
  const comparison=page.locator(".lp-free-comparison");
  expect(await comparison.evaluate(e=>Boolean(e.previousElementSibling?.classList.contains("lp-start-cost-note-before-table")&&e.nextElementSibling?.classList.contains("lp-start-cost-growth-title")))).toBe(true);
- await page.getByText("比較条件・調査根拠",{exact:true}).click();
- await expect(comparison.getByRole("link")).toHaveCount(12);
+ await expect(table.locator("thead th")).toHaveText(["無料機能","ぽす","A社","B社","C社","D社"]);
+ await expect(comparison.locator("a[href]")).toHaveCount(0);
+ await comparison.locator("summary").click();
+ await expect(comparison.locator("a[href]")).toHaveCount(0);
+ await expect(comparison.locator(".lp-comparison-notes p")).toHaveCount(3);
+ await expect(comparison.getByText("調査根拠")).toHaveCount(0);
  await expect(comparison).toContainText("2026年12月29日");
+});
+
+test("全タブは緑基調、スキャンのみ黄色のアクセントを持つ：SEとPC・ライト/ダーク",async({page})=>{
+ await page.goto("/");
+ const root=page.locator("html");
+ const token=(name:string)=>page.evaluate(key=>getComputedStyle(document.documentElement).getPropertyValue(key).trim(),name);
+ const tab=(name:string)=>page.getByRole("button",{name,exact:true});
+ for(const [mode,primary,yellow] of [["light","#285942","#f8e7a8"],["dark","#a7d4b1","#514328"]] as const){
+  await page.evaluate(theme=>{localStorage.setItem("pos.theme",theme);window.dispatchEvent(new Event("pageshow"))},mode);
+  await expect(root).toHaveAttribute("data-theme",mode);
+  expect(await token("--primary")).toBe(primary);
+  expect(await token("--accent-yellow")).toBe(yellow);
+  for(const width of [375,1280]){
+   await page.setViewportSize({width,height:667});
+   for(const name of ["商品","バーコード","売上","設定","レジ"]){
+    await tab(name).click();
+    await expect(tab(name)).toHaveAttribute("aria-current","true");
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if(name==="商品")await expect(tab("商品を登録")).toHaveCSS("background-color",mode==="light"?"rgb(40, 89, 66)":"rgb(167, 212, 177)");
+    if(name==="レジ")await expect(page.locator(".register-actions .scanner:not(.active)")).toHaveCSS("background-color",mode==="light"?"rgb(248, 231, 168)":"rgb(81, 67, 40)");
+   }
+  }
+ }
 });

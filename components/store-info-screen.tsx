@@ -1,4 +1,5 @@
 "use client";
+import {useUnsavedGuard} from "./unsaved-guard";
 import { RequiredMark, RequiredLegend } from "./required-field";
 import { useEffect,useRef,useState } from "react";
 import { Search,CheckCircle2 } from "lucide-react";
@@ -16,6 +17,7 @@ export function StoreInfoScreen({onBack}:{onBack:()=>void}){
   const [name,setName]=useState("");
   const [fields,setFields]=useState<StoreProfile>(emptyStoreProfile);
   const [busy,setBusy]=useState(false);
+  useUnsavedGuard(()=>initial&&JSON.stringify([name,fields])!==JSON.stringify([initial.name,initial.profile])?JSON.stringify([name,fields]):undefined);
   const [error,setError]=useState("");
   const [prefectures,setPrefectures]=useState<PrefectureChoice[]>([]);
   const [cityData,setCityData]=useState<{code:string;list:MunicipalityChoice[]}>();

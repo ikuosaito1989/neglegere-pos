@@ -1,13 +1,16 @@
+import {useUnsavedGuard} from "./unsaved-guard";
+import {guardUnsaved} from "../lib/unsaved-drafts";
 import { RequiredMark, RequiredLegend } from "./required-field";
 import { startLoading } from "../lib/loading";
 import { remoteId, mutate } from "../lib/shared";
-import { useState } from "react";
+import { useState,useRef } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, paymentQr, stamp, type PaymentQr } from "../lib/db";
 import { resizePhoto } from "../lib/photo";
 import { fail, notify } from "../lib/store";
 import { Button } from "./button";
 import { BackHeading } from "./back-heading";
+import "./sales-overview.css";
 
 const qrMethods = ["QR決済", "PayPay", "楽天ペイ", "d払い", "au PAY"];
 
@@ -30,7 +33,7 @@ export function PaymentQrSettings({ onBack }: {onBack?: () => void} = {}) {
       {onBack ? <BackHeading title="決済方法の設定" onBack={onBack} /> : <h2>決済方法の設定</h2>}
       <label>
         決済方法
-        <select value={method} onChange={(e) => select(e.target.value)}>
+        <select value={method} onChange={(e) => {const next=e.target.value; const target=e.currentTarget; guardUnsaved(()=>select(next)); target.value=method;}}>
           {qrMethods.map((name) => (
             <option key={name}>{name}</option>
           ))}
@@ -55,6 +58,8 @@ function PaymentQrForm({
   const [name, rename] = useState(saved?.name ?? method);
   const [src, image] = useState(saved?.src ?? "");
   const [busy, wait] = useState(false);
+  const baseline=useRef(JSON.stringify([saved?.name??method,saved?.src??""]));
+  useUnsavedGuard(()=>{const current=JSON.stringify([name,src]);return current===baseline.current?undefined:current});
   const preview = src
     ? { ...stamp(method), name: name.trim() || method, src }
     : undefined;
@@ -80,6 +85,7 @@ function PaymentQrForm({
           } else {
             await db.paymentQrs.delete(method);
           }
+          baseline.current=JSON.stringify([name,src]);
           notify("決済方法を保存しました");
         } catch (error) {
           fail(error);
@@ -130,7 +136,14 @@ function PaymentQrForm({
         />
       </label>
       <small>決済事業者から提供されたPNG・JPEG（最大5MB）</small>
-      {preview && <PaymentQrCard payment={preview} />}
+      {preview ? <PaymentQrCard payment={preview} /> : (
+        <div className="payment-qr payment-qr-placeholder" aria-label="未登録の決済QRプレビュー">
+          <div className="payment-qr-name"><strong>{name.trim() || method}</strong><span className="payment-qr-unregistered">画像未登録</span></div>
+          {/* Display-only artwork: never a payment object or source field. */}
+          <img src="/lp/qr-payment-sample.webp" alt="決済できないQR画像の見本"/>
+          <p>QR画像を登録するとここに表示されます</p>
+        </div>
+      )}
       <div className="row flex-wrap">
         {src && (
           <Button

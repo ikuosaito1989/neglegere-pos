@@ -1,3 +1,4 @@
+import {hasUnsavedDrafts,confirmDiscardApproval,authorizedReload} from "../lib/unsaved-drafts";
 import { confirmAction } from "./confirmation-dialog";
 import { useEffect, useState } from "react";
 import { create } from "zustand";
@@ -16,6 +17,7 @@ const offline = "オフラインです。接続後にもう一度確認してく
 const failure = "更新を確認できませんでした。もう一度お試しください。";
 let registration: ServiceWorkerRegistration | undefined;
 let timeout: number | undefined;
+let approvedReload:(()=>boolean)|undefined;
 
 function finish(message: string, ready = false) {
   window.clearTimeout(timeout);
@@ -71,16 +73,14 @@ async function apply() {
   if (cartBlocksUpdate() || useUpdate.getState().applying) return;
   if (!navigator.onLine) return finish(offline, true);
   if (!registration?.waiting) return void check();
-  if (
-    !await confirmAction(
-      "更新して画面を再読み込みします。保存していない入力内容は失われます。",
-    )
-  )
-    return;
+  if (!hasUnsavedDrafts() && !await confirmAction("更新して画面を再読み込みします。保存していない入力内容は失われます。")) return;
+  const approval=await confirmDiscardApproval();
+  if(!approval)return;
   try { await withCartWriteLock(db.name, async () => {
   if (cartBlocksUpdate() || !registration?.waiting) return;
   await assertNoActiveCart();
-  if (cartBlocksUpdate()) return;
+  if (cartBlocksUpdate() || !approval()) return;
+  approvedReload=approval;
   useUpdate.setState({ applying: true });
   timeout = window.setTimeout(
     () =>
@@ -112,7 +112,8 @@ export function UpdateNotice({ settings }: { settings: boolean }) {
         void withCartWriteLock(db.name, async () => {
           if (cartBlocksUpdate()) return;
           await assertNoActiveCart();
-          if (!cartBlocksUpdate()) window.location.reload();
+          if (!cartBlocksUpdate() && approvedReload?.()) authorizedReload();
+          approvedReload=undefined;
         }).catch(fail);
       }
     }

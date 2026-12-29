@@ -1,3 +1,4 @@
+import {useUnsavedGuard} from "./unsaved-guard";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ChatModel } from "./ai-chat-model";
 import {
@@ -61,6 +62,8 @@ export function HistoryDrawer({
     [title, rename] = useState(""),
     [error, fail] = useState(""),
     [busy, wait] = useState(false);
+  const originalTitle=useRef("");
+  const guard=useUnsavedGuard(()=>menu&&mode==="rename"&&title!==originalTitle.current?JSON.stringify([menu,title]):undefined);
   const sequence = useRef(0);
   async function list(search: string, offset = 0) {
     const n = ++sequence.current;
@@ -105,7 +108,7 @@ export function HistoryDrawer({
       aria-label="チャット履歴"
       onCancel={(e) => {
         e.preventDefault();
-        if (!busy) close();
+        if (!busy) guard(close);
       }}
       onClick={(e) => {
         if (
@@ -113,24 +116,24 @@ export function HistoryDrawer({
           e.target === ref.current &&
           e.clientX > ref.current!.getBoundingClientRect().right
         )
-          close();
+          guard(close);
       }}
     >
       <div className="thread-cap">
         <b>チャット履歴</b>
-        <button aria-label="履歴を閉じる" disabled={busy} onClick={close}>
+        <button aria-label="履歴を閉じる" disabled={busy} onClick={()=>guard(close)}>
           <X />
         </button>
       </div>
       <button
         className="thread-create"
         disabled={busy||!canCreate}
-        onClick={() => void run(() => select())}
+        onClick={() => guard(()=>void run(() => select()))}
       >
         <Plus size={20} />
         新しいチャット
       </button>
-      {model&&switchModel&&<div className="chat-history-models" aria-label="履歴のモデル">{(["luna","local"] as const).map(m=><button key={m} type="button" aria-pressed={m===model} disabled={busy} onClick={()=>{if(m!==model)switchModel(m);}}>{m==="luna"?"クラウドAI":"オフラインAI"}</button>)}</div>}
+      {model&&switchModel&&<div className="chat-history-models" aria-label="履歴のモデル">{(["luna","local"] as const).map(m=><button key={m} type="button" aria-pressed={m===model} disabled={busy} onClick={()=>{if(m!==model)guard(()=>switchModel(m));}}>{m==="luna"?"クラウドAI":"オフラインAI"}</button>)}</div>}
       <label>
         <Search size={18} />
         <input
@@ -142,11 +145,11 @@ export function HistoryDrawer({
           aria-label="履歴を検索"
           onChange={(e) => {
             const v = e.target.value;
-            setQuery(v);
+            guard(()=>{setQuery(v);
             choose(undefined);
             sequence.current++;
             clearTimeout(timer.current);
-            timer.current = setTimeout(() => void list(v), 250);
+            timer.current = setTimeout(() => void list(v), 250);});
           }}
         />
       </label>
@@ -172,7 +175,7 @@ export function HistoryDrawer({
             <div className="thread-item" aria-current={current === t.id}>
               <button
                 disabled={busy}
-                onClick={() => void run(() => select(t.id))}
+                onClick={() => guard(()=>void run(() => select(t.id)))}
               >
                 <MessageCircle size={17} />
                 <span>{t.title}</span>
@@ -181,9 +184,10 @@ export function HistoryDrawer({
                 aria-label={t.title + " のメニュー"}
                 disabled={busy}
                 onClick={() => {
-                  choose(menu === t.id ? undefined : t.id);
+                  guard(()=>{choose(menu === t.id ? undefined : t.id);
                   action(undefined);
-                  rename(t.title);
+                  originalTitle.current=t.title;
+                  rename(t.title);});
                 }}
               >
                 <MoreHorizontal size={21} />
@@ -213,7 +217,7 @@ export function HistoryDrawer({
                     ) : (
                       <span>この会話を削除しますか？</span>
                     )}
-                    <button disabled={busy} onClick={() => choose(undefined)}>
+                    <button disabled={busy} onClick={() => guard(()=>choose(undefined))}>
                       キャンセル
                     </button>
                     <button

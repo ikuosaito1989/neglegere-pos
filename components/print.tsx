@@ -423,14 +423,12 @@ export function Print({ products }: { products: Product[] }) {
             </div>
           )}
           <h2>印刷する商品</h2>
-          <div className="between">
+          <div className="print-picker-entry">
             <p>
               {products.length
                 ? selectedCount +
                   "商品を選択中" +
-                  (!catalog && selectedLength
-                    ? "・" + selectedLength + "枚"
-                    : "")
+                  (!catalog ? "・" + selectedLength + "枚" : "")
                 : "先に商品を登録してください。"}
             </p>
             <Button
@@ -448,7 +446,7 @@ export function Print({ products }: { products: Product[] }) {
                   ?.focus({ preventScroll: true });
               }}
             >
-              変更
+              印刷する商品を選ぶ
             </Button>
           </div>
         </fieldset>

@@ -36,12 +36,18 @@ export async function readQuickSelection(): Promise<{
   ids: string[];
   pins: string[];
   ranked: boolean;
+  // Keep the 3 image payloads in the prepared snapshot (no extra image read on mount).
+  images: Record<string, string>;
+  day: string;
+  catalogVersion: number;
+  salesReadable: boolean;
 }> {
   const scope = await verifiedCartPreferenceScope();
   const readSales = salesAllowed(scope);
+  const catalogVersion = useShared.getState().catalogVersion;
   const now = Date.now();
   const window = quickProductWindow(now);
-  const tables = readSales ? [db.products, db.settings, db.sales, db.saleItems] : [db.products, db.settings];
+  const tables = readSales ? [db.products, db.settings, db.sales, db.saleItems, db.productImages] : [db.products, db.settings, db.productImages];
   const result = await db.transaction("r", tables, async () => {
     scope.verify();
     const products = await db.products.filter(p => !p.deleted).toArray();
@@ -63,10 +69,31 @@ export async function readQuickSelection(): Promise<{
     }
     scope.verify();
     if (readSales && !salesAllowed(scope)) throw Error("店舗の閲覧権限が変更されました");
-    return { pins, ...rankQuickProducts(products,pins,sales,items,now) };
+    const ranking = rankQuickProducts(products,pins,sales,items,now);
+    const photos = await db.productImages.bulkGet(ranking.ids);
+    return { pins, ...ranking, images: Object.fromEntries(photos.filter(photo => photo !== undefined).map(photo => [photo.id, photo.src])) };
   });
   scope.verify();
-  return { scope, ...result };
+  if (readSales !== salesAllowed(scope) || catalogVersion !== useShared.getState().catalogVersion || window.lastDay !== quickProductWindow(Date.now()).lastDay) throw Error("店舗データを読み直してください");
+  return { scope, ...result, day: window.lastDay, catalogVersion, salesReadable: readSales };
+}
+
+// A prepared result may only be reused for a new visit if it still belongs to
+// the current verified account/store/role, catalog and JST accounting day.
+// A mounted register may keep the order for the ongoing checkout, but may
+// never retain a privileged ranking after authentication or connectivity loss.
+export function quickSelectionMayDisplay(selection: QuickSelection) {
+  try {
+    selection.scope.verify();
+    return !selection.salesReadable || salesAllowed(selection.scope);
+  } catch { return false; }
+}
+
+export function quickPreparationCurrent(selection: QuickSelection, day = quickProductWindow(Date.now()).lastDay) {
+  return quickSelectionMayDisplay(selection) &&
+    selection.salesReadable === salesAllowed(selection.scope) &&
+    selection.catalogVersion === useShared.getState().catalogVersion &&
+    selection.day === day;
 }
 
 export async function saveQuickPins(scope: CartPreferenceScope, input: string[]) {

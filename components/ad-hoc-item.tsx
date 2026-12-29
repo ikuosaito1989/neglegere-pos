@@ -1,4 +1,5 @@
 "use client";
+import {useUnsavedGuard} from "./unsaved-guard";
 import { RequiredMark, RequiredLegend } from "./required-field";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { Plus, X } from "lucide-react";
@@ -13,6 +14,7 @@ export function AdHocItemEntry({disabled, add}: {disabled:boolean; add:(line:Lin
   const dialog=useRef<HTMLDialogElement>(null);
   const [name,setName]=useState(""), [price,setPrice]=useState(""), [quantity,setQuantity]=useState("1"),
     [tax,setTax]=useState(0), [busy,setBusy]=useState(false), [error,setError]=useState(""), [opened,setOpened]=useState(false);
+  const guard=useUnsavedGuard(()=>opened&&(name!==""||price!==""||quantity!=="1"||tax!==0)?JSON.stringify([name,price,quantity,tax]):undefined);
   const selected=useSyncExternalStore(subscribeToShop,()=>remoteId,()=>undefined);
   const available=useShared(s=>selected===null || Boolean(selected&&s.account?.adHocCheckout && s.active?.id===selected && !s.offline && !s.error && !s.pendingCount));
   const canRateOne=useShared(s=>selected===null || s.account?.taxRateOne===true);
@@ -40,8 +42,8 @@ export function AdHocItemEntry({disabled, add}: {disabled:boolean; add:(line:Lin
   return <>
     <Button variant="outline" disabled={disabled||!available} aria-haspopup="dialog" onClick={open}><Plus size={20}/>未登録商品を追加</Button>
     {selected && !available && <small>共有店舗で未登録商品を会計するには、オンラインで利用できる状態にしてください。</small>}
-    <dialog ref={dialog} className="receipt-preview receipt-editor ad-hoc-editor" aria-label="未登録商品を追加" onClose={()=>setOpened(false)} onCancel={e=>{if(busy)e.preventDefault();}}>{opened&&<>
-      <div className="between"><h2>未登録商品を追加</h2><Button variant="ghost" size="icon" aria-label="閉じる" disabled={busy} onClick={()=>dialog.current?.close()}><X/></Button></div>
+    <dialog ref={dialog} className="receipt-preview receipt-editor ad-hoc-editor" aria-label="未登録商品を追加" onClose={()=>setOpened(false)} onCancel={e=>{e.preventDefault();if(!busy)guard(()=>dialog.current?.close());}}>{opened&&<>
+      <div className="between"><h2>未登録商品を追加</h2><Button variant="ghost" size="icon" aria-label="閉じる" disabled={busy} onClick={()=>guard(()=>dialog.current?.close())}><X/></Button></div>
       <p className="muted text-sm">今回の会計だけに追加します。商品登録・在庫管理は行いません。</p>
       <form className="stack" onSubmit={submit}>
         <RequiredLegend />

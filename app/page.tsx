@@ -1,6 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
 import { DeviceStorageWarning, DeviceStorageDialog, useStorageMonitoring } from "../components/device-storage";
+import { guardUnsaved } from "../lib/unsaved-drafts";
 import { confirmAction } from "../components/confirmation-dialog";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { InstallGuide } from "../components/install-guide";
@@ -28,6 +29,7 @@ import type { Product } from "../lib/db";
 import { Products, type ProductListView } from "../components/products";
 import { Print } from "../components/print";
 import { Register } from "../components/register";
+import { useQuickPreparation } from "../components/use-quick-preparation";
 import { Scanner } from "../components/scanner";
 import { Reports, Preferences } from "../components/reports";
 import { usePOS, fail } from "../lib/store";
@@ -103,14 +105,16 @@ export default function App() {
   const shopLoading = Boolean(sharedId && !active && !error);
   const canRefresh = Boolean(sharedId && !external && !shopLoading);
   usePullToRefresh(gestures.ref, canRefresh, tab);
-  const products =
+  const loadedProducts =
     useLiveQuery(() =>
       db.products
         .orderBy("updatedAt")
         .reverse()
         .filter((p) => !p.deleted)
         .toArray(),
-    ) ?? [];
+    );
+  const products = loadedProducts ?? [];
+  const preparedQuick = useQuickPreparation(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
   const pendingCount = useLiveQuery(() => db.pendingSales.count()) ?? 0;
   const message = usePOS((s) => s.message);
   const operation = useLoading((s) => s.operations.at(-1));
@@ -209,15 +213,14 @@ export default function App() {
           <Register
             preview={isPreview}
             products={products}
+            preparedQuick={preparedQuick}
+            catalogReady={loadedProducts !== undefined}
             onCreateProduct={!isPreview && canRegisterScannedProduct() ? (handoff) => {
               if (!currentRegistrationHandoff(handoff)) return;
-              setScanEdit(undefined);
-              setScanNew(handoff);
-              visit(0);
+              visit(0,()=>{if(!currentRegistrationHandoff(handoff))return false;setScanEdit(undefined);setScanNew(handoff);});
             } : undefined}
             editOutOfStock={!isPreview && !offline && active?.role !== "cashier" ? (product) => {
-              setScanEdit(product);
-              visit(0);
+              visit(0,()=>setScanEdit(product));
             } : undefined}
           />
         ) : index === 3 ? (
@@ -303,8 +306,8 @@ export default function App() {
                 aria-current={i === tab}
                 disabled={disabledTabs.includes(i)}
                 onClick={() => {
-                  if (i === 4 && tab === 4) setSettingsMenuVisit(n => n + 1);
-                  visit(i);
+                  if (i === 4 && tab === 4) guardUnsaved(() => {setSettingsMenuVisit(n => n + 1);visit(i);});
+                  else visit(i);
                 }}
               >
                 <I />

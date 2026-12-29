@@ -1,3 +1,4 @@
+import {confirmDiscardApproval,authorizedReload} from "./unsaved-drafts";
 import { isStorageQuotaError, noteStorageFailure } from "./device-storage";
 import { assertTaxRateAvailable } from "./tax-rate";
 import {
@@ -106,11 +107,13 @@ export async function canSwitchShared(recovery = false) {
 export async function selectShared(id?: string, recovery = false) {
   if (usePOS.getState().cart.length)
     return notify("会計を完了するか、カートを空にしてください");
-  if (!await canSwitchShared(recovery)) return;
+  const approval=await confirmDiscardApproval();
+  if (!approval || !await canSwitchShared(recovery)) return;
   if (!recovery && (remoteId || !sharedDestination(currentShopId))) {
     try { const { assertNoActiveCart } = await import("./cart-drafts"); await assertNoActiveCart(); }
     catch (error) { notify(error instanceof Error ? error.message : "カートを確認してください"); return; }
   }
+  if (!approval()) return;
   if (id) {
     localStorage.removeItem("pos.pick");
     localStorage.setItem("pos.remote", id);
@@ -118,7 +121,7 @@ export async function selectShared(id?: string, recovery = false) {
     localStorage.setItem("pos.pick", "1");
     clearSharedSelection();
   }
-  location.reload();
+  authorizedReload();
 }
 export class SharedNetworkError extends Error {}
 async function assertOnlineMutation() {

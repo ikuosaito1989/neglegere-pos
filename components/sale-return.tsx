@@ -1,3 +1,4 @@
+import {useUnsavedGuard} from "./unsaved-guard";
 import { Paginated } from "./paginated";
 import { useEffect, useRef, useState } from "react";
 import type { Item, Refund, Sale } from "../lib/db";
@@ -38,6 +39,7 @@ export function SaleReturn({
   const [scope,setScope] = useState<RefundScope>();
   const [online,setOnline] = useState(()=>typeof navigator!== "undefined" && navigator.onLine);
   const submitting = useRef(false);
+  const guard=useUnsavedGuard(()=>Object.values(quantities).some(q=>q>0)||request||signature?JSON.stringify([quantities,request,restock,signature]):undefined);
   useShared(state=>state.active);
   useShared(state=>state.offline);
   useShared(state=>state.pendingCount);
@@ -169,8 +171,11 @@ export function SaleReturn({
           variant="ghost"
           disabled={busy || !!submitted}
           onClick={() => {
-            clearSign();setSubmitted(undefined);
-            setRequest(undefined);
+            const back=()=>{clearSign();setSubmitted(undefined);setRequest(undefined);};
+            // Product quantities remain selected; only confirm when leaving
+            // actually discards a signature, custom return date or restock choice.
+            if(signature||request.returnDate!==returnDay(request.createdAt)||restock!==request.restock)guard(back);
+            else back();
           }}
         >
           商品選択に戻る
@@ -244,7 +249,7 @@ export function SaleReturn({
       >
         返品内容を確認
       </Button>
-      <Button variant="ghost" onClick={close}>
+      <Button variant="ghost" onClick={()=>guard(close)}>
         取引詳細に戻る
       </Button>
     </div>

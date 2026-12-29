@@ -12,14 +12,14 @@
   --ink: #352c22;
   --sub: #6d6052;
   --line: #e2d6c7;
-  --brand-ink: #285b45;
-  --brand-muted: #e1ecde;
-  --primary: #285b45;
+  --brand-ink: #285942;
+  --brand-muted: #dce7d0;
+  --primary: #285942;
   --primary-text: #fff;
   --neutral-muted: #f0e7d8;
-  --success: #285b45;
-  --success-bg: #e7efe3;
-  --success-line: #c6dbc4;
+  --success: #285942;
+  --success-bg: #e2ecd9;
+  --success-line: #b8d0b1;
   --red: #a64532;
   --warning: #795017;
   --warning-bg: #f6edd8;
@@ -32,10 +32,14 @@
   --offline: #246b4b;
   --offline-bg: #e5f0e8;
   --offline-line: #c5dec9;
-  --scan-paper: #f6edd8;
+  --accent-yellow: #f8e7a8;
+  --accent-yellow-ink: #65492c;
+  --camera-frame: #f8e7a8;
+  --camera-found: #b6e5be55;
+  --scan-paper: var(--accent-yellow);
   --scan-ink: #65492c;
   --scan-muted: #785b38;
-  --scan-border: #e5cea3;
+  --scan-border: #e7d386;
   --scan-line: #b68a3e;
   --install-bg: var(--warning-bg);
   --install-paper: var(--paper);
@@ -50,7 +54,7 @@
   --toast: #352c22;
   --control-off: #807362;
   --camera-bg: #161510;
-  --camera-accent: #285b45;
+  --camera-accent: #285942;
 }
 /* On touch, keep DOM focus and the text caret but suppress accidental
    outlines, including programmatically focused native dialog controls.
@@ -72,13 +76,13 @@
     --line: #515a4d;
     --sub: #c9c2b3;
     --brand-ink: #b5dcb5;
-    --brand-muted: #354a36;
+    --brand-muted: #394e35;
     --primary: #a7d4b1;
     --primary-text: #203929;
     --neutral-muted: #3c3d32;
     --success: #b5dcb5;
-    --success-bg: #344637;
-    --success-line: #526850;
+    --success-bg: #354a36;
+    --success-line: #64805e;
     --red: #ffb19e;
     --warning: #f4d394;
     --warning-bg: #473b28;
@@ -91,7 +95,9 @@
     --offline: #bbe5c5;
     --offline-bg: #304937;
     --offline-line: #4d6b51;
-    --scan-paper: #403623;
+    --accent-yellow: #514328;
+    --accent-yellow-ink: #f4d394;
+    --scan-paper: var(--accent-yellow);
     --scan-ink: #f4d394;
     --scan-muted: #ebcc8c;
     --scan-border: #79643d;
@@ -610,8 +616,9 @@ body > .scanner.active[data-full="true"] .scanCamera video {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  border: 3px solid #328aff;
+  border: 3px solid var(--camera-frame);
   border-radius: 12px;
+  box-shadow: 0 0 0 1px #352c22aa;
 }
 .searchFrame {
   animation: focusBox 1s ease-in-out infinite alternate;
@@ -631,7 +638,7 @@ body > .scanner.active[data-full="true"] .scanCamera video {
 .aim {
   opacity: 0;
   transform-origin: top left;
-  background: #308bff33;
+  background: var(--camera-found);
   border-width: 7px;
   transition:
     transform 0.14s ease-out,
@@ -692,7 +699,7 @@ body > .scanner.active[data-full="true"] .scanCamera video {
   padding: 0;
 }
 .scanner.active .scanTools [aria-pressed="true"] {
-  background: #ffe271;
+  background: var(--camera-frame);
 }
 .scanFoot {
   position: absolute;
@@ -975,7 +982,7 @@ dialog[open]::backdrop,
   color: #86efac;
   margin-right: 8px;
 }
-html[data-theme="dark"] .notification-toast svg { color: #285b45; }
+html[data-theme="dark"] .notification-toast svg { color: #285942; }
 @keyframes pop {
   from {
     opacity: 0.4;
@@ -1703,7 +1710,7 @@ body[data-swiping="settle"] .back-preview {
     width 0.14s ease-out, height 0.14s ease-out,
     transform 0.14s ease-out, background-color 0.14s ease;
 }
-.checkoutAim.found { background: #308bff33; }
+.checkoutAim.found { background: var(--camera-found); }
 @media (prefers-reduced-motion: reduce) {
   .checkoutAim { transition: none; }
 }
@@ -2655,3 +2662,10 @@ main:has(.cart) .payment-screen,
 .quick-pin-option>span:first-child{min-width:0;display:flex;flex-direction:column;overflow-wrap:anywhere}
 .quick-pin-option>span:last-child{flex-shrink:0}
 .quick-pin-option[aria-pressed=true]{background:var(--line)}
+
+/* CM-derived accents stay semantic: green actions/selection, yellow scanning
+   and period/date selection, restrained red for cart count and danger. */
+section[aria-label="カート"] > .between h2 .quantity,
+.scanCart-summary .quantity { color: var(--red); font-weight: 750; }
+.quick-product-tile .quick-tile-plus { background: var(--brand-muted); color: var(--brand-ink); }
+:root[data-theme="dark"] .scanCart-summary .quantity { color: var(--red); }

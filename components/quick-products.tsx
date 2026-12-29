@@ -1,32 +1,49 @@
-import { useState } from "react";
+import {useUnsavedGuard} from "./unsaved-guard";
+import { useMemo, useState, useRef, useLayoutEffect, type RefObject } from "react";
+import "./quick-products.css";
 import { ArrowDown, ArrowUp, ChevronRight, LayoutGrid, Plus, Search, Pin, X } from "lucide-react";
 import { Button } from "./button";
 import { Paginated } from "./paginated";
-import type { Product } from "../lib/db";
+import { db, type Product } from "../lib/db";
+import { useLiveQuery } from "dexie-react-hooks";
 import type { Line } from "../lib/store";
 import { yen } from "../lib/store";
 import { QUICK_PRODUCT_LIMIT } from "../lib/quick-product-ranking";
-import type { QuickSelection } from "../lib/quick-products";
+import { quickSelectionMayDisplay, type QuickSelection } from "../lib/quick-products";
 
-export function QuickProductCard({products,selection,cart,disabled,open,add}:{
-  products:Product[];selection?:QuickSelection;cart:Line[];disabled:boolean;
+export function QuickProductCard({products,selection,loading,loadingFailed,cart,disabled,open,add}:{
+  products:Product[];selection?:QuickSelection;loading?:boolean;loadingFailed?:boolean;cart:Line[];disabled:boolean;
   open:()=>void;add:(p:Product)=>void;
 }) {
-  const catalog = new Map(products.filter(p=>!p.deleted).map(p=>[p.id,p]));
+  const catalog = useMemo(()=>new Map(products.filter(p=>!p.deleted).map(p=>[p.id,p])),[products]);
+  const imageKey=selection?JSON.stringify([selection.scope.store,selection.scope.key,selection.scope.role,selection.scope.epoch,selection.ids]):"";
+  // Shared binary images may finish their asynchronous download after the
+  // catalog is usable. Refresh only these three thumbnails, never the frozen
+  // ordering or the reserved 24px geometry.
+  const latestImages=useLiveQuery(async()=>{
+    if(!selection||!quickSelectionMayDisplay(selection))return undefined;
+    try{
+      const rows=await db.productImages.bulkGet(selection.ids);
+      if(!quickSelectionMayDisplay(selection))return undefined;
+      return {key:imageKey,images:Object.fromEntries(rows.filter(row=>row!==undefined).map(row=>[row.id,row.src]))};
+    }catch{return undefined}
+  },[imageKey]);
+  const images=latestImages?.key===imageKey?latestImages.images:selection?.images;
   return <section className="quick-products-card">
     <Button variant="ghost" className="quick-products-list-button" disabled={disabled} onClick={open}>
       <span><LayoutGrid size={20}/>商品一覧から追加</span>
       <span><Search size={19}/><ChevronRight size={17}/></span>
     </Button>
-    {Boolean(selection?.ids.length)&&<div className="quick-products-body">
-      <div className="quick-products-heading"><b>売れ筋</b><small>{selection?.ranked?"直近3日間":"登録順・固定商品"}</small></div>
-      <div className="quick-products-grid" role="group" aria-label="売れ筋商品">
-        {selection?.ids.map(id=>{
+    {Boolean(selection?.ids.length||loading)&&<div className="quick-products-body">
+      <div className="quick-products-heading"><b>売れ筋</b><small>{loading?(loadingFailed?"取得待ち":"準備中…"):selection?.ranked?"直近3日間":"登録順・固定商品"}</small></div>
+      <div className="quick-products-grid" role="group" aria-label="売れ筋商品" aria-busy={loading||undefined}>
+        {loading&&Array.from({length:3},(_,index)=><div key={index} className="quick-product-placeholder" aria-hidden="true"/>)}
+        {!loading&&selection?.ids.map(id=>{
           const p=catalog.get(id);
           const unavailable=!p||p.stock!==null&&(cart.find(line=>line.p.id===id)?.q??0)>=p.stock;
           return <Button key={id} variant="outline" className="quick-product-tile" disabled={disabled||unavailable}
             aria-label={p?p.name+" "+yen(p.price)+" カートに追加"+(unavailable?"（在庫不足）":""):"販売不可"} onClick={()=>p&&add(p)}>
-            <span className="quick-tile-icons">{selection.pins.includes(id)&&<Pin size={13} aria-label="固定商品"/>}<span className="quick-tile-plus"><Plus size={16}/></span></span>
+            <span className="quick-tile-icons"><span className="quick-tile-thumb" aria-hidden="true">{p&&images?.[id]&&<img key={images[id]} src={images[id]} alt="" decoding="async" onError={event=>{event.currentTarget.style.visibility="hidden"}}/>}</span>{selection.pins.includes(id)&&<Pin size={13} aria-label="固定商品"/>}<span className="quick-tile-plus"><Plus size={16}/></span></span>
             <b>{p?.name??"販売不可"}</b>
             <span className="quick-tile-price">{p?yen(p.price):"―"}</span>
           </Button>;
@@ -36,11 +53,14 @@ export function QuickProductCard({products,selection,cart,disabled,open,add}:{
   </section>;
 }
 
-export function QuickPinEditor({products,filtered,initial,filterKey,disabled,save,cancel}:{
+export function QuickPinEditor({products,filtered,initial,filterKey,disabled,save,cancel,guardBridgeRef}:{
   products:Product[];filtered:Product[];initial:string[];filterKey:string;disabled:boolean;
-  save:(pins:string[])=>Promise<boolean>;cancel:()=>void;
+  save:(pins:string[])=>Promise<boolean>;cancel:()=>void;guardBridgeRef:RefObject<(action:()=>void)=>void>;
 }) {
   const [pins,setPins]=useState(initial);
+  const original=useRef(JSON.stringify(initial));
+  const guard=useUnsavedGuard(()=>JSON.stringify(pins)===original.current?undefined:JSON.stringify(pins));
+  useLayoutEffect(()=>{guardBridgeRef.current=guard;return()=>{guardBridgeRef.current=action=>action()}},[guard,guardBridgeRef]);
   const [saving,setSaving]=useState(false);
   const byId=new Map(products.filter(p=>!p.deleted).map(p=>[p.id,p]));
   const selected=pins.filter(id=>byId.has(id));
@@ -62,7 +82,7 @@ export function QuickPinEditor({products,filtered,initial,filterKey,disabled,sav
       <Button variant="ghost" disabled={disabled||saving} aria-label={byId.get(id)?.name+"の固定を解除"} onClick={()=>setPins(selected.filter(p=>p!==id))}><X size={19}/></Button>
     </div>)}
     <div className="quick-pin-save"><Button disabled={disabled||saving} onClick={async()=>{setSaving(true);try{await save(selected)}finally{setSaving(false)}}}>固定を保存</Button>
-    <Button variant="outline" disabled={saving} onClick={cancel}>キャンセル</Button></div>
+    <Button variant="outline" disabled={saving} onClick={()=>guard(cancel)}>キャンセル</Button></div>
     <Paginated key={filterKey} items={filtered.filter(p=>!p.deleted)} label="固定商品候補" render={page=>page.map(p=>{
       const pinned=selected.includes(p.id);
       return <Button key={p.id} variant="outline" className="quick-pin-option" aria-pressed={pinned}

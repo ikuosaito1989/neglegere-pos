@@ -507,7 +507,7 @@ test("LPの初年度予算試算は仮定の条件とCSV移行を示す", async 
   await expect(cost).not.toContainText("スマレジ");
   // Do not conflate the hypothetical dedicated-register cost with competitors.
   await expect(card.locator('a[href*="smaregi.jp"]')).toHaveCount(0);
-  await expect(cost.locator('.lp-comparison-details a[href*="smaregi.jp"]')).toHaveCount(3);
+  await expect(cost.locator('.lp-comparison-details a')).toHaveCount(0);
   for(const width of [320,375,768,1440]){
     await page.setViewportSize({width,height:900});
     await cost.scrollIntoViewIfNeeded();
