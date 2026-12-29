@@ -111,12 +111,12 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
     const s=stamp.current,n=generation.current;await persist(turns.map(t=>t.id===turn.id?{id:t.id,q:t.q,article}:t),s,n);
   }
   const usable=Boolean(scope&&ready);
-  return <div className="help-chat local-ruri-chat" ref={chat} data-active={active?"":undefined}>
+  return <div className="help-chat local-ruri-chat" data-chat-model="local" ref={chat} data-active={active?"":undefined}>
     <header>{onClose?<button className="help-back" type="button" aria-label="「ぽす」へ戻る" onClick={onClose}><ArrowLeft/></button>:<Link href="/" aria-label="「ぽす」へ戻る"><ArrowLeft/></Link>}<ChatModelPicker model="local" change={onModel} disabled={busy||Boolean(draft.trim())} cloudExhausted={cloudExhausted}/>
       <button aria-label="チャット履歴" disabled={!scope||busy} onClick={()=>setDrawer(true)}><Menu size={23}/></button>
       <button className="new-thread" aria-label="新しいチャット" disabled={!scope||busy} onClick={fresh}><SquarePen size={20}/></button>
     </header>
-    <div className="thread-context"><BookOpen size={15}/><b>操作案内専用</b><span>{thread?.title??"新しいチャット"}</span></div>
+    <div className="thread-context" title={thread?.title??"新しいチャット"}><BookOpen size={15} aria-hidden="true"/><b>操作案内のみ</b><span className="chat-mode-scope">通信不要</span></div>
     {cloudExhausted&&<small role="status" className="chat-quota-notice">クラウドAIは本日の利用枠に達しました。翌日0時（日本時間）以降に再確認します。</small>}
     {status&&<small role="status" className="local-ruri-status">{status}</small>}
     <div ref={log} role="log" className="conversation" onScroll={e=>onScroll(e.currentTarget)} onWheel={interrupt} onTouchStart={interrupt}>

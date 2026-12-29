@@ -2,7 +2,7 @@ import { RetiredAiCleanup } from "../components/retired-ai-cleanup";
 import { ConfirmationDialog } from "../components/confirmation-dialog";
 import "./style.css";
 import screens from "./startup.json";
-import { themeInitialization } from "../lib/theme";
+import { themeInitialization, launchBackground, darkBackground } from "../lib/theme";
 import type { Metadata } from "next";
 
 const title = "neglegere ぽす | スマホレジ";
@@ -64,7 +64,7 @@ export const viewport = {
   maximumScale: 1,
   userScalable: false,
   viewportFit: "cover",
-  themeColor: "#0f172a",
+  themeColor: launchBackground,
 };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
@@ -79,6 +79,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             media={media}
           />
         ))}
+        {/* Native splash uses the neutral light fallback; align the initial
+            document canvas before CSS/React are loaded. */}
+        <style>{`html{background-color:${launchBackground}}html[data-theme=dark]{background-color:${darkBackground}}`}</style>
         {/* Set before first paint, including when hydration is delayed. */}
         <script
           dangerouslySetInnerHTML={{

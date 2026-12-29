@@ -55,7 +55,7 @@ export function CheckoutNotesEditor({ disabled }: { disabled: boolean }) {
       disabled={disabled || saving} aria-haspopup="dialog" onClick={open}>
       <Pencil size={18} aria-hidden="true"/>
       <span className="payment-option-label">会計メモ・値引き理由</span>
-      <small>{notes?.memo || notes?.discountReason ? "入力済み" : "任意"}</small>
+      <small>{notes?.memo || notes?.discountReason ? "入力済み" : ""}</small>
       <ChevronRight className="payment-option-chevron" size={17} aria-hidden="true"/>
     </Button>
     <dialog className="payment-amount-editor" ref={dialog} aria-labelledby={id+"-title"}
@@ -67,13 +67,13 @@ export function CheckoutNotesEditor({ disabled }: { disabled: boolean }) {
           <Button type="button" size="icon" variant="ghost" aria-label="会計メモを閉じる" disabled={saving} onClick={close}><X/></Button>
         </div>
         <form className="stack" onSubmit={event => { event.preventDefault(); void apply(); }}>
-          <label htmlFor={id+"-memo"}>会計メモ（任意）</label>
+          <label htmlFor={id+"-memo"}>会計メモ</label>
           <textarea id={id+"-memo"} rows={3} value={memo} onChange={event => setMemo(event.target.value)}
             className="w-full rounded-xl border border-[var(--line)] bg-[var(--paper)] p-3 text-base"
             aria-invalid={!checkoutNote.safeParse(memo).success || undefined} disabled={saving}
             placeholder="会計の補足など"/>
           <small className="text-right">{[...memo].length}/{maxCheckoutNoteLength}</small>
-          <label htmlFor={id+"-reason"}>値引き理由（任意）</label>
+          <label htmlFor={id+"-reason"}>値引き理由</label>
           <textarea id={id+"-reason"} rows={2} value={discountReason} onChange={event => setDiscountReason(event.target.value)}
             className="w-full rounded-xl border border-[var(--line)] bg-[var(--paper)] p-3 text-base"
             aria-invalid={!checkoutNote.safeParse(discountReason).success || undefined} disabled={saving}

@@ -1,3 +1,4 @@
+import { RequiredMark } from "./required-field";
 import { useState, type ReactNode } from "react";
 import { ClearableInput } from "./clearable-input";
 import type { Product } from "../lib/db";
@@ -14,21 +15,21 @@ export function ProductPriceFields({ product, edit, details, codeFields, taxFiel
   const margins = /^[0-9]{1,8}$/.test(price) && /^[0-9]{1,8}$/.test(cost)
     ? productMargins(Number(price), Number(cost)) : undefined;
   return <>
-    <label>価格（円）
+    <label>価格（円） <RequiredMark />
       <ClearableInput name="price" required inputMode="numeric" pattern="[0-9]{1,8}" placeholder="0"
         value={price} onValueChange={setPrice} />
     </label>
     {codeFields}
     <div className="product-tax-stock">
       {taxField}
-      <label>在庫数
+      <label>在庫数 {product.stock !== null && <RequiredMark />}
         <ClearableInput name="stock" required disabled={product.stock === null} inputMode="numeric" pattern="[0-9]{1,8}"
           defaultValue={product.stock ?? 1} />
       </label>
       {taxNotice}
     </div>
     {details && <>
-      <label>原価（円・任意）
+      <label>原価（円）
         <ClearableInput name="cost" inputMode="numeric" pattern="[0-9]{1,8}" placeholder="未設定"
           value={cost} onValueChange={setCost} />
         <small>販売価格と同じ税込金額で入力してください。</small>
@@ -46,7 +47,7 @@ export function ProductPriceFields({ product, edit, details, codeFields, taxFiel
 export function ProductMemoField({ initial = "" }: {initial?: string}) {
   const [memo, setMemo] = useState(initial);
   const length = [...memo].length;
-  return <label>メモ（任意）
+  return <label>メモ
     <textarea name="memo" rows={3} className="product-memo" value={memo} placeholder="商品の補足や管理用メモ"
       onChange={event => {
         const value = event.target.value;

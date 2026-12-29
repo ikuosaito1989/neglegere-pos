@@ -1,3 +1,4 @@
+import { PrintPreviewImage } from "./print-preview-image";
 import {detailTransition} from "../lib/detail-transition";
 import { PrintProductPicker } from "./print-product-picker";
 import QR from "qrcode";
@@ -246,14 +247,12 @@ export function Print({ products }: { products: Product[] }) {
               h +
               "mm;margin:0}body *{visibility:hidden}#sheets,#sheets img{visibility:visible}#sheets{position:absolute;inset:0;width:" +
               w +
-              "mm}#sheets img{width:100%;height:" +
+              "mm;overflow:visible!important;max-width:none!important;border:0}#sheets img{transform:none!important;width:100%;height:" +
               h +
               "mm}nav,header{display:none}}"
             : ""}
         </style>
-        <div id="sheets">
-          <img src={url} alt={"プレビュー " + (index + 1)} />
-        </div>
+        <PrintPreviewImage key={url} url={url} index={index} jpeg={jpeg}/>
         {jpeg && (
           <Button
             disabled={busy}
