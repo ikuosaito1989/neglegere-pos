@@ -90,8 +90,8 @@ export function StoreInfoScreen({onBack}:{onBack:()=>void}){
   async function checkResult(selected:StoreInfoScope){
     const result=await confirmStoreInfo(selected);
     if(!alive.current)return;
-    if(result.saved){setInitial(result.saved);setName(result.saved.name);setFields(result.saved.profile);setUncertain(false);setPendingLocked(false);setError("");notify("店舗情報を保存しました");}
-    else{setUncertain(false);setError("現在の店舗情報に変更は確認できません。入力内容を確認してから、同じ内容を保存できます。");}
+    if(result.saved){setConflict(undefined);setInitial(result.saved);setName(result.saved.name);setFields(result.saved.profile);setUncertain(false);setPendingLocked(false);setError("");notify("店舗情報を保存しました");}
+    else{setConflict(undefined);setUncertain(false);setError("現在の店舗情報に変更は確認できません。入力内容を確認してから、同じ内容を保存できます。");}
   }
   function showPending(error:unknown,selected:StoreInfoScope){
     setUncertain(true);setPendingLocked(true);
