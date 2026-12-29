@@ -5,7 +5,7 @@ import {
 } from "./catalog";
 import { useShared } from "./shared";
 import { currentShopId, shops } from "./shops";
-import { drawLabel, dimensions, drawLabelName, drawLabelNumber, drawPriceBlock } from "./label";
+import { drawLabel, dimensions, drawLabelName, drawLabelNumber, drawLabelQrId, drawPriceBlock } from "./label";
 import QR from "qrcode";
 import { PDFDocument } from "pdf-lib";
 import { db, type Product } from "./db";
@@ -213,9 +213,10 @@ export async function renderPrintPage(
         if (!menu)
           drawLabel(ctx, p, qr, width, height, o.name, o.price, o.design);
         else {
-          const qrTop = (height - q - 4) / 2;
+          const qrTop = (height - q - 6.6) / 2;
           ctx.drawImage(qr, 1, qrTop, q, q);
-          drawLabelNumber(ctx, p, 1 + q / 2, qrTop + q + 2.8, q, 2.35);
+          drawLabelNumber(ctx, p, 1 + q / 2, qrTop + q + 2.55, q, 2.2);
+          drawLabelQrId(ctx, p, 1 + q / 2, qrTop + q + 4.6, q, 1.55);
           let x = q + 2;
           const img = snapshot.photos.get(p.id);
           const side = Math.min(19, width - q - 23);

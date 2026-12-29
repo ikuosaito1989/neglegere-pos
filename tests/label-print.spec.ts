@@ -59,7 +59,7 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
       labelPrintText: Array<{ text: string; y: number; baseline: string }>
     }).labelPrintText);
     expect(printed.filter(x => x.text.startsWith("No.")).map(x => x.text).sort()).toEqual(["No.001", "No.032", "No.100005"]);
-    expect(printed.some(x => products.some(p => p.id === x.text))).toBe(false);
+    expect(printed.filter(x => products.some(p => p.id === x.text)).map(x => x.text).sort()).toEqual(products.map(p => p.id).sort());
     if (checkPrice) {
       const tax = printed.filter(x => x.text === "税込");
       const amounts = printed.filter(x => ["¥900", "¥500"].includes(x.text));
@@ -69,9 +69,16 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
       expect(printed.some(x => x.text.endsWith("¥819"))).toBe(true);
       expect(printed.some(x => x.text.endsWith("¥463"))).toBe(true);
     }
+    // Recheck the PDF render rather than relying only on the preview canvas.
+    await page.evaluate(() => (window as unknown as { labelPrintText: unknown[] }).labelPrintText.length = 0);
     const download = page.waitForEvent("download");
     await b("PDFを保存").click();
     const data = await readFile(await (await download).path());
+    const pdfPrinted = await page.evaluate(() => (window as unknown as {
+      labelPrintText: Array<{ text: string }>
+    }).labelPrintText.map(x => x.text));
+    expect(pdfPrinted.filter(x => x.startsWith("No.")).sort()).toEqual(["No.001", "No.032", "No.100005"]);
+    expect(pdfPrinted.filter(x => products.some(p => p.id === x)).sort()).toEqual(products.map(p => p.id).sort());
     await writeFile(testInfo.outputPath(name + ".pdf"), data);
     const pdf = await PDFDocument.load(data);
     expect(pdf.getPageCount()).toBe(1);
@@ -95,7 +102,9 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
   }
   await page.getByLabel("商品名", { exact: true }).uncheck();
   await page.getByLabel("価格", { exact: true }).uncheck();
-  await verify("QRのみ", false);
+  await verify("タグ-QRのみ", false);
+  await page.getByRole("combobox", {name:"種類",exact:true}).selectOption("シール");
+  await verify("シール-QRのみ", false);
   await page.getByLabel("商品名", { exact: true }).check();
   await page.getByLabel("価格", { exact: true }).check();
   for(const kind of ["メニュー", "商品一覧"]) {

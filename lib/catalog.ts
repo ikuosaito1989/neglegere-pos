@@ -1,6 +1,6 @@
 import QR from "qrcode";
 import type { Product } from "./db";
-import { drawLabelName, drawLabelNumber, drawPriceBlock } from "./label";
+import { drawLabelName, drawLabelNumber, drawLabelQrId, drawPriceBlock } from "./label";
 
 export const CATALOG_PER_PAGE = 9;
 export const MAX_CATALOG_PRODUCTS = 900;
@@ -84,7 +84,8 @@ export async function drawCatalogPage(
       });
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(qr, width - 25, height - 28, 23, 23);
-      drawLabelNumber(ctx, p, width - 13.5, height - 2.6, 23, 3.2);
+      drawLabelQrId(ctx, p, width - 13.5, height - 2.6, 23, 2.15);
+      drawLabelNumber(ctx, p, 4, height - 3.4, width - 31, 3.2, "left");
       ctx.restore();
     }
     ctx.fillStyle = "#eef1f5";
