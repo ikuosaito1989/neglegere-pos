@@ -9,7 +9,7 @@ import { it, expect, beforeEach, vi } from "vitest";
 import { findProductName, isJapanJan, isJanBarcode, isRegistrationBarcode, registrationMasterKey, expandUpce } from "../lib/product-code";
 import { lookupProductMaster, lookupMasterSource, productMasterSources } from "../lib/jan-product-master";
 import { blank, db, lookup, lookupProductNumber, save, remove } from "../lib/db";
-import { lookupScannedProductNumber } from "../lib/scan-product-number";
+import { lookupScannedProductNumber, scanProductNumberDigits } from "../lib/scan-product-number";
 import { amount, includedTax, cancel, cancelRefund, checkout, returnProducts, summarize } from "../lib/sales";
 import { signatureData, signatureDimensions, signatureMessage, chooseSignatureTransport, readSignatureResult, signatureRejectCode, validateSignatureResult, type SignatureMessage } from "../lib/refund-signature";
 import { refundLine } from "../lib/refunds";
@@ -1325,6 +1325,33 @@ it("automatic scanner numbers require an unambiguous printed number or explicit 
     expect(await lookupScannedProductNumber(input)).toEqual({ kind: "missing" });
 });
 
+it("scanner digit limit uses the live highest product number, never the count or deleted tail", async () => {
+  expect(await scanProductNumberDigits()).toBe(3);
+  const p999 = {...blank(), name:"999", productNumber:999};
+  const p1000 = {...blank(), name:"1000", productNumber:1000};
+  const tombstone = {...blank(), name:"deleted", productNumber:Number.MAX_SAFE_INTEGER, deleted:true};
+  const p100 = {...blank(), name:"100", productNumber:100};
+  await db.products.bulkPut([p100, p999, tombstone]);
+  expect(await db.products.count()).toBe(4);
+  expect(await scanProductNumberDigits()).toBe(3);
+  expect(await lookupScannedProductNumber("１０００",true)).toEqual({kind:"too-long",limit:3});
+  expect(await lookupScannedProductNumber("0999")).toEqual({kind:"too-long",limit:3});
+  expect(await lookupScannedProductNumber("999")).toMatchObject({kind:"match",product:{id:p999.id}});
+  await db.products.put(p1000);
+  expect(await scanProductNumberDigits()).toBe(4);
+  expect(await lookupScannedProductNumber("100")).toEqual({kind:"ambiguous"});
+  expect(await lookupScannedProductNumber("１０００")).toMatchObject({kind:"match",product:{id:p1000.id}});
+  await db.products.update(p1000.id,{deleted:true});
+  expect(await scanProductNumberDigits()).toBe(3);
+  expect(await lookupScannedProductNumber("1000",true)).toEqual({kind:"too-long",limit:3});
+  expect(await lookupScannedProductNumber("100")).toMatchObject({kind:"match",product:{id:p100.id}});
+  await db.products.update(tombstone.id,{deleted:false});
+  expect(await scanProductNumberDigits()).toBe(16);
+  expect(await lookupScannedProductNumber("90071992547409911")).toEqual({kind:"too-long",limit:16});
+  await db.products.clear();
+  expect(await scanProductNumberDigits()).toBe(3);
+});
+
 it("optional product cost and 300-character Unicode memo survive CSV and backup; historical cost is immutable", async () => {
   const { productMargins } = await import("../lib/product-details");
   const memo = "🙂".repeat(298) + "\n茶";
@@ -1444,7 +1471,7 @@ it("printed product numbers remain distinct from QR IDs; names avoid orphaned ch
   const fits = (text: string) => [...text].length <= 8;
   expect(labelNumber({ id: "P0000000000000001", productNumber: 1 })).toBe("No.001");
   expect(labelNumber({ id: "P0000000000000001", productNumber: 12345 })).toBe("No.12345");
-  expect(labelNumber({ id: "P0000000000000001" })).toBe("P0000000000000001");
+  expect(labelNumber({ id: "P0000000000000001" })).toBeUndefined();
   expect(labelNameLines("ウェットティッシュ", fits)).toEqual(["ウェットティッ", "シュ"]);
   expect(labelNameLines("ペプシゼロ", fits)).toEqual(["ペプシゼロ"]);
   const long = labelNameLines("とても長い商品名が二行では表示できない場合", fits);

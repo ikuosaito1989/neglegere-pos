@@ -26,7 +26,7 @@ export function labelNumber(product: Pick<Product, "id" | "productNumber">) {
   const n = product.productNumber;
   return n !== undefined && Number.isSafeInteger(n) && n > 0
     ? "No." + formatProductNumber(n)
-    : product.id;
+    : undefined;
 }
 
 function graphemes(value: string) {
@@ -98,22 +98,45 @@ export function drawLabelName(
 export function drawLabelNumber(
   ctx: CanvasRenderingContext2D,
   product: Pick<Product, "id" | "productNumber">,
+  x: number,
+  baseline: number,
+  width: number,
+  size: number,
+  align: "center" | "left" = "center",
+) {
+  const text = labelNumber(product);
+  if (!text) return;
+  ctx.save();
+  ctx.fillStyle = "#000";
+  ctx.textAlign = align;
+  ctx.textBaseline = "alphabetic";
+  ctx.font = "bold " + size + "px sans-serif";
+  const measured = ctx.measureText(text).width;
+  if (measured > width) {
+    ctx.font = "bold " + (size * width / measured * 0.99) + "px sans-serif";
+  }
+  ctx.fillText(text, x, baseline, width);
+  ctx.restore();
+}
+
+// Print the original identifier encoded in the QR, independently of the
+// store-local product number. Never replace, shorten or duplicate the ID.
+export function drawLabelQrId(
+  ctx: CanvasRenderingContext2D,
+  product: Pick<Product, "id">,
   center: number,
   baseline: number,
   width: number,
   size: number,
 ) {
-  const text = labelNumber(product);
   ctx.save();
   ctx.fillStyle = "#000";
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
-  ctx.font = (product.productNumber !== undefined ? "bold " : "") + size + "px sans-serif";
-  const measured = ctx.measureText(text).width;
-  if (measured > width) {
-    ctx.font = (product.productNumber !== undefined ? "bold " : "") + (size * width / measured * 0.99) + "px sans-serif";
-  }
-  ctx.fillText(text, center, baseline, width);
+  ctx.font = size + "px monospace";
+  const measured = ctx.measureText(product.id).width;
+  if (measured > width) ctx.font = (size * width / measured * 0.99) + "px monospace";
+  ctx.fillText(product.id, center, baseline, width);
   ctx.restore();
 }
 
@@ -182,17 +205,24 @@ export function drawLabel(
   ctx.fillStyle = "#000";
 
   const hasText = name || price;
-  const qrX = portrait ? 10 : !hasText ? 20 : framed ? 30.4 : 9.5;
+  const hasNumber = Boolean(labelNumber(product));
+  const qrX = portrait ? 10 : !hasText && !hasNumber ? 20 : framed ? 30.4 : 9.5;
   const qrY = portrait ? (hasText ? 19.6 : 10.2) : framed ? 0.7 : 0.35;
   // Keep the complete 17 mm QR, including its four-module quiet zone.
   ctx.drawImage(qr, qrX - 8.5, qrY, 17, 17);
-  drawLabelNumber(ctx, product, qrX, qrY + (framed && !portrait ? 18.4 : 18.6), 17, framed && !portrait ? 1.9 : 2.0);
-  if (!hasText) return;
+  drawLabelQrId(ctx, product, qrX, qrY + 18.4, 17, 1.45);
 
   const left = portrait || framed ? 1.5 : 19;
   const available = portrait ? 17 : framed ? 18.2 : 19.5;
   const align = portrait ? "center" : "left";
   const x = portrait ? 10 : left;
+  // Keep the QR and its original full ID together; reserve the other column
+  // (or the region above a portrait QR) for the prominent product number.
+  const serialBaseline = portrait ? (hasText ? 18.5 : 8.65) : hasText ? 18.65 : 10.8;
+  const serialAlign = portrait || !hasText ? "center" : "left";
+  const serialX = portrait ? 10 : !hasText ? left + available / 2 : left;
+  drawLabelNumber(ctx, product, serialX, serialBaseline, available, 2.0, serialAlign);
+  if (!hasText) return;
   if (name) {
     const centerY = price ? 4.25 : 10;
     if (market) {

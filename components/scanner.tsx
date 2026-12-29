@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, QrCode, Barcode, ScanLine, ShoppingCart } from "lucide-react";
 import { lookup, type Product } from "../lib/db";
-import { lookupScannedProductNumber } from "../lib/scan-product-number";
+import { lookupScannedProductNumber, scanProductNumberDigits } from "../lib/scan-product-number";
 import { notify, fail, insufficientStock, usePOS } from "../lib/store";
 import { Button } from "./button";
 import { ScanTools, ScanSheet, toggleLight, readCodePhoto } from "./scan-tools";
@@ -81,6 +81,9 @@ export function Scanner({
   const [number, setNumber] = useState("");
   const [numberFocused, setNumberFocused] = useState(false);
   const [numberStatus, setNumberStatus] = useState("");
+  // Dexie re-runs this indexed read on live product updates, including
+  // shared-store synchronization. The store database is pinned to this page.
+  const numberDigits = useLiveQuery(() => registration ? undefined : scanProductNumberDigits(), [registration]);
   const numberEntry = useRef(false);
   const numberEpoch = useRef(0);
   const numberInput = useRef<HTMLInputElement>(null);
@@ -88,6 +91,8 @@ export function Scanner({
   const numberCompleting = useRef(false);
   const numberTimer = useRef<number | undefined>(undefined);
   const numberValue = useRef("");
+  const acceptedNumber = useRef("");
+  const rejectedNumber = useRef(false);
   const composingNumber = useRef(false);
   const imeEnter = useRef(false);
   const activeRef = useRef(false);
@@ -102,6 +107,8 @@ export function Scanner({
   const resetNumber = useCallback(() => {
     cancelNumberAttempt();
     numberValue.current = "";
+    acceptedNumber.current = "";
+    rejectedNumber.current = false;
     numberEntry.current = false;
     composingNumber.current = false;
     imeEnter.current = false;
@@ -114,6 +121,22 @@ export function Scanner({
     cameraScope.current = "";
     cancelNumberAttempt();
   }, [cancelNumberAttempt]);
+  const rejectNumber = useCallback((message: string, limit: number | undefined) => {
+    cancelNumberAttempt();
+    // Never keep the truncated prefix of an overlong paste. Also do not let
+    // the retained previous value automatically match or submit after a
+    // rejected edit: the user must deliberately change it again.
+    if (limit === undefined || acceptedNumber.current.length > limit) acceptedNumber.current = "";
+    numberValue.current = acceptedNumber.current;
+    rejectedNumber.current = true;
+    setNumber(acceptedNumber.current);
+    setNumberStatus(message);
+  }, [cancelNumberAttempt]);
+  useEffect(() => {
+    if (numberDigits === undefined || composingNumber.current ||
+        numberValue.current.length <= numberDigits) return;
+    rejectNumber(`最大${numberDigits}桁に変わりました。番号を入力し直してください。`, numberDigits);
+  }, [numberDigits, rejectNumber]);
   useEffect(() => {
     if (!active || registration) return;
     const vv = window.visualViewport;
@@ -154,15 +177,37 @@ export function Scanner({
   function changeNumber(value: string, composing = composingNumber.current) {
     if (document.activeElement !== numberInput.current) { resetNumber(); return; }
     cancelNumberAttempt();
-    numberValue.current = value;
     numberEntry.current = true;
-    setNumber(value);
-    setNumberStatus("");
-    if (composing || !value) return;
-    if (!/^[0-9０-９]{1,16}$/.test(value)) {
-      setNumberStatus("数字で入力してください");
+    if (composing) {
+      // Let the IME compose normally, without checking or truncating its
+      // intermediate text. Only committed input can trigger a match.
+      numberValue.current = value;
+      setNumber(value);
+      setNumberStatus("");
       return;
     }
+    if (rejectedNumber.current && value === acceptedNumber.current) {
+      // The input event following a rejected IME commit may report the
+      // restored previous value. Keep it blocked, never the composing text.
+      numberValue.current = acceptedNumber.current;
+      setNumber(acceptedNumber.current);
+      setNumberStatus(current => current || "番号を入力し直してください");
+      return;
+    }
+    if (numberDigits === undefined || value.length > numberDigits) {
+      rejectNumber(numberDigits === undefined ? "最大桁数を確認中です" :
+        `最大${numberDigits}桁まで入力できます。番号を入力し直してください。`, numberDigits);
+      return;
+    }
+    if (!/^[0-9０-９]*$/.test(value)) {
+      rejectNumber("数字で入力してください", numberDigits);
+      return;
+    }
+    numberValue.current = acceptedNumber.current = value;
+    rejectedNumber.current = false;
+    setNumber(value);
+    setNumberStatus("");
+    if (!value) return;
     const scope = productRegistrationScope();
     const epoch = numberEpoch.current;
     numberTimer.current = window.setTimeout(() => {
@@ -185,7 +230,7 @@ export function Scanner({
   }
   async function matchNumber(value: string, explicit: boolean, scope = productRegistrationScope()) {
     if (!activeRef.current || registration || paused.current || composingNumber.current ||
-        document.hidden || !value || numberValue.current !== value ||
+        document.hidden || rejectedNumber.current || !value || numberValue.current !== value ||
         cameraScope.current !== scope || productRegistrationScope() !== scope ||
         (numberPending.current && (!explicit || numberCompleting.current))) return;
     cancelNumberAttempt();
@@ -197,13 +242,15 @@ export function Scanner({
       const result = await lookupScannedProductNumber(value, explicit);
       if (!activeRef.current || key !== numberEpoch.current || shown !== version.current ||
           scope !== productRegistrationScope() || paused.current || document.hidden ||
-          composingNumber.current || numberValue.current !== value) return;
+          composingNumber.current || rejectedNumber.current || numberValue.current !== value) return;
       if (result.kind === "match") {
         resetNumber();
         numberInput.current?.blur();
         showProduct(result.product);
       } else if (document.activeElement !== numberInput.current) {
         resetNumber();
+      } else if (result.kind === "too-long") {
+        rejectNumber(`最大${result.limit}桁まで入力できます。番号を入力し直してください。`, result.limit);
       } else {
         // A partial/unregistered number never opens a dialog or plays an error
         // tone. When a longer printed number shares the prefix, keep typing.
@@ -751,11 +798,18 @@ export function Scanner({
             {registration && <button type="button" className="retryScan" onClick={stopCamera}>キャンセル</button>}
             {!registration && !sheet && (
               <form className="scanNumber" onSubmit={submitNumber} noValidate>
-                <label htmlFor="scan-product-number">商品番号</label>
+                <div className="scanNumberLabel">
+                  <label htmlFor="scan-product-number">商品番号</label>
+                  <small id="scan-number-limit">{numberDigits === undefined ? "桁数を確認中" : `最大${numberDigits}桁`}</small>
+                </div>
+                {/* Native maxlength silently truncates pasted input. Validate the
+                    entire edit in changeNumber instead so a wrong prefix can
+                    never be treated as the scanned number. */}
                 <input id="scan-product-number" ref={numberInput} value={number}
-                  inputMode="numeric" pattern="[0-9０-９]*" autoComplete="off" maxLength={16}
+                  inputMode="numeric" pattern="[0-9０-９]*" autoComplete="off"
+                  disabled={numberDigits === undefined} data-max-digits={numberDigits}
                   placeholder="番号を入力" enterKeyHint="done"
-                  aria-describedby={numberStatus ? "scan-number-status" : undefined}
+                  aria-describedby={numberStatus ? "scan-number-limit scan-number-status" : "scan-number-limit"}
                   onFocus={focusNumber}
                   onBlur={blurNumber}
                   onCompositionStart={() => {

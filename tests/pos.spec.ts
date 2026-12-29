@@ -5547,6 +5547,7 @@ test("商品番号をスキャン画面内で自動照合し番号の競合・IM
   const status = page.locator(".scanNumberStatus");
   const result = page.getByRole("dialog",{name:"スキャン結果"});
   const notes = () => page.evaluate(() => (window as unknown as { scannerTestNotes: number[] }).scannerTestNotes);
+  await expect(page.locator("#scan-number-limit")).toHaveText("最大4桁");
   await expect(button("照合")).toHaveCount(0);
   await input.fill("999");
   await expect(status).toHaveText("一致する商品番号がありません");
@@ -5663,6 +5664,161 @@ test("商品番号をスキャン画面内で自動照合し番号の競合・IM
   await expect(camera).toHaveCount(0);
   await expect(page.getByRole("region", { name: "カート" })).toBeInViewport();
   expect(await page.evaluate(() => (window as unknown as { scannerTestStreams: MediaStream[] }).scannerTestStreams.every(s => !s.active))).toBe(true);
+});
+
+test("スキャンの商品番号を現在の店舗の最大桁に制限し過長入力と店舗変更を安全に扱う", async ({page,context},testInfo) => {
+  await page.setViewportSize({width:320,height:667});
+  await page.addInitScript(sampleQr => {
+    Object.defineProperty(navigator,"standalone",{value:true,configurable:true});
+    const notes:number[]=[];
+    Object.assign(window,{digitLimitScanNotes:notes});
+    const tone=OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start=function(this:OscillatorNode,when?:number){notes.push(this.frequency.value);tone.call(this,when);};
+    navigator.mediaDevices.getUserMedia=async()=>{
+      const canvas=document.createElement("canvas");
+      canvas.width=480;canvas.height=360;
+      const draw=canvas.getContext("2d")!;
+      const img=new Image();img.src=sampleQr;await img.decode();
+      const paint=()=>{draw.fillStyle="#dfd9cf";draw.fillRect(0,0,480,360);
+        // Synthetic QR stays outside the guide, so the live decoder remains idle.
+        draw.drawImage(img,208,250,64,64);};
+      paint();
+      const stream=canvas.captureStream(15);
+      const timer=setInterval(()=>{if(!stream.active)clearInterval(timer);else paint();},60);
+      return stream;
+    };
+  },await QR.toDataURL("P0000000000000999"));
+  const btn=(name:string)=>page.getByRole("button",{name,exact:true});
+  await page.goto("/");
+  await btn("商品").click();
+  // Only two live products, but their highest number is 999.
+  await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
+    const open=indexedDB.open("neglegere-pos");
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{
+      const tx=open.result.transaction("products","readwrite");
+      tx.oncomplete=()=>{open.result.close();resolve();};tx.onabort=()=>reject(tx.error);
+      for(const productNumber of [100,999])tx.objectStore("products").add({
+        id:"P"+String(productNumber).padStart(16,"0"),name:"本店商品"+productNumber,
+        productNumber,price:100,stock:10,category:"",taxRate:0,createdAt:productNumber,updatedAt:productNumber,
+      });
+    };
+  }));
+  await page.reload();
+  await btn("レジ").click();
+  await btn("QR・バーコードをスキャン").click();
+  const input=page.getByLabel("商品番号",{exact:true});
+  const limit=page.locator("#scan-number-limit");
+  const status=page.locator(".scanNumberStatus");
+  const result=page.getByRole("dialog",{name:"スキャン結果"});
+  const camera=page.locator(".scanner[data-full=true]");
+  const tones=()=>page.evaluate(()=>(window as unknown as {digitLimitScanNotes:number[]}).digitLimitScanNotes);
+  await expect(limit).toHaveText("最大3桁");
+  await expect(input).toHaveAttribute("data-max-digits","3");
+  if(process.env.POS_CAPTURE_MANUAL){
+    await page.setViewportSize({width:375,height:667});
+    await expect(camera.locator("video")).toHaveAttribute("data-camera-ready","");
+    await page.screenshot({path:testInfo.outputPath("scan-number-current.png"),animations:"disabled"});
+    await page.setViewportSize({width:320,height:667});
+  }
+  // On a compact display the permanent hint and actual number entry fit.
+  expect(await input.evaluate(el=>{
+    const box=el.getBoundingClientRect(), hint=document.querySelector("#scan-number-limit")!.getBoundingClientRect();
+    return hint.right<=box.left && box.right<=innerWidth && box.width>=120;
+  })).toBe(true);
+  await input.fill("100");
+  await input.press("0");
+  await expect(input).toHaveValue("100");
+  await expect(status).toContainText("最大3桁まで");
+  await input.press("Enter");
+  await page.waitForTimeout(400);
+  await expect(result).toHaveCount(0);
+  expect(await tones()).toEqual([]);
+  await input.fill("");
+  // A complete multi-character edit/paste must be rejected, not truncated
+  // to 100. Also exercise Chromium's real clipboard insertion path.
+  await context.grantPermissions(["clipboard-read","clipboard-write"],{origin:new URL(page.url()).origin});
+  await page.evaluate(()=>navigator.clipboard.writeText("1000"));
+  await input.press("Control+V");
+  await expect(input).toHaveValue("");
+  await expect(status).toContainText("最大3桁まで");
+  await page.keyboard.insertText("１０００");
+  await expect(input).toHaveValue("");
+  await expect(status).toContainText("最大3桁まで");
+  await expect(result).toHaveCount(0);
+  await input.dispatchEvent("compositionstart");
+  await input.fill("１０００");
+  await input.press("Enter");
+  await page.waitForTimeout(400);
+  await expect(result).toHaveCount(0);
+  await input.dispatchEvent("compositionend",{data:"１０００"});
+  await expect(input).toHaveValue("");
+  await expect(status).toContainText("最大3桁まで");
+  expect(await tones()).toEqual([]);
+  await input.fill("９９９");
+  await expect(result).toContainText("本店商品999");
+  await expect.poll(tones).toEqual([2800]);
+  await btn("キャンセル").click();
+
+  // A second tab uses the real product registration/deletion path, as another
+  // local/shared-device refresh would update Dexie's product table. The already
+  // open scanner must observe the changed indexed maximum without reopening.
+  const other=await context.newPage();
+  try{
+    await other.goto("/");
+    await other.getByRole("button",{name:"商品",exact:true}).click();
+    await other.getByRole("button",{name:"商品を登録",exact:true}).click();
+    await other.getByLabel("商品名",{exact:true}).fill("本店新商品1000");
+    await other.getByLabel("価格（円）").fill("250");
+    await other.getByRole("button",{name:"保存する",exact:true}).click();
+    await expect(other.getByRole("button",{name:/本店新商品1000/})).toContainText("No.1000");
+    await page.bringToFront();
+    await expect(camera).toBeVisible();
+    await expect(limit).toHaveText("最大4桁");
+    await input.fill("1000");
+    await expect(result).toContainText("本店新商品1000");
+    await btn("キャンセル").click();
+    await other.bringToFront();
+    await other.getByRole("button",{name:/本店新商品1000/}).click();
+    await other.getByRole("button",{name:"削除",exact:true}).click();
+    await other.getByRole("dialog",{name:"確認"}).getByRole("button",{name:"続ける",exact:true}).click();
+    await expect(other.getByRole("button",{name:/本店新商品1000/})).toHaveCount(0);
+    await page.bringToFront();
+    await expect(limit).toHaveText("最大3桁");
+    // The deleted number is not reused; another registration produces 1001.
+    // Leave this store at 4 digits before switching to the empty store.
+    await other.bringToFront();
+    await other.getByRole("button",{name:"商品を登録",exact:true}).click();
+    await other.getByLabel("商品名",{exact:true}).fill("本店新商品1001");
+    await other.getByLabel("価格（円）").fill("250");
+    await other.getByRole("button",{name:"保存する",exact:true}).click();
+    await expect(other.getByRole("button",{name:/本店新商品1001/})).toContainText("No.1001");
+    await page.bringToFront();
+    await expect(limit).toHaveText("最大4桁");
+  }finally{await other.close();}
+  await camera.getByRole("button",{name:"戻る",exact:true}).click();
+  // Store selection reloads its own local database: no previous catalogue or
+  // max-number value may be inherited by a new store.
+  await page.locator(".shop-select").click();
+  await btn("店舗管理").click();
+  await btn("店舗を追加").click();
+  await page.getByLabel("店舗名",{exact:true}).fill("桁数別店舗");
+  await Promise.all([page.waitForNavigation(),btn("追加して切り替え").click()]);
+  await expect(page.locator(".shop-select span")).toHaveText("桁数別店舗");
+  await btn("レジ").click();
+  await btn("QR・バーコードをスキャン").click();
+  await expect(limit).toHaveText("最大3桁");
+  await input.fill("999");
+  await expect(status).toHaveText("一致する商品番号がありません");
+  await expect(result).toHaveCount(0);
+  await camera.getByRole("button",{name:"戻る",exact:true}).click();
+  await page.locator(".shop-select").click();
+  await Promise.all([page.waitForNavigation(), btn("店舗1").click()]);
+  await btn("レジ").click();
+  await btn("QR・バーコードをスキャン").click();
+  await expect(limit).toHaveText("最大4桁");
+  await input.fill("1001");
+  await expect(result).toContainText("本店新商品1001");
 });
 
 test("任意の原価・メモを編集し、原価率と粗利が入力中に更新される", async ({ page }) => {
