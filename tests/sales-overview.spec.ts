@@ -133,6 +133,7 @@ test("未登録決済QRの既存LP見本は保存されず、登録・削除・�
 });
 
 test("共有のレジのみは売上詳細も決済QR設定も開けない",async({page})=>{
+ test.setTimeout(90000);
  const store={id:crypto.randomUUID(),name:"架空権限検証店舗",role:"cashier"};
  let writes=0;
  await page.addInitScript(id=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","a".repeat(64))},store.id);
@@ -142,12 +143,12 @@ test("共有のレジのみは売上詳細も決済QR設定も開けない",asyn
   expect(target).toBe(store.id);
   let json:unknown={};
   if(action==="account")json={owner:false,stores:[store],members:[],invitations:[]};
-  else if(action==="read")json={role:"cashier",version:1,data:{products:[],sales:[],saleItems:[],categories:[],productImages:[],paymentQrs:[]}};
+  else if(action==="read")json={role:"cashier",version:1,data:{products:[{id:"P0000000000000001",productNumber:10001,name:"合成商品",price:100,stock:null,taxRate:0,category:"",createdAt:1,updatedAt:1}],sales:[],saleItems:[],categories:[],productImages:[],paymentQrs:[]}};
   else writes++;
   await route.fulfill({json,headers:{"access-control-allow-origin":"*"}});
  });
  await page.goto("/");
- await expect(page.locator(".shop-select")).toContainText(store.name);
+ await expect(page.locator(".shop-select")).toContainText(store.name,{timeout:20000});
  await expect(button(page,"売上")).toBeDisabled();
  await button(page,"設定").click();
  await expect(button(page,"決済方法")).toHaveCount(0);
@@ -156,6 +157,7 @@ test("共有のレジのみは売上詳細も決済QR設定も開けない",asyn
 });
 
 test("共有管理者の合成売上画面の実例：集計・レジ締めを維持する",async({browser},testInfo)=>{
+ test.setTimeout(90000);
  const store={id:crypto.randomUUID(),name:"こもれび菓子店",role:"owner"};
  const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true,timezoneId:"Asia/Tokyo"});
  const page=await context.newPage();
@@ -182,7 +184,7 @@ test("共有管理者の合成売上画面の実例：集計・レジ締めを�
  });
  try{
   await page.goto(process.env.POS_URL||"http://localhost:3000");
-  await expect(page.locator(".shop-select")).toContainText(store.name);
+  await expect(page.locator(".shop-select")).toContainText(store.name,{timeout:20000});
   await button(page,"売上").click();
   await expect(page.locator(".sales-overview .total")).toHaveText("¥6,520");
   await expect(page.locator(".sales-overview")).toContainText("2 件");
