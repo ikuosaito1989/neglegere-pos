@@ -188,6 +188,7 @@ function numberInkBaseline(ctx: CanvasRenderingContext2D, product: LabelProduct,
   const text = labelNumber(product);
   if (!text) return top;
   ctx.save();
+  ctx.textBaseline = "alphabetic";
   ctx.font = size + "px sans-serif";
   const measured = ctx.measureText(text).width;
   if (measured > width) ctx.font = (size * width / measured * 0.99) + "px sans-serif";

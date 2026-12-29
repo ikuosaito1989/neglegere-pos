@@ -22,7 +22,7 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
     const qrInk: Array<{ top: number; bottom: number }> = [];
     Object.assign(window, { labelPrintText: printed, labelQrInk: qrInk });
     const originalImage = CanvasRenderingContext2D.prototype.drawImage;
-    CanvasRenderingContext2D.prototype.drawImage = function (...args: [CanvasImageSource, ...number[]]) {
+    CanvasRenderingContext2D.prototype.drawImage = function (this: CanvasRenderingContext2D, ...args: [CanvasImageSource, ...number[]]) {
       const [source, x, y, w, h] = args;
       if (this.canvas.width === 2520 && this.canvas.height === 3564 && source instanceof HTMLCanvasElement &&
           args.length === 5 && w === h && source.width === source.height) {
