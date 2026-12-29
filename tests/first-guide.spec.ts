@@ -128,7 +128,7 @@ for(const role of ["staff","owner"] as const)test(`共有${role==="staff"?"ス�
 
 test.describe("初回ガイドのオフライン利用",()=>{
   test.use({serviceWorkers:"allow"});
-  test("初回同期済みの端末でオフライン店舗を作成して全5イラストを表示・再読み込みしても再表示しない",async({page,context},info)=>{
+  test("初回同期済みの端末でオフライン店舗を作成して全5イラストを表示・再読み込みしても再表示しない",async({page,context,browserName},info)=>{
     test.setTimeout(180000);
     const origin=new URL(info.project.use.baseURL??"http://localhost:3000").origin;
     await context.route(url=>url.origin!==origin,route=>route.abort());
@@ -149,7 +149,9 @@ test.describe("初回ガイドのオフライン利用",()=>{
     expect(precached).toEqual([true,true,true,true,true]);
     // Chromium can recreate its renderer on reload; block any request that
     // falls through the installed service worker as well as setting offline.
-    await context.route("**/*",route=>route.abort("internetdisconnected"));
+    // WebKit routes intercept even the navigation answered by its worker;
+    // its native context offline simulation is used instead.
+    if(browserName==="chromium")await context.route("**/*",route=>route.abort("internetdisconnected"));
     await context.setOffline(true);
     await expect.poll(()=>page.evaluate(()=>navigator.onLine)).toBe(false);
     const unreachable=()=>page.evaluate(async()=>{try{await fetch("/first-guide/offline-probe-"+crypto.randomUUID(),{cache:"no-store"});return false;}catch{return true;}});
