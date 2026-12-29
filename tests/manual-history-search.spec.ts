@@ -137,6 +137,8 @@ test("オフライン履歴のタイトルだけを検索し、スコープと�
 
 });
 
+test.describe("クラウドAPIモック（SW非介在）",()=>{
+  test.use({serviceWorkers:"block"});
 test("クラウド履歴: 元の検索語をサーバーへ送り順位ページング、IME・古い応答・アカウント切替を保護",async({page})=>{
   await page.setViewportSize({width:375,height:667});
   const a="a".repeat(64),b="b".repeat(64);
@@ -168,7 +170,7 @@ test("クラウド履歴: 元の検索語をサーバーへ送り順位ページ
     const q=dialog.getByRole("searchbox",{name:"履歴を検索"});
     await expect(dialog.getByText("まだ履歴はありません")).toBeVisible();
     await q.fill("遅い検索");
-    await expect.poll(()=>requested.some(r=>r.search==="遅い検索")).toBe(true);
+    await expect.poll(()=>requested.map(r=>r.search),{timeout:15000}).toContain("遅い検索");
     await q.fill("ﾊﾞｰｺｰﾄﾞ");
     await expect(dialog.getByRole("button",{name:"バーコード 001",exact:true})).toBeVisible();
     releaseOld();
@@ -186,7 +188,7 @@ test("クラウド履歴: 元の検索語をサーバーへ送り順位ページ
     await page.waitForTimeout(400);
     expect(requested).toHaveLength(count);
     await q.dispatchEvent("compositionend",{data:"切替中検索"});
-    await expect.poll(()=>requested.some(r=>r.search==="切替中検索")).toBe(true);
+    await expect.poll(()=>requested.map(r=>r.search),{timeout:15000}).toContain("切替中検索");
     viewer=b;
     await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
     await expect(dialog).toHaveCount(0);
@@ -195,8 +197,11 @@ test("クラウド履歴: 元の検索語をサーバーへ送り順位ページ
     await expect(dialog.getByText("まだ履歴はありません")).toBeVisible();
     await q.fill("ﾊﾞｰｺｰﾄﾞ");
     await expect(dialog.getByText("該当する履歴はありません")).toBeVisible();
-    expect(requested.at(-1)).toEqual({viewer:b,search:"ﾊﾞｰｺｰﾄﾞ",offset:0});
+    await expect.poll(()=>requested.at(-1)).toEqual({viewer:b,search:"ﾊﾞｰｺｰﾄﾞ",offset:0});
+    await expect(dialog.getByText("該当する履歴はありません")).toBeVisible();
     await expect(dialog.getByText(stale.title)).toHaveCount(0);
     expect(questions).toBe(0);
   }finally{releaseOld();releaseAccount();}
+});
+
 });
