@@ -471,3 +471,10 @@ body:has(.help-chat[data-active]) {
 .thread-context .chat-mode-scope { flex:none; max-width:100%; color:var(--mode-ink); font-weight:700; }
 .thread-context b { max-width:none; }
 @media(max-width:360px) {.thread-context{padding-inline:9px;font-size:12px}.chat-model-picker label{gap:3px}.chat-model-picker label .chat-model-icon{width:15px}.chat-model-picker label .chat-model-arrow{right:5px}.chat-model-picker select{padding-right:13px}}
+
+/* Question quota and per-question character count are separate measures. */
+.help-chat .chat-composer-counts { display:flex; flex-wrap:wrap; align-items:center; gap:2px 12px; justify-content:space-between; text-align:start; font-variant-numeric:tabular-nums; }
+.help-chat .chat-question-quota { flex:0 1 auto; }
+.help-chat .chat-character-count { margin-inline-start:auto; white-space:nowrap; }
+.help-chat .chat-character-count[data-over-limit], .help-chat .chat-character-error { color:var(--red); }
+.help-chat .chat-character-error { text-align:end; }

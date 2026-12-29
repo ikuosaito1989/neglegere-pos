@@ -30,10 +30,15 @@ const searchable = guide.articles.map(a => {
   const extra = Object.entries(aliases).filter(([term])=>text.includes(term)).map(([,words])=>words);
   return {a,index:fold(text+" "+extra.join(" "))};
 });
-export function Manual({ localAiOnly=false }: { localAiOnly?: boolean }) {
+export function Manual({ localAiOnly=false, embedded=false, active=true, onExit }: { localAiOnly?: boolean; embedded?:boolean; active?:boolean; onExit?:()=>void }) {
   const [view,setView] = useState<View>(localAiOnly ? {...home,ai:true} : home);
   const href=(v:View)=>guideHref(v,localAiOnly);
+  const root=useRef<HTMLElement>(null);
+  const getY=()=>embedded?(root.current?.parentElement?.scrollTop??0):getPageScrollPosition();
+  const scrollY=(y:number)=>{if(embedded)root.current?.parentElement?.scrollTo(0,y);else scrollToPagePosition(y);};
+  const key=()=>embedded?JSON.stringify([history.state?.guideView,history.state?.guideDepth??0]):location.hash+"|"+String(history.state?.guideDepth??0);
   const pendingY = useRef<number|null>(null);
+  const depth=useRef(0);
   const explicitBack=useRef(false);
   const lastHash=useRef<string|null>(null);
   const article = guide.articles.find(x=>x.id===view.article);
@@ -41,11 +46,13 @@ export function Manual({ localAiOnly=false }: { localAiOnly?: boolean }) {
   const words = fold(view.q).trim().split(/\s+/).filter(Boolean);
   const results = searchable.filter(({a,index})=>(!category || a.category===category.id) && words.every(w=>index.includes(w))).map(({a})=>a);
   function change(v: View, replace=false) {
-    if (!replace) history.replaceState({...history.state, guideY:getPageScrollPosition()},"",location.href);
-    const state = {...history.state,guideDepth: Number(history.state?.guideDepth||0)+(replace?0:1),guideY:replace?getPageScrollPosition():0};
-    if (replace) history.replaceState(state,"",href(v)); else history.pushState(state,"",href(v));
+    if (!replace) history.replaceState({...history.state, guideY:getY()},"",location.href);
+    const state = {...history.state,guideDepth: Number(history.state?.guideDepth||0)+(replace?0:1),guideY:replace?getY():0,
+      ...(embedded?{guideView:v}:{})};
+    const url=embedded?location.href:href(v);
+    if (replace) history.replaceState(state,"",url); else history.pushState(state,"",url);
     if (!replace) pendingY.current=0;
-    lastHash.current=location.hash+"|"+String(history.state?.guideDepth??0);
+    lastHash.current=key();depth.current=state.guideDepth;
     setView(v);
   }
   function follow(e: MouseEvent<HTMLAnchorElement>, v: View) {
@@ -53,27 +60,43 @@ export function Manual({ localAiOnly=false }: { localAiOnly?: boolean }) {
     e.preventDefault(); void detailTransition("forward",()=>change(v));
   }
   useEffect(()=>{
-    const load=()=>{
-      if(lastHash.current===location.hash+"|"+String(history.state?.guideDepth??0))return;
-      lastHash.current=location.hash+"|"+String(history.state?.guideDepth??0);
-      const next=fromHash(localAiOnly),y=Number(history.state?.guideY)||0;
-      const show=()=>{pendingY.current=y;setView(next);};
-      if(explicitBack.current){explicitBack.current=false;void detailTransition("back",show);}
+    if(embedded&&!active)return;
+    lastHash.current=null;
+    const load=(event?:Event)=>{
+      if(embedded&&!history.state?.posManual)return;
+      const nextKey=key();
+      if(lastHash.current===nextKey)return;
+      const previousDepth=depth.current;
+      const nextDepth=Number(history.state?.guideDepth)||0;
+      lastHash.current=nextKey;
+      depth.current=nextDepth;
+      const stored=history.state?.guideView as View|undefined;
+      const next=embedded?(stored&&typeof stored.q==="string"?stored:home):fromHash(localAiOnly);
+      const y=Number(history.state?.guideY)||0;
+      const show=()=>{pendingY.current=y;setView({...next});};
+      if(explicitBack.current||(embedded&&event?.type==="popstate"&&nextDepth<previousDepth)){
+        explicitBack.current=false;void detailTransition("back",show);
+      } else if(embedded&&event?.type==="popstate"&&nextDepth>previousDepth)void detailTransition("forward",show);
       else show();
     };
+    explicitBack.current=false;
     load();
     window.addEventListener("popstate",load); window.addEventListener("hashchange",load);
     return ()=>{window.removeEventListener("popstate",load);window.removeEventListener("hashchange",load);};
-  },[localAiOnly]);
+  // Location/history are browser state; getY and key read the current mounted pane.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[localAiOnly,embedded,active]);
   useLayoutEffect(()=>{
     const y=pendingY.current;
-    if (y!==null) {pendingY.current=null; scrollToPagePosition(y);}
+    if (y!==null) {pendingY.current=null; scrollY(y);}
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   },[view]);
   const fallback: View | null = localAiOnly ? (article ? {...home,ai:true} : null) : article ? {category:article.category,q:""} : category||view.q||view.ai ? home : null;
   function back(e: MouseEvent<HTMLAnchorElement>){
     if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0) return;
     if(Number(history.state?.guideDepth)>0){e.preventDefault();explicitBack.current=true;history.back();}
     else if(fallback){e.preventDefault();void detailTransition("back",()=>change(fallback,true));}
+    else if(embedded){e.preventDefault();onExit?.();}
     else if(document.referrer && new URL(document.referrer).origin===location.origin && new URL(document.referrer).pathname==="/"){e.preventDefault();history.back();}
   }
   function row(id:string, summary=false) {
@@ -81,7 +104,7 @@ export function Manual({ localAiOnly=false }: { localAiOnly?: boolean }) {
     const v={article:id,q:""};
     return <a className="guide-row" key={id} href={href(v)} onClick={e=>follow(e,v)}><span><strong>{a.title}</strong>{summary && <small>{a.purpose}</small>}</span><ChevronRight aria-hidden="true"/></a>;
   }
-  return <main className="op-guide" aria-label={localAiOnly?"オフラインAI":"操作マニュアル"}>
+  return <main ref={root} className="op-guide" aria-label={localAiOnly?"オフラインAI":"操作マニュアル"}>
     <div className="guide-toolbar"><a href={fallback?href(fallback):"/"} aria-label="戻る" onClick={back}><ArrowLeft size={21}/></a><h1>{localAiOnly ? "オフラインAI" : article ? "操作マニュアル" : category?.title ?? "操作マニュアル"}</h1></div>
     {article ? <article className="guide-paper">
       <p className="guide-eyebrow">{guide.categories.find(x=>x.id===article.category)?.title}　›　{article.section}</p><h2 className="guide-article-title">{article.title}</h2><p className="guide-lead">{article.purpose}</p>

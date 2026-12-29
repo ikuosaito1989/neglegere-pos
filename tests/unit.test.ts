@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { defaults, printLayout, printPageCount, snapshotPrint, printPDF, type PrintSnapshot } from "../lib/print";
 import { PDFDocument } from "pdf-lib";
 import { isRateOneActive, rateOneStart, rateOneEnd } from "../lib/tax-rate";
-import { invitationMessage } from "../lib/invite";
+import { invitationMessage, invitationCode, shareCancelled, invitationError } from "../lib/invite";
 import { centered, ScanGate } from "../lib/scan";
 import { salesDocuments } from "../lib/sales-documents";
 import { it, expect, beforeEach, vi } from "vitest";
@@ -297,6 +297,22 @@ it("招待文は複数店舗とコードを本文に載せ、URLは共通にす�
   expect(text).toContain("招待コード：ABCD1234");
   expect(text).toContain("30分（1回限り）");
   expect(text.match(/https?:\/\/\S+/g)).toEqual(["https://pos.neglegere.com/"]);
+});
+
+it("招待コードだけを許可し、他サイト・商品・決済QRは解析結果から使わない",()=>{
+  expect(invitationCode(" abcd1234 ")).toBe("ABCD1234");
+  expect(invitationCode("https://pos.neglegere.com/#invite=abcd1234")).toBe("ABCD1234");
+  expect(invitationCode("https://pos.neglegere.com/invite/#invite=ABCD1234")).toBe("ABCD1234");
+  for(const value of ["https://example.invalid/#invite=ABCD1234","https://pos.neglegere.com.evil.invalid/#invite=ABCD1234","https://pos.neglegere.com/?q=ABCD1234#invite=ABCD1234","https://pos.neglegere.com/other#invite=ABCD1234","P0000000000000001","4901234567890","ABCD123","https://pay.example/ABCD1234"])
+    expect(invitationCode(value)).toBeUndefined();
+});
+it("共有シートの明示キャンセルだけを中止扱いし、招待エラーに入力値を反映しない",()=>{
+  expect(shareCancelled(new DOMException("closed","AbortError"))).toBe(true);
+  expect(shareCancelled(new Error("Abort due to cancellation of share."))).toBe(true);
+  expect(shareCancelled(new DOMException("Permission denied","NotAllowedError"))).toBe(false);
+  expect(shareCancelled(new Error("Abort due to failed request"))).toBe(false);
+  expect(invitationError(new Error("招待が無効です。再発行を依頼してください"))).toContain("期限切れ・使用済み・取消済み");
+  expect(invitationError(new Error("secret ABCD1234"),true)).not.toContain("ABCD1234");
 });
 
 it("partial returns preserve the sale and allocate rounding across repeated refunds", async () => {

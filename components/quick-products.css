@@ -1,7 +1,7 @@
 /* Keep the current 3-column touch targets and height; use the former vacant
-   left corner for the existing stored JPEG (including emoji-generated JPEG). */
+   left corner for the stored JPEG (including emoji-generated JPEG) or default icon. */
 .quick-products-grid .quick-tile-icons{height:24px;gap:3px}
-.quick-products-grid .quick-tile-thumb{display:block;width:24px;height:24px;flex:none;margin-right:auto;border-radius:6px;overflow:hidden}
+.quick-products-grid .quick-tile-thumb{display:grid;place-items:center;width:24px;height:24px;flex:none;margin-right:auto;border-radius:6px;overflow:hidden;background:var(--brand-muted,var(--line));color:var(--brand-ink,var(--primary))}
 .quick-products-grid .quick-tile-thumb img{width:24px;height:24px;object-fit:cover;display:block}
 .quick-products-grid .quick-tile-plus{flex:none;background:var(--brand-muted,var(--line));color:var(--brand-ink,var(--primary))}
 .quick-products-grid .quick-product-tile>b{font-size:12px;line-height:1.25}

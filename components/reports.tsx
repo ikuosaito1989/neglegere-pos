@@ -4,8 +4,7 @@ import {StoreInfoScreen} from "./store-info-screen";
 import {detailTransition} from "../lib/detail-transition";
 import { ReceiptIssuance, type ReceiptRequest } from "./receipt-preview";
 import { captureReceiptScope } from "../lib/receipts";
-import { LegalLinks } from "./legal-links";
-import { MessageCircle } from "lucide-react";
+import { MessageCircle, FileText, ShieldCheck } from "lucide-react";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { startLoading, withLoading } from "../lib/loading";
@@ -338,7 +337,7 @@ function SettingRow({ title, Icon, value, onClick, disabled, href }: {
 }) {
   const body = <><Icon size={21} aria-hidden="true" className="setting-row-icon" /><span className="setting-row-title">{title}</span>{value && <small>{value}</small>}<ChevronRight size={18} aria-hidden="true" className="setting-row-chevron" /></>;
   return href
-    ? <a className="setting-row" href={href} aria-label={title} onClick={onClick ? event => { event.preventDefault(); onClick(); } : undefined}>{body}</a>
+    ? <a className="setting-row" href={href} aria-label={title} onClick={onClick ? event => { if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault(); onClick(); } : undefined}>{body}</a>
     : <button type="button" className="setting-row" aria-label={title} disabled={disabled} onClick={onClick}>{body}</button>;
 }
 
@@ -407,28 +406,23 @@ function ContactSettings({onBack}: {onBack: () => void}) {
   return (
         <section>
           <BackHeading title="お問い合わせ・運営" onBack={onBack} />
-          <div className="settings-links">
-            <LegalLinks />
-            <a
-              href="https://neglegere.com/contact"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              お問い合わせ
-            </a>
-            <a
-              href="https://festive-yonath-a04e1e.netlify.app/"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              運営
-            </a>
+          <div className="settings-rows contact-settings-rows">
+            {[
+              {title:"利用規約", href:"https://neglegere.com/terms#pos", Icon:FileText},
+              {title:"プライバシーポリシー", href:"https://neglegere.com/privacy#pos", Icon:ShieldCheck},
+              {title:"お問い合わせ", href:"https://neglegere.com/contact", Icon:MessageCircle},
+              {title:"運営情報", href:"https://festive-yonath-a04e1e.netlify.app/", Icon:Info},
+            ].map(({title,href,Icon})=><a key={title} className="setting-row" href={href} target="_blank" rel="noopener noreferrer">
+              <span className="contact-setting-icon"><Icon size={22} aria-hidden="true"/></span>
+              <span className="setting-row-title">{title}</span>
+              <ChevronRight className="setting-row-chevron" size={19} aria-hidden="true"/>
+            </a>)}
           </div>
         </section>
   );
 }
 
-export function Preferences({ preview = false, onHelp }: { preview?: boolean; onHelp?: () => void }) {
+export function Preferences({ preview = false, onHelp, onManual }: { preview?: boolean; onHelp?: () => void; onManual?:()=>void }) {
   const admin = useShared((s) => !remoteId || s.active?.role === "owner");
   const account = useShared(s => s.account);
   const activeRole = useShared(s => s.active?.role);
@@ -495,7 +489,7 @@ export function Preferences({ preview = false, onHelp }: { preview?: boolean; on
       <div className="settings-group" role="group" aria-label="サポート・情報">
         <h2 className="settings-group-title">サポート・情報</h2>
         <div className="settings-rows">
-          <SettingRow title="操作マニュアル" Icon={BookOpen} href="/manual"/>
+          <SettingRow title="操作マニュアル" Icon={BookOpen} href="/manual" onClick={onManual}/>
           <SettingRow title="AIチャット" Icon={MessageCircle} href="/help" onClick={onHelp}/>
           <SettingRow title="お問い合わせ・運営" Icon={Info} disabled={preview} onClick={row("contact")}/>
         </div>

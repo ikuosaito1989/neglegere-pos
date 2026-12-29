@@ -1680,16 +1680,19 @@ test("スタッフと招待を選択中の共有店舗だけに表示する", as
     await button("スタッフ・招待").click();
     const own = members.find((member) => member.store === store.id)!;
     const other = members.find((member) => member.store !== store.id)!;
-    await expect(management.getByRole("button", { name: new RegExp(own.name) })).toBeVisible();
-    await expect(management.getByRole("button", { name: new RegExp(other.name) })).toHaveCount(0);
-    await management.getByText("招待履歴", { exact: true }).click();
+    await management.getByRole("button", { name: /スタッフ一覧/ }).click();
+    await expect(page.getByRole("button", { name: new RegExp(own.name) })).toBeVisible();
+    await expect(page.getByRole("button", { name: new RegExp(other.name) })).toHaveCount(0);
+    await button("戻る").click();
     await expect(management.getByRole("button", { name: "再発行", exact: true })).toHaveCount(1);
+    await management.getByRole("button", {name:/すべて見る/}).click();
+    await expect(page.getByRole("button", {name:"再発行",exact:true})).toHaveCount(1);
+    await button("戻る").click();
   }
 
-  await management.getByText("招待を発行", { exact: true }).click();
-  await management.getByLabel(second.name).selectOption("cashier");
-  await button("発行する（30分・1回限り）").click();
-  await expect(management.getByAltText("招待QRコード")).toBeVisible();
+  await management.getByRole("radio",{name:/レジのみ/}).check();
+  await button("招待を発行").click();
+  await expect(page.getByAltText("招待QRコード")).toBeVisible();
   expect(issued).toEqual([{ store: second.id, payload: { targets: { [second.id]: "cashier" } } }]);
 });
 
@@ -4111,11 +4114,11 @@ test("招待・スタッフ編集の権限比較が正確で選択を変えな�
   await expect(page.locator(".shop-select")).toContainText(store.name);
   await button("設定").click();
   await button("スタッフ・招待").click();
-  await page.getByText("招待を発行", { exact: true }).click();
-  const select = page.getByLabel(store.name, { exact: true });
-  await expect(select).toHaveValue("");
-  await select.selectOption("cashier");
-  const help = button("権限について");
+  const role = page.getByRole("radio",{name:/レジのみ/});
+  await expect(role).not.toBeChecked();
+  await expect(button("招待を発行")).toBeDisabled();
+  await role.check();
+  const help = button("権限の詳細を見る");
   const dialog = page.getByRole("dialog", { name: "権限について" });
   await help.click();
   await expect(dialog).toBeVisible();
@@ -4147,14 +4150,14 @@ test("招待・スタッフ編集の権限比較が正確で選択を変えな�
   await expect(dialog.locator("button:focus")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  await expect(select).toHaveValue("cashier");
+  await expect(role).toBeChecked();
   await expect(help).toBeFocused();
   await help.click();
   await dialog.getByRole("button",{name:"権限の説明を閉じる",exact:true}).click();
-  await expect(select).toHaveValue("cashier");
+  await expect(role).toBeChecked();
   await help.click();
   await dialog.getByRole("button",{name:"閉じる",exact:true}).click();
-  await expect(select).toHaveValue("cashier");
+  await expect(role).toBeChecked();
   // Use the actual physical gesture from the modal's left edge.
   await help.click();
   await expect(dialog).toBeVisible();
@@ -4167,24 +4170,26 @@ test("招待・スタッフ編集の権限比較が正確で選択を変えな�
   await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await client.detach();
   await expect(dialog).toHaveCount(0);
-  await expect(select).toHaveValue("cashier");
+  await expect(role).toBeChecked();
   await page.emulateMedia({ colorScheme: "dark" });
   await help.click();
   await expect(dialog).toHaveCSS("background-color", "rgb(41, 47, 39)");
   await expect(dialog.locator(".role-guide-allowed").first()).toHaveCSS("color", "rgb(181, 220, 181)");
   await dialog.getByRole("button",{name:"閉じる",exact:true}).click();
+  await page.getByRole("button",{name:/スタッフ一覧/}).click();
   await page.getByRole("button",{name:/テストスタッフ.*権限を編集/}).click();
+  const select=page.getByLabel(store.name,{exact:true});
   await expect(select).toHaveValue("staff");
   await select.selectOption("");
-  await help.click();
+  await button("権限について").click();
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("対象外");
   await dialog.getByRole("button",{name:"閉じる",exact:true}).click();
   await expect(select).toHaveValue("");
   await button("戻る").click();
   await page.getByRole("dialog",{name:"変更を破棄しますか？"}).getByRole("button",{name:"破棄して戻る"}).click();
-  await page.getByText("招待を発行", { exact: true }).click();
-  await expect(select).toHaveValue("cashier");
+  await button("戻る").click();
+  await expect(role).toBeChecked();
   expect(writes).toBe(0);
 });
 
