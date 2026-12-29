@@ -9,7 +9,7 @@ import { invitationMessage, invitationCode, invitationImage, invitationError, sh
 import { detailTransition } from "../lib/detail-transition";
 import { ChevronRight, ScanLine, ImageIcon, Keyboard, UserRoundPlus, UsersRound, Store, Clock, Share, Download, Copy as CopyIcon, Laptop, Wallet, History, RefreshCw, X } from "lucide-react";
 import "./invitation.css";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { RoleGuide } from "./role-guide";
 import QR from "qrcode";
 import { Button } from "./button";
@@ -350,6 +350,21 @@ function inviteRoles(targets:string):Roles {
 function historyStatus(invitation:HistoryInvite,now:number) {
   return invitation.consumed?"使用済み":invitation.revoked?"取消済み":invitation.expires<=now?"期限切れ":"未使用";
 }
+function InvitationHistoryRow({invitation,now,storeId,onReissue,onCancel}:{
+  invitation:HistoryInvite;now:number;storeId:string;
+  onReissue:(invitation:HistoryInvite)=>void;onCancel:(invitation:HistoryInvite)=>void;
+}) {
+  const status=historyStatus(invitation,now);
+  const canReissue=!invitation.consumed&&!invitation.revoked;
+  return <div className="invite-history-row">
+    <div className="invite-history-heading"><span className="invite-state" data-state={status}>{status}</span><strong>{labels[invitation.roles[storeId] as SharedShop["role"]]}</strong></div>
+    {status==="未使用"&&<div className="invite-expiry"><Clock size={16} aria-hidden="true"/>{remaining(invitation.expires,now)}</div>}
+    {canReissue&&<div className="invite-history-actions">
+      <Button variant="outline" onClick={()=>onReissue(invitation)}><RefreshCw size={17} aria-hidden="true"/>再発行</Button>
+      {status==="未使用"&&<Button variant="outline" className="invite-danger" onClick={()=>onCancel(invitation)}><X size={17} aria-hidden="true"/>招待を取消</Button>}
+    </div>}
+  </div>;
+}
 function Management({ account, store, onBack }: { account: Account; store: SharedShop; onBack?: () => void }) {
   const stores=[store];
   const members=account.members.filter(member=>member.store===store.id);
@@ -359,6 +374,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
   const [issued,show]=useState<IssuedInvite>(),[sharing,setSharing]=useState(false);
   const initialRole=useRef(""),shareLock=useRef(false),mutationLock=useRef(false),issuedScope=useRef<()=>boolean>(()=>false);
   const now=useInviteClock(),roleChoiceId=useId();
+  const issuedAllowed=useCallback(()=>issuedScope.current(),[]);
   const memberGuard=useUnsavedGuard(()=>person&&String(assign[store.id]??"")!==initialRole.current?JSON.stringify([person,assign]):undefined);
   const inviteGuard=useUnsavedGuard(()=>Object.keys(roles).length&&!issued?JSON.stringify(roles):undefined);
   const targetsFor=(r:Roles)=>stores.filter(s=>r[s.id]).map(s=>({...s,role:r[s.id] as SharedShop["role"]}));
@@ -409,7 +425,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     return confirmAction(reissue?"現在の招待コードを無効にして再発行しますか？":"この招待コードを取り消しますか？");
   }
   async function revoke(invitation:HistoryInvite) {
-    if(mutationLock.current||historyStatus(invitation,Date.now())!=="未使用")return;
+    if(mutationLock.current||historyStatus(invitation,now)!=="未使用")return;
     mutationLock.current=true;
     const token=localStorage.getItem("pos.session");
     try{
@@ -428,7 +444,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     await issueOnce({[store.id]:invitation.roles[store.id]},invitation.id);
   }
   async function shareInvite(image=false) {
-    if(!issued||!issuedScope.current()||issued.expires<=Date.now()||shareLock.current)return;
+    if(!issued||!issuedScope.current()||issued.expires<=now||shareLock.current)return;
     shareLock.current=true;setSharing(true);
     try{
       if(image) {
@@ -452,18 +468,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
       if(!shareCancelled(error)&&issuedScope.current())notify(image?"QR画像を保存・共有できませんでした。もう一度お試しください。":"招待を共有できませんでした。招待文をコピーしてください。");
     }finally{shareLock.current=false;setSharing(false);}
   }
-  function historyRow(invitation:HistoryInvite) {
-    const status=historyStatus(invitation,now);
-    const canReissue=!invitation.consumed&&!invitation.revoked;
-    return <div className="invite-history-row" key={invitation.id}>
-      <div className="invite-history-heading"><span className="invite-state" data-state={status}>{status}</span><strong>{labels[invitation.roles[store.id] as SharedShop["role"]]}</strong></div>
-      {status==="未使用"&&<div className="invite-expiry"><Clock size={16} aria-hidden="true"/>{remaining(invitation.expires,now)}</div>}
-      {canReissue&&<div className="invite-history-actions">
-        <Button variant="outline" onClick={()=>void reissue(invitation)}><RefreshCw size={17} aria-hidden="true"/>再発行</Button>
-        {status==="未使用"&&<Button variant="outline" className="invite-danger" onClick={()=>void revoke(invitation)}><X size={17} aria-hidden="true"/>招待を取消</Button>}
-      </div>}
-    </div>;
-  }
+  const historyRow=(invitation:HistoryInvite)=><InvitationHistoryRow key={invitation.id} invitation={invitation} now={now} storeId={store.id} onCancel={invitation=>void revoke(invitation)} onReissue={invitation=>void reissue(invitation)}/>;
   const go=(next:typeof panel)=>void detailTransition("forward",()=>setPanel(next));
   const finishIssued=()=>{show(undefined);issuedScope.current=()=>false;};
   const internal=Boolean(issued||panel!=="overview");
@@ -483,7 +488,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
         <ol className="invite-steps"><li>相手のぽすで 設定 → 店舗に参加する</li><li>QRを読み取ってもらう</li></ol>
         {issued.qr?<img className="invite-qr-image" alt="招待QRコード" src={issued.qr}/>:<p className="muted">QR画像を作成できませんでした。招待コードをご利用ください。</p>}
         <strong className="invite-code">{issued.code}</strong>
-        <Copy key={issued.code} text={issued.code} label="コードをコピー" allowed={issuedScope.current}/>
+        <Copy key={issued.code} text={issued.code} label="コードをコピー" allowed={issuedAllowed}/>
       </div>
       {expired&&<p className="invite-error" role="status">期限切れです。招待履歴から再発行してください。</p>}
       <Button disabled={expired||sharing} onClick={()=>void shareInvite()}><Share size={20} aria-hidden="true"/>招待を共有</Button>
@@ -492,7 +497,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
       <details className="invite-message-details">
         <summary>招待文を確認 <ChevronRight size={18} aria-hidden="true"/></summary>
         <p className="whitespace-pre-wrap break-all">{issued.message}</p>
-        <Copy key={issued.message} text={issued.message} label="招待文をコピー" allowed={issuedScope.current}/>
+        <Copy key={issued.message} text={issued.message} label="招待文をコピー" allowed={issuedAllowed}/>
       </details>
       <Button variant="outline" disabled={sharing} onClick={()=>void detailTransition("back",finishIssued)}>完了</Button>
     </>:person?<>
