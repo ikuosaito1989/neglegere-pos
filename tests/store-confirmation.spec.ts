@@ -103,9 +103,10 @@ test("IDBが完了しない読取: 5秒で待機解除し、同一DBを消去せ
 test("実10,221件の進捗が5秒を超えて続く初回同期を中断しない",async({page,context})=>{
   test.setTimeout(90000);
   const f:Fixture={version:1,accounts:0,reads:0,pages:0,writes:0,large:true,pageDelay:1300};await api(context,f);
+  const diagnostics:string[]=[];page.on("console",message=>{if(message.text().startsWith("[pos store confirmation]"))diagnostics.push(message.text());});
   await select(page);const start=Date.now();await page.goto("/");
   await expect(page.getByText("店舗データを同期中",{exact:true})).toBeVisible({timeout:15000});
-  await expect(scan(page)).toBeEnabled({timeout:45000});
+  try{await expect(scan(page)).toBeEnabled({timeout:45000});}catch(error){console.log(JSON.stringify({accounts:f.accounts,reads:f.reads,pages:f.pages,diagnostics}));throw error;}
   expect(Date.now()-start).toBeGreaterThan(5000);expect(f.pages).toBe(21);expect(await dataCount(page,"products")).toBe(10221);expect(f.writes).toBe(0);
 });
 test("同期中止後にページを再開して安全に正常同期",async({page,context})=>{
@@ -171,4 +172,17 @@ test("未同期会計の応答が止まっても確定扱いせず、同じUUID�
   await expect.poll(()=>f.checkoutIds!.length,{timeout:20000}).toBe(2);
   expect(new Set(f.checkoutIds).size).toBe(1);
   await expect.poll(()=>dataCount(page,"pendingSales"),{timeout:20000}).toBe(0);
+});
+
+test("共有APIの別タブロック待ちも5秒で中断し固定診断段階だけを記録",async({page,context})=>{
+  const f:Fixture={version:1,accounts:0,reads:0,pages:0,writes:0};await api(context,f);
+  const other=await context.newPage();await other.goto("/manual");
+  await other.evaluate(()=>{const state={held:false,release:()=>{}};Object.defineProperty(window,"watchdogApiLock",{value:state});void navigator.locks.request("pos-shared-api-flight",()=>new Promise<void>(resolve=>{state.held=true;state.release=resolve;}));});
+  await expect.poll(()=>other.evaluate(()=>(window as unknown as {watchdogApiLock:{held:boolean}}).watchdogApiLock.held)).toBe(true);
+  const diagnostics:string[]=[];page.on("console",m=>{if(m.text().startsWith("[pos store confirmation]"))diagnostics.push(m.text());});
+  await select(page);await page.goto("/");await errorScreen(page);
+  expect(diagnostics).toContain("[pos store confirmation] api-lock timeout");expect(f.accounts).toBe(0);
+  await other.evaluate(()=>(window as unknown as {watchdogApiLock:{release:()=>void}}).watchdogApiLock.release());
+  await btn(page,"もう一度読み込む").click();await expect(scan(page)).toBeEnabled({timeout:15000});expect(f.writes).toBe(0);
+  await other.close();
 });

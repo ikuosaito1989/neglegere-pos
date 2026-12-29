@@ -1,6 +1,6 @@
 /** A per-attempt lease. Waiting is bounded by the last genuine progress, not
  * total duration. Only fixed stage/reason strings may enter diagnostics. */
-export type ConfirmationStage = "serial"|"store-lock"|"account"|"database"|"snapshot-plan"|"snapshot-page"|"snapshot-verify"|"snapshot-save"|"outbox-replay"|"outbox-settle"|"image"|"offline-cache"|"scope-check";
+export type ConfirmationStage = "serial"|"store-lock"|"api-lock"|"account"|"database"|"snapshot-plan"|"snapshot-page"|"snapshot-verify"|"snapshot-save"|"outbox-replay"|"outbox-settle"|"image"|"offline-cache"|"scope-check";
 export type ConfirmationStop = "timeout"|"cancel"|"scope";
 export const storeTimeoutMessage="店舗の確認が止まりました。もう一度読み込むか、店舗を選び直してください。";
 export const storeCancelledMessage="店舗の確認を中止しました。もう一度読み込むか、店舗を選び直してください。";
@@ -25,6 +25,7 @@ export class StoreConfirmation {
     if(!this.completed&&!this.stopped)
       this.timer=setTimeout(()=>this.stop("timeout"),Math.max(0,this.expiry-(Date.now()-this.progress)));
   }
+  get currentStage(){return this.stage;}
   phase(stage:ConfirmationStage){this.assert();this.stage=stage;}
   touch(stage:ConfirmationStage){
     this.assert();

@@ -185,10 +185,13 @@ export async function api<T = void>(
   authorization?: CheckoutAuthorization,
   expectedToken?: string,
   readSignal?:AbortSignal,
+  readLockPhase?:(waiting:boolean)=>void,
 ): Promise<T> {
   if(logoutBlocked())throw new SharedScopeError(logoutMessage);
+  if(readSignal&&!["account","read","productImage"].includes(action))throw Error("読み取り専用処理ではありません");
   readSignal?.throwIfAborted();
-  const run=()=>apiRequest<T>(action,payload,store,timeout,authorization,expectedToken,readSignal);
+  const run=()=>{readLockPhase?.(false);return apiRequest<T>(action,payload,store,timeout,authorization,expectedToken,readSignal);};
+  readLockPhase?.(true);
   return typeof navigator!=="undefined"&&navigator.locks?
     navigator.locks.request(logoutApiLock,{mode:"shared",...(readSignal?{signal:readSignal}:{})},run):run();
 }
@@ -217,7 +220,7 @@ async function apiRequest<T>(
       ...(token ? { Authorization: "Bearer " + token } : {}),
     },
     body: JSON.stringify({ action, payload, store: store ?? undefined }),
-    signal: readSignal??AbortSignal.timeout(timeout),
+    signal: readSignal ? (typeof AbortSignal.any==="function"?AbortSignal.any([readSignal,AbortSignal.timeout(timeout)]):readSignal) : AbortSignal.timeout(timeout),
   }).catch(error => {
     readSignal?.throwIfAborted();
     if(isInterruptedNetworkRead(error,lifecycle))throw new SharedNavigationInterrupted();
@@ -298,11 +301,11 @@ async function forgetSnapshot(db: typeof shopDatabase, guard:()=>void=()=>{},che
   usePOS.setState({ cart: [], discount: "", discountMode:"yen",notes:undefined, id: "" });
   const operation=db.transaction("rw", db.tables, async () => {
     bindConfirmationTransaction(check);guard();
-    for (const table of dataTables(db)) await table.clear();
-    await db.refundSignatures.clear();
-    await db.receiptRecords.clear();
-    await db.sharedSync.clear();
-    await db.sharedCache.clear();
+    for (const table of dataTables(db)){guard();await table.clear();check?.touch("snapshot-save");}
+    await db.refundSignatures.clear();check?.touch("snapshot-save");
+    await db.receiptRecords.clear();check?.touch("snapshot-save");
+    await db.sharedSync.clear();check?.touch("snapshot-save");
+    await db.sharedCache.clear();check?.touch("snapshot-save");
     guard();
   });
   await(check?check.wait(operation):operation);
@@ -321,7 +324,7 @@ async function syncProductImages(db: typeof shopDatabase, snapshot: SharedSync, 
     const batch = downloads.slice(start, start + 4);
     check?.phase("image");
     const requests=Promise.allSettled(batch.map((reference) =>
-      api<Photo>("productImage", { id: reference.id, updatedAt: reference.updatedAt }, snapshot.shop.id, 20000,undefined,token,check?.signal),
+      api<Photo>("productImage", { id: reference.id, updatedAt: reference.updatedAt }, snapshot.shop.id, 20000,undefined,token,check?.signal,waiting=>check?.phase(waiting?"api-lock":"image")),
     ));
     const received=await(check?check.wait(requests):requests);
     check?.touch("image");
@@ -391,7 +394,7 @@ async function offlineCache(error: unknown, expectedToken?:string|null, lifecycl
   guard();check?.assert();
   const token = expectedToken===undefined?localStorage.getItem("pos.session"):expectedToken;
   if(token!==localStorage.getItem("pos.session")||(remoteId&&selectedScope()!==remoteId))return;
-  const read=retryIdbRead(()=>db.transaction("r",db.sharedCache,db.pendingSales,async()=>Promise.all([db.sharedCache.get("catalog"),db.pendingSales.count()])));
+  const read=retryIdbRead(()=>db.transaction("r",db.sharedCache,db.pendingSales,async()=>Promise.all([db.sharedCache.get("catalog"),db.pendingSales.count()])),()=>{guard();check?.assert();});
   const [cache,pendingCount] = await (check?check.wait(read):read);
   guard();check?.assert();
   if(!token||!currentScope(token)||localStorage.getItem(scopeBlockedKey())){
@@ -507,17 +510,27 @@ async function applyRead(
     const imageRefs = result.productImageRefs ??
       (result.delta && previous?.imageRefs ? [] : undefined);
     // Shared signatures are never stored in the synchronized IndexedDB cache.
-    await db.refundSignatures.clear();
+    await db.refundSignatures.clear();check?.touch("snapshot-save");
+    // Maintain one atomic transaction. Large local writes are chunked solely
+    // to observe genuine commit preparation progress and re-check the lease.
+    // No network call or timer is inserted inside the IndexedDB transaction.
+    const chunk=500;
     for (const table of dataTables(db)) {
+      assertScope();
       if (table.name === "productImages" && imageRefs !== undefined) continue;
-      if (!result.delta) await table.clear();
-      else await table.bulkDelete(result.deleted?.[table.name] ?? []);
+      if (!result.delta) {await table.clear();check?.touch("snapshot-save");}
+      else {
+        const deleted=result.deleted?.[table.name]??[];
+        for(let i=0;i<deleted.length;i+=chunk){assertScope();await table.bulkDelete(deleted.slice(i,i+chunk));check?.touch("snapshot-save");}
+      }
       const changed = result.data[table.name] ?? [];
       // Categories have a unique name index; delete changed IDs before insert
       // so a pair of renamed categories cannot collide during an atomic delta.
-      if (result.delta && table.name === "categories")
-        await table.bulkDelete(changed.map((row) => (row as { id: string }).id));
-      await table.bulkPut(changed);
+      if (result.delta && table.name === "categories"){
+        const ids=changed.map((row)=>(row as{id:string}).id);
+        for(let i=0;i<ids.length;i+=chunk){assertScope();await table.bulkDelete(ids.slice(i,i+chunk));check?.touch("snapshot-save");}
+      }
+      for(let i=0;i<changed.length;i+=chunk){assertScope();await table.bulkPut(changed.slice(i,i+chunk));check?.touch("snapshot-save");}
     }
 
     let refs: ProductImageRef[] | undefined;
@@ -707,10 +720,16 @@ export function refresh(coalesce=false) {
   useShared.setState({confirmationPaused:false,...(remoteId?{refreshing:true,...(!useShared.getState().active?{error:""}:{})}:{})});
   let publicationComplete=false;
   const check=new StoreConfirmation(reason=>{
-    if(epoch!==refreshEpoch||logoutBlocked()||pageLifecycleEnded(lifecycle)||
+    if(epoch!==refreshEpoch||logoutBlocked()||
         requestedToken!==localStorage.getItem("pos.session")||
         (remoteId&&selectedScope()!==remoteId))return;
     if(!remoteId)return;
+    // An interrupted local catalog commit must not be treated as an
+    // authoritatively complete snapshot even on reload. Preserve durable
+    // pending rows and require a fresh full reconciliation before reuse.
+    if(check.currentStage==="snapshot-save"||check.currentStage==="outbox-settle")
+      localStorage.setItem(scopeBlockedKey(),crypto.randomUUID());
+    if(pageLifecycleEnded(lifecycle))return;
     // Post-catalog binary image downloads never invalidate an already
     // authorized snapshot, and are retried on the next explicit refresh.
     if(publicationComplete){
@@ -748,7 +767,7 @@ export function refresh(coalesce=false) {
       };
       const denyCurrentScope=()=>{check.assert();denyScope();scopeStamp=localStorage.getItem(scopeBlockedKey());};
       assertScope();
-      let account = await reading("account",()=>api<Account>("account", undefined, remoteId, 10000,undefined,token,check.signal));
+      let account = await reading("account",()=>api<Account>("account", undefined, remoteId, 10000,undefined,token,check.signal,waiting=>check.phase(waiting?"api-lock":"account")));
       assertScope();
       // Match pre-upgrade stores by the owner-only migration UUID, never by name.
       if (account.owner) {
@@ -831,7 +850,8 @@ export function refresh(coalesce=false) {
       }
       const fetchRead = async (base?: SharedSync, snapshot?: { token: string; collection?: string; offset?: number; complete?: true }, pageForced?: string[]): Promise<ReadRequest> => {
         const startedAt = Date.now();
-        const result = await reading(snapshot?.complete?"snapshot-verify":snapshot?"snapshot-page":"snapshot-plan",()=>api<SharedRead>("read", {
+        const stage=snapshot?.complete?"snapshot-verify":snapshot?"snapshot-page":"snapshot-plan";
+        const result = await reading(stage,()=>api<SharedRead>("read", {
           imageReferences: true,
           taxRateOne: true,
           offlineCheckout: Boolean(account.offlineCheckout),
@@ -844,14 +864,14 @@ export function refresh(coalesce=false) {
           } : {}),
           ...((pageForced ?? (base?.cursor ? base.dirtyProductIds : undefined))?.length
             ? { forceProductIds: pageForced ?? base?.dirtyProductIds } : {}),
-        }, remoteId, 10000,undefined,token,check.signal),!snapshot);
+        }, remoteId, 10000,undefined,token,check.signal,waiting=>check.phase(waiting?"api-lock":stage)),!snapshot);
         assertScope();
         return { result, base, startedAt };
       };
       const confirmPermission=async (role?: Role)=>{
         // Role is also checked on every server page/final validation. If the
         // account shrank during a multi-page sync, invalidate the prior view.
-        const latest = await reading("account",()=>api<Account>("account", undefined, remoteId, 10000,undefined,token,check.signal));
+        const latest = await reading("account",()=>api<Account>("account", undefined, remoteId, 10000,undefined,token,check.signal,waiting=>check.phase(waiting?"api-lock":"account")));
         assertScope();
         account = latest;
         const shop = latest.stores.find((s) => s.id === remoteId);
