@@ -132,8 +132,8 @@ export function rememberPageScrollPosition() {
 const freshScrollKey="pos.freshScrollAfterReload";
 export function prepareFreshScrollReload(){
   try {
-    sessionStorage.setItem(freshScrollKey,history.scrollRestoration);
-    history.scrollRestoration="manual";
+    sessionStorage.setItem(freshScrollKey,window.history.scrollRestoration);
+    window.history.scrollRestoration="manual";
   }catch{}
   scrollToPageTop();
 }
@@ -142,11 +142,11 @@ if(typeof window!=="undefined"){
     const previous=sessionStorage.getItem(freshScrollKey);
     if(previous==="auto"||previous==="manual"){
       sessionStorage.removeItem(freshScrollKey);
-      history.scrollRestoration="manual";
+      window.history.scrollRestoration="manual";
       scrollToPageTop();
       const finish=()=>requestAnimationFrame(()=>{
         scrollToPageTop();
-        history.scrollRestoration=previous;
+        window.history.scrollRestoration=previous;
       });
       if(document.readyState==="complete")finish();
       else window.addEventListener("pageshow",finish,{once:true});
