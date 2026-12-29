@@ -86,8 +86,7 @@ export function PrintProductPicker({
   const queryPending=query!==deferredQuery;
   function changeQuery(value:string){
     setQuery(value);
-    if(!value){composing.current=false;setCommittedQuery(value);}
-    else if(!composing.current)setCommittedQuery(value);
+    if(!composing.current)setCommittedQuery(value);
   }
   function finishComposition(value:string){
     composing.current=false;setQuery(value);setCommittedQuery(value);
@@ -188,7 +187,7 @@ export function PrintProductPicker({
       onLostPointerCapture={(event) => {
         if (event.target === gesture.current?.target && event.pointerId === gesture.current.id) gesture.current = null;
       }}
-      onClose={() => { gesture.current = null; }}
+      onClose={() => { gesture.current = null; if(composing.current)finishComposition(query); }}
     >
       <div className="print-picker-controls print-picker-compact" tabIndex={-1}
         ref={container => container?.setAttribute("autofocus", "")}>

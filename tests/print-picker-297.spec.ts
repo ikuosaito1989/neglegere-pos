@@ -3,6 +3,8 @@ import { test, expect } from "@playwright/test";
 test("1万商品の印刷選択、登録日/番号/カテゴリ/バーコード検索、全ページ一括処理と固定フッター", async ({page}, testInfo) => {
   test.setTimeout(120_000);
   await page.setViewportSize({width:375,height:667});
+  const origin=new URL(testInfo.project.use.baseURL??"http://localhost:3000").origin;
+  await page.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
   await page.clock.setFixedTime(new Date("2026-12-29T12:00:00+09:00"));
   await page.goto("/");
   const b=(label:string)=>page.getByRole("button",{name:label,exact:true});
@@ -53,7 +55,8 @@ test("1万商品の印刷選択、登録日/番号/カテゴリ/バーコード�
   await search.fill("4901234567894");
   await expect(dialog.getByRole("spinbutton")).toHaveCount(1);
   await expect(dialog.getByLabel("ミニトートの枚数")).toHaveValue("1");
-  // Same scoped search works on kana/width variants, and a typo is a
+  await page.context().setOffline(true);
+  // Same scoped search works offline on kana/width variants, and a typo is a
   // candidate only; no quantity is changed by input or by sorting.
   await search.fill("みにとーと");
   await expect(dialog.getByLabel("ミニトートの枚数")).toHaveValue("1");
@@ -70,6 +73,7 @@ test("1万商品の印刷選択、登録日/番号/カテゴリ/バーコード�
   await dialog.getByLabel("印刷商品の並び順").selectOption("relevance");
   // Do not commit text or permit bulk selection while Japanese IME composes.
   await search.dispatchEvent("compositionstart",{data:""});
+  await search.fill(""); // IME can briefly produce an empty intermediate value
   await search.fill("み");
   await expect(dialog.locator(".print-picker-results")).toHaveAttribute("inert","");
   await expect(dialog.locator(".print-picker-product-info b").first()).toHaveText("カフェラテ");
@@ -83,6 +87,7 @@ test("1万商品の印刷選択、登録日/番号/カテゴリ/バーコード�
   await expect(dialog.getByText("該当する商品はありません。")).toBeVisible();
   await search.fill("手作り"); // category remains searchable
   await expect(dialog.getByText("絞り込み結果 25件",{exact:true})).toBeVisible();
+  await page.context().setOffline(false);
   await search.fill("");
   await dialog.getByRole("button",{name:"選択済み（25）",exact:true}).click();
   await expect(dialog.getByText("絞り込み結果 25件",{exact:true})).toBeVisible();
