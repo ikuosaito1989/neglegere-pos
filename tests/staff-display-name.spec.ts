@@ -120,6 +120,7 @@ test("スタッフ・レジのみには表示名編集を表示しない",async(
 
 test("権限編集の2択と店舗から外す操作は独立し、確認と再招待は対象店舗だけ",async({page})=>{
   test.setTimeout(90000);
+  await page.setViewportSize({width:375,height:667});
   page.setDefaultTimeout(10000);
   const store={id:crypto.randomUUID(),name:"合成店舗A",role:"owner"};
   const other={id:crypto.randomUUID(),name:"合成店舗B",role:"owner"};
@@ -159,6 +160,7 @@ test("権限編集の2択と店舗から外す操作は独立し、確認と再�
   await expect(btn("この店舗から外す")).toBeVisible();
   await expect(page.getByText("他の店舗やアカウントは削除されません")).toBeVisible();
   await roles.getByRole("radio",{name:/レジのみ/}).check();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   if(process.env.POS_CAPTURE_ROLE){await page.waitForTimeout(450);await page.screenshot({path:process.env.POS_CAPTURE_ROLE});}
   await btn("変更を保存").click();await expect(memberButton()).toContainText("レジのみ");
   expect(accesses).toHaveLength(1);
