@@ -4,7 +4,7 @@
   display: grid;
   gap: 6px;
   padding: max(10px, env(safe-area-inset-top)) 16px 6px;
-  max-height: min(52dvh, 352px);
+  max-height: max(120px, calc(100dvh - 170px));
   background: var(--bg);
 }
 .print-picker-heading {display:flex; align-items:center; gap:4px}

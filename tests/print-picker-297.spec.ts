@@ -104,7 +104,7 @@ test("1万商品の印刷選択、登録日/番号/カテゴリ/バーコード�
   await page.emulateMedia({colorScheme:"light"});
   await expect(page.locator("html")).toHaveAttribute("data-theme","light");
   await dialog.getByRole("button",{name:"決定",exact:true}).click();
-  await expect(page.getByText("3商品を選択中・5枚",{exact:true})).toBeVisible();
+  await expect(page.locator("main fieldset").getByText("3商品を選択中・5枚",{exact:true})).toBeVisible();
   await page.screenshot({path:testInfo.outputPath("picker-main-se.png"),animations:"disabled",fullPage:true});
   await page.getByLabel("種類",{exact:true}).selectOption("商品一覧");
   await b("印刷する商品を選ぶ").click();
@@ -112,5 +112,5 @@ test("1万商品の印刷選択、登録日/番号/カテゴリ/バーコード�
   await expect(dialog.getByRole("button",{name:"一括枚数"})).toHaveCount(0);
   await expect(footer).toContainText("3商品を選択中");
   await dialog.getByRole("button",{name:"決定",exact:true}).click();
-  await expect(page.getByText("3商品を選択中",{exact:true})).toBeVisible();
+  await expect(page.locator("main fieldset").getByText("3商品を選択中",{exact:true})).toBeVisible();
 });

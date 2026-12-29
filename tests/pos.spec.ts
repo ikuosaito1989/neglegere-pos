@@ -1984,17 +1984,17 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
       (node as HTMLDialogElement & { swipeTestEvents?: string[] }).swipeTestEvents));
     throw error;
   }
-  await expect(page.getByText("2商品を選択中・5枚")).toBeVisible();
+  await expect(page.locator("main fieldset").getByText("2商品を選択中・5枚")).toBeVisible();
   await opener.click();
   await expect(anchor).toBeFocused();
   await expect(dialog.getByText("2商品を選択中・5枚", { exact: true })).toBeVisible();
   await back.click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("2商品を選択中・5枚")).toBeVisible();
+  await expect(page.locator("main fieldset").getByText("2商品を選択中・5枚")).toBeVisible();
   await opener.click();
   await dialog.getByRole("button", { name: "決定" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("2商品を選択中・5枚")).toBeVisible();
+  await expect(page.locator("main fieldset").getByText("2商品を選択中・5枚")).toBeVisible();
 });
 
 test("レジ締めの営業開始・現金照合・再起動・店舗切替", async ({ page, context }) => {
@@ -3944,7 +3944,7 @@ test("複数ページ印刷は1ページだけプレビューし、全ページ�
   expect(pdf.getPage(0).getWidth()).toBeCloseTo(210 * 72 / 25.4, 4);
   expect(pdf.getPage(1).getHeight()).toBeCloseTo(297 * 72 / 25.4, 4);
   await button("戻る").click();
-  await expect(page.getByText(/1商品を選択中・28枚/)).toBeVisible();
+  await expect(page.locator("main fieldset").getByText(/1商品を選択中・28枚/)).toBeVisible();
   await page.getByLabel("用紙").selectOption("L");
   await page.getByRole("button", { name: /プレビューを作成/ }).click();
   await expect(image).toHaveCount(1);
