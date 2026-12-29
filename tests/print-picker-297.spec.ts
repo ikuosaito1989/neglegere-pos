@@ -106,7 +106,7 @@ test("1万商品の印刷選択、登録日/番号/カテゴリ/バーコード�
   await dialog.getByRole("button",{name:"決定",exact:true}).click();
   await expect(page.locator("main fieldset").getByText("3商品を選択中・5枚",{exact:true})).toBeVisible();
   await page.screenshot({path:testInfo.outputPath("picker-main-se.png"),animations:"disabled",fullPage:true});
-  await page.getByLabel("種類",{exact:true}).selectOption("商品一覧");
+  await page.getByLabel("種類").selectOption("商品一覧");
   await b("印刷する商品を選ぶ").click();
   await expect(dialog.getByRole("spinbutton")).toHaveCount(0);
   await expect(dialog.getByRole("button",{name:"一括枚数"})).toHaveCount(0);

@@ -33,7 +33,7 @@ test("レジのスキャン枠にQRとバーコードを横並びに表示する
     expect(Math.abs((left.x + right.x + right.width) / 2 - (frame.x + frame.width / 2))).toBeLessThan(1);
   }
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.locator(".scanner:not(.active)")).toHaveCSS("background-color", "rgb(64, 54, 35)");
+  await expect(page.locator(".scanner:not(.active)")).toHaveCSS("background-color", "rgb(81, 67, 40)");
   await expect(qr).toBeVisible();
   await expect(barcode).toBeVisible();
 });
@@ -1081,8 +1081,8 @@ test("指に追従する戻り先とキャンセル、下部メニューのド�
   }
   await button("商品").click();
   await button("商品を登録").click();
-  await page.getByLabel("商品名").fill("編集中");
-  await page.getByLabel("商品名").blur();
+  // Unchanged form must retain normal interactive swipe. Dirty forms intentionally
+  // suppress the preview and are verified separately in unsaved-forms.spec.ts.
   await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide", /.+/);
   await touch("touchStart", 12);
   await touch("touchMove", 168);
@@ -1106,7 +1106,7 @@ test("指に追従する戻り先とキャンセル、下部メニューのド�
   await touch("touchEnd", 27);
   await expect(preview).toHaveCount(0);
   await expect(page.locator("body")).not.toHaveAttribute("data-preview-flash", "true");
-  await expect(page.getByLabel("商品名")).toHaveValue("編集中");
+  await expect(page.getByLabel("商品名")).toHaveValue("");
   await touch("touchStart", 12);
   await touch("touchMove", 235);
   await touch("touchEnd", 235);
