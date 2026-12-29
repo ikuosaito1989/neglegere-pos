@@ -9,6 +9,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { InstallGuide } from "../components/install-guide";
 import { LoadingOverlay } from "../components/loading-overlay";
 import { NavigationOverlay } from "../components/navigation-overlay";
+import { OperationRecovery } from "../components/operation-recovery";
+import {closeOperationRecovery} from "../lib/operation-recovery";
 import { useNavigationPreparation,cancelNavigationPreparation } from "../lib/navigation-preparation";
 import { useLoading, withLoading } from "../lib/loading";
 import { useShared, remoteId, refresh, selectShared,sharedStorageReadFailed,sharedStorageReadInterrupted } from "../lib/shared";
@@ -159,7 +161,7 @@ export default function App() {
   const message = usePOS((s) => s.message);
   const operation = useLoading((s) => s.operations.at(-1));
   const navigationPending=useNavigationPreparation(s=>s.visible);
-  useEffect(()=>{cancelNavigationPreparation();},[sharedId,active?.id,active?.role]);
+  useEffect(()=>{cancelNavigationPreparation();if(!active?.id&&sharedId)closeOperationRecovery();},[sharedId,active?.id,active?.role]);
   const blocked = shopLoading || Boolean(operation);
   const initialSync = shopLoading && syncingInitial;
   if (external)
@@ -361,6 +363,7 @@ export default function App() {
         </div>
       </nav>
       <DeviceStorageDialog/>
+      <OperationRecovery/>
       {helpMounted && <HelpOverlay open={helpOpen} close={closeHelp} />}
       {manualMounted && <ManualOverlay open={manualOpen} close={closeManual} />}
     </>

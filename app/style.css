@@ -2682,3 +2682,8 @@ section[aria-label="カート"] > .between h2 .quantity,
 .navigation-preparation-card svg{color:var(--brand-ink)}
 .navigation-preparation-card button{min-height:44px;background:transparent;color:var(--brand-ink);border:0;padding:8px 12px;}
 @media(prefers-reduced-motion:no-preference){.navigation-preparation-card svg{animation:spin .8s linear infinite}}
+
+.operation-recovery-dialog{position:fixed;max-width:min(100vw,510px);width:100%;height:100%;max-height:100%;border:0;background:var(--bg);color:var(--ink);margin:auto;padding:calc(20px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom));overflow:auto;}
+.operation-recovery-dialog[open]{display:grid;place-items:center;}
+.operation-recovery-dialog section{width:100%;max-width:440px;text-align:center;background:var(--paper);border:1px solid var(--line);border-radius:21px;padding:24px 16px;}
+.operation-recovery-dialog section>svg{margin:auto;color:var(--warning)}

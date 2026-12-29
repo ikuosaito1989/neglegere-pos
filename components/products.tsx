@@ -32,6 +32,8 @@ import {
 } from "../lib/db";
 import { localShopSelectionStamp } from "../lib/shops";
 import { notify, fail, productPrice } from "../lib/store";
+import {pendingProductSaves,confirmPendingProductSave,ProductSaveUncertain} from "../lib/pending-product-save";
+import {recoverOperation} from "../lib/operation-recovery";
 import { importRows, productRows, exportRows, exportSharedProductCsv, previewImport, maxSharedCsvBytes } from "../lib/csv";
 import { Button } from "./button";
 import { Scanner } from "./scanner";
@@ -209,6 +211,7 @@ export function Products({
   const canSharedExport = useShared(canExportSharedProducts);
   const sharedExportReady = useShared(state => !state.pendingCount && !state.syncError);
   const sharedSnapshot = useLiveQuery(() => remoteId ? db.sharedSync.get("snapshot") : undefined);
+  const pendingSaves=useLiveQuery(()=>remoteId?pendingProductSaves().catch(()=>[]):Promise.resolve([]),[remoteId])??[];
   const canScanProducts = useShared((state) => !remoteId || state.account?.productScanCodes === true);
   const [draft, set] = useState<Product>(),
     [edit, editing] = useState(false),
@@ -443,6 +446,7 @@ export function Products({
           <Plus />
           商品を登録
         </Button>
+        {!!pendingSaves.length&&<section className="stack" role="status"><h2>商品保存結果の確認が必要です</h2><p>保存結果が未確定の商品が {pendingSaves.length} 件あります。同じ商品番号・入力内容で結果を確認します。新規登録を繰り返さないでください。</p>{pendingSaves.map(entry=><div className="stack" key={entry.id}><strong>{entry.item.name}</strong><Button disabled={busy} onClick={()=>{wait(true);const stop=startLoading("商品保存結果を確認中…");void confirmPendingProductSave(entry).then(()=>notify("商品保存結果を確認しました")).catch(fail).finally(()=>{stop();wait(false)})}}>商品保存結果を確認</Button></div>)}</section>}
         <section ref={listSection} className="product-list-card">
         <label>
           カテゴリーで絞り込む
@@ -590,7 +594,11 @@ export function Products({
           set(undefined);
           notify("商品を保存しました");
         } catch (e) {
-          fail(e);
+          if(e instanceof ProductSaveUncertain){
+            const entry=await db.pendingProductSaves.get(p.id).catch(()=>undefined);
+            if(entry)recoverOperation(e,async()=>{await confirmPendingProductSave(entry);set(undefined);notify("商品保存結果を確認しました");});
+            else fail(e);
+          }else fail(e);
         } finally {
           stop();
           wait(false);

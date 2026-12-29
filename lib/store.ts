@@ -4,6 +4,7 @@ import { noteStorageFailure, type StorageDialog } from "./device-storage";
 import type { Product } from "./db";
 import type { CheckoutNotes } from "./checkout-notes";
 import { publicErrorMessage, reportPublicError } from "./public-error";
+import {recoverOperation,requiresOperationRecovery} from "./operation-recovery";
 import type { DiscountMode, DiscountSpec } from "./checkout-discounts";
 export type Line = { p: Product; q: number; discount?: DiscountSpec; adHoc?: true };
 export const usePOS = create(() => ({
@@ -28,7 +29,8 @@ export function fail(e: unknown, quotaDialog:StorageDialog="save") {
   if(isNavigationInterruption(e))return;
   reportPublicError(e);
   if(noteStorageFailure(e,quotaDialog))return;
-  notify(publicErrorMessage(e));
+  if(requiresOperationRecovery(e))recoverOperation(e);
+  else notify(publicErrorMessage(e));
 }
 export const yen = (v: number) => "¥" + v.toLocaleString("ja-JP");
 export const productPrice = (amount: number, rate?: number) =>

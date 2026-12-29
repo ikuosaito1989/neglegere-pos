@@ -4,7 +4,7 @@ import {detailTransition} from "../lib/detail-transition";
 import { isStorageQuotaError, noteStorageSuccess } from "../lib/device-storage";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
-import { ReceiptPreview, ReceiptIssuance, type ReceiptChoice, type ReceiptRequest } from "./receipt-preview";
+import { ReceiptPreview, ReceiptIssuance,prepareReceipt, type ReceiptChoice, type ReceiptRequest } from "./receipt-preview";
 import { receiptScopeCurrent } from "../lib/receipts";
 import { safeCartTotals, lineDiscounts, discountLines, discountYen, type DiscountMode } from "../lib/checkout-discounts";
 import { LineDiscountEditor } from "./line-discount-editor";
@@ -209,7 +209,7 @@ export function Register({
       setReceiptChoice(undefined);
       if(chosen && receiptScopeCurrent(chosen.scope)) {
         try {
-          if(!remoteId || !await db.pendingSales.get(checkoutId)) setReceiptRequest({saleId:checkoutId,fields:chosen.fields,scope:chosen.scope});
+          if(!remoteId || !await db.pendingSales.get(checkoutId)) await prepareReceipt({saleId:checkoutId,fields:chosen.fields,scope:chosen.scope},setReceiptRequest);
           else notify("会計を保存しました。領収書は同期完了後に売上履歴から発行してください");
         } catch {notify("会計は完了しました。領収書は売上履歴から発行してください");}
       }

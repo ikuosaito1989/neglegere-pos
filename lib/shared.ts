@@ -179,7 +179,7 @@ export async function api<T = void>(
 ): Promise<T> {
   const lifecycle=capturePageLifecycle();
   if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
-  if (["logout", "leave", "deleteStore", "renameStore", "access", "invite", "revoke", "share", "product", "importProductsCsv", "payment", "cashClosing", "cancel", "returnProducts", "cancelRefund"].includes(action)||(action==="storeProfile"&&typeof payload==="object"&&payload!==null&&"op" in payload&&payload.op==="set"))
+  if (["logout", "leave", "deleteStore", "renameStore", "access", "staffDisplayName", "invite", "revoke", "share", "product", "importProductsCsv", "payment", "cashClosing", "cancel", "returnProducts", "cancelRefund"].includes(action)||(action==="storeProfile"&&typeof payload==="object"&&payload!==null&&"op" in payload&&payload.op==="set"))
     await assertOnlineMutation();
   if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
   if (!navigator.onLine) throw new SharedNetworkError("共有店舗に接続できませんでした");
@@ -252,7 +252,7 @@ function sameImage(photo: ProductImageRef | undefined, reference: ProductImageRe
 }
 
 const dataTables = (db: typeof shopDatabase) => db.tables.filter((table) =>
-  !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports", "cartDrafts", "refundSignatures", "receiptRecords"].includes(table.name),
+  !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports", "pendingProductSaves", "cartDrafts", "refundSignatures", "receiptRecords"].includes(table.name),
 );
 
 async function forgetSnapshot(db: typeof shopDatabase, guard:()=>void=()=>{}) {

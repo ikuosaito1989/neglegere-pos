@@ -5,7 +5,7 @@ import {prepareNavigation,cancelNavigationPreparation} from "../lib/navigation-p
 import {readSound,type ScanSound} from "../lib/scan-sound";
 import {storeInfoScopeCurrent} from "../lib/store-info";
 import {detailTransition} from "../lib/detail-transition";
-import { ReceiptIssuance, type ReceiptRequest } from "./receipt-preview";
+import { ReceiptIssuance,prepareReceipt,type ReceiptRequest } from "./receipt-preview";
 import { captureReceiptScope } from "../lib/receipts";
 import { MessageCircle, FileText, ShieldCheck } from "lucide-react";
 import { confirmAction } from "./confirmation-dialog";
@@ -50,27 +50,35 @@ import {
   yen,
 } from "../lib/store";
 import { BookOpen, ChevronRight, Wallet, Store, Users, UserRound, UserRoundPlus, Palette, Volume2, Gauge, DatabaseBackup, Info } from "lucide-react";
-import { CashClosing } from "./cash-closing";
+import { CashClosing,prepareCashClosing,type PreparedCashClosing } from "./cash-closing";
 import { SalesExport } from "./sales-export";
 import { isStorageQuotaError } from "../lib/device-storage";
-import { SharedStorageUsage, canSeeSharedStorageUsage } from "./shared-storage-usage";
+import { SharedStorageUsage, canSeeSharedStorageUsage,prepareUsage,type PreparedUsage } from "./shared-storage-usage";
 import { Button } from "./button";
 import { SalesTrend, useSalesDay } from "./sales-trend";
 import { recentSalesDays } from "../lib/sales-overview";
-export function Reports() {
+export async function prepareReports(){
+  const database=db;
+  return database.transaction("r",database.sales,database.saleItems,database.cashSessions,async()=>({
+    sales:await database.sales.orderBy("createdAt").reverse().toArray(),items:await database.saleItems.toArray(),cashSessions:await database.cashSessions.orderBy("openedAt").reverse().toArray(),
+  }));
+}
+export type PreparedReports=Awaited<ReturnType<typeof prepareReports>>;
+export function Reports({prepared}:{prepared?:PreparedReports}={}) {
   const [showAll, setShowAll] = useState(false);
   const [detailScreen, setDetailScreen] = useState(false);
   const currentDay = useSalesDay();
   const [cashScreen, setCashScreen] = useState(false);
+  const [cashPrepared,setCashPrepared]=useState<PreparedCashClosing>();
   const canCloseCash = useShared((s) => !remoteId || (s.active?.role === "owner" && s.account?.cashClosing));
-  const cashSessions = useLiveQuery(() => db.cashSessions.orderBy("openedAt").reverse().toArray());
+  const cashSessions = useLiveQuery(() => db.cashSessions.orderBy("openedAt").reverse().toArray())??prepared?.cashSessions;
   const [mode, set] = useState("日別");
   const result = useLiveQuery(() =>
     db.transaction("r", db.sales, db.saleItems, async () => ({
       sales: await db.sales.orderBy("createdAt").reverse().toArray(),
       items: await db.saleItems.toArray(),
     })),
-  );
+  )??prepared;
   if (!result || !currentDay) return null;
   const { sales, items } = result;
   function navigate(all: boolean) {
@@ -78,7 +86,7 @@ export function Reports() {
     scrollToPageTop();
   }
   if (cashScreen && canCloseCash)
-    return <CashClosing onBack={() => { setCashScreen(false); scrollToPageTop(); }} />;
+    return <CashClosing prepared={cashPrepared} onBack={() => { setCashScreen(false); scrollToPageTop(); }} />;
   if (showAll)
     return (
       <section>
@@ -117,7 +125,7 @@ export function Reports() {
           </strong>
           {today.transactions} 件
         </div>
-        {canCloseCash && <Button variant="outline" className="w-full justify-between" onClick={() => void detailTransition("forward",()=>{setCashScreen(true);scrollToPageTop();})}>
+        {canCloseCash && <Button variant="outline" className="w-full justify-between" onClick={() => {const store=remoteId,token=localStorage.getItem("pos.session"),role=useShared.getState().active?.role;void prepareNavigation("cash-closing",()=>prepareCashClosing(),value=>{setCashPrepared(value);setCashScreen(true);scrollToPageTop();},()=>remoteId===store&&localStorage.getItem("pos.session")===token&&useShared.getState().active?.role===role).catch(fail);}}>
           <span className="flex items-center gap-2"><Wallet aria-hidden="true" />レジ締め</span>
           <span className="flex items-center gap-2 text-sm font-normal">{cashSessions?.some((entry) => !entry.close) ? "営業中" : cashSessions?.[0]?.close && returnDay(cashSessions[0].close.at) === currentDay ? "締め済み" : "未実施"}<ChevronRight aria-hidden="true" /></span>
         </Button>}
@@ -292,7 +300,7 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
                 ))} />
               </div>
             )}
-            {receiptAvailable&&!s.void&&!hasRefunds&&items.length>0&&<Button variant="outline" onClick={()=>{try{setReceiptRequest({saleId:s.id,scope:captureReceiptScope()});}catch(e){fail(e);}}}>領収書を発行・再発行</Button>}
+            {receiptAvailable&&!s.void&&!hasRefunds&&items.length>0&&<Button variant="outline" onClick={()=>{try{void prepareReceipt({saleId:s.id,scope:captureReceiptScope()},setReceiptRequest).catch(fail);}catch(e){fail(e);}}}>領収書を発行・再発行</Button>}
             {receiptAvailable&&(s.void||hasRefunds)&&<small>取消・返品済みのため領収書は発行できません。</small>}
             {canReturn &&
               !s.void &&
@@ -435,7 +443,7 @@ export function Preferences({ preview = false, onHelp, onManual }: { preview?: b
   const hasSharedUsage = canSeeSharedStorageUsage(account);
   const theme = useThemeLabel();
   const [panel, setPanel] = useState<SettingPanel>();
-  const [prepared,setPrepared]=useState<{store?:PreparedStoreInfo;payment?:PaymentQr[];sound?:ScanSound}>({});
+  const [prepared,setPrepared]=useState<{store?:PreparedStoreInfo;payment?:PaymentQr[];sound?:ScanSound;usage?:PreparedUsage}>({});
   const alive=useRef(true);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   function open(next: SettingPanel) {
@@ -446,6 +454,7 @@ export function Preferences({ preview = false, onHelp, onManual }: { preview?: b
       if(next==="store")return {store:await prepareStoreInfo()};
       if(next==="payment")return {payment:await database.paymentQrs.toArray()};
       if(next==="sound")return {sound:await readSound()};
+      if(next==="usage")return {usage:await prepareUsage(useShared.getState().account)};
       return {};
     },value=>{
       if(value.store&&!storeInfoScopeCurrent(value.store.scope))return;
@@ -468,39 +477,38 @@ export function Preferences({ preview = false, onHelp, onManual }: { preview?: b
       case "payment": if (admin) return <PaymentQrSettings onBack={onBack} prepared={prepared.payment}/>; break;
       case "theme": return <ThemeSettings onBack={onBack}/>;
       case "sound": return <SoundSettings onBack={onBack} prepared={prepared.sound}/>;
-      case "usage": if (hasSharedUsage) return <SharedStorageUsage onBack={onBack}/>; break;
+      case "usage": if (hasSharedUsage) return <SharedStorageUsage onBack={onBack} prepared={prepared.usage}/>; break;
       case "backup": if (!remoteId) return <BackupSettings onBack={onBack}/>; break;
       case "contact": return <ContactSettings onBack={onBack}/>;
     }
   }
-  const row = (next: SettingPanel) => () => open(next);
   return (
     <div className="settings-groups">
       <div className="settings-group" role="group" aria-label="店舗・アカウント">
         <h2 className="settings-group-title">店舗・アカウント</h2>
         <div className="settings-rows">
-          {admin && <SettingRow title="店舗情報" Icon={Store} value={!profileReady ? "要再接続" : undefined} disabled={preview || !profileReady} onClick={row("store")}/>}
-          {canManage && <SettingRow title="スタッフ・招待" Icon={Users} disabled={preview} onClick={row("staff")}/>}
-          {canJoin && <SettingRow title="店舗に参加する" Icon={UserRoundPlus} disabled={preview} onClick={row("join")}/>}
-          <SettingRow title="アカウント管理" Icon={UserRound} disabled={preview} onClick={row("account")}/>
+          {admin && <SettingRow title="店舗情報" Icon={Store} value={!profileReady ? "要再接続" : undefined} disabled={preview || !profileReady} onClick={()=>open("store")}/>}
+          {canManage && <SettingRow title="スタッフ・招待" Icon={Users} disabled={preview} onClick={()=>open("staff")}/>}
+          {canJoin && <SettingRow title="店舗に参加する" Icon={UserRoundPlus} disabled={preview} onClick={()=>open("join")}/>}
+          <SettingRow title="アカウント管理" Icon={UserRound} disabled={preview} onClick={()=>open("account")}/>
         </div>
       </div>
       {admin && <div className="settings-group" role="group" aria-label="レジ・決済">
         <h2 className="settings-group-title">レジ・決済</h2>
-        <div className="settings-rows"><SettingRow title="決済方法" Icon={Wallet} disabled={preview} onClick={row("payment")}/></div>
+        <div className="settings-rows"><SettingRow title="決済方法" Icon={Wallet} disabled={preview} onClick={()=>open("payment")}/></div>
       </div>}
       <div className="settings-group" role="group" aria-label="端末・画面">
         <h2 className="settings-group-title">端末・画面</h2>
         <div className="settings-rows">
-          <SettingRow title="画面テーマ" Icon={Palette} value={theme} disabled={preview} onClick={row("theme")}/>
-          <SettingRow title="スキャン音" Icon={Volume2} disabled={preview} onClick={row("sound")}/>
+          <SettingRow title="画面テーマ" Icon={Palette} value={theme} disabled={preview} onClick={()=>open("theme")}/>
+          <SettingRow title="スキャン音" Icon={Volume2} disabled={preview} onClick={()=>open("sound")}/>
         </div>
       </div>
       {(!remoteId || hasSharedUsage) && <div className="settings-group" role="group" aria-label="データ管理">
         <h2 className="settings-group-title">データ管理</h2>
         <div className="settings-rows">
-          {hasSharedUsage && <SettingRow title="ご利用状況" Icon={Gauge} disabled={preview} onClick={row("usage")}/>}
-          {!remoteId && <SettingRow title="バックアップ" Icon={DatabaseBackup} disabled={preview} onClick={row("backup")}/>}
+          {hasSharedUsage && <SettingRow title="ご利用状況" Icon={Gauge} disabled={preview} onClick={()=>open("usage")}/>}
+          {!remoteId && <SettingRow title="バックアップ" Icon={DatabaseBackup} disabled={preview} onClick={()=>open("backup")}/>}
         </div>
       </div>}
       <div className="settings-group" role="group" aria-label="サポート・情報">
@@ -508,7 +516,7 @@ export function Preferences({ preview = false, onHelp, onManual }: { preview?: b
         <div className="settings-rows">
           <SettingRow title="操作マニュアル" Icon={BookOpen} href="/manual" onClick={onManual}/>
           <SettingRow title="AIチャット" Icon={MessageCircle} href="/help" onClick={onHelp}/>
-          <SettingRow title="お問い合わせ・運営" Icon={Info} disabled={preview} onClick={row("contact")}/>
+          <SettingRow title="お問い合わせ・運営" Icon={Info} disabled={preview} onClick={()=>open("contact")}/>
         </div>
       </div>
         <footer className="col-span-full py-3 text-center">

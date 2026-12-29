@@ -112,12 +112,21 @@ function Gauge({ label, icon: Icon, value, benchmark, loading, countLabel, showC
     {(!known || warning) && <small className="storage-usage-message" role={!known ? "status" : undefined}>{description}</small>}
   </div>;
 }
-function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, storeCount, staffCount, onBack }: {
+export type PreparedUsage={scope:string;session:string;storage?:Usage|null;help?:HelpUsage|null};
+export async function prepareUsage(account:Account|null):Promise<PreparedUsage|undefined>{
+  if(!canSeeSharedStorageUsage(account))return;
+  const session=localStorage.getItem("pos.session")??"";
+  const scope=JSON.stringify(account.stores.filter(s=>s.role==="owner").map(s=>s.id).sort());
+  const [storage,help]=await Promise.all([account.accountStorageUsage&&session?requestUsage(scope,session):undefined,account.accountHelpUsage&&session?requestHelpUsage(session):undefined]);
+  if(localStorage.getItem("pos.session")!==session)return;
+  return {scope,session,storage,help};
+}
+function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, storeCount, staffCount, onBack,prepared }: {
   scope: string; session: string; enabled: boolean; storageEnabled: boolean; helpEnabled: boolean;
-  storeCount: number; staffCount: number; onBack?: () => void;
+  storeCount: number; staffCount: number; onBack?: () => void;prepared?:PreparedUsage;
 }) {
-  const [result, setResult] = useState<{session:string; value:Usage|null}>();
-  const [help, setHelp] = useState<{session:string; value:HelpUsage|null}>();
+  const [result, setResult] = useState<{session:string; value:Usage|null}|undefined>(prepared&&prepared.scope===scope&&prepared.session===session&&prepared.storage!==undefined?{session,value:prepared.storage}:undefined);
+  const [help, setHelp] = useState<{session:string; value:HelpUsage|null}|undefined>(prepared&&prepared.scope===scope&&prepared.session===session&&prepared.help!==undefined?{session,value:prepared.help}:undefined);
   useEffect(() => {
     if (!storageEnabled || !session) return;
     let active = true;
@@ -145,7 +154,7 @@ function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, store
       midnight = setTimeout(() => { void refresh(); scheduleMidnight(); }, Math.max(1, next - Date.now() + 500));
     }
     const onRefresh = () => { void refresh(); };
-    void refresh();
+    if(prepared?.session!==session||prepared.scope!==scope||prepared.help===undefined)void refresh();
     scheduleMidnight();
     window.addEventListener("focus", onRefresh);
     window.addEventListener("pos:help-usage-changed", onRefresh);
@@ -158,7 +167,7 @@ function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, store
       window.removeEventListener("pos:help-usage-changed", onRefresh);
       document.removeEventListener("visibilitychange", onRefresh);
     };
-  }, [session, scope, helpEnabled, staffCount]);
+  }, [session, scope, helpEnabled, staffCount,prepared]);
   const visible = storageEnabled && result?.session === session ? result.value : null;
   const loading = storageEnabled && result?.session !== session;
   const daily = helpEnabled && help?.session === session ? help.value : null;
@@ -185,7 +194,7 @@ export function canSeeSharedStorageUsage(account: Account | null): account is Ac
   return Boolean(account?.owner && (account.accountHelpUsage || account.stores.some(store => store.role === "owner")));
 }
 
-export function SharedStorageUsage({ preview = false, onBack }: { preview?: boolean; onBack?: () => void }) {
+export function SharedStorageUsage({ preview = false, onBack,prepared }: { preview?: boolean; onBack?: () => void;prepared?:PreparedUsage }) {
   const { account, offline, error } = useShared();
   const online = useSyncExternalStore(subscribeOnline, isOnline, serverOnline);
   if (!canSeeSharedStorageUsage(account)) return null;
@@ -201,5 +210,5 @@ export function SharedStorageUsage({ preview = false, onBack }: { preview?: bool
   // additionally prevent showing a previous user's balance after login changes.
   return <UsageCard key={scope + ":" + enabled + ":" + storageEnabled + ":" + helpEnabled} scope={scope} session={session}
     enabled={enabled} storageEnabled={storageEnabled} helpEnabled={helpEnabled}
-    storeCount={owned.length} staffCount={staffCount} onBack={onBack}/>;
+    storeCount={owned.length} staffCount={staffCount} onBack={onBack} prepared={prepared}/>;
 }

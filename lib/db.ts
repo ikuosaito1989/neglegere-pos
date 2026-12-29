@@ -1,12 +1,13 @@
 import type { ReceiptRecord } from "./receipt-model";
 import { type RefundSignatureRecord } from "./refund-signature";
 import { assertTaxRateAvailable } from "./tax-rate";
-import { remoteId, mutate, useShared } from "../lib/shared";
+import { remoteId, useShared } from "../lib/shared";
 import { currentShopId, shopGeneration } from "./shops";
 import { type CashSession, type CashMovement } from "./cash-model";
 import Dexie, { type Table } from "dexie";
 import type { PendingCheckout, SharedCache, SharedSync, PendingProductImport } from "./shared-offline";
 import type { CartDraft } from "./cart-drafts";
+import {saveSharedProduct,type PendingProductSave} from "./pending-product-save";
 import { z } from "zod";
 import { assignProductNumbers, nextProductNumber, parseProductNumber } from "./product-number";
 import { discountSpecSchema } from "./checkout-discounts";
@@ -117,6 +118,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
     refundSignatures: Table<RefundSignatureRecord, [string, string]>;
     cartDrafts: Table<CartDraft, string>;
     receiptRecords: Table<ReceiptRecord, [string,string]>;
+    pendingProductSaves: Table<PendingProductSave,string>;
   };
   database.version(1).stores({
     products: "id,jan,updatedAt",
@@ -170,6 +172,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
   // Sales touched by a recent refund can predate the ranking window.
   // Add an index only; no records or backup format are modified.
   database.version(13).stores({ sales: "id,createdAt,updatedAt" });
+  database.version(14).stores({pendingProductSaves:"id"});
   return database;
 }
 export const db = remoteId
@@ -220,7 +223,7 @@ export async function save(input: Product, edit = false, src?: string) {
   const p = product.parse(input);
   if (remoteId) {
     if (!p.deleted) assertTaxRateAvailable(p.taxRate, Date.now(), useShared.getState().account?.taxRateOne === true);
-    return mutate("product", { item: p, edit, src });
+    return saveSharedProduct(p, edit, src);
   }
   await db.transaction(
     "rw",

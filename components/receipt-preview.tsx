@@ -1,3 +1,4 @@
+import {prepareNavigation} from "../lib/navigation-preparation";
 import { shareCancelled } from "../lib/invite";
 import { publicErrorMessage, reportPublicError } from "../lib/public-error";
 import { isNavigationInterruption } from "../lib/page-lifecycle";
@@ -13,7 +14,10 @@ import { defaultReceiptFields,receiptBreakdown,receiptDate,receiptFields,type Re
 import { captureReceiptScope,issueReceipt,readReceipt,receiptScopeCurrent,receiptStoreName,receiptDefault,saveReceiptIssuer,forgetReceiptIssuer,type ReceiptScope } from "../lib/receipts";
 import { receiptPdf } from "../lib/receipt-pdf";
 export type ReceiptChoice={checkoutId:string;fields:ReceiptFields;scope:ReceiptScope};
-export type ReceiptRequest={saleId:string;fields?:ReceiptFields;scope:ReceiptScope};
+export type ReceiptRequest={saleId:string;fields?:ReceiptFields;scope:ReceiptScope;prepared?:{snapshot:ReceiptSnapshot;fields:ReceiptFields}};
+export function prepareReceipt(request:ReceiptRequest,open:(r:ReceiptRequest)=>void){
+ return prepareNavigation("receipt:"+request.saleId,async()=>{const snapshot=await readReceipt(request.scope,request.saleId);const fields=snapshot.fields??request.fields??await receiptDefault(request.scope,snapshot.storeName);return {snapshot,fields};},prepared=>open({...request,prepared}),()=>receiptScopeCurrent(request.scope),false);
+}
 function Fields({value,change,scope,locked=false}:{value:ReceiptFields;change:(v:ReceiptFields)=>void;scope?:ReceiptScope;locked?:boolean}){
  const [presetStatus,setPresetStatus]=useState("");
  async function saveIssuer(){if(!scope)return;try{await saveReceiptIssuer(scope,value);setPresetStatus("発行者情報をこの端末に保存しました");}catch{setPresetStatus("発行者名・登録番号・店舗を確認してください");}}
@@ -55,7 +59,7 @@ function Sample({cart,subtotal,total,shop,date}:{cart:Line[];subtotal:number;tot
 export function ReceiptPreview({cart,subtotal,total,checkoutId,choice,onChoice,enabled}:{cart:Line[];subtotal:number;total:number;checkoutId:string;choice?:ReceiptChoice;onChoice:(v?:ReceiptChoice)=>void;enabled:boolean}){
  const dialog=useRef<HTMLDialogElement>(null),[fields,setFields]=useState<ReceiptFields>(()=>defaultReceiptFields(""));
  const [scope,setScope]=useState<ReceiptScope>(),[opened,setOpened]=useState(false),[sample,setSample]=useState(false),[error,setError]=useState(""),[sampleDate,setSampleDate]=useState("");
- const baseline=useRef("");
+ const baseline=useRef(request.prepared?JSON.stringify(request.prepared.fields):"");
  const guard=useUnsavedGuard(()=>opened&&JSON.stringify(fields)!==baseline.current?JSON.stringify(fields):undefined);
  async function open(){
   if(dialog.current?.open)return;
@@ -102,13 +106,13 @@ function ReceiptDocument({snapshot,fields}:{snapshot:ReceiptSnapshot;fields:Rece
 }
 export function ReceiptIssuance({request,onClose}:{request:ReceiptRequest;onClose:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null),id=useRef<string>(crypto.randomUUID()),alive=useRef(true);
- const [snapshot,setSnapshot]=useState<ReceiptSnapshot>(),[fields,setFields]=useState<ReceiptFields>(),[file,setFile]=useState<File>();
- const [editing,setEditing]=useState(!request.fields),[error,setError]=useState(""),[busy,setBusy]=useState(false),[issued,setIssued]=useState(false);
- const baseline=useRef("");
+ const [snapshot,setSnapshot]=useState<ReceiptSnapshot|undefined>(request.prepared?.snapshot),[fields,setFields]=useState<ReceiptFields|undefined>(request.prepared?.fields),[file,setFile]=useState<File>();
+ const [editing,setEditing]=useState(!request.fields&&!request.prepared?.snapshot.fields),[error,setError]=useState(""),[busy,setBusy]=useState(false),[issued,setIssued]=useState(false);
+ const baseline=useRef(request.prepared?JSON.stringify(request.prepared.fields):"");
  const guard=useUnsavedGuard(()=>fields&&!issued&&!snapshot?.fields&&JSON.stringify(fields)!==baseline.current?JSON.stringify(fields):undefined);
  useEffect(()=>{
   alive.current=true;dialog.current?.showModal();
-  void readReceipt(request.scope,request.saleId).then(async v=>{const initial=v.fields??request.fields??await receiptDefault(request.scope,v.storeName);if(!alive.current||!receiptScopeCurrent(request.scope))return;setSnapshot(v);baseline.current=JSON.stringify(initial);setFields(initial);if(v.fields)setEditing(false);}).catch(e=>{if(isNavigationInterruption(e))return;reportPublicError(e);if(alive.current)setError(publicErrorMessage(e,"確定済み会計を確認できませんでした"));});
+  if(!request.prepared)void readReceipt(request.scope,request.saleId).then(async v=>{const initial=v.fields??request.fields??await receiptDefault(request.scope,v.storeName);if(!alive.current||!receiptScopeCurrent(request.scope))return;setSnapshot(v);baseline.current=JSON.stringify(initial);setFields(initial);if(v.fields)setEditing(false);}).catch(e=>{if(isNavigationInterruption(e))return;reportPublicError(e);if(alive.current)setError(publicErrorMessage(e,"確定済み会計を確認できませんでした"));});
   const timer=setInterval(()=>{if(!receiptScopeCurrent(request.scope)){setSnapshot(undefined);setFields(undefined);setFile(undefined);setError("店舗または接続状態が変更されました");}},500);
   return()=>{alive.current=false;clearInterval(timer);};
  },[request]);

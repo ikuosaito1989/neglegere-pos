@@ -11,7 +11,7 @@ import { Button } from "./button";
 import { BackHeading } from "./back-heading";
 
 export function SoundSettings({ onBack, prepared }: {onBack?: () => void;prepared?:ScanSound} = {}) {
-  const [sound, setSound] = useState<ScanSound>(prepared);
+  const [sound, setSound] = useState<ScanSound|undefined>(prepared);
   const [pending, setPending] = useState(0);
   const audio = useRef<AudioContext | null>(null);
   useEffect(() => {

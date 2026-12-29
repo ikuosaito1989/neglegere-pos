@@ -20,8 +20,8 @@ export async function prepareStoreInfo():Promise<PreparedStoreInfo>{
   return {scope,record:await readStoreInfo(scope)};
 }
 export function StoreInfoScreen({onBack,prepared}:{onBack:()=>void;prepared?:PreparedStoreInfo}){
-  const [initial,setInitial]=useState<StoreProfileRecord>(prepared?.record);
-  const [scope,setScope]=useState<StoreInfoScope>(prepared?.scope);
+  const [initial,setInitial]=useState<StoreProfileRecord|undefined>(prepared?.record);
+  const [scope,setScope]=useState<StoreInfoScope|undefined>(prepared?.scope);
   const [name,setName]=useState(prepared?.record.name??"");
   const [fields,setFields]=useState<StoreProfile>(prepared?.record.profile??emptyStoreProfile);
   const [busy,setBusy]=useState(false);
