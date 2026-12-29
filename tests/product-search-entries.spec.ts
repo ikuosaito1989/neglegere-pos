@@ -1,0 +1,73 @@
+import {test,expect,type Page} from "@playwright/test";
+test.use({viewport:{width:375,height:667},reducedMotion:"reduce",serviceWorkers:"block"});
+const b=(page:Page,name:string)=>page.getByRole("button",{name,exact:true});
+const rows=(page:Page)=>page.locator("main button.line.text-left");
+const first=(page:Page)=>rows(page).first().locator("b").first();
+async function seed(page:Page){
+  await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
+  await page.context().route("**/*",route=>/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(route.request().url())?route.continue():route.abort());
+  await page.goto("/");await expect(b(page,"商品一覧から追加")).toBeEnabled({timeout:30000});
+  await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
+    const req=indexedDB.open("neglegere-pos");req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{
+      const db=req.result,tx=db.transaction("products","readwrite"),store=tx.objectStore("products");
+      tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>reject(tx.error);
+      const add=(i:number,name:string,category:string,price:number,scanCode?:string)=>store.add({id:"P"+String(i).padStart(16,"0"),name,category,price,stock:3,taxRate:0,productNumber:i,scanCode:scanCode??null,createdAt:i,updatedAt:i});
+      add(1,"ホットコーヒー","飲料",350,"4901234567894");add(2,"ホットコーヒー 大","飲料",450);add(3,"ホットコーヒー 小","飲料",250);
+      add(4,"アイスコーヒー","飲料",320);add(5,"あめ2","菓子",80);add(6,"白いマグカップ","雑貨",700);
+      const colors=["赤","白","青","紺","紫","茶","黄","金"],categories=["文具","布製品","玩具","家庭用品","食品","アクセサリー","日用品"],things=["鉛筆","消しゴム","ハンカチ","小皿","積み木","ボタン","ノート","リボン"];
+      for(let i=7;i<=10020;i++)add(i,"合成"+colors[i%8]+things[Math.floor(i/8)%8]+" "+Math.floor(i/64)+"号",categories[i%7],100+i%900);
+    };
+  }));
+  await page.reload();await expect(b(page,"商品")).toBeEnabled({timeout:30000});
+}
+test("1万商品一覧の正規化・順位・番号・絞込・並べ替え・IME・編集後更新",async({page},info)=>{
+  test.setTimeout(150000);await seed(page);
+  const start=await page.evaluate(()=>performance.now());await b(page,"商品").click();
+  await expect(page.getByText("10,020件の商品",{exact:true})).toBeVisible({timeout:35000});
+  const initialListMs=Math.round(await page.evaluate(()=>performance.now())-start);
+  await expect(rows(page)).toHaveCount(20);await b(page,"次へ").click();await expect(page.getByText("2 / 501 ページ",{exact:true})).toBeVisible();
+  const input=page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索"),timings:{query:string;elapsedMs:number}[]=[];
+  async function measured(query:string,name:string){
+    const start=await page.evaluate(()=>performance.now());await input.fill(query);await expect(first(page)).toHaveText(name);
+    timings.push({query,elapsedMs:Math.round(await page.evaluate(()=>performance.now())-start)});
+  }
+  await measured("あめ２","あめ2");await expect(rows(page)).toHaveCount(1);
+  await measured("ほっとこーひー","ホットコーヒー");await expect(rows(page)).toHaveCount(3);
+  await page.getByRole("combobox",{name:"並べ替え"}).selectOption("price-asc");
+  await expect(first(page)).toHaveText("ホットコーヒー");
+  await expect(rows(page).nth(1).locator("b").first()).toHaveText("ホットコーヒー 小");
+  await page.getByLabel("カテゴリーで絞り込む").selectOption("category:雑貨");
+  await expect(page.getByText("該当する商品はありません。")).toBeVisible();
+  await page.getByLabel("カテゴリーで絞り込む").selectOption("all");
+  await input.fill("ホトコーヒー");await expect(rows(page).filter({hasText:"ホットコーヒー"}).first()).toBeVisible();
+  await input.dispatchEvent("compositionstart",{data:""});await input.fill("あ");
+  await expect(page.locator("main [inert][aria-busy=true]")).toHaveCount(1);
+  await expect(page.getByText("検索中…",{exact:true})).toBeVisible();
+  await input.fill("あめ２");await input.dispatchEvent("compositionend",{data:"あめ２"});
+  await expect(page.locator("main [inert][aria-busy=true]")).toHaveCount(0);await expect(first(page)).toHaveText("あめ2");
+  await measured("Ｎｏ．００１","ホットコーヒー");await measured("4901234567894","ホットコーヒー");
+  await input.fill("4901234567895");await expect(page.getByText("該当する商品はありません。")).toBeVisible();
+  await measured("P0000000000000001","ホットコーヒー");
+  await page.screenshot({path:info.outputPath("search-375.png"),animations:"disabled"});
+  await rows(page).first().click();await page.getByLabel("商品名",{exact:true}).fill("更新した架空飲料");await b(page,"保存する").click();
+  await expect(input).toHaveValue("P0000000000000001");await expect(first(page)).toHaveText("更新した架空飲料");
+  await measured("更新した架空飲料","更新した架空飲料");
+  const timing={catalog:10020,initialListMs,queryToSettledMs:timings};
+  await info.attach("search-ui-timing.json",{body:JSON.stringify(timing),contentType:"application/json"});console.log("search-ui-timing",JSON.stringify(timing));
+});
+test("レジの検索・IME・番号・明示選択から加算、近似入力だけではカートに入れない",async({page},info)=>{
+  test.setTimeout(120000);await seed(page);await b(page,"レジ").click();
+  await expect(b(page,"商品一覧から追加")).toBeEnabled({timeout:35000});await b(page,"商品一覧から追加").click();
+  const input=page.getByRole("searchbox",{name:"商品検索"}),cart=page.getByRole("region",{name:"カート",exact:true});
+  await input.fill("ホトコーヒー");await expect(rows(page).filter({hasText:"ホットコーヒー"}).first()).toBeVisible();
+  await expect(cart.getByText("カートは空です")).toBeVisible();
+  await input.dispatchEvent("compositionstart",{data:""});await input.fill("あ");
+  await expect(page.locator("main [inert][aria-busy=true]")).toHaveCount(1);
+  await input.fill("あめ２");await input.dispatchEvent("compositionend",{data:"あめ２"});await expect(first(page)).toHaveText("あめ2");
+  await page.getByLabel("カテゴリーで絞り込む").selectOption("category:飲料");await expect(page.getByText("該当する商品はありません。")).toBeVisible();
+  await page.getByLabel("カテゴリーで絞り込む").selectOption("all");await input.fill("No.001");await expect(first(page)).toHaveText("ホットコーヒー");
+  await expect(cart.getByText("カートは空です")).toBeVisible();await page.screenshot({path:info.outputPath("picker-375.png"),animations:"disabled"});
+  await rows(page).first().click();await expect(cart.getByText("ホットコーヒー",{exact:true})).toBeVisible();
+  await expect(cart.locator(".quantity")).toHaveText("1 点");await expect(page.getByLabel("合計金額（円）")).toHaveValue("350");
+});

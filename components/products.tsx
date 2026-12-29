@@ -37,6 +37,8 @@ import {recoverOperation} from "../lib/operation-recovery";
 import { importRows, productRows, exportRows, exportSharedProductCsv, previewImport, maxSharedCsvBytes } from "../lib/csv";
 import { Button } from "./button";
 import { Scanner } from "./scanner";
+import {createProductSearch} from "../lib/product-search";
+import {useProductSearchQuery} from "./product-search-query";
 import { productSortOptions, sortProducts, type ProductSort } from "../lib/product-sort";
 import { findProductName, isRegistrationBarcode, registrationBarcodeNotice, registrationMasterKey, type ScannedCode } from "../lib/product-code";
 import { productMasterLabels, productMasterShortLabels, productMasterLink, productMasterOriginalLinks, type ProductMasterSource } from "../lib/jan-product-master";
@@ -79,17 +81,17 @@ export function List({
   const [internalQuery, setInternalQuery] = useState("");
   const query = controlledQuery ?? internalQuery;
   const set = onQueryChange ?? setInternalQuery;
-  const matches = useMemo(() => {
-    const filtered = products.filter(
-      (p) =>
-        (category === undefined || p.category === category) &&
-        [p.name, p.category, p.id, p.scanCode, p.productNumber?.toString(), formatProductNumber(p.productNumber)]
-          .join(" ")
-          .toLowerCase()
-          .includes(query.toLowerCase()),
-    );
-    return sort ? sortProducts(filtered, sort) : filtered;
-  }, [products, category, query, sort]);
+  const {effectiveQuery,pending,compositionEvents}=useProductSearchQuery(query);
+  // Each list owns only its currently authorized catalog; no global index or
+  // persistent cache. The register picker already supplies ranked results.
+  const search=useMemo(()=>hideSearch?undefined:createProductSearch(products),[products,hideSearch]);
+  const matches=useMemo(()=>{
+    const groups=search?.searchGroups(effectiveQuery)??[products];
+    return groups.flatMap(group=>{
+      const rows=category===undefined?group:group.filter(p=>p.category===category);
+      return sort?sortProducts(rows,sort):rows;
+    });
+  },[search,products,category,effectiveQuery,sort]);
   return (
     <>
       {!hideSearch && (
@@ -98,11 +100,12 @@ export function List({
           type="search"
           value={query}
           onValueChange={set}
+          {...compositionEvents}
         />
       )}
       {sort && onSortChange && (
         <div className="product-list-sort-row">
-          <small aria-live="polite">{matches.length.toLocaleString("ja-JP")}件の商品</small>
+          <small aria-live="polite">{pending?"検索中…":matches.length.toLocaleString("ja-JP")+"件の商品"}</small>
           <div className="product-list-sort">
             <ArrowDownUp aria-hidden="true" size={17} />
             <select
@@ -117,7 +120,9 @@ export function List({
           </div>
         </div>
       )}
-      <Paginated key={JSON.stringify([category, query, sort])} items={matches} label="商品一覧" scrollToTop={scrollToTop} page={page} onPageChange={onPageChange} render={(page) => {
+      {!hideSearch&&query.trim()&&<small>名前などの一致度順に表示し、同じ一致度内で並べ替えます。</small>}
+      <div inert={pending} aria-busy={pending||undefined} style={{display:"contents"}}>
+      <Paginated key={JSON.stringify([category, effectiveQuery, sort])} items={matches} label="商品一覧" scrollToTop={scrollToTop} page={page} onPageChange={onPageChange} render={(page) => {
         const renderContent = (p: Product) => <>
           <Thumb id={p.id} />
           <div className="flex-1">
@@ -139,7 +144,8 @@ export function List({
           </button>
         ));
       }} />
-      {products.length > 0 && matches.length === 0 && (
+      </div>
+      {!pending&&products.length > 0 && matches.length === 0 && (
         <p>該当する商品はありません。</p>
       )}
       {!products.length && (
