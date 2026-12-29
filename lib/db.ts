@@ -1,3 +1,4 @@
+import type {PendingSettingsSave} from "./pending-settings-save";
 import type { ReceiptRecord } from "./receipt-model";
 import { type RefundSignatureRecord } from "./refund-signature";
 import { assertTaxRateAvailable } from "./tax-rate";
@@ -107,6 +108,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
     categories: Table<Named, string>;
     productImages: Table<Photo, string>;
     settings: Table<Named, string>;
+    pendingSettingsSaves: Table<PendingSettingsSave,string>;
     paymentQrs: Table<PaymentQr, string>;
     cashSessions: Table<CashSession, string>;
     cashMovements: Table<CashMovement, string>;
@@ -170,6 +172,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
   // Sales touched by a recent refund can predate the ranking window.
   // Add an index only; no records or backup format are modified.
   database.version(13).stores({ sales: "id,createdAt,updatedAt" });
+  database.version(14).stores({pendingSettingsSaves:"id"});
   return database;
 }
 export const db = remoteId

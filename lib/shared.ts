@@ -252,7 +252,7 @@ function sameImage(photo: ProductImageRef | undefined, reference: ProductImageRe
 }
 
 const dataTables = (db: typeof shopDatabase) => db.tables.filter((table) =>
-  !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports", "cartDrafts", "refundSignatures", "receiptRecords"].includes(table.name),
+  !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports", "pendingSettingsSaves", "cartDrafts", "refundSignatures", "receiptRecords"].includes(table.name),
 );
 
 async function forgetSnapshot(db: typeof shopDatabase, guard:()=>void=()=>{}) {
