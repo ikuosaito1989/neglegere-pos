@@ -26,6 +26,7 @@ test("レジの売れ筋から即時追加・在庫制限・固定の順番変�
  await page.setViewportSize({width:375,height:667});
  await seed(page);
  await expect(tiles(page).locator("b")).toHaveText(["コーヒー","マフィン","紅茶"]);
+ await expect(page.locator(".quick-tile-thumb .lucide-package")).toHaveCount(3);
  await expect(page.getByRole("button",{name:"商品一覧から追加",exact:true})).toBeVisible();
  await tiles(page).first().click();
  await expect(page.getByRole("region",{name:"カート"})).toContainText("コーヒー");
@@ -166,7 +167,8 @@ test("レジの初回・再入場は1万件でも売れ筋カードと商品写�
  }));
  await page.reload();
  await expect(tiles(page).locator("b")).toHaveText(["クッキー","ミニポーチ","コーヒー"],{timeout:20000});
- await expect.poll(()=>page.locator(".quick-tile-thumb img").evaluateAll(images=>images.map(image=>(image as HTMLImageElement).naturalWidth))).toEqual([96,96,0]);
+ await expect.poll(()=>page.locator(".quick-tile-thumb img").evaluateAll(images=>images.map(image=>(image as HTMLImageElement).naturalWidth))).toEqual([96,96]);
+ await expect(page.locator(".quick-tile-thumb").nth(2).locator(".lucide-package")).toBeVisible();
  const thumbs=page.locator(".quick-tile-thumb");
  for(let i=0;i<3;i++){
   const image=await thumbs.nth(i).boundingBox();
@@ -192,6 +194,7 @@ test("レジの初回・再入場は1万件でも売れ筋カードと商品写�
  expect((await frames()).every(frame=>frame[0]===3)).toBeTruthy();
  await page.emulateMedia({colorScheme:"dark"});
  await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
+ await expect(page.locator(".quick-tile-thumb").nth(2).locator(".lucide-package")).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
  // A stock/price-safe quick add and the original three positions still work.
  await tiles(page).first().click();
