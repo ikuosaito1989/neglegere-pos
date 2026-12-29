@@ -1479,3 +1479,17 @@ it("printed product numbers remain distinct from QR IDs; names avoid orphaned ch
   expect(long[1].endsWith("…")).toBe(true);
   expect(long.every(fits)).toBe(true);
 });
+
+it("印刷対象の登録日は端末タイムゾーンによらず日本時間の当日・7日間の暦日境界で判定する", async () => {
+  const { printRegistrationRange } = await import("../lib/print-filter");
+  const now = Date.parse("2026-12-29T12:00:00+09:00");
+  expect(printRegistrationRange(now, "today")).toEqual([
+    Date.parse("2026-12-29T00:00:00+09:00"),
+    Date.parse("2026-12-30T00:00:00+09:00"),
+  ]);
+  expect(printRegistrationRange(now, "week")).toEqual([
+    Date.parse("2026-12-23T00:00:00+09:00"),
+    Date.parse("2026-12-30T00:00:00+09:00"),
+  ]);
+  expect(printRegistrationRange(now, "all")).toEqual([-Infinity, Infinity]);
+});

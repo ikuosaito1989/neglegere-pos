@@ -72,7 +72,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("バーコード").click();
   await expect(page.getByLabel("ラベルサイズ")).toHaveValue("中");
   await expect(page.getByLabel("余白（mm）").locator("option")).toHaveCount(3);
-  await button("変更").click();
+  await button("印刷する商品を選ぶ").click();
   await page.getByRole("searchbox", { name: "商品検索" }).fill("該当なし");
   await expect(page.getByLabel("いちごの枚数")).toHaveCount(0);
   await page.getByRole("searchbox", { name: "商品検索" }).fill("いちご");
@@ -83,7 +83,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("表示対象をすべて解除（1件）").click();
   await expect(page.getByLabel("いちごの枚数")).toHaveValue("");
   await button("表示対象をすべて選択（1件）").click();
-  await button("完了").click();
+  await button("決定").click();
   await page.getByText(/プレビューを作成/).click();
   await expect(page.getByRole("heading", { name: "印刷プレビュー" })).toBeInViewport();
   await expect(page.getByRole("heading", { name: "印刷設定" })).toHaveCount(0);
@@ -701,9 +701,9 @@ test("Apple Home Screen printing shares a PDF", async ({ page }) => {
   await page.getByLabel("価格（円）").fill("100");
   await page.getByRole("button", { name: "保存する" }).click();
   await page.getByRole("button", { name: "バーコード", exact: true }).click();
-  await page.getByRole("button", { name: "変更", exact: true }).click();
+  await page.getByRole("button", { name: "印刷する商品を選ぶ", exact: true }).click();
   await page.getByRole("button", { name: "表示対象をすべて選択（1件）", exact: true }).click();
-  await page.getByRole("button", { name: "完了", exact: true }).click();
+  await page.getByRole("button", { name: "決定", exact: true }).click();
   await page.getByRole("button", { name: /プレビューを作成/ }).click();
   await page.getByRole("button", { name: "共有から印刷" }).click();
   await expect(page.getByText("PDF作成済み（1ページ）")).toBeVisible();
@@ -1200,9 +1200,9 @@ test("小サイズの横長・縦長ラベルと商品一覧から商品コー�
   await page.getByLabel("価格（円）").fill("99999999");
   await button("保存する").click();
   await button("バーコード").click();
-  await button("変更").click();
+  await button("印刷する商品を選ぶ").click();
   await button("表示対象をすべて選択（1件）").click();
-  await button("完了").click();
+  await button("決定").click();
   await page.getByLabel("ラベルサイズ").selectOption("小");
   for(const [kind, design] of [
     ["シール", "シンプル"], ["シール", "スーパー風"],
@@ -1896,18 +1896,18 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
   }));
   await page.reload();
   await page.getByRole("button", { name: "バーコード", exact: true }).click();
-  await page.getByRole("button", { name: "変更", exact: true }).click();
+  await page.getByRole("button", { name: "印刷する商品を選ぶ", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "印刷する商品" });
   const anchor = dialog.locator(".print-picker-controls");
   const heading = dialog.getByRole("heading", { name: "印刷する商品" });
-  const opener = page.getByRole("button", { name: "変更", exact: true });
+  const opener = page.getByRole("button", { name: "印刷する商品を選ぶ", exact: true });
   const back = dialog.getByRole("button", { name: "戻る", exact: true });
   await expect(anchor).toBeFocused();
   await expect(anchor).toHaveCSS("outline-style", "none");
   await expect(heading).not.toBeFocused();
   await expect(heading).not.toHaveAttribute("tabindex", /.+/);
   await expect(dialog.getByRole("searchbox")).not.toBeFocused();
-  await expect(dialog.getByText("0商品を選択中", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("0商品を選択中・0枚", { exact: true })).toBeVisible();
   // The static autofocus target is not a Tab stop. Keyboard users still
   // receive focus on the actual controls and Escape closes the native modal.
   await page.keyboard.press("Tab");
@@ -1918,7 +1918,7 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
   await expect(anchor).toBeFocused();
   await back.click();
   await expect(dialog).toBeHidden();
-  await expect(page.locator("main fieldset").getByText("0商品を選択中", { exact: true })).toBeVisible();
+  await expect(page.locator("main fieldset").getByText("0商品を選択中・0枚", { exact: true })).toBeVisible();
   await opener.click();
   await expect(dialog.getByRole("spinbutton")).toHaveCount(20);
   await dialog.getByLabel("試験商品25の枚数", { exact: true }).fill("3");
@@ -1931,7 +1931,7 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
   await expect(dialog.getByLabel("試験商品25の枚数")).toHaveValue("3");
   await search.fill("");
   await expect(dialog.getByRole("spinbutton")).toHaveCount(20);
-  await dialog.getByRole("checkbox", { name: "選択済みのみ" }).check();
+  await dialog.getByRole("button", { name: /^選択済み（/ }).click();
   await expect(dialog.getByRole("spinbutton")).toHaveCount(2);
   await expect(dialog.getByLabel("試験商品1の枚数", { exact: true })).toHaveValue("2");
   const client = await page.context().newCDPSession(page);
@@ -1987,12 +1987,12 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
   await expect(page.getByText("2商品を選択中・5枚")).toBeVisible();
   await opener.click();
   await expect(anchor).toBeFocused();
-  await expect(dialog.getByText("2商品を選択中", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("2商品を選択中・5枚", { exact: true })).toBeVisible();
   await back.click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("2商品を選択中・5枚")).toBeVisible();
   await opener.click();
-  await dialog.getByRole("button", { name: "完了" }).click();
+  await dialog.getByRole("button", { name: "決定" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("2商品を選択中・5枚")).toBeVisible();
 });
@@ -3865,10 +3865,10 @@ test("複数ページ印刷は1ページだけプレビューし、全ページ�
   await page.getByLabel("価格（円）").fill("100");
   await button("保存する").click();
   await button("バーコード").click();
-  await button("変更").click();
+  await button("印刷する商品を選ぶ").click();
   // A4 medium label: 3 columns x 9 rows, 28 copies gives two pages.
   await page.getByLabel("複数ページ商品の枚数").fill("28");
-  await button("完了").click();
+  await button("決定").click();
   await page.getByRole("button", { name: /プレビューを作成/ }).click();
   const image = page.locator("#sheets img");
   await expect(image).toHaveCount(1);
@@ -3975,15 +3975,15 @@ test("100ページの実ラベルPDFを一枚ずつ生成し、101ページを�
   await page.getByLabel("幅（mm）").fill("200");
   await page.getByLabel("高さ（mm）").fill("150");
   // A4 standard margins: 200 x 287 mm -> exactly one label per page.
-  await button("変更").click();
+  await button("印刷する商品を選ぶ").click();
   await page.getByLabel("100ページ実印刷の枚数").fill("101");
-  await button("完了").click();
+  await button("決定").click();
   await page.getByRole("button", { name: /プレビューを作成/ }).click();
   await expect(page.getByText("一度に100ページ以内で作成してください", { exact: true })).toBeVisible();
   await expect(page.locator("#sheets")).toHaveCount(0);
-  await button("変更").click();
+  await button("印刷する商品を選ぶ").click();
   await page.getByLabel("100ページ実印刷の枚数").fill("100");
-  await button("完了").click();
+  await button("決定").click();
   await page.getByRole("button", { name: /プレビューを作成/ }).click();
   await expect(page.getByText("1 / 100 ページ")).toBeVisible();
   await expect(page.locator("#sheets img")).toHaveCount(1);

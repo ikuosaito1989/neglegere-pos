@@ -1,10 +1,16 @@
-import { useId, useRef, useState, type RefObject, type PointerEvent } from "react";
-import { ChevronLeft } from "lucide-react";
+import { useId, useMemo, useRef, useState, type RefObject, type PointerEvent } from "react";
+import { ChevronLeft, Package, Minus, Plus, Search } from "lucide-react";
 import type { Product } from "../lib/db";
 import { productPrice } from "../lib/store";
 import { Button } from "./button";
 import { Paginated } from "./paginated";
-import { useProductFilter } from "./product-filter";
+import { ClearableInput } from "./clearable-input";
+import { formatProductNumber } from "../lib/product-number";
+import { sortProducts, productSortOptions, type ProductSort } from "../lib/product-sort";
+import { copyCount } from "../lib/print";
+import "./print-product-picker.css";
+
+import { printRegistrationRange, type DateFilter, PRINT_DAY, PRINT_JST } from "../lib/print-filter";
 
 export function PrintProductPicker({
   dialog,
@@ -72,14 +78,63 @@ export function PrintProductPicker({
       close();
   }
   const [selectedOnly, setSelectedOnly] = useState(false);
-  const { filtered, controls, filterKey } = useProductFilter(products);
-  const visible = selectedOnly
-    ? filtered.filter((p) => counts[p.id] > 0)
-    : filtered;
-  const allSelected = visible.every((p) => counts[p.id] > 0);
-  const selectedCount = products.filter((p) => counts[p.id] > 0).length;
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("all");
+  const [dateFilter, setDateFilter] = useState<DateFilter>("all");
+  const [sort, setSort] = useState<ProductSort>("updated-new");
+  const [bulkCount, setBulkCount] = useState("1");
+  const bulkDialog = useRef<HTMLDialogElement>(null);
+  const bulkTitle = useId();
+  const nowDay = Math.floor((Date.now() + PRINT_JST) / PRINT_DAY);
+  const categories = useMemo(() => [...new Set(products.map(p => p.category).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, "ja")), [products]);
+  const filterKey = JSON.stringify([query, category, dateFilter, sort, selectedOnly, nowDay]);
+  const filtered = useMemo(() => {
+    const [from, until] = printRegistrationRange(nowDay * PRINT_DAY - PRINT_JST, dateFilter);
+    const term = query.normalize("NFKC").trim().toLocaleLowerCase("ja");
+    return sortProducts(products.filter(p => {
+      const number = formatProductNumber(p.productNumber);
+      return (category === "all" || category === "category:" + p.category) &&
+        p.createdAt >= from && p.createdAt < until &&
+        [p.name, p.category, p.id, p.scanCode, number, p.productNumber, number && "No." + number]
+          .join(" ").normalize("NFKC").toLocaleLowerCase("ja").includes(term);
+    }), sort);
+  }, [products, query, category, dateFilter, sort, nowDay]);
+  const visible = useMemo(() => selectedOnly
+    ? filtered.filter(p => copyCount(counts[p.id]) > 0) : filtered, [filtered, selectedOnly, counts]);
+  const { selectedCount, selectedLength } = useMemo(() => {
+    let selectedCount = 0, selectedLength = 0;
+    for (const p of products) {
+      const count = copyCount(counts[p.id]);
+      if (count) selectedCount++;
+      selectedLength += count;
+    }
+    return { selectedCount, selectedLength };
+  }, [products, counts]);
+  const hasUnselected = visible.some(p => copyCount(counts[p.id]) === 0);
+  const hasSelected = visible.some(p => copyCount(counts[p.id]) > 0);
   const setCount = (id: string, value: number) =>
-    update((previous) => ({ ...previous, [id]: value }));
+    update(previous => ({ ...previous, [id]: copyCount(value) }));
+  const changeCount = (id: string, delta: number) =>
+    update(previous => ({ ...previous, [id]: copyCount(copyCount(previous[id]) + delta) }));
+  function bulkSelect(select: boolean) {
+    // One update for all matching rows including pages outside the viewport.
+    // Selections under other filters remain untouched.
+    update(previous => {
+      const next = { ...previous };
+      for (const p of visible) next[p.id] = select ? copyCount(previous[p.id]) || 1 : 0;
+      return next;
+    });
+  }
+  function applyCopies() {
+    if (catalog || !selectedCount || !/^\d+$/.test(bulkCount) || +bulkCount < 1 || +bulkCount > 500) return;
+    update(previous => {
+      const next = { ...previous };
+      for (const p of products) if (copyCount(previous[p.id]) > 0) next[p.id] = +bulkCount;
+      return next;
+    });
+    bulkDialog.current?.close();
+  }
 
   return (
     <dialog
@@ -95,97 +150,82 @@ export function PrintProductPicker({
       }}
       onClose={() => { gesture.current = null; }}
     >
-      <div
-        className="stack print-picker-controls"
-        tabIndex={-1}
-        ref={(container) => {
-          // Native showModal must see an internal non-input focus target in
-          // advance. It keeps focus in the modal without opening the keyboard.
-          container?.setAttribute("autofocus", "");
-        }}
-      >
-        <div className="flex items-center gap-1">
-          <Button type="button" size="icon" variant="ghost" aria-label="戻る" onClick={close}>
-            <ChevronLeft />
-          </Button>
+      <div className="print-picker-controls print-picker-compact" tabIndex={-1}
+        ref={container => container?.setAttribute("autofocus", "")}>
+        <div className="print-picker-heading">
+          <Button type="button" size="icon" variant="ghost" aria-label="戻る" onClick={close}><ChevronLeft /></Button>
           <h2 id={title}>印刷する商品</h2>
         </div>
-        {controls}
-        <label>
-          <input
-            type="checkbox"
-            checked={selectedOnly}
-            onChange={(event) => setSelectedOnly(event.target.checked)}
-          />
-          選択済みのみ
-        </label>
-        {visible.length > 0 && (
-          <Button
-            variant="outline"
-            onClick={() =>
-              update((previous) => ({
-                ...previous,
-                ...Object.fromEntries(
-                  visible.map((p) => [
-                    p.id,
-                    allSelected ? 0 : previous[p.id] || 1,
-                  ]),
-                ),
-              }))
-            }
-          >
-            表示対象をすべて{allSelected ? "解除" : "選択"}（{visible.length}
-            件）
-          </Button>
-        )}
+        <small className="print-picker-total">全{products.length.toLocaleString("ja-JP")}商品</small>
+        <div className="print-picker-search">
+          <Search aria-hidden="true" size={18}/>
+          <ClearableInput aria-label="商品検索" placeholder="商品名・商品番号・バーコード・カテゴリ"
+            type="search" value={query} onValueChange={setQuery}/>
+        </div>
+        <div className="print-picker-date" role="group" aria-label="登録日で絞り込む">
+          {([["all","すべて"],["today","今日登録"],["week","直近7日"]] as const).map(([value,label]) =>
+            <Button key={value} type="button" variant="outline" aria-pressed={dateFilter===value}
+              onClick={()=>setDateFilter(value)}>{label}</Button>)}
+        </div>
+        <div className="print-picker-filters">
+          <select aria-label="カテゴリーで絞り込む" value={category} onChange={e=>setCategory(e.target.value)}>
+            <option value="all">すべてのカテゴリー</option>
+            <option value="category:">カテゴリーなし</option>
+            {categories.map(name=><option key={name} value={"category:"+name}>{name}</option>)}
+          </select>
+          <select aria-label="印刷商品の並び順" value={sort} onChange={e=>setSort(e.target.value as ProductSort)}>
+            {productSortOptions.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+          </select>
+        </div>
+        <div className="print-picker-tabs" role="group" aria-label="選択済み商品の絞り込み">
+          <Button type="button" variant="ghost" aria-pressed={!selectedOnly} onClick={()=>setSelectedOnly(false)}>すべて</Button>
+          <Button type="button" variant="ghost" aria-pressed={selectedOnly} onClick={()=>setSelectedOnly(true)}>選択済み（{selectedCount.toLocaleString("ja-JP")}）</Button>
+        </div>
+        <div className="print-picker-resultbar">
+          <small aria-live="polite">絞り込み結果 {visible.length.toLocaleString("ja-JP")}件</small>
+          <div className="print-picker-bulk-links">
+            {hasUnselected && <Button type="button" variant="ghost" aria-label={"表示対象をすべて選択（"+visible.length.toLocaleString("ja-JP")+"件）"} onClick={()=>bulkSelect(true)}>{visible.length.toLocaleString("ja-JP")}件を一括選択</Button>}
+            {hasSelected && <Button type="button" variant="ghost" aria-label={"表示対象をすべて解除（"+visible.length.toLocaleString("ja-JP")+"件）"} onClick={()=>bulkSelect(false)}>{visible.length.toLocaleString("ja-JP")}件を一括解除</Button>}
+          </div>
+        </div>
       </div>
       <div className="print-picker-results">
         {!visible.length && <p>該当する商品はありません。</p>}
-        <Paginated
-          key={filterKey + selectedOnly}
-          items={visible}
-          label="印刷する商品"
-          render={(page) =>
-            page.map((p) => (
-              <div className="between line" key={p.id}>
-                <label className="flex-1">
-                  <input
-                    type="checkbox"
-                    checked={!!counts[p.id]}
-                    onChange={(event) => setCount(p.id, +event.target.checked)}
-                  />
-                  {p.name} <small>{productPrice(p.price, p.taxRate)}</small>
-                </label>
-                {!catalog && (
-                  <div className="w-20">
-                    <input
-                      aria-label={p.name + "の枚数"}
-                      type="number"
-                      min={0}
-                      max={500}
-                      value={counts[p.id] || ""}
-                      placeholder="0"
-                      onChange={(event) =>
-                        setCount(
-                          p.id,
-                          Math.min(
-                            500,
-                            Math.max(0, Math.floor(+event.target.value)),
-                          ),
-                        )
-                      }
-                    />
-                  </div>
-                )}
-              </div>
-            ))
-          }
-        />
+        <Paginated key={filterKey} items={visible} label="印刷する商品" render={page=>page.map(p=>{
+          const copies=copyCount(counts[p.id]);
+          return <div className="print-picker-row" key={p.id}>
+            <label className="print-picker-product">
+              <input type="checkbox" checked={copies>0} onChange={e=>setCount(p.id,+e.target.checked)}/>
+              <span className="print-picker-product-icon"><Package aria-hidden="true" size={20}/></span>
+              <span className="print-picker-product-info">
+                {p.productNumber!==undefined&&<small>No.{formatProductNumber(p.productNumber)}</small>}
+                <b>{p.name}</b>
+                <small>{productPrice(p.price,p.taxRate)}</small>
+              </span>
+            </label>
+            {!catalog&&<div className="print-picker-copy">
+              <Button type="button" variant="ghost" disabled={copies===0} aria-label={p.name+"の枚数を減らす"} onClick={()=>changeCount(p.id,-1)}><Minus size={16}/></Button>
+              <input aria-label={p.name+"の枚数"} type="number" inputMode="numeric" min={0} max={500}
+                value={copies||""} placeholder="0" onChange={e=>setCount(p.id,+e.target.value)}/>
+              <Button type="button" variant="ghost" disabled={copies===500} aria-label={p.name+"の枚数を増やす"} onClick={()=>changeCount(p.id,1)}><Plus size={16}/></Button>
+            </div>}
+          </div>;
+        })}/>
       </div>
-      <footer className="between">
-        <strong aria-live="polite">{selectedCount}商品を選択中</strong>
-        <Button onClick={close}>完了</Button>
+      <footer className="print-picker-footer">
+        <div className="print-picker-summary">
+          <strong aria-live="polite">{selectedCount}商品を選択中{!catalog&&"・"+selectedLength+"枚"}</strong>
+          {!catalog&&<Button type="button" variant="outline" disabled={!selectedCount} onClick={()=>{setBulkCount("1");bulkDialog.current?.showModal()}}>一括枚数</Button>}
+        </div>
+        <Button type="button" onClick={close}>決定</Button>
       </footer>
+      {!catalog&&<dialog ref={bulkDialog} className="print-picker-bulk-dialog" aria-labelledby={bulkTitle}>
+        <h2 id={bulkTitle}>一括枚数</h2>
+        <p>現在選択している{selectedCount}商品すべての枚数を設定します（1〜500枚）。</p>
+        <label>枚数<input type="number" inputMode="numeric" min={1} max={500} value={bulkCount} onChange={e=>setBulkCount(e.target.value)}/></label>
+        <Button type="button" disabled={!selectedCount||!/^\d+$/.test(bulkCount)||+bulkCount<1||+bulkCount>500} onClick={applyCopies}>反映</Button>
+        <Button type="button" variant="outline" onClick={()=>bulkDialog.current?.close()}>キャンセル</Button>
+      </dialog>}
     </dialog>
   );
 }
