@@ -1,0 +1,56 @@
+/* Invitation surfaces reuse the POS theme; the QR itself must stay black/white. */
+.invite-screen{gap:12px;background:transparent;border:0;box-shadow:none;padding:0}
+.invite-screen .invite-card{display:flex;flex-direction:column;gap:12px;padding:14px;border:1px solid var(--line);border-radius:17px;background:var(--paper);min-width:0}
+.invite-screen h3{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:750;line-height:1.35}
+.invite-screen .invite-method{position:relative;display:flex;gap:12px;align-items:center;min-height:74px;padding:14px;border:1px solid var(--line);border-radius:15px;background:var(--paper);color:var(--ink);cursor:pointer}
+.invite-screen .invite-method-primary{background:var(--primary);color:var(--primary-text);border-color:var(--primary)}
+.invite-screen .invite-method>span{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.invite-screen .invite-method b{font-size:16px}
+.invite-screen .invite-method small{font-size:12px;color:inherit;opacity:.9}
+.invite-screen .invite-method>svg{flex:none}
+.invite-screen .invite-method input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;min-width:0}
+.invite-screen .invite-method:focus-within{outline:2px solid var(--brand-ink);outline-offset:2px}
+.invite-screen .invite-method[aria-disabled="true"]{opacity:.5;cursor:default}
+.invite-screen .invite-code-entry form{display:flex;flex-direction:column;gap:10px}
+.invite-screen .invite-code-entry input{min-height:46px;font-size:16px}
+.invite-screen .invite-error{color:var(--red);font-size:13px;overflow-wrap:anywhere}
+.invite-screen .invite-footnote{color:var(--sub);text-align:center;font-size:12px;line-height:1.5}
+.invite-screen .invite-store-row{display:flex;gap:8px;align-items:center;min-width:0}
+.invite-screen .invite-store-row b{min-width:0;overflow-wrap:anywhere;flex:1}
+.invite-screen .invite-role-badge,.invite-screen .invite-state{background:var(--brand-muted);color:var(--brand-ink);padding:3px 8px;border-radius:999px;font-size:12px;font-weight:700;flex:none}
+.invite-screen .invite-state[data-state]:not([data-state="未使用"]){background:var(--line);color:var(--sub)}
+.invite-screen .invite-expiry{display:flex;align-items:center;justify-content:center;align-self:center;gap:5px;background:var(--accent-yellow);color:var(--accent-yellow-ink);padding:4px 9px;border-radius:999px;font-size:12px;font-weight:700}
+.invite-screen .invite-steps{list-style:none;counter-reset:invite-step;display:grid;gap:6px;padding:0;margin:0;font-size:13px;font-weight:650}
+.invite-screen .invite-steps li{counter-increment:invite-step;display:flex;gap:7px;align-items:flex-start}
+.invite-screen .invite-steps li::before{content:counter(invite-step);background:var(--brand-muted);color:var(--brand-ink);border-radius:999px;display:grid;place-items:center;width:20px;height:20px;flex:none;font-weight:750}
+.invite-screen .invite-qr-card{align-items:stretch;gap:8px}
+.invite-screen .invite-qr-image{display:block;width:clamp(156px,48vw,190px);max-width:100%;aspect-ratio:1;object-fit:contain;background:#fff;margin:0 auto}
+.invite-screen .invite-code{display:block;font-size:23px;font-weight:800;letter-spacing:.06em;text-align:center;color:var(--ink);font-variant-numeric:tabular-nums}
+.invite-screen .invite-qr-card>button{align-self:center;width:auto;min-width:132px}
+.invite-screen .invite-message-details{padding:7px 10px;border:1px solid var(--line);border-radius:13px;background:var(--paper)}
+.invite-screen .invite-message-details summary{min-height:44px;display:flex;gap:5px;align-items:center;justify-content:center;color:var(--brand-ink);font-weight:650;cursor:pointer;list-style:none}
+.invite-screen .invite-message-details summary::-webkit-details-marker{display:none}
+.invite-screen .invite-message-details p{font-size:13px;padding:6px}
+.invite-screen .invite-message-details button{width:100%}
+.invite-screen .invite-staff-link{display:flex;gap:7px;align-items:center;min-height:56px;width:100%;padding:10px;font-size:14px;justify-content:space-between}
+.invite-screen .invite-staff-link b{white-space:nowrap}
+.invite-screen .invite-staff-link small{font-size:11px;color:var(--brand-ink);text-align:right}
+.invite-screen .invite-staff-link>svg{flex:none}
+.invite-screen .invite-role-cards{display:grid;gap:9px;border:0;min-width:0;padding:0;margin:0}
+.invite-screen .invite-role-card{display:flex;align-items:center;gap:12px;padding:12px;min-height:69px;border:1px solid var(--line);border-radius:13px;background:var(--paper);cursor:pointer}
+.invite-screen .invite-role-card[data-selected="true"]{background:var(--brand-muted);border-color:var(--brand-ink)}
+.invite-screen .invite-role-card>input{width:20px;height:20px;margin:0;accent-color:var(--brand-ink);flex:none}
+.invite-screen .invite-role-card>svg{flex:none;color:var(--brand-ink)}
+.invite-screen .invite-role-card>span{display:flex;flex-direction:column;gap:3px;min-width:0}
+.invite-screen .invite-role-card b{font-size:16px}
+.invite-screen .invite-role-card small{font-size:12px;color:var(--sub);white-space:normal}
+.invite-screen .invite-role-guide-link{display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;color:var(--brand-ink);font-weight:700;text-decoration:underline;text-underline-offset:3px;background:none}
+.invite-screen .invite-history-title{display:flex;justify-content:space-between;align-items:center;gap:4px}
+.invite-screen .invite-history-title button{color:var(--brand-ink);font-size:12px;padding:5px;white-space:nowrap}
+.invite-screen .invite-history-row{display:flex;flex-direction:column;gap:9px;border:1px solid var(--line);border-radius:13px;background:var(--paper);padding:12px;min-width:0}
+.invite-screen .invite-history-heading{display:flex;align-items:center;gap:10px}
+.invite-screen .invite-history-row>.invite-expiry{align-self:flex-start}
+.invite-screen .invite-history-actions{display:flex;gap:8px;flex-wrap:wrap}
+.invite-screen .invite-history-actions button{flex:1;min-width:108px;font-size:13px;min-height:44px;white-space:nowrap;padding:8px}
+.invite-screen .invite-danger{color:var(--red);border-color:var(--red)}
+@media(max-width:350px){.invite-screen .invite-staff-link{gap:4px;padding:7px}.invite-screen .invite-staff-link small{font-size:10px}.invite-screen .invite-staff-link>svg:first-child{width:19px}.invite-screen .invite-role-card{gap:9px;padding:9px}.invite-screen .invite-role-card>svg{width:24px}.invite-screen .invite-method{gap:8px;padding:12px}}

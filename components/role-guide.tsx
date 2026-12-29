@@ -26,7 +26,7 @@ function PermissionMark({ allowed }: { allowed: boolean }) {
   );
 }
 
-export function RoleGuide() {
+export function RoleGuide({text=false}: {text?:boolean} = {}) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const gesture = useRef<{ id: number; x: number; y: number; time: number } | null>(null);
@@ -68,7 +68,7 @@ export function RoleGuide() {
   }
   return (
     <>
-      <button type="button" className="role-guide-trigger" aria-label="権限について" aria-haspopup="dialog"
+      <button type="button" className={text?"invite-role-guide-link":"role-guide-trigger"} aria-label={text?"権限の詳細を見る":"権限について"} aria-haspopup="dialog"
         onClick={() => {
           const modal = dialog.current;
           if (!modal || modal.open) return;
@@ -76,7 +76,7 @@ export function RoleGuide() {
           modal.querySelector<HTMLElement>(".role-guide-content")?.focus({ preventScroll: true });
           modal.querySelector<HTMLElement>(".role-guide-body")?.scrollTo(0, 0);
         }}>
-        <CircleHelp size={21} aria-hidden="true" />
+        {text?<><span>権限の詳細を見る</span><CircleHelp size={18} aria-hidden="true"/></>:<CircleHelp size={21} aria-hidden="true" />}
       </button>
       <dialog className="role-guide-dialog" ref={dialog} aria-labelledby={id + "-title"} aria-describedby={id + "-description"}
         onPointerDownCapture={onPointerDown} onPointerMoveCapture={onPointerMove} onPointerUpCapture={onPointerUp}
