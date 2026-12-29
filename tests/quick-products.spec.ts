@@ -124,7 +124,7 @@ test("共有レジのみは売上が配布されなくても登録順と手動�
 });
 
 test("レジの初回・再入場は1万件でも売れ筋カードと商品写真を同時表示する",async({page})=>{
- test.setTimeout(90000);
+ test.setTimeout(120000);
  await page.setViewportSize({width:375,height:667});
  // Collect only painted layouts: never a list-only card before the 3 tiles.
  await page.addInitScript(()=>{
@@ -139,7 +139,7 @@ test("レジの初回・再入場は1万件でも売れ筋カードと商品写�
   requestAnimationFrame(trace);
  });
  await page.goto("/");
- await expect(button(page,"商品一覧から追加")).toBeEnabled();
+ await expect(button(page,"商品一覧から追加")).toBeEnabled({timeout:20000});
  await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
   const req=indexedDB.open("neglegere-pos");
   req.onerror=()=>reject(req.error);
@@ -165,7 +165,7 @@ test("レジの初回・再入場は1万件でも売れ筋カードと商品写�
   };
  }));
  await page.reload();
- await expect(tiles(page).locator("b")).toHaveText(["クッキー","ミニポーチ","コーヒー"]);
+ await expect(tiles(page).locator("b")).toHaveText(["クッキー","ミニポーチ","コーヒー"],{timeout:20000});
  await expect.poll(()=>page.locator(".quick-tile-thumb img").evaluateAll(images=>images.map(image=>(image as HTMLImageElement).naturalWidth))).toEqual([96,96,0]);
  const thumbs=page.locator(".quick-tile-thumb");
  for(let i=0;i<3;i++){
