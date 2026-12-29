@@ -3,7 +3,7 @@ import {guardUnsaved} from "../lib/unsaved-drafts";
 import { RequiredMark, RequiredLegend } from "./required-field";
 import { startLoading } from "../lib/loading";
 import { remoteId } from "../lib/shared";
-import {pendingPaymentQr,savePaymentQr,confirmPaymentQr} from "../lib/payment-qr-save";
+import {pendingPaymentQr,savePaymentQr,confirmPaymentQr,inspectPaymentConflict,discardPaymentConflict} from "../lib/payment-qr-save";
 import {SettingsSaveUncertain,SettingsSaveConflict} from "../lib/pending-settings-save";
 import {recoverOperation,requiresOperationRecovery} from "../lib/operation-recovery";
 import {publicErrorMessage} from "../lib/public-error";
@@ -12,6 +12,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { db, stamp, type PaymentQr } from "../lib/db";
 import { resizePhoto } from "../lib/photo";
 import { fail, notify } from "../lib/store";
+import {confirmAction} from "./confirmation-dialog";
 import { Button } from "./button";
 import { BackHeading } from "./back-heading";
 import "./sales-overview.css";
@@ -65,6 +66,7 @@ function PaymentQrForm({
   const [uncertain,setUncertain]=useState(false);
   const [pendingLocked,setPendingLocked]=useState(false);
   const [error,setError]=useState("");
+  const [conflict,setConflict]=useState<Awaited<ReturnType<typeof inspectPaymentConflict>>>();
   const alive=useRef(true);
   useEffect(()=>{
     alive.current=true;
@@ -85,10 +87,20 @@ function PaymentQrForm({
     }else{setUncertain(false);setError("現在の決済設定に変更は確認できません。入力内容を確認してから、同じ内容を保存できます。");}
   }
   function showPending(e:unknown){
-    setUncertain(true);setPendingLocked(true);setError(publicErrorMessage(e));recoverOperation(e,checkResult);
+    setUncertain(true);setPendingLocked(true);setError(publicErrorMessage(e));
+    if(e instanceof SettingsSaveConflict)void inspectPaymentConflict(method).then(setConflict).catch(()=>undefined);
+    recoverOperation(e,async()=>{try{await checkResult();}catch(error){if(error instanceof SettingsSaveConflict)void inspectPaymentConflict(method).then(setConflict).catch(()=>undefined);throw error;}});
+  }
+  async function discardConflict(){
+    if(!conflict||busy||!await confirmAction("現在の決済設定を残し、端末に保留した入力内容だけを破棄しますか？ サーバー設定は変更しません。通信の遅延で後から反映される場合があるため、決済設定を再確認してください。"))return;
+    wait(true);
+    try{const actual=await discardPaymentConflict(method,conflict);if(!alive.current)return;
+      const n=actual?.name??method,s=actual?.src??"";rename(n);image(s);baseline.current=JSON.stringify([n,s]);
+      setConflict(undefined);setPendingLocked(false);setUncertain(false);setError("");notify("保留入力を破棄しました");
+    }catch(e){if(alive.current)showPending(e);}finally{if(alive.current)wait(false);}
   }
   const baseline=useRef(JSON.stringify([saved?.name??method,saved?.src??""]));
-  useUnsavedGuard(()=>{const current=JSON.stringify([name,src]);return current===baseline.current?undefined:current});
+  useUnsavedGuard(()=>{if(pendingLocked)return undefined;const current=JSON.stringify([name,src]);return current===baseline.current?undefined:current});
   const preview = src
     ? { ...stamp(method), name: name.trim() || method, src }
     : undefined;
@@ -164,6 +176,8 @@ function PaymentQrForm({
         </div>
       )}
       {error&&<p role="alert">{error}</p>}
+      {conflict&&<section className="stack"><h3>現在の決済設定（サーバー）</h3>{conflict.actual?<PaymentQrCard payment={conflict.actual}/>:<p>QR画像は登録されていません</p>}
+        <Button type="button" variant="outline" disabled={busy} onClick={()=>void discardConflict()}>現在の設定を残し保留入力を破棄</Button></section>}
       {uncertain&&<Button type="button" variant="outline" disabled={busy} onClick={()=>{wait(true);void checkResult().catch(showPending).finally(()=>wait(false));}}>保存結果を確認する</Button>}
       <div className="row flex-wrap">
         {src && (

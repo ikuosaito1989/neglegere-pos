@@ -6,10 +6,11 @@ import { RequiredMark, RequiredLegend } from "./required-field";
 import { useEffect,useRef,useState } from "react";
 import { Search,CheckCircle2 } from "lucide-react";
 import { BackHeading } from "./back-heading";
+import {confirmAction} from "./confirmation-dialog";
 import { Button } from "./button";
 import { addressPrefectures,addressMunicipalities,lookupPostalAddress,normalizePostalCode,type AddressChoice,type PrefectureChoice,type MunicipalityChoice } from "../lib/store-address";
 import { emptyStoreProfile,type StoreProfile,type StoreProfileRecord } from "../lib/store-profile-model";
-import { captureStoreInfoScope,readStoreInfo,saveStoreInfo,storeInfoScopeCurrent,pendingStoreInfo,confirmStoreInfo,type StoreInfoScope } from "../lib/store-info";
+import { captureStoreInfoScope,readStoreInfo,saveStoreInfo,storeInfoScopeCurrent,pendingStoreInfo,confirmStoreInfo,inspectStoreInfoConflict,discardStoreInfoConflict,type StoreInfoScope } from "../lib/store-info";
 import { fail,notify } from "../lib/store";
 import {recoverOperation,requiresOperationRecovery} from "../lib/operation-recovery";
 import {SettingsSaveUncertain,SettingsSaveConflict} from "../lib/pending-settings-save";
@@ -23,8 +24,9 @@ export function StoreInfoScreen({onBack}:{onBack:()=>void}){
   const [busy,setBusy]=useState(false);
   const [uncertain,setUncertain]=useState(false);
   const [pendingLocked,setPendingLocked]=useState(false);
-  useUnsavedGuard(()=>initial&&JSON.stringify([name,fields])!==JSON.stringify([initial.name,initial.profile])?JSON.stringify([name,fields]):undefined);
+  useUnsavedGuard(()=>!pendingLocked&&initial&&JSON.stringify([name,fields])!==JSON.stringify([initial.name,initial.profile])?JSON.stringify([name,fields]):undefined);
   const [error,setError]=useState("");
+  const [conflict,setConflict]=useState<Awaited<ReturnType<typeof inspectStoreInfoConflict>>>();
   const [prefectures,setPrefectures]=useState<PrefectureChoice[]>([]);
   const [cityData,setCityData]=useState<{code:string;list:MunicipalityChoice[]}>();
   const [prefManual,setPrefManual]=useState(false);
@@ -94,7 +96,17 @@ export function StoreInfoScreen({onBack}:{onBack:()=>void}){
   function showPending(error:unknown,selected:StoreInfoScope){
     setUncertain(true);setPendingLocked(true);
     setError(publicErrorMessage(error,"店舗情報を保存できません"));
-    recoverOperation(error,()=>checkResult(selected));
+    if(error instanceof SettingsSaveConflict){
+      void inspectStoreInfoConflict(selected).then(setConflict).catch(()=>undefined);
+    }
+    recoverOperation(error,async()=>{try{await checkResult(selected);}catch(e){if(e instanceof SettingsSaveConflict)void inspectStoreInfoConflict(selected).then(setConflict).catch(()=>undefined);throw e;}});
+  }
+  async function discardConflict(){
+    if(!scope||!conflict||busy||!await confirmAction("現在の店舗情報を残し、端末に保留した入力内容だけを破棄しますか？ サーバーの設定は変更しません。"))return;
+    setBusy(true);
+    try{const actual=await discardStoreInfoConflict(scope,conflict);if(!alive.current)return;
+      setConflict(undefined);setInitial(actual);setName(actual.name);setFields(actual.profile);setPendingLocked(false);setUncertain(false);setError("");notify("保留入力を破棄しました");
+    }catch(e){if(alive.current)showPending(e,scope);}finally{if(alive.current)setBusy(false);}
   }
   async function save(){
     if(!initial||!scope||busy||uncertain)return;
@@ -133,6 +145,9 @@ export function StoreInfoScreen({onBack}:{onBack:()=>void}){
       <details><summary>領収書の追加情報（登録番号など）</summary><label>登録番号<input value={fields.registration} maxLength={14} placeholder="Tから始まる13桁" onChange={e=>edit("registration",e.target.value)}/></label><small>登録番号だけで適格請求書の要件を満たすことを保証するものではありません。</small></details>
       </fieldset>
       {error&&<p role="alert">{error}</p>}
+      {conflict&&<section className="stack"><h3>現在の店舗情報（サーバー）</h3><p>{conflict.actual.name}</p>
+        {Object.values(conflict.actual.profile).filter(Boolean).map((value,i)=><small key={i}>{value}</small>)}
+        <Button type="button" variant="outline" disabled={busy} onClick={()=>void discardConflict()}>現在の設定を残し保留入力を破棄</Button></section>}
       {uncertain&&scope&&<Button type="button" variant="outline" disabled={busy} onClick={()=>{setBusy(true);void checkResult(scope).catch(e=>showPending(e,scope)).finally(()=>setBusy(false));}}>保存結果を確認する</Button>}
       <Button type="submit" disabled={busy||uncertain||!name.trim()}>保存する</Button>
     </form>}

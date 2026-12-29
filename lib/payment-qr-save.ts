@@ -66,3 +66,22 @@ export async function savePaymentQr(method:string,initial:PaymentQr|undefined,va
   const result=await confirmPaymentQr(method).catch(error=>{if(error instanceof SettingsSaveConflict)throw error;throw new SettingsSaveUncertain();});
   if(!result.saved)throw new SettingsSaveUncertain();
 }
+
+export async function inspectPaymentConflict(method:string){
+  const scope=await captureSettingsOwner(),row=await readPendingSettings(paymentPendingId(method),scope);
+  if(row?.kind!=="payment")throw new SettingsSaveUncertain();
+  const actual=await authoritativePayment(method,scope);
+  if(samePayment(actual,row.value)||samePayment(actual,row.initial))throw new SettingsSaveUncertain();
+  return {operationId:row.operationId,actual};
+}
+export async function discardPaymentConflict(method:string,shown:Awaited<ReturnType<typeof inspectPaymentConflict>>){
+  const scope=await captureSettingsOwner(),actual=await authoritativePayment(method,scope);
+  return withSharedOperation(async()=>{
+    const row=await readPendingSettings(paymentPendingId(method),scope);
+    if(row?.kind!=="payment"||row.operationId!==shown.operationId||samePayment(actual,row.value)||samePayment(actual,row.initial)||!samePayment(actual,shown.actual))throw new SettingsSaveUncertain();
+    const current=await db.paymentQrs.get(method);
+    if(!samePayment(current,actual))throw new SettingsSaveUncertain();
+    await clearPendingSettings(row,scope);
+    return actual;
+  });
+}

@@ -39,7 +39,7 @@ async function fixture(page:Page){
   await expect(b("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});
   const open=async(method:string)=>{await b("設定").click();await b(method).click();};
   const pending=()=>page.evaluate(id=>new Promise<number>((resolve,reject)=>{const req=indexedDB.open("neglegere-pos-remote-"+id);req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result,tx=db.transaction("pendingSettingsSaves"),r=tx.objectStore("pendingSettingsSaves").count();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);tx.oncomplete=()=>db.close();};}),store.id);
-  return {b,open,pending,get profile(){return profile},get payment(){return payment},get profileWrites(){return profileWrites},get paymentWrites(){return paymentWrites},lose(m:"before"|"after"){lost=m},changeOther(){profile={...profile,name:"別端末更新",revision:profile.revision+1};}};
+  return {b,open,pending,get profile(){return profile},get payment(){return payment},get profileWrites(){return profileWrites},get paymentWrites(){return paymentWrites},lose(m:"before"|"after"){lost=m},changeOther(){profile={...profile,name:"別端末更新",revision:profile.revision+1};},changeOtherPayment(value:PaymentQr){payment=value;version++;}};
 }
 const dialog=(page:Page)=>page.getByRole("dialog",{name:"操作の確認と回復"});
 for(const loss of ["before","after"] as const)test("店舗情報の応答欠落 "+loss+" は入力保持・確定照合・同一revisionのみ再送",async({page})=>{
@@ -90,4 +90,19 @@ test("店舗情報の別端末revision競合は未確認の入力を残し再送
   await dialog(page).getByRole("button",{name:"もう一度確認する"}).click();
   await expect(dialog(page)).toContainText("別の端末で設定が変更されたため");
   expect(f.profileWrites).toBe(1);expect(f.profile.name).toBe("別端末更新");expect(await f.pending()).toBe(1);
+  await dialog(page).getByRole("button",{name:"戻る",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"現在の店舗情報（サーバー）"})).toBeVisible();
+  await f.b("現在の設定を残し保留入力を破棄").click();
+  await page.getByRole("dialog",{name:"確認",exact:true}).getByRole("button",{name:"続ける"}).click();
+  await expect.poll(f.pending).toBe(0);await expect(page.getByLabel("店舗名",{exact:true})).toHaveValue("別端末更新");
+  expect(f.profileWrites).toBe(1);
+});
+
+test("別アカウントへ未確定店舗情報を表示しない",async({page})=>{
+  const f=await fixture(page);await f.open("店舗情報");await page.getByLabel("店舗名",{exact:true}).fill("旧アカウントのみ");
+  f.lose("before");await f.b("保存する").click();await expect(dialog(page)).toBeVisible();await dialog(page).getByRole("button",{name:"戻る",exact:true}).click();
+  await page.evaluate(()=>localStorage.setItem("pos.session","b".repeat(64)));await page.reload();
+  await expect(f.b("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});await f.open("店舗情報");
+  await expect(page.getByLabel("店舗名",{exact:true})).toHaveValue("架空店舗");await expect(f.b("保存結果を確認する")).toHaveCount(0);
+  expect(await f.pending()).toBe(1);expect(f.profileWrites).toBe(1);
 });

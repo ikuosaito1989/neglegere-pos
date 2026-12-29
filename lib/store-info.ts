@@ -109,3 +109,22 @@ export async function confirmStoreInfo(s:StoreInfoScope):Promise<{saved?:StorePr
     return {notApplied:actual};
   });
 }
+
+export async function inspectStoreInfoConflict(s:StoreInfoScope){
+  if(s.store===null)throw new SettingsSaveUncertain();
+  const owner=await captureSettingsOwner();
+  return withSharedOperation(async()=>{
+    const row=await readPendingSettings(profilePendingId,owner),actual=await readStoreInfo(s);
+    if(row?.kind!=="profile"||sameProfile(actual,row)||actual.revision===row.initial.revision)throw new SettingsSaveUncertain();
+    return {operationId:row.operationId,actual};
+  });
+}
+export async function discardStoreInfoConflict(s:StoreInfoScope,shown:Awaited<ReturnType<typeof inspectStoreInfoConflict>>){
+  if(s.store===null)throw new SettingsSaveUncertain();
+  const owner=await captureSettingsOwner();
+  return withSharedOperation(async()=>{
+    const row=await readPendingSettings(profilePendingId,owner),actual=await readStoreInfo(s);
+    if(row?.kind!=="profile"||row.operationId!==shown.operationId||sameProfile(actual,row)||actual.revision===row.initial.revision||actual.revision!==shown.actual.revision||!sameProfile(actual,shown.actual))throw new SettingsSaveUncertain();
+    await clearPendingSettings(row,owner);publishStoreInfo(s,actual);return actual;
+  });
+}
