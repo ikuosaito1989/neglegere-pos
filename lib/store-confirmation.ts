@@ -18,6 +18,7 @@ export class StoreConfirmation {
   private stage:ConfirmationStage="serial";
   private stopped:StoreConfirmationStopped|undefined;
   private completed=false;
+  private atomicWaits=0;
   private readonly expiry=5000;
   constructor(private readonly onStop:(reason:ConfirmationStop)=>void) {this.schedule();}
   private schedule(){
@@ -26,6 +27,15 @@ export class StoreConfirmation {
       this.timer=setTimeout(()=>this.stop("timeout"),Math.max(0,this.expiry-(Date.now()-this.progress)));
   }
   get currentStage(){return this.stage;}
+  get hasAtomicWait(){return this.atomicWaits>0;}
+  atomic<T>(operation:()=>Promise<T>):Promise<T>{
+    this.assert();this.atomicWaits++;
+    let task:Promise<T>;
+    try{task=operation();}catch(error){this.atomicWaits--;throw error;}
+    // Use the underlying completion, not the outward canceled wait.
+    task.then(()=>{this.atomicWaits--;},()=>{this.atomicWaits--;});
+    return this.wait(task);
+  }
   phase(stage:ConfirmationStage){this.assert();this.stage=stage;}
   touch(stage:ConfirmationStage){
     this.assert();
