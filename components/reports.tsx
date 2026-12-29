@@ -30,9 +30,10 @@ import { SoundSettings } from "./sound-settings";
 import { ThemeSettings, useThemeLabel } from "./theme-settings";
 import { PaymentQrSettings } from "./payment-qr";
 import { useState,useRef,useEffect } from "react";
+import { flushSync } from "react-dom";
 import { useLiveQuery } from "dexie-react-hooks";
-import { scrollToPageTop } from "../lib/scroll";
-import { db, type Sale, type Item,type PaymentQr } from "../lib/db";
+import { scrollToPageTop,rememberPageScrollPosition } from "../lib/scroll";
+import { db,type Sale,type Item,type PaymentQr } from "../lib/db";
 import { backupDevice, restoreDevice } from "../lib/backup";
 import {
   cancelRefund,
@@ -56,6 +57,7 @@ import { isStorageQuotaError } from "../lib/device-storage";
 import { SharedStorageUsage, canSeeSharedStorageUsage,prepareUsage,type PreparedUsage } from "./shared-storage-usage";
 import { Button } from "./button";
 import { SalesTrend, useSalesDay } from "./sales-trend";
+import { SalesSummaryChart } from "./sales-summary-chart";
 import { recentSalesDays } from "../lib/sales-overview";
 export async function prepareReports(){
   const database=db;
@@ -101,12 +103,14 @@ export function Reports({prepared}:{prepared?:PreparedReports}={}) {
     setDetailScreen(open);
     scrollToPageTop();
   }
+  const summaryRows = detailScreen ? summarize(sales, items, mode, returnDay) : [];
   const summaries = <section>
     <h2>売上集計</h2>
     <select aria-label="集計方法" value={mode} onChange={(e) => set(e.target.value)}>
       {["日別", "月別", "商品別", "支払い別", "税率別"].map((x) => <option key={x}>{x}</option>)}
     </select>
-    <Paginated key={mode} items={summarize(sales, items, mode, returnDay)} label="売上集計" render={(page) => page.map((r, i) => (
+    <SalesSummaryChart rows={summaryRows} mode={mode} today={currentDay} />
+    <Paginated key={mode} items={summaryRows} label="売上集計" render={(page) => page.map((r, i) => (
       <div key={i} className="line">
         <b className="flex-1">{r.label}</b><small>{r.count} 点</small><b>{yen(r.value)}</b>
       </div>
@@ -170,6 +174,7 @@ export function Reports({prepared}:{prepared?:PreparedReports}={}) {
 }
 export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sale[]; items: Item[]; preview?: boolean; refundId?:string }) {
   const [returnId, setReturnId] = useState<string>();
+  const returnOrigin=useRef<{saleId:string;restore:()=>boolean}|undefined>(undefined);
   const [receiptRequest,setReceiptRequest]=useState<ReceiptRequest>();
   const receiptAvailable=useShared(s=>!preview && (!remoteId||Boolean(s.account?.receipts&&!s.offline&&!s.error&&s.active?.role!=="cashier")));
   const canCancel = useShared((s) => !preview && (!remoteId || s.active?.role === "owner"));
@@ -309,10 +314,15 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
                 <SaleReturn
                   sale={s}
                   items={items}
-                  close={() => setReturnId(undefined)}
+                  close={() => {
+                    const prior=returnOrigin.current;
+                    returnOrigin.current=undefined;
+                    flushSync(()=>setReturnId(undefined));
+                    if(prior?.saleId===s.id)prior.restore();
+                  }}
                 />
               ) : (
-                <Button variant="outline" onClick={() => guardUnsaved(()=>setReturnId(s.id))}>
+                <Button variant="outline" onClick={() => guardUnsaved(()=>{returnOrigin.current={saleId:s.id,restore:rememberPageScrollPosition()};setReturnId(s.id);})}>
                   商品を返品
                 </Button>
               ))}

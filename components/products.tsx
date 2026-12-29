@@ -13,7 +13,7 @@ import { startLoading } from "../lib/loading";
 import { remoteId, useShared, canExportSharedProducts } from "../lib/shared";
 import { BackHeading } from "./back-heading";
 import { ClearableInput } from "./clearable-input";
-import { getPageScrollPosition, scrollToPagePosition, scrollToPageTop } from "../lib/scroll";
+import { getPageScrollPosition, scrollToPagePosition, scrollToPageTop, discardDetailScroll } from "../lib/scroll";
 import { emojiPhoto, resizePhoto } from "../lib/photo";
 import { draftImageBlob, type BackgroundEditorSession } from "../lib/background-editor";
 import { ProductBackgroundEditor } from "./product-background-editor";
@@ -32,7 +32,7 @@ import {
 } from "../lib/db";
 import { localShopSelectionStamp } from "../lib/shops";
 import { notify, fail, productPrice } from "../lib/store";
-import {pendingProductSaves,confirmPendingProductSave,ProductSaveUncertain} from "../lib/pending-product-save";
+import {pendingProductSaves,confirmPendingProductSave,discardUncertainProductInput,ProductSaveUncertain} from "../lib/pending-product-save";
 import {recoverOperation} from "../lib/operation-recovery";
 import { importRows, productRows, exportRows, exportSharedProductCsv, previewImport, maxSharedCsvBytes } from "../lib/csv";
 import { Button } from "./button";
@@ -180,7 +180,7 @@ function backgroundWriteAllowed(state: ReturnType<typeof useShared.getState>) {
 
 function listScope() {
   const selected = localStorage.getItem("pos.remote") ?? sessionStorage.getItem("pos.remote");
-  return JSON.stringify([remoteId, selected, remoteId ? localStorage.getItem("pos.session") : localShopSelectionStamp()]);
+  return JSON.stringify([remoteId, selected, remoteId ? localStorage.getItem("pos.session") : localShopSelectionStamp(), remoteId?localStorage.getItem("pos.sharedConfirmedRole:"+remoteId):null,remoteId?localStorage.getItem("pos.sharedScopeBlocked:"+remoteId):null]);
 }
 
 export function Products({
@@ -211,7 +211,8 @@ export function Products({
   const canSharedExport = useShared(canExportSharedProducts);
   const sharedExportReady = useShared(state => !state.pendingCount && !state.syncError);
   const sharedSnapshot = useLiveQuery(() => remoteId ? db.sharedSync.get("snapshot") : undefined);
-  const pendingSaves=useLiveQuery(()=>remoteId?pendingProductSaves().catch(()=>[]):Promise.resolve([]),[remoteId])??[];
+  const [pendingSaveRevision,setPendingSaveRevision]=useState(0);
+  const pendingSaves=useLiveQuery(()=>remoteId?pendingProductSaves().catch(()=>[]):Promise.resolve([]),[remoteId,pendingSaveRevision])??[];
   const canScanProducts = useShared((state) => !remoteId || state.account?.productScanCodes === true);
   const [draft, set] = useState<Product>(),
     [edit, editing] = useState(false),
@@ -225,6 +226,7 @@ export function Products({
   const listSection = useRef<HTMLElement>(null);
   const returnView = useRef<{ view: ProductListView; scope: string; database: typeof db } | undefined>(undefined);
   const draftId = draft?.id;
+  const wasDraft=useRef(false);
   const {attach:attachProductForm,guard:guardProductForm}=useFormGuard(draftId,[src,draft?.scanCode ?? null]);
 
   // Both the back button and the existing swipe invoke the same detail close.
@@ -235,9 +237,11 @@ export function Products({
       return;
     }
     if (draftId) {
+      wasDraft.current=true;
       scrollToPageTop();
       return;
     }
+    if(wasDraft.current){discardDetailScroll();wasDraft.current=false;}
     const saved = returnView.current;
     if (!saved) return;
     returnView.current = undefined;
@@ -446,7 +450,7 @@ export function Products({
           <Plus />
           商品を登録
         </Button>
-        {!!pendingSaves.length&&<section className="stack" role="status"><h2>商品保存結果の確認が必要です</h2><p>保存結果が未確定の商品が {pendingSaves.length} 件あります。同じ商品番号・入力内容で結果を確認します。新規登録を繰り返さないでください。</p>{pendingSaves.map(entry=><div className="stack" key={entry.id}><strong>{entry.item.name}</strong><Button disabled={busy} onClick={()=>{wait(true);const stop=startLoading("商品保存結果を確認中…");void confirmPendingProductSave(entry).then(()=>notify("商品保存結果を確認しました")).catch(fail).finally(()=>{stop();wait(false)})}}>商品保存結果を確認</Button></div>)}</section>}
+        {!!pendingSaves.length&&<section className="stack" role="status"><h2>商品保存結果の確認が必要です</h2><p>保存結果が未確定の商品が {pendingSaves.length} 件あります。同じ商品番号・入力内容で結果を確認します。新規登録を繰り返さないでください。</p>{pendingSaves.map(entry=><div className="stack" key={entry.id}><strong>{entry.item.name}</strong><Button disabled={busy} onClick={()=>{wait(true);const stop=startLoading("商品保存結果を確認中…");void confirmPendingProductSave(entry).then(()=>{setPendingSaveRevision(n=>n+1);notify("商品保存結果を確認しました")}).catch(fail).finally(()=>{stop();wait(false)})}}>商品保存結果を確認</Button><Button variant="outline" disabled={busy} onClick={()=>{wait(true);void discardUncertainProductInput(entry,current=>confirmAction((current?`共有店舗の現在の商品：${current.name} ・ ${productPrice(current.price,current.taxRate)}`:"共有店舗にこの商品IDは見つかりません。")+"\n保留中の入力だけを破棄しますか？ 共有店舗の商品は変更しません。通信遅延で後から反映される可能性があるため、再度商品一覧をご確認ください。")).then(discarded=>{if(discarded){setPendingSaveRevision(n=>n+1);notify("保留入力を破棄しました")}}).catch(fail).finally(()=>wait(false))}}>現在の商品を確認して保留入力を破棄</Button></div>)}</section>}
         <section ref={listSection} className="product-list-card">
         <label>
           カテゴリーで絞り込む

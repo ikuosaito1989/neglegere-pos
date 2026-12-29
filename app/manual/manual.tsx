@@ -57,7 +57,7 @@ export function Manual({ localAiOnly=false, embedded=false, active=true, onExit 
   }
   function follow(e: MouseEvent<HTMLAnchorElement>, v: View) {
     if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0) return;
-    e.preventDefault(); void detailTransition("forward",()=>change(v));
+    e.preventDefault(); void detailTransition("forward",()=>change(v),{scroll:false});
   }
   useEffect(()=>{
     if(embedded&&!active)return;
@@ -75,8 +75,8 @@ export function Manual({ localAiOnly=false, embedded=false, active=true, onExit 
       const y=Number(history.state?.guideY)||0;
       const show=()=>{pendingY.current=y;setView({...next});};
       if(explicitBack.current||(embedded&&event?.type==="popstate"&&nextDepth<previousDepth)){
-        explicitBack.current=false;void detailTransition("back",show);
-      } else if(embedded&&event?.type==="popstate"&&nextDepth>previousDepth)void detailTransition("forward",show);
+        explicitBack.current=false;void detailTransition("back",show,{scroll:false});
+      } else if(embedded&&event?.type==="popstate"&&nextDepth>previousDepth)void detailTransition("forward",show,{scroll:false});
       else show();
     };
     explicitBack.current=false;
@@ -95,7 +95,7 @@ export function Manual({ localAiOnly=false, embedded=false, active=true, onExit 
   function back(e: MouseEvent<HTMLAnchorElement>){
     if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0) return;
     if(Number(history.state?.guideDepth)>0){e.preventDefault();explicitBack.current=true;history.back();}
-    else if(fallback){e.preventDefault();void detailTransition("back",()=>change(fallback,true));}
+    else if(fallback){e.preventDefault();void detailTransition("back",()=>{change(fallback,true);pendingY.current=0;},{scroll:false});}
     else if(embedded){e.preventDefault();onExit?.();}
     else if(document.referrer && new URL(document.referrer).origin===location.origin && new URL(document.referrer).pathname==="/"){e.preventDefault();history.back();}
   }

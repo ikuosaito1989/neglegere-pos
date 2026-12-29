@@ -1,24 +1,27 @@
 import {db,type Product} from "./db";
 import {api,refresh,remoteId,useShared,withSharedOperation,SharedNetworkError,scopeBlockedKey} from "./shared";
 import {sessionHash} from "./shared-offline";
+import {logoutBlocked} from "./logout-state";
 import {isNavigationInterruption} from "./page-lifecycle";
 
 export type PendingProductSave={id:string;store:string;tokenHash:string;actor?:string;role:"owner"|"staff";item:Product;edit:boolean;src?:string;createdAt:number};
 export class ProductSaveUncertain extends Error {constructor(){super("商品を保存したか確認できませんでした。入力内容は保持されています。商品保存結果を確認してください。");this.name="ProductSaveUncertain";}}
 const writeScope=async()=>{
   const store=remoteId,token=localStorage.getItem("pos.session"),state=useShared.getState(),role=state.active?.role;
-  if(!store||!token||state.active?.id!==store||role!=="owner"&&role!=="staff"||state.offline||state.error||!navigator.onLine||localStorage.getItem(scopeBlockedKey()))throw Error("通信復旧まで会計以外の操作はできません");
+  if(logoutBlocked()||!store||!token||state.active?.id!==store||role!=="owner"&&role!=="staff"||state.offline||state.error||!navigator.onLine||localStorage.getItem(scopeBlockedKey()))throw Error("通信復旧まで会計以外の操作はできません");
   const tokenHash=await sessionHash(token),cache=await db.sharedCache.get("catalog");
   const actor=cache?.tokenHash===tokenHash&&cache.shop.id===store&&cache.shop.role===role?cache.grant.actor:undefined;
-  const current=()=>remoteId===store&&localStorage.getItem("pos.remote")===store&&localStorage.getItem("pos.session")===token&&useShared.getState().active?.id===store&&useShared.getState().active?.role===role&&!useShared.getState().offline&&!useShared.getState().error&&!localStorage.getItem(scopeBlockedKey());
+  const current=()=>!logoutBlocked()&&remoteId===store&&localStorage.getItem("pos.remote")===store&&localStorage.getItem("pos.session")===token&&useShared.getState().active?.id===store&&useShared.getState().active?.role===role&&!useShared.getState().offline&&!useShared.getState().error&&!localStorage.getItem(scopeBlockedKey());
   if(!current())throw Error("店舗または権限を確認し、開き直してください");
   return {store,token,tokenHash,actor,role,current};
 };
 function owned(entry:PendingProductSave,scope:Awaited<ReturnType<typeof writeScope>>){return entry.store===scope.store&&entry.role===scope.role&&(entry.tokenHash===scope.tokenHash||Boolean(entry.actor&&scope.actor===entry.actor));}
 export async function pendingProductSaves(){
   if(!remoteId)return [];
-  const scope=await writeScope();
+  // Observe the IndexedDB table before asynchronous WebCrypto authorization.
+  // LiveQuery then invalidates even if a cross-tab confirmation deletes a row.
   const rows=await db.pendingProductSaves.toArray();
+  const scope=await writeScope();
   return scope.current()?rows.filter(row=>owned(row,scope)):[];
 }
 function matches(actual:Product|undefined,expected:Product){
@@ -77,3 +80,29 @@ export async function saveSharedProduct(item:Product,edit:boolean,src?:string){
   }
 }
 export async function confirmPendingProductSave(entry:PendingProductSave){return saveSharedProduct(entry.item,entry.edit,entry.src);}
+
+/** Explicitly abandon only the retained input, never the server product.
+ * Required for a concurrent edit/ID conflict that cannot be confirmed as ours. */
+export async function discardUncertainProductInput(entry:PendingProductSave,confirm:(current:Product|undefined)=>Promise<boolean>){
+  const scope=await writeScope();if(!owned(entry,scope))throw Error("商品保存結果を元のアカウントで確認してください");
+  await refresh();if(!scope.current())throw new ProductSaveUncertain();
+  const read=()=>db.transaction("r",db.sharedSync,db.products,async()=>{
+    const snapshot=await db.sharedSync.get("snapshot");
+    if(!scope.current()||!snapshot||snapshot.shop.id!==scope.store||snapshot.shop.role!==scope.role||snapshot.tokenHash!==scope.tokenHash)throw new ProductSaveUncertain();
+    const row=await db.products.get(entry.id);return row?.deleted?undefined:row;
+  });
+  const current=await read();
+  if(!await confirm(current))return false;
+  await refresh();if(!scope.current())throw new ProductSaveUncertain();
+  await withSharedOperation(async()=>{
+    const latest=await read();
+    if(JSON.stringify(latest)!==JSON.stringify(current))throw new ProductSaveUncertain();
+    await db.transaction("rw",db.pendingProductSaves,async()=>{
+      const pending=await db.pendingProductSaves.get(entry.id);
+      if(!scope.current()||!pending||!owned(pending,scope)||JSON.stringify(pending)!==JSON.stringify(entry))throw new ProductSaveUncertain();
+      await db.pendingProductSaves.delete(entry.id);
+      if(!scope.current())throw new ProductSaveUncertain();
+    });
+  });
+  return true;
+}

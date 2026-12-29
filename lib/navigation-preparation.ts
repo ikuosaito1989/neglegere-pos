@@ -1,5 +1,6 @@
 import {create} from "zustand";
-import {detailTransition} from "./detail-transition";
+import {flushSync} from "react-dom";
+import {detailTransition,setNavigationCancellation} from "./detail-transition";
 import {capturePageLifecycle,pageLifecycleEnded} from "./page-lifecycle";
 
 // Only navigation preparation: saving and initial shared-store synchronization
@@ -19,6 +20,7 @@ export function cancelNavigationPreparation(){
   entry.controller.abort();finish(entry,true);
 }
 if(typeof window!=="undefined"){
+  setNavigationCancellation(cancelNavigationPreparation);
   window.addEventListener("popstate",cancelNavigationPreparation);
   window.addEventListener("pagehide",cancelNavigationPreparation);
   window.addEventListener("storage",e=>{if(e.key==="pos.remote"||e.key==="pos.session"||e.key?.startsWith("pos.sharedScopeBlocked:")||e.key?.startsWith("pos.sharedConfirmedRole:"))cancelNavigationPreparation();});
@@ -38,7 +40,8 @@ export async function prepareNavigation<T>(key:string,read:(signal:AbortSignal)=
     if(!valid())return false;
     // Hide before snapshotting the outgoing surface. Back or a new navigation
     // during preparation has already invalidated this operation.
-    useNavigationPreparation.setState({visible:false});
+    clearTimeout(entry.timer);clearTimeout(entry.deadline);
+    flushSync(()=>useNavigationPreparation.setState({visible:false}));
     let committed=false;
     const apply=()=>{if(valid()){commit(value);committed=true;}};
     if(slide)await detailTransition("forward",apply);else apply();

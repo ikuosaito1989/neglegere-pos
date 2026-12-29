@@ -15,7 +15,7 @@ export function OperationRecovery(){
   },[entry]);
   if(!entry)return null;
   return <dialog ref={dialog} className="operation-recovery-dialog" aria-label="操作の確認と回復" onCancel={event=>{event.preventDefault();if(!busy)closeOperationRecovery();}}>
-    <section role="alert" className="stack"><AlertCircle aria-hidden="true" size={30}/><h2>操作を完了できませんでした</h2><p>{entry.message}</p><p>入力済みの内容や端末に保存された会計データは削除しません。通信状況を確認してください。</p>
+    <section role="alert" className="stack"><AlertCircle aria-hidden="true" size={30}/><h2>操作を完了できませんでした</h2><p>{entry.message}</p><p>端末に保存されたデータは削除しません。戻って入力内容や通信状況を確認できます。</p>
     {entry.retry&&<Button disabled={busy} onClick={()=>{if(busy||!entry.retry)return;setBusy(true);void entry.retry().then(closeOperationRecovery).catch(error=>{reportPublicError(error);recoverOperation(error,entry.retry,entry.back);}).finally(()=>setBusy(false));}}>もう一度確認する</Button>}
     <Button variant={entry.retry?"outline":"default"} disabled={busy} onClick={()=>{closeOperationRecovery();entry.back?.();}}>戻る</Button></section>
   </dialog>;

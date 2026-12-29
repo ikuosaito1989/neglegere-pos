@@ -191,14 +191,13 @@ test("自動同期の応答待ちでもスタッフ権限保存後の明示同�
   await button("スタッフ・招待").click();
   await page.getByRole("button",{name:/スタッフ一覧/}).click();
   await page.getByRole("button",{name:/架空スタッフ.*スタッフ.*権限を編集/}).click();
-  const select=page.getByLabel(store.name,{exact:true});
-  await select.selectOption("cashier");
+  await page.getByRole("group",{name:"スタッフの権限"}).getByRole("radio",{name:/レジのみ/}).check();
   holdNext=true;
   await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
   await expect.poll(()=>held).toBe(true);
   const heldAccounts=accounts;
   try{
-    await button("権限を保存").click();
+    await button("変更を保存").click();
     await expect.poll(()=>writes).toBe(1);
     await page.locator("h2").filter({hasText:"スタッフ一覧"}).waitFor({state:"attached"});
     // The original account response predates the mutation. A second account

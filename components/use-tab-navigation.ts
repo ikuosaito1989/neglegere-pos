@@ -1,9 +1,9 @@
 import {guardUnsaved,hasUnsavedDrafts} from "../lib/unsaved-drafts";
-import {withoutDetailTransition} from "../lib/detail-transition";
+import {withoutDetailTransition,cancelPendingNavigation} from "../lib/detail-transition";
 import { flushSync } from "react-dom";
 import { animate } from "motion/mini";
 import { useRef, useState, useLayoutEffect, useSyncExternalStore, type TouchEvent } from "react";
-import { scrollToPageTop } from "../lib/scroll";
+import { scrollToPageTop, clearDetailScroll, captureTabPosition, restoreTabPosition } from "../lib/scroll";
 import { useMenuDrag } from "./use-menu-drag";
 
 type Gesture = {
@@ -22,7 +22,7 @@ function reduced() {
 const tabKey = "pos.tab";
 const subscribe = () => () => {};
 
-export function useTabNavigation(initial: number, count: number, disabled: number[]) {
+export function useTabNavigation(initial: number, count: number, disabled: number[],prepare?: (next:number,commit:()=>void)=>void) {
   const saved = useSyncExternalStore(
     subscribe,
     () => {
@@ -49,7 +49,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
   const [preview, showPreview] = useState<{ tab: number; top: number } | null>(
     null,
   );
-  const history = useRef<number[]>([]);
+  const history = useRef<{tab:number;position:ReturnType<typeof captureTabPosition>}[]>([]);
   const pane = useRef<HTMLElement>(null);
   const start = useRef<Gesture | null>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -63,17 +63,27 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     document.body.style.removeProperty("--swipe-x");
     showPreview(null);
   }
-  function visit(next: number, before?:()=>void|boolean) {
+  function visit(next: number, before?:()=>void|boolean,prepared=false) {
     clear();
     if (disabled.includes(next)) return;
+    if(!prepared)cancelPendingNavigation();
     if (next !== tab) guardUnsaved(() => {
-      if(before?.()===false)return;
-      history.current = [...history.current.filter((t) => t !== tab), tab];
-      fade.current = true;
-      setTab(next);
-      scrollToPageTop();
+      const commit=()=>{
+        const position=captureTabPosition();
+        if(before?.()===false)return;
+        history.current = [...history.current.filter((entry) => entry.tab !== tab), {tab,position}];
+        clearDetailScroll();
+        fade.current = true;
+        flushSync(()=>setTab(next));
+        scrollToPageTop();
+      };
+      if(prepare&&!prepared)prepare(next,commit);
+      else commit();
     });
-    else scrollToPageTop();
+    else {
+      if(next===4)clearDetailScroll();
+      scrollToPageTop();
+    }
   }
   const menu = useMenuDrag(visit);
   useLayoutEffect(() => {
@@ -118,7 +128,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     )
       .reverse()
       .find((button) => button.getClientRects().length);
-    const destination = back ? tab : history.current.findLast((index) => !disabled.includes(index));
+    const destination = back ? tab : history.current.findLast((entry) => !disabled.includes(entry.tab))?.tab;
     if (destination === undefined || back?.disabled) return;
     start.current = {
       touch,
@@ -171,9 +181,13 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       if (g.back) {
         if (g.back.isConnected && !g.back.disabled) withoutDetailTransition(()=>g.back!.click());
       } else guardUnsaved(() => {
-        history.current.length = history.current.lastIndexOf(g.destination);
-        setTab(g.destination);
-        scrollToPageTop();
+        cancelPendingNavigation();
+        const index=history.current.findLastIndex(entry=>entry.tab===g.destination);
+        const position=index<0?undefined:history.current[index].position;
+        if(index>=0)history.current.length=index;
+        clearDetailScroll();
+        flushSync(()=>setTab(g.destination));
+        restoreTabPosition(position);
       });
     }
     if (!g.moving) return done();

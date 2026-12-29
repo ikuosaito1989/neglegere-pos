@@ -1,4 +1,5 @@
 "use client";
+import { assertSharedAvailable } from "../lib/logout-state";
 import { publicErrorMessage } from "../lib/public-error";
 import { useThreads, type Message } from "./use-threads";
 import { HistoryDrawer } from "./history-drawer";
@@ -31,6 +32,7 @@ const endpoint = "https://neglegere.com/api/pos/help";
 const login = "https://neglegere.com/login?callbackUrl=%2Fapi%2Fpos%2Fhelp";
 const offline = "オフラインです。接続後にもう一度お試しください。";
 export async function requestCloudHelp(body: object) {
+  assertSharedAvailable();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json, application/vnd.pos.threads+json",
@@ -51,6 +53,7 @@ export async function requestCloudHelp(body: object) {
     signal: AbortSignal.timeout(23000),
     redirect: "error",
   });
+  assertSharedAvailable();
   if (
     (localStorage.getItem("pos.remote") || null) !== selected ||
     localStorage.getItem("pos.session") !== token

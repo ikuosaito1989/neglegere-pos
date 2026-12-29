@@ -1,3 +1,5 @@
+import { assertSharedAvailable, logoutEpochChanged, readLogout, subscribeLogout } from "./logout-state";
+import type {PendingSettingsSave} from "./pending-settings-save";
 import type { ReceiptRecord } from "./receipt-model";
 import { type RefundSignatureRecord } from "./refund-signature";
 import { assertTaxRateAvailable } from "./tax-rate";
@@ -95,6 +97,7 @@ export type Item = z.infer<typeof item>;
 export type Photo = z.infer<typeof photo>;
 type Named = z.infer<typeof named>;
 export function openShopDatabase(id: string, generation = shopGeneration) {
+  if(generation==="remote")assertSharedAvailable();
   const database = new Dexie(
     generation
       ? "neglegere-pos-" + generation + "-" + id
@@ -108,6 +111,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
     categories: Table<Named, string>;
     productImages: Table<Photo, string>;
     settings: Table<Named, string>;
+    pendingSettingsSaves: Table<PendingSettingsSave,string>;
     paymentQrs: Table<PaymentQr, string>;
     cashSessions: Table<CashSession, string>;
     cashMovements: Table<CashMovement, string>;
@@ -172,12 +176,18 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
   // Sales touched by a recent refund can predate the ranking window.
   // Add an index only; no records or backup format are modified.
   database.version(13).stores({ sales: "id,createdAt,updatedAt" });
-  database.version(14).stores({pendingProductSaves:"id"});
+  database.version(14).stores({pendingProductSaves:"id",pendingSettingsSaves:"id"});
   return database;
 }
 export const db = remoteId
   ? openShopDatabase(remoteId, "remote")
   : openShopDatabase(currentShopId);
+if(typeof window!=="undefined"&&remoteId){
+  subscribeLogout(()=>{
+    try{if(logoutEpochChanged()||readLogout()?.phase==="cleanup")db.close();}
+    catch{db.close();}
+  });
+}
 export const stamp = (id: string) => ({
   id,
   createdAt: Date.now(),

@@ -6,27 +6,34 @@ import { RequiredMark, RequiredLegend } from "./required-field";
 import { useEffect,useRef,useState } from "react";
 import { Search,CheckCircle2 } from "lucide-react";
 import { BackHeading } from "./back-heading";
+import {confirmAction} from "./confirmation-dialog";
 import { Button } from "./button";
 import { addressPrefectures,addressMunicipalities,lookupPostalAddress,normalizePostalCode,type AddressChoice,type PrefectureChoice,type MunicipalityChoice } from "../lib/store-address";
 import { emptyStoreProfile,type StoreProfile,type StoreProfileRecord } from "../lib/store-profile-model";
-import { captureStoreInfoScope,readStoreInfo,saveStoreInfo,storeInfoScopeCurrent,type StoreInfoScope } from "../lib/store-info";
+import { captureStoreInfoScope,readStoreInfo,saveStoreInfo,storeInfoScopeCurrent,pendingStoreInfo,confirmStoreInfo,inspectStoreInfoConflict,discardStoreInfoConflict,type StoreInfoScope } from "../lib/store-info";
 import { fail,notify } from "../lib/store";
+import {recoverOperation,requiresOperationRecovery} from "../lib/operation-recovery";
+import {SettingsSaveUncertain,SettingsSaveConflict} from "../lib/pending-settings-save";
 import { startLoading } from "../lib/loading";
 
-export type PreparedStoreInfo={scope:StoreInfoScope;record:StoreProfileRecord};
+export type PreparedStoreInfo={scope:StoreInfoScope;record:StoreProfileRecord;pending:Awaited<ReturnType<typeof pendingStoreInfo>>};
 export async function prepareStoreInfo():Promise<PreparedStoreInfo>{
   const scope=captureStoreInfoScope();
   if(scope.store!==null&&scope.role!=="owner")throw Error("管理者のみ編集できます");
-  return {scope,record:await readStoreInfo(scope)};
+  const [record,pending]=await Promise.all([readStoreInfo(scope),pendingStoreInfo(scope)]);
+  return {scope,record,pending};
 }
 export function StoreInfoScreen({onBack,prepared}:{onBack:()=>void;prepared?:PreparedStoreInfo}){
-  const [initial,setInitial]=useState<StoreProfileRecord|undefined>(prepared?.record);
+  const [initial,setInitial]=useState<StoreProfileRecord|undefined>(prepared?.pending?.initial??prepared?.record);
   const [scope,setScope]=useState<StoreInfoScope|undefined>(prepared?.scope);
-  const [name,setName]=useState(prepared?.record.name??"");
-  const [fields,setFields]=useState<StoreProfile>(prepared?.record.profile??emptyStoreProfile);
+  const [name,setName]=useState(prepared?.pending?.name??prepared?.record.name??"");
+  const [fields,setFields]=useState<StoreProfile>(prepared?.pending?.profile??prepared?.record.profile??emptyStoreProfile);
   const [busy,setBusy]=useState(false);
-  useUnsavedGuard(()=>initial&&JSON.stringify([name,fields])!==JSON.stringify([initial.name,initial.profile])?JSON.stringify([name,fields]):undefined);
-  const [error,setError]=useState("");
+  const [uncertain,setUncertain]=useState(Boolean(prepared?.pending));
+  const [pendingLocked,setPendingLocked]=useState(Boolean(prepared?.pending));
+  useUnsavedGuard(()=>!pendingLocked&&initial&&JSON.stringify([name,fields])!==JSON.stringify([initial.name,initial.profile])?JSON.stringify([name,fields]):undefined);
+  const [error,setError]=useState(prepared?.pending?new SettingsSaveUncertain().message:"");
+  const [conflict,setConflict]=useState<Awaited<ReturnType<typeof inspectStoreInfoConflict>>>();
   const [prefectures,setPrefectures]=useState<PrefectureChoice[]>([]);
   const [cityData,setCityData]=useState<{code:string;list:MunicipalityChoice[]}>();
   const [prefManual,setPrefManual]=useState(false);
@@ -42,9 +49,11 @@ export function StoreInfoScreen({onBack,prepared}:{onBack:()=>void;prepared?:Pre
     if(!prepared)try{
       const selected=captureStoreInfoScope();
       if(selected.store!==null&&selected.role!=="owner")throw Error("管理者のみ編集できます");
-      void readStoreInfo(selected).then(record=>{
+      void readStoreInfo(selected).then(async record=>{
+        const pending=await pendingStoreInfo(selected);
         if(!live||!storeInfoScopeCurrent(selected))return;
-        setScope(selected);setInitial(record);setName(record.name);setFields(record.profile);
+        setScope(selected);setInitial(pending?.initial??record);setName(pending?.name??record.name);setFields(pending?.profile??record.profile);
+        if(pending){setPendingLocked(true);setUncertain(true);setError(new SettingsSaveUncertain().message);}
       }).catch(e=>{if(isNavigationInterruption(e))return;reportPublicError(e);if(live)setError(publicErrorMessage(e,"店舗情報を取得できません"));});
     }catch(e){if(isNavigationInterruption(e))return;reportPublicError(e);queueMicrotask(()=>{if(live)setError(publicErrorMessage(e,"店舗情報を取得できません"));});}
     const ctl=new AbortController();
@@ -85,22 +94,49 @@ export function StoreInfoScreen({onBack,prepared}:{onBack:()=>void;prepared?:Pre
       if(!controller.signal.aborted&&alive.current)setPostalNotice("住所検索を利用できません。手入力できます");
     }finally{if(!controller.signal.aborted&&alive.current)setSearching(false);}
   }
+  async function checkResult(selected:StoreInfoScope){
+    const result=await confirmStoreInfo(selected);
+    if(!alive.current)return;
+    if(result.saved){setInitial(result.saved);setName(result.saved.name);setFields(result.saved.profile);setUncertain(false);setPendingLocked(false);setError("");notify("店舗情報を保存しました");}
+    else{setUncertain(false);setError("現在の店舗情報に変更は確認できません。入力内容を確認してから、同じ内容を保存できます。");}
+  }
+  function showPending(error:unknown,selected:StoreInfoScope){
+    setUncertain(true);setPendingLocked(true);
+    setError(publicErrorMessage(error,"店舗情報を保存できません"));
+    if(error instanceof SettingsSaveConflict){
+      void inspectStoreInfoConflict(selected).then(setConflict).catch(()=>undefined);
+    }
+    recoverOperation(error,async()=>{try{await checkResult(selected);}catch(e){if(e instanceof SettingsSaveConflict)void inspectStoreInfoConflict(selected).then(setConflict).catch(()=>undefined);throw e;}});
+  }
+  async function discardConflict(){
+    if(!scope||!conflict||busy||!await confirmAction("現在の店舗情報を残し、端末に保留した入力内容だけを破棄しますか？ サーバーの設定は変更しません。"))return;
+    setBusy(true);
+    try{const actual=await discardStoreInfoConflict(scope,conflict);if(!alive.current)return;
+      setConflict(undefined);setInitial(actual);setName(actual.name);setFields(actual.profile);setPendingLocked(false);setUncertain(false);setError("");notify("保留入力を破棄しました");
+    }catch(e){if(alive.current)showPending(e,scope);}finally{if(alive.current)setBusy(false);}
+  }
   async function save(){
-    if(!initial||!scope||busy)return;
+    if(!initial||!scope||busy||uncertain)return;
     setBusy(true);setError("");
     const stop=startLoading("店舗情報を保存中…");
     try{
       await saveStoreInfo(scope,initial,name,{...fields,postalCode:normalizePostalCode(fields.postalCode),registration:fields.registration.normalize("NFKC").toUpperCase()});
-      if(alive.current){notify("店舗情報を保存しました");onBack();}
+      if(alive.current){setPendingLocked(false);notify("店舗情報を保存しました");onBack();}
     }catch(e){
-      if(alive.current&&!isNavigationInterruption(e)){setError(publicErrorMessage(e,"店舗情報を保存できません"));fail(e);}
+      if(alive.current){
+        if(e instanceof SettingsSaveUncertain||e instanceof SettingsSaveConflict){showPending(e,scope);}
+        else if(!isNavigationInterruption(e)){
+          setError(publicErrorMessage(e,"店舗情報を保存できません"));
+          if(requiresOperationRecovery(e))recoverOperation(e);else fail(e);
+        }
+      }
     }finally{stop();if(alive.current)setBusy(false);}
   }
   return <section className="stack store-info-screen">
     <BackHeading title="店舗情報" onBack={onBack} disabled={busy}/>
     <p>店舗の基本情報を登録できます。設定した情報は領収書の発行にも使用します。</p>
     {!initial?<p role={error?"alert":"status"}>{error||"店舗情報を読み込み中…"}</p>:<form className="stack" onSubmit={e=>{e.preventDefault();void save();}}>
-      <RequiredLegend/><label>店舗名 <RequiredMark/><input required maxLength={40} value={name} onChange={e=>setName(e.target.value)}/></label>
+      <fieldset disabled={busy||pendingLocked} className="stack" style={{border:0,padding:0,margin:0,minWidth:0}}><RequiredLegend/><label>店舗名 <RequiredMark/><input required maxLength={40} value={name} onChange={e=>setName(e.target.value)}/></label>
       <div className="stack"><label htmlFor="store-postcode">郵便番号</label><div className="store-postcode-row"><input id="store-postcode" inputMode="numeric" maxLength={8} value={fields.postalCode} placeholder="225-0011" onChange={e=>edit("postalCode",e.target.value)}/><Button type="button" disabled={searching||busy||normalizePostalCode(fields.postalCode).length!==7} onClick={()=>void search()}><Search size={18}/>{searching?"検索中…":"住所を検索"}</Button></div></div>
       {postalNotice&&<small role="status" className={postalNotice.includes("見つかりました")?"store-address-success":""}>{postalNotice.includes("見つかりました")&&<CheckCircle2 size={15}/>} {postalNotice}</small>}
       {!!choices.length&&<fieldset className="store-address-candidates"><legend>住所候補</legend>{choices.map(choice=><Button key={JSON.stringify(choice)} type="button" variant="outline" onClick={()=>applyAddress(choice)}>{choice.prefecture+choice.municipality+choice.town}</Button>)}</fieldset>}
@@ -114,8 +150,13 @@ export function StoreInfoScreen({onBack,prepared}:{onBack:()=>void;prepared?:Pre
       <label>建物名・部屋番号<input value={fields.building} maxLength={80} placeholder="入力する" onChange={e=>edit("building",e.target.value)}/></label>
       <label>電話番号<input type="tel" value={fields.phone} maxLength={40} placeholder="入力する" onChange={e=>edit("phone",e.target.value)}/></label>
       <details><summary>領収書の追加情報（登録番号など）</summary><label>登録番号<input value={fields.registration} maxLength={14} placeholder="Tから始まる13桁" onChange={e=>edit("registration",e.target.value)}/></label><small>登録番号だけで適格請求書の要件を満たすことを保証するものではありません。</small></details>
+      </fieldset>
       {error&&<p role="alert">{error}</p>}
-      <Button type="submit" disabled={busy||!name.trim()}>保存する</Button>
+      {conflict&&<section className="stack"><h3>現在の店舗情報（サーバー）</h3><p>{conflict.actual.name}</p>
+        {Object.values(conflict.actual.profile).filter(Boolean).map((value,i)=><small key={i}>{value}</small>)}
+        <Button type="button" variant="outline" disabled={busy} onClick={()=>void discardConflict()}>現在の設定を残し保留入力を破棄</Button></section>}
+      {uncertain&&scope&&<Button type="button" variant="outline" disabled={busy} onClick={()=>{setBusy(true);void checkResult(scope).catch(e=>showPending(e,scope)).finally(()=>setBusy(false));}}>保存結果を確認する</Button>}
+      <Button type="submit" disabled={busy||uncertain||!name.trim()}>保存する</Button>
     </form>}
   </section>;
 }

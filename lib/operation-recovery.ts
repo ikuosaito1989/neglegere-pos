@@ -3,7 +3,7 @@ import {publicErrorMessage} from "./public-error";
 import {publicBusinessMessages} from "./public-error-messages";
 
 const generic="操作を完了できませんでした。もう一度お試しください。";
-const recoveryNames=new Set(["ProductSaveUncertain","SharedNetworkError","UnknownError","TransactionInactiveError","DatabaseClosedError","AbortError","TypeError","NetworkError","TimeoutError"]);
+const recoveryNames=new Set(["ProductSaveUncertain","SettingsSaveUncertain","SettingsSaveConflict","SharedNetworkError","UnknownError","TransactionInactiveError","DatabaseClosedError","AbortError","TypeError","NetworkError","TimeoutError"]);
 type Recovery={message:string;retry?:()=>Promise<void>;back?:()=>void};
 export const useOperationRecovery=create(()=>({recovery:undefined as Recovery|undefined}));
 export function closeOperationRecovery(){useOperationRecovery.setState({recovery:undefined});}

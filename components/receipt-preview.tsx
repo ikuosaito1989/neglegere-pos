@@ -59,7 +59,7 @@ function Sample({cart,subtotal,total,shop,date}:{cart:Line[];subtotal:number;tot
 export function ReceiptPreview({cart,subtotal,total,checkoutId,choice,onChoice,enabled}:{cart:Line[];subtotal:number;total:number;checkoutId:string;choice?:ReceiptChoice;onChoice:(v?:ReceiptChoice)=>void;enabled:boolean}){
  const dialog=useRef<HTMLDialogElement>(null),[fields,setFields]=useState<ReceiptFields>(()=>defaultReceiptFields(""));
  const [scope,setScope]=useState<ReceiptScope>(),[opened,setOpened]=useState(false),[sample,setSample]=useState(false),[error,setError]=useState(""),[sampleDate,setSampleDate]=useState("");
- const baseline=useRef(request.prepared?JSON.stringify(request.prepared.fields):"");
+ const baseline=useRef("");
  const guard=useUnsavedGuard(()=>opened&&JSON.stringify(fields)!==baseline.current?JSON.stringify(fields):undefined);
  async function open(){
   if(dialog.current?.open)return;
