@@ -200,3 +200,26 @@ export async function sharedLogout(start=false){
     }
   });
 }
+
+// Only a post-request safety stop with newly discovered protected data may
+// leave the cleanup barrier. Re-enter the normal authorization flow without
+// deleting the surviving stores/outbox. The original actor checks on login
+// and sync still govern any retained protected data.
+export async function recoverProtectedLogout(){
+  if(!navigator.locks)throw Error(checkMessage);
+  return navigator.locks.request(operationLock,{ifAvailable:true},async lock=>{
+    if(!lock)return;
+    const current=readLogout();
+    if(!current||current.issue!=="protected"||current.phase==="checking")return;
+    await assertToken(current,true);
+    if(current.phase==="cleanup"){
+      localStorage.removeItem("pos.session");
+      localStorage.setItem("pos.remote","");
+      sessionStorage.removeItem("pos.remote");
+    }
+    assertMarker(current);
+    localStorage.setItem(logoutEpochKey,crypto.randomUUID());
+    localStorage.removeItem(logoutKey);
+    authorizedReload();
+  });
+}

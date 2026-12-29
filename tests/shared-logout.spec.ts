@@ -192,3 +192,33 @@ test("別画面のDB削除が保留されたら成功表示せず、閉じて再
   expect((await names(page)).filter(n=>n?.startsWith(remotePrefix))).toEqual([]);
   await other.close();
 });
+
+test("サーバー失効直後の旧画面による未同期記録を保護し、元アカウントで再確認できる",async({page,context})=>{
+  test.setTimeout(90000);
+  const name=remotePrefix+storeA;
+  const state={logouts:0};
+  await mock(context,state);
+  await context.route("https://neglegere.com/api/pos",async route=>{
+    const body=route.request().postDataJSON();
+    if(body.action!=="logout")return route.fallback();
+    state.logouts++;
+    // An old browser document that did not observe the new marker could
+    // have already persisted data when the revocation was acknowledged.
+    await page.evaluate(async name=>new Promise<void>((resolve,reject)=>{
+      const q=indexedDB.open(name);
+      q.onsuccess=()=>{const d=q.result,tx=d.transaction("pendingSales","readwrite");tx.objectStore("pendingSales").put({id:"late-protected"});tx.oncomplete=()=>{d.close();resolve();};tx.onerror=()=>{d.close();reject(tx.error);};};
+      q.onerror=()=>reject(q.error);
+    }),name);
+    return route.fulfill({headers:{"access-control-allow-origin":"*"},json:{}});
+  });
+  await loginLocal(page);await seedRemote(page,name,1);await startLogout(page);
+  await expect(page.getByText(/データを保護して処理を停止しています/)).toBeVisible();
+  expect(await count(page,name,"pendingSales")).toBe(1);
+  expect(await count(page,name,"products")).toBe(1);
+  expect(state.logouts).toBe(1);
+  const completed=page.waitForEvent("framenavigated",{predicate:f=>f===page.mainFrame(),timeout:30000});
+  await btn(page,"元のアカウントで処理を確認").click();await completed;await page.waitForLoadState("domcontentloaded");
+  expect(await page.evaluate(k=>localStorage.getItem(k),marker)).toBeNull();
+  expect(await page.evaluate(()=>localStorage.getItem("pos.session"))).toBeNull();
+  expect(await count(page,name,"pendingSales")).toBe(1);
+});

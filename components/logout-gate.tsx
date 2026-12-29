@@ -24,7 +24,14 @@ export function LogoutGate({children}:{children:ReactNode}){
     catch(error){if(!logoutSnapshot())(await import("../lib/store")).fail(error);/* Durable issue code otherwise. */}
     finally{setBusy(false);}
   }
-  const text=marker?.issue==="protected"?"未同期の会計・保留・未確定の保存が見つかりました。データを保護して処理を停止しています。":
+  async function recover(){
+    if(busy)return;
+    setBusy(true);
+    try{await (await import("../lib/shared-logout")).recoverProtectedLogout();}
+    catch{/* Keep the protected state visible and do not discard any record. */}
+    finally{setBusy(false);}
+  }
+  const text=marker?.issue==="protected"?"未同期の会計・保留・未確定の保存が見つかりました。データを保護して処理を停止しています。元のアカウントで処理を確認してください。":
     marker?.issue==="account"?"ログイン状態が変わりました。別の画面を閉じてから確認してください。":
     marker?.issue==="retry"?"ログアウトの完了を確認できませんでした。通信を確認し、別の画面を閉じて再試行してください。":
     marker?.phase==="checking"?"すべての共有店舗に未同期の会計・保留・未確定の保存がないか確認しています。":
@@ -35,5 +42,6 @@ export function LogoutGate({children}:{children:ReactNode}){
     <h1>ログアウト処理中</h1>
     <p>{text}</p><p>端末内店舗とクラウドの店舗原本は削除しません。</p>
     <Button disabled={busy||(!marker&&snapshot!=="reload")} onClick={()=>void retry()}>もう一度試す</Button>
+    {marker?.issue==="protected"&&<Button variant="outline" disabled={busy} onClick={()=>void recover()}>元のアカウントで処理を確認</Button>}
   </section></main>;
 }
