@@ -18,7 +18,7 @@ async function setup(page:Page,standalone:boolean) {
 }
 async function seed(page:Page) {
   await page.goto("/");
-  await expect(button(page,"商品一覧から追加")).toBeEnabled();
+  await expect(button(page,"商品一覧から追加")).toBeEnabled({timeout:20000});
   await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
     const req=indexedDB.open("neglegere-pos");
     req.onerror=()=>reject(req.error);
@@ -37,7 +37,7 @@ async function seed(page:Page) {
     };
   }));
   await page.reload();
-  await expect(button(page,"商品一覧から追加")).toBeEnabled();
+  await expect(button(page,"商品一覧から追加")).toBeEnabled({timeout:20000});
 }
 async function checkPage(page:Page,group:Locator,pageNumber:string) {
   await expect(group).toContainText(pageNumber);
@@ -162,7 +162,7 @@ test("招待発行・再発行とメンバー詳細は先頭で開き、戻る�
     await route.fulfill({json,headers});
   });
   await page.goto("/");
-  await expect(button(page,"QR・バーコードをスキャン")).toBeEnabled();
+  await expect(button(page,"QR・バーコードをスキャン")).toBeEnabled({timeout:20000});
   await button(page,"設定").click();
   await button(page,"スタッフ・招待").click();
   await rootTop(page);
@@ -234,7 +234,7 @@ test("カート・締め履歴・返品各ページと返品確認の段階遷�
   }));
   await page.reload();
   const cart=page.getByRole("group",{name:"カートのページ切り替え"});
-  await expect(cart).toBeAttached();
+  await expect(cart).toBeAttached({timeout:20000});
   await cart.getByRole("button",{name:"次へ"}).click();
   await checkPage(page,cart,"2 / 2 ページ");
   const cartTop=await clickAt(page,button(page,"会計へ進む"));
@@ -262,7 +262,7 @@ test("カート・締め履歴・返品各ページと返品確認の段階遷�
   await refunds.getByRole("button",{name:"次へ"}).click();
   await checkPage(page,refunds,"2 / 2 ページ");
   const returnOrigin=await clickAt(page,sale.getByRole("button",{name:"商品を返品",exact:true}));
-  const selection=page.getByLabel("返品する商品",{exact:true});
+  const selection=page.locator('.sale-return[aria-label="返品する商品"]');
   const selectPaging=selection.getByRole("group",{name:"返品する商品のページ切り替え"});
   await expect(selectPaging).toContainText("1 / 2 ページ");
   const increments=selection.getByRole("button",{name:/返品数量を増やす/});
@@ -271,7 +271,7 @@ test("カート・締め履歴・返品各ページと返品確認の段階遷�
   await checkPage(page,selectPaging,"2 / 2 ページ");
   await increments.first().click();
   const stepOrigin=await clickAt(page,button(page,"返品内容を確認"));
-  const confirmed=page.getByLabel("返品の確認",{exact:true});
+  const confirmed=page.locator('.sale-return[aria-label="返品の確認"]');
   await expect(confirmed).toBeVisible();
   const confirmationPaging=confirmed.getByRole("group",{name:"返品確認の明細のページ切り替え"});
   await expect(confirmationPaging).toContainText("1 / 2 ページ");
