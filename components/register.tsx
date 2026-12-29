@@ -23,7 +23,7 @@ import {
   Minus,
   Trash2,
   ChevronRight,
-  LayoutGrid,
+  Pin,
   ShoppingCart,
   RefreshCw,
 } from "lucide-react";
@@ -32,7 +32,9 @@ import { Scanner } from "./scanner";
 import type { ProductRegistrationHandoff } from "../lib/product-registration";
 import { List } from "./products";
 import { usePOS, notify, fail, productPrice, yen } from "../lib/store";
-import { checkoutCartDraft, discardActiveCart, initializeCartDrafts, mutateCartDraft, useCartDrafts, type CartPayment } from "../lib/cart-drafts";
+import { checkoutCartDraft, discardActiveCart, initializeCartDrafts, mutateCartDraft, mutateCartDraftForProduct, useCartDrafts, type CartValues, type CartPreferenceScope, type CartPayment } from "../lib/cart-drafts";
+import { QuickProductCard, QuickPinEditor } from "./quick-products";
+import { readQuickSelection, saveQuickPins, quickPinsEditable, type QuickSelection } from "../lib/quick-products";
 import { HeldCarts, HoldCartButton } from "./cart-holds";
 import { AdHocItemEntry } from "./ad-hoc-item";
 import { validateAdHocLine } from "../lib/ad-hoc-item";
@@ -63,7 +65,9 @@ export function Register({
     [paid, cash] = useState(""),
     [method, choose] = useState("現金"),
     [busy, lock] = useState(false),
-    [manual, toggle] = useState(false);
+    [manual, toggle] = useState(false), [editPins,setEditPins]=useState(false);
+  const [quick,setQuick]=useState<QuickSelection>();
+  const [quickReload,reloadQuick]=useState(0);
   const cartSection = useRef<HTMLElement>(null);
   const customerView = useRef<HTMLDialogElement>(null);
   const paymentQrs = useLiveQuery(() => db.paymentQrs.toArray()) ?? [];
@@ -85,20 +89,30 @@ export function Register({
       "その他",
     ]),
   ];
-  const { ready: draftReady, busy: draftBusy, payment: uncertainPayment } = useCartDrafts();
+  const { ready: draftReady, busy: draftBusy, payment: uncertainPayment, scope: draftScope, epoch: draftEpoch } = useCartDrafts();
+  useEffect(()=>{
+    if(preview||!draftReady)return;
+    let active=true;
+    void readQuickSelection().then(selection=>{if(active)setQuick(selection)}).catch(()=>{if(active)setQuick(undefined)});
+    return ()=>{active=false};
+  },[preview,draftReady,draftScope,draftEpoch,quickReload]);
+  const visibleQuick=quick&&draftReady&&quick.scope.key===draftScope&&quick.scope.epoch===draftEpoch?quick:undefined;
   const cartEditDisabled = !draftReady || Boolean(uncertainPayment);
   const cartLocked = cartEditDisabled || draftBusy;
-  const add = useCallback(async (p: Product) => {
+  const add = useCallback(async (p: Product, preference?:CartPreferenceScope) => {
     try {
-      await mutateCartDraft(current => {
-        const old = current.cart.find(x => x.p.id === p.id);
-        if (p.stock !== null && (old?.q ?? 0) >= p.stock) throw Error("在庫が不足しています");
+      const update=(current:CartValues,fresh=p)=> {
+        const old = current.cart.find(x => x.p.id === fresh.id);
+        if(preference&&(fresh.name!==p.name||fresh.price!==p.price||fresh.taxRate!==p.taxRate||old&&(old.p.name!==fresh.name||old.p.price!==fresh.price||old.p.taxRate!==fresh.taxRate))) throw Error("商品が変更されました。商品一覧を確認してください");
+        if (fresh.stock !== null && (old?.q ?? 0) >= fresh.stock) throw Error("在庫が不足しています");
         return {
           ...current, id: current.id || crypto.randomUUID(), discount: current.discountMode==="percent"?current.discount:"",
-          cart: old ? current.cart.map(line => line.p.id === p.id ? { ...line, q: line.q + 1 } : line)
-            : [{ p, q: 1 }, ...current.cart],
+          cart: old ? current.cart.map(line => line.p.id === fresh.id ? { ...line, q: line.q + 1 } : line)
+            : [{ p:fresh, q: 1 }, ...current.cart],
         };
-      });
+      };
+      if(preference)await mutateCartDraftForProduct(p.id,preference,update);
+      else await mutateCartDraft(update);
       notify(p.name + " を追加しました");
       return true;
     } catch (error) {
@@ -110,6 +124,21 @@ export function Register({
       return false;
     }
   }, [sound]);
+  async function quickAdd(p:Product) {
+    if(cartLocked||!visibleQuick)return;
+    if(sound?.enabled&&sound.volume)audio.current=prepareAudio(audio.current);
+    if(await add(p,visibleQuick.scope)&&sound)playSound(audio.current,sound);
+  }
+  async function savePins(pins:string[]) {
+    try {
+      if(!visibleQuick||cartLocked)throw Error("店舗と通信状況を確認してください");
+      await saveQuickPins(visibleQuick.scope,pins);
+      setEditPins(false);
+      reloadQuick(n=>n+1);
+      notify("固定商品を保存しました");
+      return true;
+    }catch(error){fail(error);return false;}
+  }
   const adHocAvailable = useShared(s=>!remoteId || Boolean(s.account?.adHocCheckout && s.active?.id===remoteId && !s.offline && !s.error && !s.pendingCount));
   const addAdHoc = async (line: Line) => {
     try {
@@ -156,6 +185,8 @@ export function Register({
       choose("現金");
       set(false);
       toggle(false);
+      setEditPins(false);
+      reloadQuick(n=>n+1);
       notify("会計完了 ・ お釣り " + yen((retry?.paid ?? received) - total) +
         (remoteId && useShared.getState().pendingCount ? "（未同期）" : ""));
       scrollToPageTop();
@@ -276,7 +307,7 @@ export function Register({
         </section>
       )}
       <div className="split" style={pay && !uncertainPayment ? { display: "none" } : undefined}>
-        <div className="stack">
+        <div className="stack register-actions">
           <Scanner
             total={valid ? yen(total) : "値引き超過"}
             add={add}
@@ -290,36 +321,30 @@ export function Register({
             checkout={!cartLocked && !adHocBlocked && valid && cart.length ? beginPayment : undefined}
           />
           {!manual ? (
-            <Button variant="outline" disabled={cartLocked} onClick={() => void detailTransition("forward",()=>toggle(true))}>
-              <LayoutGrid size={20} />
-              商品一覧から追加
-            </Button>
+            <QuickProductCard products={products} selection={visibleQuick} cart={cart} disabled={cartLocked}
+              open={()=>void detailTransition("forward",()=>{setEditPins(false);toggle(true)})} add={p=>void quickAdd(p)}/>
           ) : (
             <section>
-              <BackHeading title="商品一覧" onBack={() => toggle(false)} />
-              {products.length > 0 && controls}
+              <BackHeading title={editPins?"固定商品を編集":"商品一覧"} onBack={() => editPins?setEditPins(false):toggle(false)} />
+              {products.length>0&&controls}
+              {editPins&&visibleQuick ? <QuickPinEditor products={products} filtered={filtered} initial={visibleQuick.pins} filterKey={filterKey}
+                disabled={cartLocked||!quickPinsEditable(visibleQuick.scope)} save={savePins} cancel={()=>setEditPins(false)}/> : <>
+              {visibleQuick&&<Button variant="outline" className="quick-pin-open" disabled={cartLocked||!quickPinsEditable(visibleQuick.scope)}
+                onClick={()=>setEditPins(true)}><Pin size={18}/>固定商品を編集 <small>{visibleQuick.pins.length} / 3</small></Button>}
               {filtered.length ? (
-                <List
-                  key={filterKey}
-                  hideSearch
-                  products={filtered}
-                  select={async (p) => {
+                <List key={filterKey} hideSearch products={filtered} select={async (p) => {
                     if (!cartLocked && await add(p)) {
                       void detailTransition("back",()=>{toggle(false);scrollToPageTop();});
                     }
                   }}
                 />
               ) : (
-                <p>
-                  {products.length
-                    ? "該当する商品はありません。"
-                    : "下の「商品」から商品を登録してください。"}
-                </p>
-              )}
+                <p>{products.length?"該当する商品はありません。":"下の「商品」から商品を登録してください。"}</p>
+              )}</>}
             </section>
           )}
           <AdHocItemEntry disabled={cartLocked} add={addAdHoc}/>
-          <HeldCarts disabled={cartLocked} onResume={() => { cash(""); choose("現金"); set(false); toggle(false); scrollToPageTop(); }} />
+          <HeldCarts disabled={cartLocked} onResume={() => { cash(""); choose("現金"); set(false); toggle(false); setEditPins(false); scrollToPageTop(); }} />
         </div>
         <section ref={cartSection} tabIndex={-1} aria-label="カート">
           <div className="between">
