@@ -68,7 +68,7 @@ test("オフライン履歴のタイトルだけを検索し、スコープと�
       request.onsuccess=()=>{
         const db=request.result, tx=db.transaction("threads","readwrite"), store=tx.objectStore("threads");
         tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>reject(tx.error);
-        const titles=["バーコード","バーコード設定","商品バーコード手順","バーコート","まったく違うタイトル",...Array.from({length:24},(_,i)=>"売上確認の会話"+(i+1))];
+        const titles=["バーコード","バーコード設定","商品バーコード手順","バーコート","まったく違うタイトル","库存📦 返品","ＡＢＣ 商品登録",...Array.from({length:24},(_,i)=>"売上確認の会話"+(i+1))];
         titles.forEach((title,i)=>store.put({scope,id:"a-"+i,title,updated:new Date(Date.now()-i*1000).toISOString(),revision:1,messages:[{id:"q",q:"本文だけの秘密語",article:"new-product"}]}));
         store.put({scope:"test-foreign-scope",id:"foreign",title:"バーコード他店舗",updated:new Date().toISOString(),revision:1,messages:[]});
       };
@@ -101,8 +101,38 @@ test("オフライン履歴のタイトルだけを検索し、スコープと�
   await expect(title("売上確認の会話24")).toHaveCount(0);
   await dialog.getByRole("button",{name:/さらに表示/}).click();
   await expect(title("売上確認の会話24")).toBeVisible();
+  await q.fill("库存📦");
+  await expect(title("库存📦 返品")).toBeVisible();
+  await q.fill("abc　商品登録");
+  await expect(title("ＡＢＣ 商品登録")).toBeVisible();
   await q.fill("バーコード");
-  await title("バーコード").click();
+  await dialog.getByRole("button",{name:"バーコード のメニュー",exact:true}).click();
+  await dialog.getByRole("button",{name:"名前を変更",exact:true}).click();
+  await dialog.getByLabel("新しい名前").fill("バーコード名称変更");
+  await dialog.getByRole("button",{name:"保存",exact:true}).click();
+  await expect(title("バーコード名称変更")).toBeVisible();
+  await expect(title("バーコード")).toHaveCount(0);
+  await dialog.getByRole("button",{name:"バーコート のメニュー",exact:true}).click();
+  await dialog.getByRole("button",{name:"削除",exact:true}).click();
+  await dialog.getByRole("button",{name:"削除する",exact:true}).click();
+  await expect(title("バーコート")).toHaveCount(0);
+  await title("バーコード名称変更").click();
   await expect(page.getByText("本文だけの秘密語",{exact:true})).toBeVisible();
   expect(questions).toBe(0);expect(historyCalls).toBe(before);
+  await page.getByRole("button",{name:"「ぽす」へ戻る",exact:true}).click();
+  await page.locator(".shop-select").click();
+  await page.getByRole("button",{name:"店舗管理",exact:true}).click();
+  await page.getByRole("button",{name:"店舗を追加",exact:true}).click();
+  await page.getByLabel("店舗名",{exact:true}).fill("合成新店舗");
+  await Promise.all([page.waitForNavigation(),page.getByRole("button",{name:"追加して切り替え",exact:true}).click()]);
+  await expect(page.locator(".shop-select span")).toHaveText("合成新店舗");
+  await page.getByRole("button",{name:"設定",exact:true}).click();
+  await page.getByRole("link",{name:/AIチャット/}).click();
+  await page.getByRole("combobox",{name:"チャットのモデル"}).selectOption("local");
+  await page.getByRole("button",{name:"チャット履歴"}).click();
+  await expect(dialog.getByText("まだ履歴はありません")).toBeVisible();
+  await dialog.getByRole("searchbox",{name:"履歴を検索"}).fill("バーコード");
+  await expect(dialog.getByText("該当する履歴はありません")).toBeVisible();
+  expect(questions).toBe(0);
+
 });
