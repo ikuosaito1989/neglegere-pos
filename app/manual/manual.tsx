@@ -32,19 +32,22 @@ const searchable = guide.articles.map(a => {
 // searched the full text including aliases. Preserve that AND contract and
 // literal matches before approximate ones. This index is public guide data.
 const keywordIndex = createTextSearch(searchable, row=>row.fields);
+const titleIndex = createTextSearch(searchable, row=>[row.a.title]);
 function findArticles(words:string[], category?:string) {
   if (!words.length) return searchable.filter(({a})=>!category||a.category===category).map(({a})=>a);
   const matches=words.map(word=>{
     const groups=keywordIndex.searchGroups(word);
     return new Map(groups.flatMap((group,rank)=>group.map(row=>[row,rank] as const)));
   });
+  const titleMatches=words.map(word=>new Set(titleIndex.search(word)));
   return searchable.flatMap(row=>{
     if(category&&row.a.category!==category)return [];
     const ranks=matches.map(match=>match.get(row));
     if(ranks.some(rank=>rank===undefined))return [];
     const approximate=ranks.filter(rank=>rank===3).length;
-    return [{row,approximate}];
-  }).sort((a,b)=>a.approximate-b.approximate).map(({row})=>row.a);
+    const matchedTitles=titleMatches.filter(matches=>matches.has(row)).length;
+    return [{row,approximate,matchedTitles}];
+  }).sort((a,b)=>a.approximate-b.approximate || (a.approximate ? b.matchedTitles-a.matchedTitles : 0)).map(({row})=>row.a);
 }
 export function Manual({ localAiOnly=false, embedded=false, active=true, onExit }: { localAiOnly?: boolean; embedded?:boolean; active?:boolean; onExit?:()=>void }) {
   const [view,setView] = useState<View>(localAiOnly ? {...home,ai:true} : home);
