@@ -86,7 +86,7 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   await expect(ai).toHaveAttribute("aria-valuenow","100");
   await expect(ai.locator("xpath=..").getByText("AIの利用枠に達しています")).toBeVisible();
   expect(helpCalls).toEqual(["account","account"]);
-  await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(217, 119, 6)");
+  await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(121, 80, 23)");
   await expect(images).toHaveCSS("height","16px");
   for(const width of [320,375,390]){
     await page.setViewportSize({width,height:667});
@@ -97,7 +97,7 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
     }
   }
   await page.emulateMedia({colorScheme:"dark"});
-  await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(246, 172, 81)");
+  await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(244, 211, 148)");
   await button("レジ").click();await button("設定").click();await button("ご利用状況").click();
   await expect(db).toHaveAttribute("aria-valuenow","80");
   expect(calls).toEqual(["account"]);
@@ -110,7 +110,7 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   await expect(images).toHaveAttribute("aria-valuenow","100");
   await expect(db).toHaveAttribute("aria-valuetext","使用量が目安に近づいています");
   expect(calls).toEqual(["account","account"]);
-  await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(246, 172, 81)");
+  await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(244, 211, 148)");
   await page.context().setOffline(true);
   await expect(card.locator(".storage-usage-fill")).toHaveCount(0);
   expect(calls).toEqual(["account","account"]);

@@ -322,7 +322,7 @@ export default function HelpChat({
     }
   }
   return (
-    <div className="help-chat" ref={chat} data-active={active ? "" : undefined}>
+    <div className="help-chat" data-chat-model="luna" ref={chat} data-active={active ? "" : undefined}>
       <header>
         {onClose ? (
           <button
@@ -380,13 +380,11 @@ export default function HelpChat({
           </a>
         )}
       </header>
-      {(historyUI.available || status === "checking") && (
-        <div className="thread-context">
-          <Store size={15} />
-          <b>{historyUI.shop}</b>
-          <span>{conversationLoading ? "読み込み中…" : historyUI.thread?.title ?? "新しいチャット"}</span>
-        </div>
-      )}
+      <div className="thread-context" title={conversationLoading ? "読み込み中…" : historyUI.thread?.title ?? "新しいチャット"}>
+        <Store size={15} aria-hidden="true" />
+        <b>{historyUI.shop || "クラウドAI"}</b>
+        <span className="chat-mode-scope">使い方・売上・在庫</span>
+      </div>
       {historyUI.warning && <small role="alert">{historyUI.warning}</small>}
       <div
         ref={log}

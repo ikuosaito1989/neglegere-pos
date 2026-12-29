@@ -1,19 +1,40 @@
+// Browser chrome and launch background share the paper palette. A persisted
+// explicit theme applies before hydration and is restored on resume.
+export const launchBackground = "#faf8f3";
+export const darkBackground = "#1d211c";
+
 export const themeInitialization = `
   (() => {
     const root = document.documentElement;
     const dark = matchMedia("(prefers-color-scheme: dark)");
+    const isLP = () => location.pathname === "/lp" || location.pathname === "/lp/";
+    const updateChrome = () => {
+      if (isLP()) return;
+      const color = root.dataset.theme === "dark" ? "${darkBackground}" : "${launchBackground}";
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta && meta.content !== color) meta.content = color;
+    };
     const apply = () => {
       const mode = root.dataset.themePreference;
       root.dataset.theme = mode === "light" || mode === "dark"
-        ? mode
-        : dark.matches ? "dark" : "light";
+        ? mode : dark.matches ? "dark" : "light";
+      updateChrome();
     };
-    try {
-      const mode = localStorage.getItem("pos.theme");
-      if (mode === "light" || mode === "dark") root.dataset.themePreference = mode;
-    } catch {}
+    const restore = () => {
+      try {
+        const mode = localStorage.getItem("pos.theme");
+        root.dataset.themePreference = mode === "light" || mode === "dark" ? mode : "system";
+      } catch {}
+      apply();
+    };
+    const observer = new MutationObserver(updateChrome);
+    observer.observe(document.head, { childList: true, subtree: true });
+    document.addEventListener("DOMContentLoaded", updateChrome, { once: true });
     dark.addEventListener("change", apply);
     window.addEventListener("pos-theme-change", apply);
-    apply();
+    window.addEventListener("pageshow", restore);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) restore(); });
+    window.addEventListener("storage", event => { if (event.key === "pos.theme" || event.key === null) restore(); });
+    restore();
   })();
 `;

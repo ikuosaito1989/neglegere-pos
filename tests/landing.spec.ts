@@ -8,7 +8,10 @@ test("LPの5つの価値、画像、リンク、SEOとレスポンシブ表示",
   await expect(page.getByRole("link",{name:"利用規約"})).toHaveAttribute("href","https://neglegere.com/terms#pos");
   await expect(page.getByRole("link",{name:"プライバシーポリシー"})).toHaveAttribute("href","https://neglegere.com/privacy#pos");
   await expect(page.getByRole("heading",{level:1})).toContainText("スマホひとつで、今日からお店。");
-  await expect(page).toHaveTitle("neglegere ぽす | 無料のスマホレジ");
+  const title = "無料POSレジなら neglegere ぽす｜スマホで会計・値札作成・売上管理";
+  await expect(page).toHaveTitle(title);
+  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content",title);
+  await expect(page.locator('meta[name="twitter:title"]')).toHaveAttribute("content",title);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href","https://pos.neglegere.com/lp");
   await expect(page.locator('meta[name="viewport"]')).toHaveAttribute("content",/maximum-scale=5/);
   for(const heading of ["読み取って、すぐ会計。","値札まで、つくれる。","誰でも迷わず使える。","ひとりでも、みんなでも。"]){
@@ -502,7 +505,9 @@ test("LPの初年度予算試算は仮定の条件とCSV移行を示す", async 
   await expect(cost).toContainText("商品・売上データをCSV出力");
   await expect(cost).toContainText("仮定の予算による試算");
   await expect(cost).not.toContainText("スマレジ");
-  await expect(cost.locator('a[href*="smaregi.jp"]')).toHaveCount(0);
+  // Do not conflate the hypothetical dedicated-register cost with competitors.
+  await expect(card.locator('a[href*="smaregi.jp"]')).toHaveCount(0);
+  await expect(cost.locator('.lp-comparison-details a[href*="smaregi.jp"]')).toHaveCount(3);
   for(const width of [320,375,768,1440]){
     await page.setViewportSize({width,height:900});
     await cost.scrollIntoViewIfNeeded();

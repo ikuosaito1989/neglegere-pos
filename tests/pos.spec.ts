@@ -33,7 +33,7 @@ test("レジのスキャン枠にQRとバーコードを横並びに表示する
     expect(Math.abs((left.x + right.x + right.width) / 2 - (frame.x + frame.width / 2))).toBeLessThan(1);
   }
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.locator(".scanner:not(.active)")).toHaveCSS("background-color", "rgb(41, 38, 32)");
+  await expect(page.locator(".scanner:not(.active)")).toHaveCSS("background-color", "rgb(64, 54, 35)");
   await expect(qr).toBeVisible();
   await expect(barcode).toBeVisible();
 });
@@ -1600,7 +1600,7 @@ test("共有店舗の管理者が名前変更と削除の確認を行える", as
     await expect(progress).not.toHaveAttribute("aria-valuenow", /.+/);
     await expect(progress).toHaveAttribute("data-indeterminate", "");
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-    await expect(saving).toHaveCSS("background-color", "rgba(2, 6, 23, 0.89)");
+    await expect(saving).toHaveCSS("background-color", "color(srgb 0.113725 0.129412 0.109804 / 0.9)");
     await expect(progress.locator(".loading-fill")).toHaveCSS("animation-name", "none");
     await expect(page.locator("main")).toHaveAttribute("inert", "");
   } finally {
@@ -2590,7 +2590,7 @@ test("商品候補は手入力を上書きせず、長い名前と読み込み�
   await expect(apply).toContainText(candidate);
   await expect(name).toHaveValue("");
   expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
-  await expect(apply).toHaveCSS("background-color", "rgb(15, 23, 42)");
+  await expect(apply).toHaveCSS("background-color", "rgb(41, 47, 39)");
   await apply.click();
   await expect(name).toHaveValue(candidate);
   await expect(apply).toHaveCount(0);
@@ -2815,7 +2815,7 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   await expect(progress).not.toHaveAttribute("aria-valuenow", /.+/);
   await expect(page.getByText("件数を確認中…", { exact: true })).toBeVisible();
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.locator(".initial-sync-overlay")).toHaveCSS("background-color", "rgba(2, 6, 23, 0.89)");
+  await expect(page.locator(".initial-sync-overlay")).toHaveCSS("background-color", "color(srgb 0.113725 0.129412 0.109804 / 0.9)");
   releasePlan();
   await expect(progress).toHaveAttribute("aria-valuemax", "2001");
   await expect(progress).toHaveAttribute("aria-valuenow", "0");
@@ -3242,7 +3242,7 @@ test("商品一覧の実タッチ横スワイプは削除ボタンだけを表�
   const buttonBox = (await deletion.boundingBox())!;
   expect(buttonBox.width).toBe(66);
   expect(buttonBox.height).toBe(54);
-  await expect(deletion).toHaveCSS("background-color", "rgb(216, 58, 67)");
+  await expect(deletion).toHaveCSS("background-color", "rgb(166, 69, 50)");
   await swipe(second, -90);
   await expect(page.locator(".product-swipe-row[data-open]")).toHaveCount(1);
   await expect(second).toHaveAttribute("data-open", "");
@@ -3621,9 +3621,9 @@ test.describe("冷起動の選択テーマ", () => {
         await hydration.promise;
         await route.continue();
       });
-      const paper = mode === "light" ? "rgb(255, 255, 255)" : "rgb(15, 23, 42)";
-      const ink = mode === "light" ? "rgb(15, 23, 42)" : "rgb(248, 250, 252)";
-      const muted = mode === "light" ? "rgb(71, 85, 105)" : "rgb(203, 213, 225)";
+      const paper = mode === "light" ? "rgb(255, 255, 255)" : "rgb(41, 47, 39)";
+      const ink = mode === "light" ? "rgb(53, 44, 34)" : "rgb(248, 241, 230)";
+      const muted = mode === "light" ? "rgb(109, 96, 82)" : "rgb(201, 194, 179)";
       const shop = page.locator(".shop-select");
       try {
         await page.reload({ waitUntil: "commit" });
@@ -3879,7 +3879,41 @@ test("複数ページ印刷は1ページだけプレビューし、全ページ�
     return [el.naturalWidth, el.naturalHeight];
   })).toEqual([2520, 3564]);
   await expect(button("前へ")).toBeDisabled();
+  const zoom = page.getByRole("group", { name: "プレビューの拡大・縮小" });
+  await expect(zoom.getByLabel("表示倍率")).toHaveText("100%");
+  await zoom.getByRole("button",{name:"拡大",exact:true}).click();
+  await expect(zoom.getByLabel("表示倍率")).toHaveText("150%");
+  const paper = page.getByRole("region",{name:"用紙プレビュー"});
+  await expect(paper).toHaveAttribute("data-zoomed","");
+  const transform = await image.evaluate(el=>el.style.transform);
+  await paper.focus();
+  await paper.press("ArrowLeft");
+  expect(await image.evaluate(el=>el.style.transform)).not.toBe(transform);
+  await zoom.getByRole("button",{name:"元に戻す"}).click();
+  await expect(zoom.getByLabel("表示倍率")).toHaveText("100%");
+  if (page.context().browser()?.browserType().name() === "chromium") {
+    // Real two-finger input rather than invoking the component handler.
+    await paper.scrollIntoViewIfNeeded();
+    const box = (await paper.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = Math.max(130, Math.min(page.viewportSize()!.height - 140, box.y + 150));
+    const client = await page.context().newCDPSession(page);
+    await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:x-25,y,id:0},{x:x+25,y,id:1}]});
+    await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x-45,y,id:0},{x:x+45,y,id:1}]});
+    await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await expect(paper).toHaveAttribute("data-zoomed","");
+    await expect(zoom.getByLabel("表示倍率")).not.toHaveText("100%");
+    const beforeDrag=await image.evaluate(el=>el.style.transform);
+    await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y,id:0}]});
+    await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x+32,y:y+10,id:0}]});
+    await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    expect(await image.evaluate(el=>el.style.transform)).not.toBe(beforeDrag);
+    await zoom.getByRole("button",{name:"元に戻す"}).click();
+    await client.detach();
+  }
+  await zoom.getByRole("button",{name:"拡大",exact:true}).click();
   await button("次へ").click();
+  await expect(zoom.getByLabel("表示倍率")).toHaveText("100%");
   await expect(image).toHaveCount(1);
   await expect(image).toHaveAttribute("alt", "プレビュー 2");
   await expect(button("次へ")).toBeDisabled();
@@ -4125,8 +4159,8 @@ test("招待・スタッフ編集の権限比較が正確で選択を変えな�
   await expect(select).toHaveValue("cashier");
   await page.emulateMedia({ colorScheme: "dark" });
   await help.click();
-  await expect(dialog).toHaveCSS("background-color", "rgb(15, 23, 42)");
-  await expect(dialog.locator(".role-guide-allowed").first()).toHaveCSS("color", "rgb(110, 231, 183)");
+  await expect(dialog).toHaveCSS("background-color", "rgb(41, 47, 39)");
+  await expect(dialog.locator(".role-guide-allowed").first()).toHaveCSS("color", "rgb(181, 220, 181)");
   await dialog.getByRole("button",{name:"閉じる",exact:true}).click();
   await page.getByRole("button",{name:/テストスタッフ.*権限を編集/}).click();
   await expect(select).toHaveValue("staff");
@@ -4324,7 +4358,7 @@ test("商品画像の中央プレビュー・写真絵文字シート・44px削�
   }
   await page.emulateMedia({colorScheme:"dark"});
   await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
-  await expect(page.locator(".product-image-card")).toHaveCSS("background-color","rgb(15, 23, 42)");
+  await expect(page.locator(".product-image-card")).toHaveCSS("background-color","rgb(41, 47, 39)");
   await expect(page.getByLabel("商品名")).toHaveValue("画像カードテスト");
   await expect(page.getByLabel("価格（円）")).toHaveValue("200");
   await expect(page.getByLabel("在庫数")).toHaveValue("9");
@@ -4376,8 +4410,8 @@ test("商品登録ボタンは一覧カードの外、短いネイティブソ�
   const count=page.getByText("4件の商品",{exact:true});
   const rows=page.locator(".product-swipe-row");
   await expect(rows).toHaveCount(4);
-  await expect(card).toHaveCSS("background-color","rgb(15, 23, 42)");
-  await expect(create).toHaveCSS("background-color","rgb(15, 23, 42)");
+  await expect(card).toHaveCSS("background-color","rgb(41, 47, 39)");
+  await expect(create).toHaveCSS("background-color","rgb(167, 212, 177)");
   await expect(sort.locator("option")).toHaveText(["更新日（新）","更新日（旧）","登録日（新）","登録日（旧）","名前順","名前逆順","安い順","高い順"]);
   expect(await sort.evaluate(el=>el.tagName)).toBe("SELECT");
   for(const [width,height] of [[320,667],[375,667],[390,844]]) {
@@ -5212,12 +5246,12 @@ test("領収書は希望時だけ発行、売上履歴から再発行できる",
  await add();await b("会計を完了").click();
  await expect(page.getByText(/会計完了/)).toBeVisible();await expect(page.getByRole("dialog",{name:"領収書の発行"})).toHaveCount(0);
  await add();await b("領収書（見本・発行）").click();
- await page.getByLabel("宛名（任意）").fill("宛名サンプル");await page.getByLabel("発行者名",{exact:true}).fill("お店サンプル");
+ await page.getByLabel("宛名").fill("宛名サンプル");await page.getByLabel("発行者名",{exact:true}).fill("お店サンプル");
  await b("発行者情報を保存").click();await expect(page.getByText("発行者情報をこの端末に保存しました")).toBeVisible();
  await b("閉じる").click();await b("領収書（見本・発行）").click();
- await expect(page.getByLabel("発行者名",{exact:true})).toHaveValue("お店サンプル");await expect(page.getByLabel("宛名（任意）")).toHaveValue("");
+ await expect(page.getByLabel("発行者名",{exact:true})).toHaveValue("お店サンプル");await expect(page.getByLabel("宛名")).toHaveValue("");
  expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith("pos.receiptIssuer.")).map(k=>localStorage.getItem(k)).join())).not.toContain("宛名サンプル");
- await page.getByLabel("宛名（任意）").fill("宛名サンプル");
+ await page.getByLabel("宛名").fill("宛名サンプル");
  await b("明細レシート").click();await b("会計完了後に発行する").click();
  await expect(page.getByText("発行予定")).toBeVisible();
  await b("会計を完了").click();
@@ -5417,7 +5451,7 @@ test("店舗情報の手入力を保存して選択中店舗の領収書に反�
   await button("領収書（見本・発行）").click();
   const dialog=page.getByRole("dialog",{name:"領収書",exact:true});
   await expect(dialog.getByLabel("発行者名",{exact:true})).toHaveValue("住所テスト店");
-  await dialog.getByText("発行者の追加情報（任意）").click();
+  await dialog.getByText("発行者の追加情報").click();
   await expect(dialog.getByLabel("住所",{exact:true})).toHaveValue("〒225-0011 神奈川県横浜市青葉区あざみ野1-2");
   await expect(dialog.getByLabel("電話番号",{exact:true})).toHaveValue("0450000000");
 });
@@ -5982,8 +6016,8 @@ test("モバイルの会計・商品コードのコンパクト画面で従来�
   await price.fill("500");
   await tax.selectOption("10");
   await stock.fill("10");
-  await page.getByLabel("原価（円・任意）").fill("200");
-  await page.getByLabel("メモ（任意）").fill("在庫管理用");
+  await page.getByLabel("原価（円）").fill("200");
+  await page.getByLabel("メモ").fill("在庫管理用");
   await page.setViewportSize({width:390,height:844});
   await shot("compact-new-product.png");
   await page.setViewportSize({width:375,height:667});
@@ -6025,8 +6059,8 @@ test("モバイルの会計・商品コードのコンパクト画面で従来�
   await expect(price).toHaveValue("500");
   await expect(tax).toHaveValue("10");
   await expect(stock).toHaveValue("10");
-  await expect(page.getByLabel("原価（円・任意）")).toHaveValue("200");
-  await expect(page.getByLabel("メモ（任意）")).toHaveValue("在庫管理用");
+  await expect(page.getByLabel("原価（円）")).toHaveValue("200");
+  await expect(page.getByLabel("メモ")).toHaveValue("在庫管理用");
   await button("保存する").click();
   await page.getByRole("button",{name:/ウェットティッシュ/}).click();
   await expect(code.getByRole("button",{name:/商品バーコードをスキャン/})).toBeVisible();
@@ -6075,7 +6109,7 @@ test("モバイルの会計・商品コードのコンパクト画面で従来�
   await expect(cash).toContainText("¥500");
   await payment.getByRole("button",{name:/会計メモ・値引き理由/}).click();
   const memo=page.getByRole("dialog",{name:"会計メモ・値引き理由"});
-  await memo.getByLabel("会計メモ（任意）").fill("サンプル");
+  await memo.getByLabel("会計メモ", {exact:true}).fill("サンプル");
   await button("メモを反映").click();
   await expect(payment.locator(".payment-option-row").first()).toContainText("入力済み");
   await button("領収書（見本・発行）").click();

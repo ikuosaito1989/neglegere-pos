@@ -1,3 +1,4 @@
+import { RequiredMark, RequiredLegend } from "./required-field";
 import { formatProductNumber } from "../lib/product-number";
 import { ProductPriceFields, ProductMemoField } from "./product-details-fields";
 import { parseProductCost } from "../lib/product-details";
@@ -120,7 +121,7 @@ export function List({
             <b>{p.name}</b>
             <p>
               {p.productNumber !== undefined && <>No.{formatProductNumber(p.productNumber)}{"　"}</>}{p.category}{" "}
-              {p.stock === null ? "在庫管理なし" : "在庫 " + p.stock}
+              <span className="product-stock-status" data-in-stock={p.stock !== null && p.stock > 0 ? "" : undefined} data-out-of-stock={p.stock === 0 ? "" : undefined}>{p.stock === null ? "在庫管理なし" : "在庫 " + p.stock}</span>
             </p>
           </div>
           <b>{productPrice(p.price, p.taxRate)}</b>
@@ -608,8 +609,9 @@ export function Products({
             set(undefined);
           }}
         />
+        <RequiredLegend />
         <label>
-          商品名
+          商品名 <RequiredMark />
           <ClearableInput
             name="name"
             required
@@ -708,7 +710,7 @@ export function Products({
         </label>
         {canUseDetails && <ProductMemoField initial={p.memo} />}
         <div className="stack product-image-field">
-          <p className="product-image-label"><b>商品画像</b> <small>（任意）</small></p>
+          <p className="product-image-label"><b>商品画像</b></p>
           <input
             ref={photoInput}
             aria-label="商品写真"
@@ -798,7 +800,7 @@ export function Products({
         </label>
         {addingCategory && (
           <label>
-            新しいカテゴリー名
+            新しいカテゴリー名 <RequiredMark />
             <ClearableInput name="newCategory" required />
           </label>
         )}

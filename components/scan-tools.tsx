@@ -124,7 +124,7 @@ export function ScanSheet({
           <h2>写真を確認中…</h2>
         ) : (
           <>
-            <TriangleAlert size={62} color="#ec8237" strokeWidth={1.4} />
+            <TriangleAlert size={62} color="var(--warning)" strokeWidth={1.4} />
             <h2>{detail}</h2>
             <p>別のコードで再度お試しください</p>
           </>

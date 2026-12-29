@@ -1,3 +1,4 @@
+import { RequiredMark, RequiredLegend } from "./required-field";
 import { useState, useRef } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../lib/db";
@@ -108,9 +109,10 @@ export function CashClosing({ onBack }: { onBack: () => void }) {
       </p>
       {remoteId && <p>共有店舗のレジ締め前に、別端末も含めて全端末の未同期会計が0件になったことを確認してください。通信切断中の別端末の会計は、この端末からは把握できません。</p>}
       {unavailable && <p role="alert">未同期の会計があります。同期完了後にレジ締めを行ってください。</p>}
+      <RequiredLegend />
       {!remoteId && (
         <label>
-          担当者名
+          担当者名 <RequiredMark />
           <input
             required
             maxLength={100}
@@ -136,7 +138,7 @@ export function CashClosing({ onBack }: { onBack: () => void }) {
           }}
         >
           <label>
-            釣銭準備金（円）
+            釣銭準備金（円） <RequiredMark />
             <input
               required
               type="number"
@@ -200,7 +202,7 @@ export function CashClosing({ onBack }: { onBack: () => void }) {
               </select>
             </label>
             <label>
-              金額（円）
+              金額（円） <RequiredMark />
               <input
                 required
                 type="number"
@@ -247,7 +249,7 @@ export function CashClosing({ onBack }: { onBack: () => void }) {
             }}
           >
             <label>
-              実際の現金残高（円）
+              実際の現金残高（円） <RequiredMark />
               <input
                 required
                 type="number"

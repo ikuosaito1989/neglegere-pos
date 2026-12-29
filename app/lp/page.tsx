@@ -11,6 +11,7 @@ import { Logo } from "../../components/logo";
 import "./landing.css";
 import { PromoVideo } from "./promo-video";
 import { ScanDemo } from "./scan-demo";
+import { FreeFeatureComparison } from "./comparison";
 
 const title = "無料POSレジなら neglegere ぽす｜スマホで会計・値札作成・売上管理";
 const description = "フリマ、学園祭、小さなお店に。スマホだけでQR・バーコード会計、商品・在庫管理、値札印刷、売上集計。ひとりなら登録不要。複数人でも使える無料のスマホレジです。";
@@ -277,13 +278,15 @@ export default function LandingPage() {
               <p>この予算例なら、初年度に</p><strong>約50万円</strong><p>を、商品やお店づくりに。</p>
             </div>
           </div>
+          <p className="lp-start-cost-note lp-start-cost-note-before-table">※仮定の予算による試算であり、下の4社の料金や節約額ではありません。端末・通信・印刷・決済サービスの費用は含みません。</p>
+          <FreeFeatureComparison/>
           <h3 className="lp-start-cost-growth-title">成長に合わせて、次のステップへ。</h3>
           <ol className="lp-start-cost-growth">
             <li><span aria-hidden="true">01</span><div><h4>スマホで小さくスタート</h4><p>まずは無料の「ぽす」で販売・在庫・売上管理。</p></div></li>
             <li><span aria-hidden="true">02</span><div><h4>売上が伸びたら、本格的な店舗運営へ</h4><p>必要になった時に、自分のお店に合うレジを選べます。</p></div></li>
             <li><span aria-hidden="true">03</span><div><h4>データを手元に。乗り換えにも安心。</h4><p>商品・売上データをCSV出力し、移行にも活用できます。</p></div></li>
           </ol>
-          <p className="lp-start-cost-note">※仮定の予算による試算。端末・通信・印刷・決済サービスの費用は含みません。</p>
+
 
         </div>
       </section>

@@ -1,3 +1,4 @@
+import { RequiredMark,RequiredLegend } from "./required-field";
 import { formatProductNumber } from "../lib/product-number";
 import { Pencil,ReceiptText,ChevronRight,Printer,Share,X } from "lucide-react";
 import { useEffect,useRef,useState } from "react";
@@ -15,10 +16,11 @@ function Fields({value,change,scope,locked=false}:{value:ReceiptFields;change:(v
  async function removeIssuer(){if(!scope)return;try{await forgetReceiptIssuer(scope);setPresetStatus("保存済みの発行者情報を削除しました");}catch{setPresetStatus("店舗を確認してください");}}
  const set=(key:keyof ReceiptFields,next:string)=>change({...value,[key]:next});
  return <div className="stack receipt-fields">
-  <label>宛名（任意）<input value={value.recipient} maxLength={100} placeholder="お客様のお名前" disabled={locked} onChange={e=>set("recipient",e.target.value)}/></label>
+  {!locked&&<RequiredLegend />}
+  <label>宛名<input value={value.recipient} maxLength={100} placeholder="お客様のお名前" disabled={locked} onChange={e=>set("recipient",e.target.value)}/></label>
   <label>但し書き<input value={value.purpose} maxLength={100} disabled={locked} onChange={e=>set("purpose",e.target.value)}/></label>
-  <label>発行者名<input value={value.issuer} maxLength={100} disabled={locked} onChange={e=>set("issuer",e.target.value)}/></label>
-  <details><summary>発行者の追加情報（任意）</summary>
+  <label><span>発行者名 {!locked&&<RequiredMark />}</span><input aria-required={!locked} value={value.issuer} maxLength={100} disabled={locked} onChange={e=>set("issuer",e.target.value)}/></label>
+  <details><summary>発行者の追加情報</summary>
    <label>住所<input value={value.address} maxLength={180} disabled={locked} onChange={e=>set("address",e.target.value)}/></label>
    <label>電話番号<input value={value.phone} maxLength={40} disabled={locked} onChange={e=>set("phone",e.target.value)}/></label>
    <label>登録番号<input value={value.registration} maxLength={14} disabled={locked} placeholder="Tから始まる13桁" onChange={e=>set("registration",e.target.value)}/></label>

@@ -1,3 +1,4 @@
+import { RequiredMark, RequiredLegend } from "./required-field";
 import { startLoading } from "../lib/loading";
 import { remoteId, mutate } from "../lib/shared";
 import { useState } from "react";
@@ -88,8 +89,9 @@ function PaymentQrForm({
         }
       }}
     >
+      <RequiredLegend />
       <label>
-        表示名
+        表示名 <RequiredMark />
         <input
           required
           maxLength={40}
