@@ -1,4 +1,6 @@
 "use client";
+import { publicErrorMessage } from "../lib/public-error";
+
 import dynamic from "next/dynamic";
 import { DeviceStorageWarning, DeviceStorageDialog, useStorageMonitoring } from "../components/device-storage";
 import { guardUnsaved } from "../lib/unsaved-drafts";
@@ -181,7 +183,7 @@ export default function App() {
         <>
         <DeviceStorageWarning preview={isPreview}/>
         <section>
-          <p role="alert">{error}</p>
+          <p role="alert">{publicErrorMessage(error,"店舗データを読み込めませんでした。もう一度読み込んでください。")}</p>
           {pendingCount > 0 && <p>未同期 {pendingCount} 件。会計データは端末に保存されています。元のアカウントで再接続してください。</p>}
           <button
             className="primary"
@@ -217,7 +219,7 @@ export default function App() {
           <section role="status" className="stack shared-sync-notice">
             <strong>{offline ? "オフライン（会計のみ）" : "共有店舗の同期中"}</strong>
             <p>未同期 {pendingCount} 件</p>
-            {syncError ? <p role="alert">{syncError}。会計データは端末に保存されています。</p> :
+            {syncError ? <p role="alert">{publicErrorMessage(syncError,"会計を同期できませんでした").replace(/。$/,"")}。会計データは端末に保存されています。</p> :
               <small>会計は端末に保存され、通信復旧後に自動で同期されます。</small>}
             <button type="button" onClick={() => void refresh().catch(() => undefined)}>同期を確認</button>
           </section>

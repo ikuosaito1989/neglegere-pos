@@ -1,3 +1,5 @@
+import { publicErrorMessage, reportPublicError } from "../lib/public-error";
+import { isNavigationInterruption } from "../lib/page-lifecycle";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { RequiredMark,RequiredLegend } from "./required-field";
 import { formatProductNumber } from "../lib/product-number";
@@ -65,7 +67,7 @@ export function ReceiptPreview({cart,subtotal,total,checkoutId,choice,onChoice,e
   baseline.current=JSON.stringify(starting);setFields(starting);
   setSample(false);setError("");dialog.current.showModal();dialog.current.scrollTo(0,0);
  }
- function submit(){try{if(!scope||!receiptScopeCurrent(scope))throw Error("店舗または接続状態を確認してください");onChoice({checkoutId,fields:receiptFields.parse(fields),scope});dialog.current?.close();}catch(e){setError(e instanceof Error?e.message:"発行者情報を確認してください");}}
+ function submit(){try{if(!scope||!receiptScopeCurrent(scope))throw Error("店舗または接続状態を確認してください");onChoice({checkoutId,fields:receiptFields.parse(fields),scope});dialog.current?.close();}catch(e){if(isNavigationInterruption(e))return;reportPublicError(e);setError(publicErrorMessage(e,"発行者情報を確認してください"));}}
  const selected=choice?.checkoutId===checkoutId;
  return <>
   <Button variant="ghost" className="payment-option-row" aria-haspopup="dialog" onClick={()=>void open()}><ReceiptText size={19} aria-hidden="true"/><span className="payment-option-label">領収書（見本・発行）</span>{selected&&<span className="receipt-selected">発行予定</span>}<ChevronRight className="payment-option-chevron" size={17} aria-hidden="true"/></Button>
@@ -105,7 +107,7 @@ export function ReceiptIssuance({request,onClose}:{request:ReceiptRequest;onClos
  const guard=useUnsavedGuard(()=>fields&&!issued&&!snapshot?.fields&&JSON.stringify(fields)!==baseline.current?JSON.stringify(fields):undefined);
  useEffect(()=>{
   alive.current=true;dialog.current?.showModal();
-  void readReceipt(request.scope,request.saleId).then(async v=>{const initial=v.fields??request.fields??await receiptDefault(request.scope,v.storeName);if(!alive.current||!receiptScopeCurrent(request.scope))return;setSnapshot(v);baseline.current=JSON.stringify(initial);setFields(initial);if(v.fields)setEditing(false);},e=>{if(alive.current)setError(e instanceof Error?e.message:"確定済み会計を確認できませんでした");});
+  void readReceipt(request.scope,request.saleId).then(async v=>{const initial=v.fields??request.fields??await receiptDefault(request.scope,v.storeName);if(!alive.current||!receiptScopeCurrent(request.scope))return;setSnapshot(v);baseline.current=JSON.stringify(initial);setFields(initial);if(v.fields)setEditing(false);},e=>{if(isNavigationInterruption(e))return;reportPublicError(e);if(alive.current)setError(publicErrorMessage(e,"確定済み会計を確認できませんでした"));});
   const timer=setInterval(()=>{if(!receiptScopeCurrent(request.scope)){setSnapshot(undefined);setFields(undefined);setFile(undefined);setError("店舗または接続状態が変更されました");}},500);
   return()=>{alive.current=false;clearInterval(timer);};
  },[request]);
@@ -118,7 +120,7 @@ export function ReceiptIssuance({request,onClose}:{request:ReceiptRequest;onClos
    if(!alive.current||!receiptScopeCurrent(request.scope))return;
    setSnapshot(result);setIssued(true);setEditing(false);
    const pdf=await receiptPdf(result,fields);if(alive.current&&receiptScopeCurrent(request.scope))setFile(pdf);
-  }catch(e){if(alive.current)setError(e instanceof Error?e.message:"領収書を作成できませんでした");}
+  }catch(e){if(isNavigationInterruption(e))return;reportPublicError(e);if(alive.current)setError(publicErrorMessage(e,"領収書を作成できませんでした"));}
   finally{if(alive.current)setBusy(false);}
  }
  function ensure(){if(!receiptScopeCurrent(request.scope)){setError("店舗を確認してください");return false;}return true;}

@@ -1,3 +1,4 @@
+import { maskedErrorType } from "../lib/public-error";
 import { BackHeading } from "./back-heading";
 import { ScanGate, scanArea } from "../lib/scan";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -360,10 +361,10 @@ export function Scanner({
       try {
         playSound(successAudio, latestSound.current);
       } catch (error) {
-        console.warn(error);
+        console.warn("POS audio", {code:"A01",type:maskedErrorType(error)});
       } finally {
         if (successAudio) window.setTimeout(() => {
-          if (successAudio.state !== "closed") void successAudio.close().catch(console.warn);
+          if (successAudio.state !== "closed") void successAudio.close().catch(error=>console.warn("POS audio",{code:"A02",type:maskedErrorType(error)}));
         }, 500);
       }
     }
@@ -562,12 +563,12 @@ export function Scanner({
           }).catch(() => {});
         }
       } catch (cause) {
-        console.warn("Scanner autofocus unavailable", cause);
+        console.warn("Scanner autofocus unavailable", {code:"C01",type:maskedErrorType(cause)});
       }
     }
     function error(message: string, cause?: unknown) {
       if (!closed) {
-        console.warn("Scanner startup/read failure", startupStage, cause);
+        console.warn("Scanner startup/read failure", {code:"C02",stage:startupStage,type:maskedErrorType(cause)});
         notify(message);
         stopCamera();
       }
@@ -758,7 +759,7 @@ export function Scanner({
       v.srcObject = null;
       if (video.current === v) video.current = null;
       host.replaceChildren();
-      if (audio.current && audio.current.state !== "closed") void audio.current.close().catch(console.warn);
+      if (audio.current && audio.current.state !== "closed") void audio.current.close().catch(error=>console.warn("POS audio",{code:"A02",type:maskedErrorType(error)}));
       audio.current = null;
     };
   }, [active, stopCamera, showUnregistered, showProduct, registration, resetNumber]);

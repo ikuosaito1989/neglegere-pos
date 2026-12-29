@@ -1,3 +1,4 @@
+import { publicErrorMessage, reportPublicError } from "./public-error";
 import {capturePageLifecycle,pageLifecycleEnded,isNavigationInterruption,isInterruptedNetworkRead} from "./page-lifecycle";
 import {confirmDiscardApproval,authorizedReload} from "./unsaved-drafts";
 import { isStorageQuotaError, noteStorageFailure } from "./device-storage";
@@ -112,7 +113,7 @@ export async function selectShared(id?: string, recovery = false) {
   if (!approval || !await canSwitchShared(recovery)) return;
   if (!recovery && (remoteId || !sharedDestination(currentShopId))) {
     try { const { assertNoActiveCart } = await import("./cart-drafts"); await assertNoActiveCart(); }
-    catch (error) { notify(error instanceof Error ? error.message : "カートを確認してください"); return; }
+    catch (error) { if(!isNavigationInterruption(error)){reportPublicError(error);notify(publicErrorMessage(error,"カートを確認してください"));} return; }
   }
   if (!approval()) return;
   if (id) {

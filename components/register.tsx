@@ -1,3 +1,4 @@
+import { maskedErrorType } from "../lib/public-error";
 import { useUnsavedGuard } from "./unsaved-guard";
 import {detailTransition} from "../lib/detail-transition";
 import { isStorageQuotaError, noteStorageSuccess } from "../lib/device-storage";
@@ -85,7 +86,7 @@ export function Register({
   const audio = useRef<AudioContext | null>(null);
   useEffect(
     () => () => {
-      void audio.current?.close().catch(console.warn);
+      void audio.current?.close().catch(error=>console.warn("POS audio",{code:"A02",type:maskedErrorType(error)}));
     },
     [],
   );
@@ -142,7 +143,7 @@ export function Register({
   async function quickAdd(p:Product) {
     if(cartLocked||!visibleQuick)return;
     if(sound?.enabled&&sound.volume)audio.current=prepareAudio(audio.current);
-    if(await add(p,visibleQuick.scope)&&sound){try{playSound(audio.current,sound)}catch(error){console.warn(error)}}
+    if(await add(p,visibleQuick.scope)&&sound){try{playSound(audio.current,sound)}catch(error){console.warn("POS audio", {code:"A01",type:maskedErrorType(error)})}}
   }
   async function savePins(pins:string[]) {
     try {
@@ -191,7 +192,7 @@ export function Register({
         try {
           playSound(audio.current, { ...sound, tone: "チャリン" });
         } catch (error) {
-          console.warn(error);
+          console.warn("POS audio", {code:"A01",type:maskedErrorType(error)});
         }
       }
       // Deferred shared sales already persisted locally remain valid.

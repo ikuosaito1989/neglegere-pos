@@ -1,0 +1,56 @@
+import {test,expect} from "@playwright/test";
+test.use({serviceWorkers:"block"});
+const rawSecret="CUSTOMER-SECRET-TEST-123456";
+test("商品保存の端末エラーは安全な日本語を表示し、商品を失わず再試行",async({page})=>{
+  await page.addInitScript(secret=>{
+    Object.defineProperty(navigator,"standalone",{get:()=>true});
+    const state=window as unknown as {testStorageError:boolean};
+    state.testStorageError=false;
+    const original=IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add=function(value:unknown,key?:IDBValidKey){
+      if(state.testStorageError&&this.name==="products")throw new DOMException("Attempt to get count from database without an in-progress transaction "+secret,"UnknownError");
+      return original.call(this,value,key);
+    };
+  },rawSecret);
+  await page.setViewportSize({width:375,height:667});
+  await page.route("https://neglegere.com/**",route=>route.abort());
+  await page.goto("/");
+  await page.getByRole("button",{name:"商品",exact:true}).click();
+  await page.getByRole("button",{name:"商品を登録",exact:true}).click();
+  await page.getByLabel("商品名").fill("合成テスト商品");
+  await page.getByLabel("価格（円）").fill("150");
+  await page.evaluate(()=>{(window as unknown as {testStorageError:boolean}).testStorageError=true;});
+  await page.getByRole("button",{name:"保存する",exact:true}).click();
+  await expect(page.locator(".notification-toast")).toContainText("端末データの処理を完了できませんでした");
+  await expect(page.locator(".notification-toast")).not.toContainText(rawSecret);
+  await expect(page.locator(".notification-toast")).not.toContainText("UnknownError");
+  await expect(page.getByLabel("商品名")).toHaveValue("合成テスト商品");
+  await page.evaluate(()=>{(window as unknown as {testStorageError:boolean}).testStorageError=false;});
+  await page.getByRole("button",{name:"保存する",exact:true}).click();
+  await expect(page.getByText("合成テスト商品",{exact:true})).toBeVisible();
+});
+
+test("クラウドAIの技術エラー・秘密情報を表示せず、業務上の質問上限は維持",async({page})=>{
+  let count=0;
+  await page.route("https://neglegere.com/**",route=>route.abort());
+  await page.route("https://neglegere.com/api/pos/help",async route=>{
+    const body=route.request().postDataJSON();
+    const headers={"Access-Control-Allow-Origin":new URL(page.url()).origin,"Access-Control-Allow-Credentials":"true"};
+    if(body.check)return route.fulfill({headers,json:{remaining:10,limit:10}});
+    count++;
+    return route.fulfill({headers,status:count===1?500:429,json:{error:count===1?"SQL error: SELECT token "+rawSecret:"本日の10問に達しました"}});
+  });
+  await page.setViewportSize({width:375,height:667});
+  await page.goto("/");
+  await page.getByRole("button",{name:"設定",exact:true}).click();
+  await page.getByRole("link",{name:/AIチャット/}).click();
+  const q=page.getByRole("textbox",{name:"質問"}),send=page.getByRole("button",{name:"送信"});
+  await q.fill("返品の方法は？");await send.click();
+  const log=page.getByRole("log");
+  await expect(log.getByRole("alert").last()).toContainText("送信できませんでした。もう一度お試しください。");
+  await expect(log).not.toContainText(rawSecret);
+  await expect(log).not.toContainText("SQL error");
+  await q.fill("もう一度");await send.click();
+  await expect(log.getByRole("alert").last()).toContainText("本日の10問に達しました");
+  expect(count).toBe(2);
+});

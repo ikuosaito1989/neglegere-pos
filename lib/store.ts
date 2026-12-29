@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { noteStorageFailure, type StorageDialog } from "./device-storage";
 import type { Product } from "./db";
 import type { CheckoutNotes } from "./checkout-notes";
-import { posBrowserMonitoringEnabled, shouldReportHandledError } from "./pos-error-monitoring";
+import { publicErrorMessage, reportPublicError } from "./public-error";
 import type { DiscountMode, DiscountSpec } from "./checkout-discounts";
 export type Line = { p: Product; q: number; discount?: DiscountSpec; adHoc?: true };
 export const usePOS = create(() => ({
@@ -26,17 +26,9 @@ export function notify(message: string) {
 }
 export function fail(e: unknown, quotaDialog:StorageDialog="save") {
   if(isNavigationInterruption(e))return;
-  if (posBrowserMonitoringEnabled() && shouldReportHandledError(e)) {
-    void import("@sentry/nextjs").then(Sentry => {
-      Sentry.captureException(e, { tags: { pos_source: "handled" } });
-    }).catch(() => undefined);
-  }
+  reportPublicError(e);
   if(noteStorageFailure(e,quotaDialog))return;
-  notify(
-    e instanceof Error && e.message.length < 70
-      ? e.message
-      : "データまたは端末の空き容量を確認してください",
-  );
+  notify(publicErrorMessage(e));
 }
 export const yen = (v: number) => "¥" + v.toLocaleString("ja-JP");
 export const productPrice = (amount: number, rate?: number) =>
