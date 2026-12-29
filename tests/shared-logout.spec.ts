@@ -103,6 +103,7 @@ test("全共有店舗の1万件キャッシュ・認証履歴を削除し、別�
     localStorage.setItem("pos.remote",storeA);
   },{storeA,storeB,tokenA});
   const other=await context.newPage();await other.goto("/");
+  await other.evaluate(({storeA,tokenA})=>{sessionStorage.setItem("pos.remote",storeA);sessionStorage.setItem("pos.session",tokenA);},{storeA,tokenA});
   await expect(other.locator(".shop-select")).toContainText("合成共有A");
   await btn(other,"商品").click();await expect(other.getByText("合成旧アカウント商品",{exact:true})).toBeVisible();
   await btn(page,"設定").click();await btn(page,"アカウント管理").click();
@@ -111,6 +112,7 @@ test("全共有店舗の1万件キャッシュ・認証履歴を削除し、別�
   await expect.poll(()=>page.evaluate(k=>localStorage.getItem(k),marker),{timeout:30000}).toBeNull();
   expect(state.logouts).toBe(1);
   await expect(other.getByText("合成旧アカウント商品",{exact:true})).toHaveCount(0);
+  await expect.poll(()=>other.evaluate(()=>sessionStorage.getItem("pos.remote"))).toBeNull();
   expect((await names(page)).filter(n=>n?.startsWith(remotePrefix))).toEqual([]);
   expect(await count(page,"neglegere-pos","products")).toBe(1);
   const persisted=await page.evaluate(async()=>new Promise<string[]>((resolve,reject)=>{
