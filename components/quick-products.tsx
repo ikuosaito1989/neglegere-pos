@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import "./quick-products.css";
 import { ArrowDown, ArrowUp, ChevronRight, LayoutGrid, Plus, Search, Pin, X } from "lucide-react";
 import { Button } from "./button";
 import { Paginated } from "./paginated";
@@ -8,25 +9,26 @@ import { yen } from "../lib/store";
 import { QUICK_PRODUCT_LIMIT } from "../lib/quick-product-ranking";
 import type { QuickSelection } from "../lib/quick-products";
 
-export function QuickProductCard({products,selection,cart,disabled,open,add}:{
-  products:Product[];selection?:QuickSelection;cart:Line[];disabled:boolean;
+export function QuickProductCard({products,selection,loading,cart,disabled,open,add}:{
+  products:Product[];selection?:QuickSelection;loading?:boolean;cart:Line[];disabled:boolean;
   open:()=>void;add:(p:Product)=>void;
 }) {
-  const catalog = new Map(products.filter(p=>!p.deleted).map(p=>[p.id,p]));
+  const catalog = useMemo(()=>new Map(products.filter(p=>!p.deleted).map(p=>[p.id,p])),[products]);
   return <section className="quick-products-card">
     <Button variant="ghost" className="quick-products-list-button" disabled={disabled} onClick={open}>
       <span><LayoutGrid size={20}/>商品一覧から追加</span>
       <span><Search size={19}/><ChevronRight size={17}/></span>
     </Button>
-    {Boolean(selection?.ids.length)&&<div className="quick-products-body">
-      <div className="quick-products-heading"><b>売れ筋</b><small>{selection?.ranked?"直近3日間":"登録順・固定商品"}</small></div>
-      <div className="quick-products-grid" role="group" aria-label="売れ筋商品">
-        {selection?.ids.map(id=>{
+    {Boolean(selection?.ids.length||loading)&&<div className="quick-products-body">
+      <div className="quick-products-heading"><b>売れ筋</b><small>{loading?"準備中…":selection?.ranked?"直近3日間":"登録順・固定商品"}</small></div>
+      <div className="quick-products-grid" role="group" aria-label="売れ筋商品" aria-busy={loading||undefined}>
+        {loading&&Array.from({length:3},(_,index)=><div key={index} className="quick-product-placeholder" aria-hidden="true"/>)}
+        {!loading&&selection?.ids.map(id=>{
           const p=catalog.get(id);
           const unavailable=!p||p.stock!==null&&(cart.find(line=>line.p.id===id)?.q??0)>=p.stock;
           return <Button key={id} variant="outline" className="quick-product-tile" disabled={disabled||unavailable}
             aria-label={p?p.name+" "+yen(p.price)+" カートに追加"+(unavailable?"（在庫不足）":""):"販売不可"} onClick={()=>p&&add(p)}>
-            <span className="quick-tile-icons">{selection.pins.includes(id)&&<Pin size={13} aria-label="固定商品"/>}<span className="quick-tile-plus"><Plus size={16}/></span></span>
+            <span className="quick-tile-icons"><span className="quick-tile-thumb" aria-hidden="true">{p&&selection.images[id]&&<img key={selection.images[id]} src={selection.images[id]} alt="" decoding="async" onError={event=>{event.currentTarget.style.visibility="hidden"}}/>}</span>{selection.pins.includes(id)&&<Pin size={13} aria-label="固定商品"/>}<span className="quick-tile-plus"><Plus size={16}/></span></span>
             <b>{p?.name??"販売不可"}</b>
             <span className="quick-tile-price">{p?yen(p.price):"―"}</span>
           </Button>;

@@ -28,6 +28,7 @@ import type { Product } from "../lib/db";
 import { Products, type ProductListView } from "../components/products";
 import { Print } from "../components/print";
 import { Register } from "../components/register";
+import { useQuickPreparation } from "../components/use-quick-preparation";
 import { Scanner } from "../components/scanner";
 import { Reports, Preferences } from "../components/reports";
 import { usePOS, fail } from "../lib/store";
@@ -103,14 +104,16 @@ export default function App() {
   const shopLoading = Boolean(sharedId && !active && !error);
   const canRefresh = Boolean(sharedId && !external && !shopLoading);
   usePullToRefresh(gestures.ref, canRefresh, tab);
-  const products =
+  const loadedProducts =
     useLiveQuery(() =>
       db.products
         .orderBy("updatedAt")
         .reverse()
         .filter((p) => !p.deleted)
         .toArray(),
-    ) ?? [];
+    );
+  const products = loadedProducts ?? [];
+  const preparedQuick = useQuickPreparation(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
   const pendingCount = useLiveQuery(() => db.pendingSales.count()) ?? 0;
   const message = usePOS((s) => s.message);
   const operation = useLoading((s) => s.operations.at(-1));
@@ -209,6 +212,8 @@ export default function App() {
           <Register
             preview={isPreview}
             products={products}
+            preparedQuick={preparedQuick}
+            catalogReady={loadedProducts !== undefined}
             onCreateProduct={!isPreview && canRegisterScannedProduct() ? (handoff) => {
               if (!currentRegistrationHandoff(handoff)) return;
               setScanEdit(undefined);

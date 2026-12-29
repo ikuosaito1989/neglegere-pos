@@ -122,3 +122,75 @@ test("共有レジのみは売上が配布されなくても登録順と手動�
  await tiles(page).first().click();
  await expect(page.getByRole("region",{name:"カート"})).toContainText("バナナ");
 });
+
+test("レジの初回・再入場は1万件でも売れ筋カードと商品写真を同時表示する",async({page})=>{
+ test.setTimeout(90000);
+ await page.setViewportSize({width:375,height:667});
+ // Collect only painted layouts: never a list-only card before the 3 tiles.
+ await page.addInitScript(()=>{
+  Object.defineProperty(navigator,"standalone",{get:()=>true});
+  const state=window as unknown as {quickFrames:number[][]};
+  state.quickFrames=[];
+  function trace(){
+   const card=document.querySelector("main[aria-label='レジ'] .quick-products-card");
+   if(card){const rect=card.getBoundingClientRect();state.quickFrames.push([card.querySelectorAll(".quick-product-tile").length,Math.round(rect.height)]);}
+   requestAnimationFrame(trace);
+  }
+  requestAnimationFrame(trace);
+ });
+ await page.goto("/");
+ await expect(button(page,"商品一覧から追加")).toBeEnabled();
+ await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
+  const req=indexedDB.open("neglegere-pos");
+  req.onerror=()=>reject(req.error);
+  req.onsuccess=()=>{
+   const tx=req.result.transaction(["products","sales","saleItems","productImages"],"readwrite");
+   tx.oncomplete=()=>{req.result.close();resolve()};
+   tx.onabort=()=>reject(tx.error);
+   const now=Date.now();
+   const names=["クッキー","ミニポーチ","コーヒー"];
+   const key=(i:number)=>"P"+String(i+1).padStart(16,"0");
+   for(let i=0;i<10000;i++)tx.objectStore("products").put({id:key(i),productNumber:10001+i,name:names[i]??("合成商品"+i),price:[150,500,300][i]??100,stock:null,category:"",taxRate:0,createdAt:now-10000+i,updatedAt:now});
+   const canv=document.createElement("canvas");canv.width=96;canv.height=96;
+   const ctx=canv.getContext("2d")!;
+   ctx.fillStyle="#fbf0db";ctx.fillRect(0,0,96,96);ctx.font="64px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
+   ctx.fillText("🍪",48,49);
+   tx.objectStore("productImages").put({id:key(0),src:canv.toDataURL("image/jpeg"),createdAt:now,updatedAt:now});
+   ctx.fillStyle="#e0eadd";ctx.fillRect(0,0,96,96);ctx.fillStyle="#875b3f";ctx.fillRect(14,29,67,51);ctx.strokeStyle="#875b3f";ctx.lineWidth=7;ctx.beginPath();ctx.arc(48,28,19,Math.PI,0);ctx.stroke();
+   tx.objectStore("productImages").put({id:key(1),src:canv.toDataURL("image/jpeg"),createdAt:now,updatedAt:now});
+   // A deliberately invalid JPEG proves that a failed decode cannot enlarge the tile.
+   tx.objectStore("productImages").put({id:key(2),src:"data:image/jpeg;base64,AAAA",createdAt:now,updatedAt:now});
+   tx.objectStore("sales").put({id:"quick-large-sale",createdAt:now,updatedAt:now,total:100,paid:100,discount:0,method:"現金",void:false});
+   for(let i=0;i<3;i++)tx.objectStore("saleItems").put({id:"rank"+i,saleId:"quick-large-sale",productId:key(i),name:names[i],taxRate:0,price:100,quantity:10-i,net:100,tracked:false,createdAt:now,updatedAt:now});
+  };
+ }));
+ await page.reload();
+ await expect(tiles(page).locator("b")).toHaveText(["クッキー","ミニポーチ","コーヒー"]);
+ await expect.poll(()=>page.locator(".quick-tile-thumb img").evaluateAll(images=>images.map(image=>(image as HTMLImageElement).naturalWidth))).toEqual([96,96,0]);
+ const thumbs=page.locator(".quick-tile-thumb");
+ for(let i=0;i<3;i++){
+  const image=await thumbs.nth(i).boundingBox();
+  const plus=await page.locator(".quick-tile-plus").nth(i).boundingBox();
+  expect(image?.width).toBe(24);
+  expect(image?.height).toBe(24);
+  expect(Math.abs((image?.y??0)-(plus?.y??0))).toBeLessThanOrEqual(1);
+ }
+ const frames=()=>page.evaluate(()=>(window as unknown as {quickFrames:number[][]}).quickFrames);
+ await page.waitForTimeout(150);
+ expect((await frames()).every(frame=>frame[0]===3)).toBeTruthy();
+ expect(Math.max(...(await frames()).map(frame=>frame[1]))-Math.min(...(await frames()).map(frame=>frame[1]))).toBeLessThanOrEqual(1);
+ await button(page,"商品").click();
+ await expect(page.getByRole("main",{name:"商品"})).toBeVisible();
+ await page.evaluate(()=>{(window as unknown as {quickFrames:number[][]}).quickFrames=[]});
+ await button(page,"レジ").click();
+ await expect(tiles(page)).toHaveCount(3);
+ await page.waitForTimeout(150);
+ expect((await frames()).every(frame=>frame[0]===3)).toBeTruthy();
+ await page.emulateMedia({colorScheme:"dark"});
+ await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+ // A stock/price-safe quick add and the original three positions still work.
+ await tiles(page).first().click();
+ await expect(page.getByRole("region",{name:"カート"})).toContainText("クッキー");
+ await expect(tiles(page).locator("b")).toHaveText(["クッキー","ミニポーチ","コーヒー"]);
+});
