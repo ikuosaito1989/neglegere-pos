@@ -59,3 +59,10 @@
 .invite-screen .invite-member-row button{white-space:normal;overflow-wrap:anywhere;min-height:44px}
 .invite-screen .invite-member-name-form{display:flex;flex-direction:column;gap:12px}
 .invite-screen .invite-member-name-form input{min-height:46px;font-size:16px}
+
+.invite-screen .invite-role-edit-meta{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:12px 16px;margin:4px 0 8px}
+.invite-screen .invite-role-edit-meta dt{font-weight:700}
+.invite-screen .invite-role-edit-meta dd{margin:0;overflow-wrap:anywhere}
+.invite-screen .invite-member-remove{margin-top:8px;border-top:1px solid var(--line);padding-top:14px;text-align:center}
+.invite-screen .invite-remove-action{color:var(--red);width:100%;min-height:44px}
+.invite-screen .invite-member-remove p{font-size:13px;margin-top:4px}

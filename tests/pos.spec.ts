@@ -4138,7 +4138,7 @@ test("招待・スタッフ編集の権限比較が正確で選択を変えな�
     const row = table.getByRole("row").filter({ has: page.getByRole("rowheader", { name: label, exact: true }) });
     await expect(row.getByRole("cell")).toHaveText([staff, cashier]);
   }
-  await expect(dialog).toContainText("権限編集で保存すると、この店舗から退出");
+  await expect(dialog).toContainText("参加済みスタッフは「この店舗から外す」");
   await expect(dialog).toContainText("管理者は表のすべての操作が可能");
   const bounds = await dialog.boundingBox();
   expect(bounds).not.toBeNull();
@@ -4178,14 +4178,19 @@ test("招待・スタッフ編集の権限比較が正確で選択を変えな�
   await dialog.getByRole("button",{name:"閉じる",exact:true}).click();
   await page.getByRole("button",{name:/スタッフ一覧/}).click();
   await page.getByRole("button",{name:/テストスタッフ.*権限を編集/}).click();
-  const select=page.getByLabel(store.name,{exact:true});
-  await expect(select).toHaveValue("staff");
-  await select.selectOption("");
+  const selection=page.getByRole("group",{name:"スタッフの権限"});
+  const staffRole=selection.getByRole("radio",{name:/スタッフ/});
+  const cashierRole=selection.getByRole("radio",{name:/レジのみ/});
+  await expect(selection.getByRole("radio")).toHaveCount(2);
+  await expect(staffRole).toBeChecked();
+  await expect(button("変更を保存")).toBeDisabled();
+  await cashierRole.check();
   await button("権限について").click();
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("対象外");
+  await expect(dialog).toContainText("この店舗から外す");
   await dialog.getByRole("button",{name:"閉じる",exact:true}).click();
-  await expect(select).toHaveValue("");
+  await expect(cashierRole).toBeChecked();
+  await expect(button("この店舗から外す")).toBeVisible();
   await button("戻る").click();
   await page.getByRole("dialog",{name:"変更を破棄しますか？"}).getByRole("button",{name:"破棄して戻る"}).click();
   await button("戻る").click();
