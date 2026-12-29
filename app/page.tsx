@@ -326,8 +326,9 @@ export default function App() {
       {(shopLoading || visibleOperation && visibleOperation.presentation!=="dialog") && (
         <LoadingOverlay
           label={initialSync ? "店舗データを同期中" : visibleOperation?.label ?? "店舗を確認中…"}
-          progress={initialSync ? syncProgress : visibleOperation?.progress}
-          progressUnit={initialSync ? "件" : "ページ"}
+          progress={initialSync ? undefined : visibleOperation?.progress}
+          initialSyncProgress={initialSync ? syncProgress : undefined}
+          progressUnit="ページ"
           cancel={initialSync ? undefined : visibleOperation?.cancel}
         />
       )}

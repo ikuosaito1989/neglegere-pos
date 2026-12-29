@@ -1,3 +1,4 @@
+import type { SharedSyncProgress } from "./shared-sync-progress";
 import { logoutBlocked, logoutApiLock, logoutMessage } from "./logout-state";
 import {isTransientIdbError, retryIdbRead, sharedStorageMessage, syncReason} from "./shared-recovery";
 import { publicErrorMessage, reportPublicError } from "./public-error";
@@ -94,7 +95,7 @@ export const useShared = create(() => ({
   pendingCount: 0,
   syncError: "",
   syncingInitial: false,
-  syncProgress: null as { loaded: number; total: number } | null,
+  syncProgress: null as SharedSyncProgress | null,
 }));
 export async function canSwitchShared(recovery = false) {
   if (!remoteId) return true;
@@ -545,6 +546,8 @@ const snapshotCollections = new Set([
 async function collectSnapshot(
   initialRequest: ReadRequest,
   read: (snapshot: { token: string; collection?: string; offset?: number; complete?: true }) => Promise<ReadRequest>,
+  assertScope: () => void,
+  heartbeat: () => void = () => {},
 ): Promise<ReadRequest> {
   const initial = initialRequest.result;
   const plan = initial.snapshotPlan!;
@@ -560,10 +563,12 @@ async function collectSnapshot(
       tasks.push({ collection, offset, count: Math.min(size, count - offset) });
   }
   const total = tasks.reduce((sum, task) => sum + task.count, 0);
+  if (!Number.isSafeInteger(total)) throw new SharedProtocolError("同期計画を確認できませんでした");
   let loaded = 0;
   function reportProgress() {
-    if (useShared.getState().syncingInitial)
-      useShared.setState({ syncProgress: { loaded, total } });
+    assertScope();
+    if (!plan.delta && useShared.getState().syncingInitial)
+      useShared.setState({ syncProgress: { phase: loaded === total ? "verifying" : "fetching", loaded, total } });
   }
   reportProgress();
   const data: Record<string, object[]> = {};
@@ -584,14 +589,10 @@ async function collectSnapshot(
   for (let start = 0; start < tasks.length; start += 4) {
     const batch = tasks.slice(start, start + 4);
     // Wait for all four in-flight requests before retrying a new plan.
-    const responses = await Promise.allSettled(batch.map(({ collection, offset }) =>
-      read({ token: plan.token, collection, offset }),
-    ));
-    for (const [index, settled] of responses.entries()) {
-      if (settled.status === "rejected") throw settled.reason;
-      const { result } = settled.value;
+    const responses = await Promise.allSettled(batch.map(async (task) => {
+      const { result } = await read({ token: plan.token, collection: task.collection, offset: task.offset });
+      assertScope();
       verify(result);
-      const task = batch[index];
       const rows = (task.collection === "productImages" ? result.productImageRefs : result.data[task.collection]) ?? [];
       const removed = plan.delta ? result.deleted?.[task.collection] ?? [] : [];
       if (rows.length + removed.length !== task.count) throw new SharedProtocolError("同期データが不足しています");
@@ -607,16 +608,30 @@ async function collectSnapshot(
           throw new SharedProtocolError("同期データに重複があります");
         seen.add(id);
       }
+      // Count only actual validated rows; image reference metadata counts, but
+      // later separately downloaded image binaries and conversations do not.
+      loaded += rows.length + removed.length;
+      heartbeat();
+      reportProgress();
+      return { rows, removed, result };
+    }));
+    // Preserve deterministic plan ordering while reporting individual pages
+    // immediately, even if a different request in the batch is still pending.
+    for (const [index, settled] of responses.entries()) {
+      if (settled.status === "rejected") throw settled.reason;
+      const { rows, removed, result } = settled.value;
+      const task = batch[index];
       if (removed.length) (deleted[task.collection] ??= []).push(...removed);
       if (task.collection === "productImages") refs.push(...rows as ProductImageRef[]);
       else (data[task.collection] ??= []).push(...rows);
       Object.assign(proofs, result.offlineGrant?.proofs);
-      loaded += task.count;
-      reportProgress();
     }
   }
+  assertScope();
   const completed = await read({ token: plan.token, complete: true });
+  assertScope();
   verify(completed.result);
+  heartbeat();
   if (!completed.result.cursor || !Number.isFinite(completed.result.serverTime))
     throw new SharedProtocolError("同期完了を確認できませんでした");
   return {
@@ -781,10 +796,12 @@ export function refresh(coalesce=false) {
         for (let attempt = 0; ; attempt++) {
           try {
             const usableBase=base&&expected?.revision===base.revision&&active?.role===base.shop.role?base:undefined;
+            assertScope();
+            if (useShared.getState().syncingInitial)useShared.setState({syncProgress:null});
             const initial = await fetchRead(usableBase);
             if (initial.result.role !== active?.role) {denyCurrentScope();await confirmPermission(initial.result.role);}
             return initial.result.snapshotPlan
-              ? await collectSnapshot(initial, (snapshot) => fetchRead(undefined, snapshot, initial.base?.dirtyProductIds))
+              ? await collectSnapshot(initial, (snapshot) => fetchRead(undefined, snapshot, initial.base?.dirtyProductIds), assertScope)
               : initial;
           } catch (error) {
             if (!(error instanceof Error) ||
@@ -811,6 +828,7 @@ export function refresh(coalesce=false) {
       assertScope();
       let syncError = "";
       if (queued.length) {
+        if (useShared.getState().syncingInitial)useShared.setState({syncProgress:{phase:"reconciling"}});
         if (!result.offlineGrant || queued.some((entry) =>
           entry.actor !== result.offlineGrant?.actor || entry.store !== remoteId)) {
           throw Error("未同期の会計があります。元のアカウントで再ログインしてください");
@@ -847,7 +865,11 @@ export function refresh(coalesce=false) {
       const pendingCount = await db.pendingSales.count();
       const shop = { ...active, role: result.role };
       let snapshot: SharedSync | undefined;
-      if (!pendingCount) snapshot = await applyRead(db, request, shop, tokenHash, token, expected, account.checkoutNotes === true,account.checkoutDiscounts===true,assertScope);
+      if (!pendingCount) {
+        assertScope();
+        if (useShared.getState().syncingInitial)useShared.setState({syncProgress:{phase:"saving"}});
+        snapshot = await applyRead(db, request, shop, tokenHash, token, expected, account.checkoutNotes === true,account.checkoutDiscounts===true,assertScope);
+      }
       if (!pendingCount && !snapshot) {
         // A different tab committed a newer snapshot; retry rather than
         // rendering local rows under the losing response's permissions.
