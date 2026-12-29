@@ -1,8 +1,9 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ArrowLeft, BookOpen, Package, Barcode, ScanLine, ChartColumn, Settings, ChevronRight, Search, X, Lightbulb } from "lucide-react";
 import { ManualRuriSearch } from "../../components/manual-ruri-search";
 import guide from "../../public/manual-content/ja.json";
+import { createTextSearch, normalizeSearchText } from "../../lib/product-search";
 import { detailTransition } from "../../lib/detail-transition";
 import { getPageScrollPosition, scrollToPagePosition } from "../../lib/scroll";
 
@@ -21,17 +22,37 @@ function guideHref(v: View, localAiOnly: boolean) {
   if (v.ai && !localAiOnly) p.set("ai","1");
   return (localAiOnly ? "/local-ai" : "/manual") + (p.size ? "#" + p.toString() : "");
 }
-function fold(s:string) {
-  return s.normalize("NFKC").toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
-}
 const aliases: Record<string,string> = { "商品コード":"jan ジャン バーコード", "返品":"返金", "商品画像":"写真 絵文字", "領収書":"レシート", "保留":"取り置き", "オフライン":"圏外 同期", "会計":"支払い お釣り", "バックアップ":"復元 機種変更" };
 const searchable = guide.articles.map(a => {
   const text = [a.title,a.purpose,...a.steps,a.notice].join(" ");
   const extra = Object.entries(aliases).filter(([term])=>text.includes(term)).map(([,words])=>words);
-  return {a,index:fold(text+" "+extra.join(" "))};
+  return {a, fields:[a.title,a.purpose,...a.steps,a.notice,...extra]};
 });
+// The previous keyword search required every whitespace-separated term and
+// searched the full text including aliases. Preserve that AND contract and
+// literal matches before approximate ones. This index is public guide data.
+const keywordIndex = createTextSearch(searchable, row=>row.fields);
+const titleIndex = createTextSearch(searchable, row=>[row.a.title]);
+function findArticles(words:string[], category?:string) {
+  if (!words.length) return searchable.filter(({a})=>!category||a.category===category).map(({a})=>a);
+  const matches=words.map(word=>{
+    const groups=keywordIndex.searchGroups(word);
+    return new Map(groups.flatMap((group,rank)=>group.map(row=>[row,rank] as const)));
+  });
+  const titleMatches=words.map(word=>new Set(titleIndex.search(word)));
+  return searchable.flatMap(row=>{
+    if(category&&row.a.category!==category)return [];
+    const ranks=matches.map(match=>match.get(row));
+    if(ranks.some(rank=>rank===undefined))return [];
+    const approximate=ranks.filter(rank=>rank===3).length;
+    const matchedTitles=titleMatches.filter(matches=>matches.has(row)).length;
+    return [{row,approximate,matchedTitles}];
+  }).sort((a,b)=>a.approximate-b.approximate || (a.approximate ? b.matchedTitles-a.matchedTitles : 0)).map(({row})=>row.a);
+}
 export function Manual({ localAiOnly=false, embedded=false, active=true, onExit }: { localAiOnly?: boolean; embedded?:boolean; active?:boolean; onExit?:()=>void }) {
   const [view,setView] = useState<View>(localAiOnly ? {...home,ai:true} : home);
+  const composing=useRef(false);
+  const [composition,setComposition]=useState<string>();
   const href=(v:View)=>guideHref(v,localAiOnly);
   const root=useRef<HTMLElement>(null);
   const getY=()=>embedded?(root.current?.parentElement?.scrollTop??0):getPageScrollPosition();
@@ -43,8 +64,8 @@ export function Manual({ localAiOnly=false, embedded=false, active=true, onExit 
   const lastHash=useRef<string|null>(null);
   const article = guide.articles.find(x=>x.id===view.article);
   const category = guide.categories.find(x=>x.id===view.category);
-  const words = fold(view.q).trim().split(/\s+/).filter(Boolean);
-  const results = searchable.filter(({a,index})=>(!category || a.category===category.id) && words.every(w=>index.includes(w))).map(({a})=>a);
+  const words = normalizeSearchText(view.q).split(/\s+/).filter(Boolean);
+  const results = useMemo(()=>findArticles(normalizeSearchText(view.q).split(/\s+/).filter(Boolean),category?.id),[view.q,category?.id]);
   function change(v: View, replace=false) {
     if (!replace) history.replaceState({...history.state, guideY:getY()},"",location.href);
     const state = {...history.state,guideDepth: Number(history.state?.guideDepth||0)+(replace?0:1),guideY:replace?getY():0,
@@ -71,6 +92,7 @@ export function Manual({ localAiOnly=false, embedded=false, active=true, onExit 
       lastHash.current=nextKey;
       depth.current=nextDepth;
       const stored=history.state?.guideView as View|undefined;
+      composing.current=false;setComposition(undefined);
       const next=embedded?(stored&&typeof stored.q==="string"?stored:home):fromHash(localAiOnly);
       const y=Number(history.state?.guideY)||0;
       const show=()=>{pendingY.current=y;setView({...next});};
@@ -115,7 +137,7 @@ export function Manual({ localAiOnly=false, embedded=false, active=true, onExit 
     </article> : <div className="guide-paper">
 
       {localAiOnly || view.ai ? <ManualRuriSearch onArticle={(e,id)=>follow(e,{article:id,q:""})} articleHref={(id)=>href({article:id,q:""})}/> : <>
-      <label className="guide-search"><Search size={19} aria-hidden="true"/><input type="search" aria-label="機能名・操作で検索" placeholder={category ? category.title+"に関する操作を検索" : "機能名・操作で検索"} value={view.q} onChange={e=>change({...view,q:e.target.value},true)}/>{view.q&&<button type="button" aria-label="検索をクリア" onClick={()=>change({...view,q:""},true)}><X size={16}/></button>}</label>
+      <label className="guide-search"><Search size={19} aria-hidden="true"/><input type="search" aria-label="機能名・操作で検索" placeholder={category ? category.title+"に関する操作を検索" : "機能名・操作で検索"} value={composition??view.q} onCompositionStart={e=>{composing.current=true;setComposition(e.currentTarget.value);}} onCompositionEnd={e=>{composing.current=false;setComposition(undefined);change({...view,q:e.currentTarget.value},true);}} onChange={e=>{const q=e.target.value;if(composing.current)setComposition(q);else change({...view,q},true);}}/>{(composition??view.q)&&<button type="button" aria-label="検索をクリア" onClick={()=>{composing.current=false;setComposition(undefined);change({...view,q:""},true);}}><X size={16}/></button>}</label>
       {category && !words.length ? [...new Set(results.map(a=>a.section))].map(section=><div key={section}><h2>{section}</h2><div className="guide-list">{results.filter(a=>a.section===section).map(a=>row(a.id))}</div></div>) : words.length ? <><h2>検索結果 <small>{results.length}件</small></h2>
         {results.length ? <div className="guide-list">{results.map(a=>row(a.id,true))}</div> : <p role="status">該当する記事はありません。「在庫」「返品」など短い言葉で検索してください。</p>}</>
         : <><h2>はじめに</h2><a className="guide-start" href={href({category:"start",q:""})} onClick={e=>follow(e,{category:"start",q:""})}><BookOpen size={28} aria-hidden="true"/><span><strong>初めてスマホレジ「ぽす」を使う方</strong></span><ChevronRight aria-hidden="true"/></a>

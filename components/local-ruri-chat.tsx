@@ -9,6 +9,7 @@ import { RuriClient } from "../lib/manual-ruri-client";
 import { resizeChatComposer } from "../lib/chat-composer";
 import { popQuestion,popReply,useConversationScroll } from "./chat-motion";
 import { manualScopeStamp,manualScopeKey,manualThreads,readManualThread,saveManualThread,deleteManualThread,type LocalManualThread,type LocalTurn } from "../lib/manual-ruri-history";
+import { createTextSearch } from "../lib/product-search";
 import guide from "../public/manual-content/ja.json";
 
 const LIMIT=100;
@@ -86,7 +87,7 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
   async function remove(){if(locked.current)return;stop();await removeRuri().catch(()=>undefined);setReady(false);setStatus("モデルを削除しました。チャット履歴は残っています。");}
   function fresh(){if(locked.current)return;setThread(undefined);setTurns([]);setDraft("");setDrawer(false);restoreTurns();setAnimatedQuestion(undefined);setAnimatedReply(undefined);}
   async function select(id?:string){if(!id){fresh();return;}const s=stamp.current,n=generation.current;const row=await readManualThread(scope,id);if(!valid(s,n))throw Error("scope");setThread(row);setTurns(row.messages);setDrawer(false);setDraft("");restoreTurns();setAnimatedQuestion(undefined);setAnimatedReply(undefined);}
-  async function load(search:string,offset:number){const s=stamp.current,n=generation.current;const rows=(await manualThreads(scope)).filter(t=>t.title.includes(search));if(!valid(s,n))throw Error("scope");return {threads:rows.slice(offset,offset+20),more:rows.length>offset+20,locked:false};}
+  async function load(search:string,offset:number){const s=stamp.current,n=generation.current;const scoped=await manualThreads(scope);if(!valid(s,n))throw Error("scope");const ordered=scoped.sort((a,b)=>b.updated.localeCompare(a.updated)||a.id.localeCompare(b.id));const rows=createTextSearch(ordered,t=>[t.title]).search(search);return {threads:rows.slice(offset,offset+20),more:rows.length>offset+20,locked:false};}
   async function modify(t:Thread,title?:string){const s=stamp.current,n=generation.current;if(!valid(s,n))throw Error("scope");if(!title){await deleteManualThread(scope,t.id);if(valid(s,n)&&thread?.id===t.id)fresh();return;}const row=await readManualThread(scope,t.id);if(!valid(s,n))throw Error("scope");const next={...row,title,revision:row.revision+1,updated:new Date().toISOString()};await saveManualThread(scope,next);if(valid(s,n)&&thread?.id===t.id)setThread(next);}
   async function persist(rows:LocalTurn[],s:string,n:number){
     if(!valid(s,n))return;
