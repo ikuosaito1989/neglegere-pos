@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type RefObject, type PointerEvent } from "react";
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type PointerEvent } from "react";
 import { ChevronLeft, Package, Minus, Plus, Search } from "lucide-react";
 import type { Product } from "../lib/db";
 import { productPrice } from "../lib/store";
@@ -7,6 +7,7 @@ import { Paginated } from "./paginated";
 import { ClearableInput } from "./clearable-input";
 import { formatProductNumber } from "../lib/product-number";
 import { sortProducts, productSortOptions, type ProductSort } from "../lib/product-sort";
+import { createProductSearch } from "../lib/product-search";
 import { copyCount } from "../lib/print";
 import "./print-product-picker.css";
 
@@ -79,9 +80,21 @@ export function PrintProductPicker({
   }
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [query, setQuery] = useState("");
+  const [committedQuery,setCommittedQuery]=useState("");
+  const deferredQuery=useDeferredValue(committedQuery);
+  const composing=useRef(false);
+  const queryPending=query!==deferredQuery;
+  function changeQuery(value:string){
+    setQuery(value);
+    if(!value){composing.current=false;setCommittedQuery(value);}
+    else if(!composing.current)setCommittedQuery(value);
+  }
+  function finishComposition(value:string){
+    composing.current=false;setQuery(value);setCommittedQuery(value);
+  }
   const [category, setCategory] = useState("all");
   const [dateFilter, setDateFilter] = useState<DateFilter>("all");
-  const [sort, setSort] = useState<ProductSort>("updated-new");
+  const [sort, setSort] = useState<ProductSort|"relevance">("relevance");
   const [bulkCount, setBulkCount] = useState("1");
   const bulkDialog = useRef<HTMLDialogElement>(null);
   const bulkTitle = useId();
@@ -105,18 +118,25 @@ export function PrintProductPicker({
   },[]);
   const categories = useMemo(() => [...new Set(products.map(p => p.category).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, "ja")), [products]);
-  const filterKey = JSON.stringify([query, category, dateFilter, sort, selectedOnly, nowDay]);
+  // Index only the already authorized current-store catalogue. Filters and
+  // copy quantities never rebuild the search index; replacing the catalogue
+  // creates a fresh index and no IndexedDB/model/network requests are needed.
+  const productSearch=useMemo(()=>createProductSearch(products),[products]);
+  const groups=useMemo(()=>productSearch.searchGroups(deferredQuery),[productSearch,deferredQuery]);
+  const filterKey = JSON.stringify([deferredQuery, category, dateFilter, sort, selectedOnly, nowDay]);
   const filtered = useMemo(() => {
     const [from, until] = printRegistrationRange(nowDay * PRINT_DAY - PRINT_JST, dateFilter);
-    const term = query.normalize("NFKC").trim().toLocaleLowerCase("ja");
-    return sortProducts(products.filter(p => {
-      const number = formatProductNumber(p.productNumber);
-      return (category === "all" || category === "category:" + p.category) &&
-        p.createdAt >= from && p.createdAt < until &&
-        [p.name, p.category, p.id, p.scanCode, number, p.productNumber, number && "No." + number]
-          .join(" ").normalize("NFKC").toLocaleLowerCase("ja").includes(term);
-    }), sort);
-  }, [products, query, category, dateFilter, sort, nowDay]);
+    const matches=(p:Product)=>(category === "all" || category === "category:" + p.category) &&
+      p.createdAt >= from && p.createdAt < until;
+    if(!deferredQuery.normalize("NFKC").trim())return sortProducts(products.filter(matches),sort==="relevance"?"updated-new":sort);
+    // Explicit sorts operate within match tiers so an approximate candidate
+    // never precedes an exact/partial match. Empty search keeps the former
+    // update-date ordering (or the user's chosen explicit sort).
+    return groups.flatMap(group=>{
+      const rows=group.filter(matches);
+      return sort==="relevance"?rows:sortProducts(rows,sort);
+    });
+  }, [products, groups, deferredQuery, category, dateFilter, sort, nowDay]);
   const visible = useMemo(() => selectedOnly
     ? filtered.filter(p => copyCount(counts[p.id]) > 0) : filtered, [filtered, selectedOnly, counts]);
   const { selectedCount, selectedLength } = useMemo(() => {
@@ -130,11 +150,14 @@ export function PrintProductPicker({
   }, [products, counts]);
   const hasUnselected = visible.some(p => copyCount(counts[p.id]) === 0);
   const hasSelected = visible.some(p => copyCount(counts[p.id]) > 0);
-  const setCount = (id: string, value: number) =>
-    update(previous => ({ ...previous, [id]: copyCount(value) }));
-  const changeCount = (id: string, delta: number) =>
-    update(previous => ({ ...previous, [id]: copyCount(copyCount(previous[id]) + delta) }));
+  const setCount = (id: string, value: number) => {
+    if(!queryPending)update(previous => ({ ...previous, [id]: copyCount(value) }));
+  };
+  const changeCount = (id: string, delta: number) => {
+    if(!queryPending)update(previous => ({ ...previous, [id]: copyCount(copyCount(previous[id]) + delta) }));
+  };
   function bulkSelect(select: boolean) {
+    if(queryPending)return;
     // One update for all matching rows including pages outside the viewport.
     // Selections under other filters remain untouched.
     update(previous => {
@@ -177,7 +200,10 @@ export function PrintProductPicker({
         <div className="print-picker-search">
           <Search aria-hidden="true" size={18}/>
           <ClearableInput aria-label="商品検索" placeholder="商品名・商品番号・バーコード・カテゴリ"
-            type="search" value={query} onValueChange={setQuery}/>
+            type="search" value={query} onValueChange={changeQuery} loading={committedQuery!==deferredQuery}
+            onCompositionStart={()=>{composing.current=true;}}
+            onCompositionEnd={event=>finishComposition(event.currentTarget.value)}
+            onBlur={event=>{if(composing.current)finishComposition(event.currentTarget.value);}}/>
         </div>
         <div className="print-picker-date" role="group" aria-label="登録日で絞り込む">
           {([["all","すべて"],["today","今日登録"],["week","直近7日"]] as const).map(([value,label]) =>
@@ -190,7 +216,8 @@ export function PrintProductPicker({
             <option value="category:">カテゴリーなし</option>
             {categories.map(name=><option key={name} value={"category:"+name}>{name}</option>)}
           </select>
-          <select aria-label="印刷商品の並び順" value={sort} onChange={e=>setSort(e.target.value as ProductSort)}>
+          <select aria-label="印刷商品の並び順" value={sort} onChange={e=>setSort(e.target.value as ProductSort|"relevance")}>
+            <option value="relevance">検索順</option>
             {productSortOptions.map(([value,label])=><option key={value} value={value}>{label}</option>)}
           </select>
         </div>
@@ -201,12 +228,12 @@ export function PrintProductPicker({
         <div className="print-picker-resultbar">
           <small aria-live="polite">絞り込み結果 {visible.length.toLocaleString("ja-JP")}件</small>
           <div className="print-picker-bulk-links">
-            {hasUnselected && <Button type="button" variant="ghost" aria-label={"表示対象をすべて選択（"+visible.length.toLocaleString("ja-JP")+"件）"} onClick={()=>bulkSelect(true)}>{visible.length.toLocaleString("ja-JP")}件を一括選択</Button>}
-            {hasSelected && <Button type="button" variant="ghost" aria-label={"表示対象をすべて解除（"+visible.length.toLocaleString("ja-JP")+"件）"} onClick={()=>bulkSelect(false)}>{visible.length.toLocaleString("ja-JP")}件を一括解除</Button>}
+            {hasUnselected && <Button type="button" variant="ghost" disabled={queryPending} aria-label={"表示対象をすべて選択（"+visible.length.toLocaleString("ja-JP")+"件）"} onClick={()=>bulkSelect(true)}>{visible.length.toLocaleString("ja-JP")}件を一括選択</Button>}
+            {hasSelected && <Button type="button" variant="ghost" disabled={queryPending} aria-label={"表示対象をすべて解除（"+visible.length.toLocaleString("ja-JP")+"件）"} onClick={()=>bulkSelect(false)}>{visible.length.toLocaleString("ja-JP")}件を一括解除</Button>}
           </div>
         </div>
       </div>
-      <div className="print-picker-results">
+      <div className="print-picker-results" inert={queryPending} aria-busy={queryPending||undefined}>
         {!visible.length && <p>該当する商品はありません。</p>}
         <Paginated key={filterKey} items={visible} label="印刷する商品" render={page=>page.map(p=>{
           const copies=copyCount(counts[p.id]);
