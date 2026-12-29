@@ -3222,6 +3222,8 @@ test("商品一覧の実タッチ横スワイプは削除ボタンだけを表�
   await expect(rows).toHaveCount(20);
   const client = await context.newCDPSession(page);
   async function swipe(row: typeof first, dx: number, dy = 0) {
+    // 縦スワイプ直後は一部だけ見える行の中央が固定ヘッダーに隠れる場合がある。
+    await row.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
     await row.scrollIntoViewIfNeeded();
     const box = (await row.boundingBox())!;
     const x = box.x + box.width * .55, y = box.y + box.height / 2;
