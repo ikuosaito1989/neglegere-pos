@@ -103,7 +103,9 @@ function rootView(pane:HTMLElement) {
   // numerical offset must not be applied to a different detail or dataset.
   const groups=Array.from(pane.querySelectorAll<HTMLElement>('[aria-label$="のページ切り替え"]')).filter(el=>el.getClientRects().length).map(el=>[el.getAttribute("aria-label"),el.querySelector("small")?.textContent]);
   const filters=Array.from(pane.querySelectorAll<HTMLInputElement|HTMLSelectElement>('input[type="search"],select')).filter(el=>el.getClientRects().length).map(el=>[el.getAttribute("aria-label"),el.value]);
-  return JSON.stringify([pane.getAttribute("aria-label"),pane.querySelector("h2")?.textContent,groups,filters]);
+  const rows=Array.from(pane.querySelectorAll<HTMLElement>('[data-product-id],.quick-product-tile,details>summary,.cart .line'))
+    .filter(el=>el.getClientRects().length).map(el=>el.getAttribute("data-product-id")??el.getAttribute("aria-label")??el.textContent);
+  return JSON.stringify([pane.getAttribute("aria-label"),pane.querySelector("h2")?.textContent,groups,filters,rows]);
 }
 export function captureTabPosition():TabPosition|undefined{
   const pane=pagePane(),view=pane?rootView(pane):undefined;

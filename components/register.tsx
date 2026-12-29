@@ -60,8 +60,8 @@ export function Register({
   onCreateProduct?: (handoff: ProductRegistrationHandoff) => void;
 }) {
   useRegisterWakeLock(!preview);
-  const { filtered, controls, filterKey } = useProductFilter(products);
   const [manualList,setManualList]=useState<{key:string;page:number}>();
+  const { filtered, controls, filterKey } = useProductFilter(products,()=>setManualList(undefined));
   const { cart, discount, discountMode,id: checkoutId } = usePOS();
   const discountsAvailable=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&(s.account?.checkoutDiscounts||(s.offline&&s.cachedCheckoutDiscounts))));
   const checkoutNotesAvailable = useShared(s => !remoteId || Boolean(s.active && (s.account?.checkoutNotes || (s.offline && s.cachedCheckoutNotes))));

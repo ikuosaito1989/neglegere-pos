@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Product } from "../lib/db";
 import { ClearableInput } from "./clearable-input";
 
-export function useProductFilter(products: Product[]) {
+export function useProductFilter(products: Product[],onFilterChange?:()=>void) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const categories = [
@@ -20,7 +20,7 @@ export function useProductFilter(products: Product[]) {
     <>
       <label>
         カテゴリーで絞り込む
-        <select value={category} onChange={(e) => setCategory(e.target.value)}>
+        <select value={category} onChange={(e) => {if(e.target.value!==category)onFilterChange?.();setCategory(e.target.value);}}>
           <option value="all">すべてのカテゴリー</option>
           <option value="category:">カテゴリーなし</option>
           {categories.map((name) => (
@@ -35,7 +35,7 @@ export function useProductFilter(products: Product[]) {
         placeholder="商品名・カテゴリー・商品コードで検索"
         type="search"
         value={query}
-        onValueChange={setQuery}
+        onValueChange={value=>{if(value!==query)onFilterChange?.();setQuery(value);}}
       />
     </>
   );

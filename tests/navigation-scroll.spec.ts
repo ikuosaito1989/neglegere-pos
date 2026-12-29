@@ -41,10 +41,13 @@ async function seed(page:Page) {
 }
 async function checkPage(page:Page,group:Locator,pageNumber:string) {
   await expect(group).toContainText(pageNumber);
-  await expect.poll(()=>page.evaluate(()=>{
-    const visible=Array.from(document.querySelectorAll<HTMLElement>('[aria-label$="の先頭"]')).filter(x=>x.getClientRects().length);
-    return visible.some(el=>{const box=el.getBoundingClientRect();return box.top>=-1&&box.top<innerHeight-100});
-  })).toBe(true);
+  const label=(await group.getAttribute("aria-label"))!.replace(/のページ切り替え$/,"の先頭");
+  await expect.poll(()=>page.evaluate(label=>{
+    const anchor=Array.from(document.querySelectorAll<HTMLElement>('[aria-label$="の先頭"]')).find(x=>x.getAttribute("aria-label")===label&&x.getClientRects().length);
+    if(!anchor)return false;
+    const box=anchor.getBoundingClientRect();
+    return box.top>=-1&&box.top<innerHeight-100;
+  },label)).toBe(true);
 }
 for(const standalone of [true,false])test(`ページ切替と新規/戻る位置は正しく分離する（${standalone?"PWA":"通常ブラウザ"}）`,async({page})=>{
   test.setTimeout(120000);
@@ -67,7 +70,7 @@ for(const standalone of [true,false])test(`ページ切替と新規/戻る位置
   await checkPage(page,historic,"2 / 3 ページ");
   await historic.getByRole("button",{name:"前へ"}).click();
   await checkPage(page,historic,"1 / 3 ページ");
-  const sale=page.locator("main details").first();
+  const sale=page.locator("main details:not(.shop-menu)").first();
   await sale.locator("summary").click();
   const lines=sale.getByRole("group",{name:"会計明細のページ切り替え"});
   await lines.getByRole("button",{name:"次へ"}).click();
