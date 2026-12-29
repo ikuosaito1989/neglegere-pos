@@ -64,12 +64,22 @@ test("招待発行カード、履歴状態、共有キャンセルと同じ招�
  await history.nth(0).getByRole("button",{name:"招待を取消",exact:true}).click();
  await page.getByRole("dialog").getByRole("button",{name:"キャンセル",exact:true}).click();
  expect(revoked).toHaveLength(0);
- await button(page,"戻る").click();
+ await history.nth(0).getByRole("button",{name:"招待を取消",exact:true}).click();
+ await page.getByRole("dialog",{name:"確認"}).getByRole("button",{name:"続ける",exact:true}).click();
+ await expect(history.nth(0).locator(".invite-state")).toHaveText("取消済み");
+ expect(revoked).toEqual([invitations[0].id]);
+ // Expired unused invitations can be reissued, with the previous ID sent to
+ // the existing authoritative action only after confirmation.
+ await history.nth(3).getByRole("button",{name:"再発行",exact:true}).click();
+ await page.getByRole("dialog",{name:"確認"}).getByRole("button",{name:"続ける",exact:true}).click();
+ await expect(page.getByAltText("招待QRコード")).toBeVisible();
+ expect(issued).toEqual([{targets:{[store.id]:"staff"},previous:invitations[3].id}]);
+ await button(page,"完了").click();
  await cashier.check();await button(page,"招待を発行").click();
  await expect(page.getByAltText("招待QRコード")).toBeVisible();
  const qrSrc=await page.getByAltText("招待QRコード").getAttribute("src");
  expect(qrSrc).toMatch(/^data:image\/png;base64,/);
- expect(issued).toEqual([{targets:{[store.id]:"cashier"}}]);
+ expect(issued).toEqual([{targets:{[store.id]:"staff"},previous:invitations[3].id},{targets:{[store.id]:"cashier"}}]);
  await expect(page.locator(".invite-code")).toHaveText("MOCKA234");
  await expect(page.locator(".invite-issued-summary")).toContainText("レジのみ");
  await expect(page.locator(".invite-steps")).toContainText("店舗に参加する");
@@ -90,7 +100,7 @@ test("招待発行カード、履歴状態、共有キャンセルと同じ招�
  const saved=page.waitForEvent("download");await button(page,"QR画像を保存").click();
  const download=await saved;expect(download.suggestedFilename()).toBe("ぽす-招待QR.png");
  expect(await readFile((await download.path())!)).toEqual(Buffer.from(qrSrc!.split(",")[1],"base64"));
- expect(issued).toHaveLength(1);
+ expect(issued).toHaveLength(2);
  await page.getByText("招待文を確認",{exact:true}).click();await expect(page.getByText(/招待コード：MOCKA234/)).toBeVisible();
  await page.emulateMedia({colorScheme:"dark"});await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
@@ -123,20 +133,20 @@ test("カメラと保存画像の招待QRは端末内解析し、サーバーの
    await input.setInputFiles({name:"mock-qr.png",mimeType:"image/png",buffer:await QR.toBuffer(value,{width:360})});
  }
  await load(image,"https://example.invalid/#invite=MOCKA234");
- await expect(page.getByRole("alert")).toContainText("商品や決済のQRは参加に使えません");
+ await expect(page.locator(".invite-error[role=alert]")).toContainText("商品や決済のQRは参加に使えません");
  await load(image,"P0000000000000001");
- await expect(page.getByRole("alert")).toContainText("商品や決済のQRは参加に使えません");
+ await expect(page.locator(".invite-error[role=alert]")).toContainText("商品や決済のQRは参加に使えません");
  expect(previews).toEqual([]);
  await image.setInputFiles({name:"invalid.png",mimeType:"image/png",buffer:Buffer.from("not an image")});
- await expect(page.getByRole("alert")).toContainText("QR画像を読み込めませんでした");
+ await expect(page.locator(".invite-error[role=alert]")).toContainText("QR画像を読み込めませんでした");
  await load(camera,"OLDX1234");
- await expect(page.getByRole("alert")).toContainText("期限切れ・使用済み・取消済み");
+ await expect(page.locator(".invite-error[role=alert]")).toContainText("期限切れ・使用済み・取消済み");
  await load(image,"RACE1234");
  await expect(page.getByText("招待内容を確認",{exact:true})).toBeVisible();
  await expect(page.getByText("合成一号店 ・ レジのみ",{exact:true})).toBeVisible();
  expect(joins).toEqual([]);
  await page.getByPlaceholder("表示名").fill("合成スタッフ");await button(page,"参加する").click();
- await expect(page.getByRole("alert")).toContainText("期限切れ・使用済み・取消済み");
+ await expect(page.locator(".invite-error[role=alert]")).toContainText("期限切れ・使用済み・取消済み");
  expect(joins).toEqual(["RACE1234"]);
  await button(page,"招待を確認し直す").click();
  await load(image,"https://pos.neglegere.com/#invite=MOCKA234");
@@ -144,7 +154,7 @@ test("カメラと保存画像の招待QRは端末内解析し、サーバーの
  await page.getByPlaceholder("表示名").fill("合成スタッフ");await button(page,"参加する").click();
  await expect(page.getByText("店舗に参加しました",{exact:true})).toBeVisible();
  await expect(button(page,"招待を確認")).toBeVisible();
- await load(image,"MOCKA234");await expect(page.getByRole("alert")).toContainText("期限切れ・使用済み・取消済み");
+ await load(image,"MOCKA234");await expect(page.locator(".invite-error[role=alert]")).toContainText("期限切れ・使用済み・取消済み");
  expect(previews).toEqual(["OLDX1234","RACE1234","MOCKA234","MOCKA234"]);expect(joins).toEqual(["RACE1234","MOCKA234"]);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });

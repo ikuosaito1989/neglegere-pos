@@ -1,3 +1,4 @@
+import {capturePageLifecycle,pageLifecycleEnded,isNavigationInterruption,isInterruptedNetworkRead} from "./page-lifecycle";
 import {confirmDiscardApproval,authorizedReload} from "./unsaved-drafts";
 import { isStorageQuotaError, noteStorageFailure } from "./device-storage";
 import { assertTaxRateAvailable } from "./tax-rate";
@@ -124,6 +125,12 @@ export async function selectShared(id?: string, recovery = false) {
   authorizedReload();
 }
 export class SharedNetworkError extends Error {}
+class SharedNavigationInterrupted extends SharedNetworkError {
+  constructor(){super("画面の移動に伴い同期を中断しました");this.name="SharedNavigationInterrupted";}
+}
+function notifyReconnect(error:unknown){
+  if(!isNavigationInterruption(error))notify("再接続してください");
+}
 async function assertOnlineMutation() {
   if (!remoteId) return;
   const { db } = await import("./db");
@@ -141,8 +148,11 @@ export async function api<T = void>(
   authorization?: CheckoutAuthorization,
   expectedToken?: string,
 ): Promise<T> {
+  const lifecycle=capturePageLifecycle();
+  if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
   if (["logout", "leave", "deleteStore", "renameStore", "access", "invite", "revoke", "share", "product", "importProductsCsv", "payment", "cashClosing", "cancel", "returnProducts", "cancelRefund"].includes(action)||(action==="storeProfile"&&typeof payload==="object"&&payload!==null&&"op" in payload&&payload.op==="set"))
     await assertOnlineMutation();
+  if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
   if (!navigator.onLine) throw new SharedNetworkError("共有店舗に接続できませんでした");
   if(expectedToken !== undefined && localStorage.getItem("pos.session") !== expectedToken) throw new SharedNetworkError("ログイン状態が変更されました");
   if (authorization) assertCheckoutAuthorization(authorization);
@@ -157,11 +167,13 @@ export async function api<T = void>(
     },
     body: JSON.stringify({ action, payload, store: store ?? undefined }),
     signal: AbortSignal.timeout(timeout),
-  }).catch(() => {
+  }).catch(error => {
+    if(isInterruptedNetworkRead(error,lifecycle))throw new SharedNavigationInterrupted();
     throw new SharedNetworkError("共有店舗に接続できませんでした。通信状況をご確認ください。");
   });
   if (res.status >= 500 || res.status === 408 || res.status === 429) throw new SharedNetworkError("共有店舗に接続できませんでした。");
-  const result = await res.json().catch(() => {
+  const result = await res.json().catch(error => {
+    if(isInterruptedNetworkRead(error,lifecycle))throw new SharedNavigationInterrupted();
     throw new SharedNetworkError("共有店舗からの応答を読み取れませんでした。");
   });
   if (!result || typeof result !== "object" || localStorage.getItem("pos.session") !== token)
@@ -176,6 +188,7 @@ export async function api<T = void>(
     useShared.setState({ account: null, active: null, offline: false });
   }
   if (!res.ok) throw Error(result.error || "共有に失敗しました");
+  if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
   if (result.token) localStorage.setItem("pos.session", result.token);
   return result;
 }
@@ -245,16 +258,28 @@ async function settleCheckout(db: typeof shopDatabase, checkoutId: string) {
 }
 
 export function withSharedOperation<T>(operation: () => Promise<T>) {
+  const lifecycle=capturePageLifecycle();
   const task = serial.then(async () => {
-    if (remoteId && typeof navigator !== "undefined" && navigator.locks)
-      return await navigator.locks.request("pos-shared-" + remoteId, operation);
-    return await operation();
+    const run=async()=>{
+      if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
+      return operation();
+    };
+    try{
+      if (remoteId && typeof navigator !== "undefined" && navigator.locks)
+        return await navigator.locks.request("pos-shared-" + remoteId, run);
+      return await run();
+    }catch(error){
+      if(isNavigationInterruption(error,lifecycle))throw new SharedNavigationInterrupted();
+      throw error;
+    }
   });
   serial = task.catch(() => undefined);
   return task;
 }
 
 async function offlineCache(error: unknown) {
+  const lifecycle=capturePageLifecycle();
+  if(pageLifecycleEnded(lifecycle)||isNavigationInterruption(error))return;
   const { db } = await import("./db");
   const token = localStorage.getItem("pos.session");
   const cache = await db.sharedCache.get("catalog");
@@ -264,7 +289,7 @@ async function offlineCache(error: unknown) {
       cache.tokenHash === await sessionHash(token)) {
     try {
       capturedTime(cache);
-      if (localStorage.getItem("pos.session") !== token) return;
+      if (localStorage.getItem("pos.session") !== token||pageLifecycleEnded(lifecycle)) return;
       useShared.setState({
         catalogVersion: useShared.getState().catalogVersion + 1,
         active: cache.shop,
@@ -281,13 +306,14 @@ async function offlineCache(error: unknown) {
       // A stale authorization can never enable cached checkout.
     }
   }
-  useShared.setState({ active: null, account: null, offline: true, cachedCheckoutNotes: false,cachedCheckoutDiscounts:false, pendingCount, error: message });
+  if(!pageLifecycleEnded(lifecycle))useShared.setState({ active: null, account: null, offline: true, cachedCheckoutNotes: false,cachedCheckoutDiscounts:false, pendingCount, error: message });
 }
 
 export function sharedDisconnected() {
+  const lifecycle=capturePageLifecycle();
   if (remoteId)
     void offlineCache(new SharedNetworkError("再接続してください"))
-      .catch(() => useShared.setState({ active: null, account: null, offline: true, cachedCheckoutNotes: false,cachedCheckoutDiscounts:false, error: "再接続してください" }));
+      .catch(error => {if(!isNavigationInterruption(error,lifecycle)&&!pageLifecycleEnded(lifecycle))useShared.setState({ active: null, account: null, offline: true, cachedCheckoutNotes: false,cachedCheckoutDiscounts:false, error: "再接続してください" });});
 }
 
 type SharedRead = {
@@ -525,6 +551,7 @@ async function collectSnapshot(
 }
 
 export function refresh() {
+  const lifecycle=capturePageLifecycle();
   return withSharedOperation(async () => {
     try {
       useShared.setState({ refreshing: Boolean(remoteId), archived: sharedDestination(currentShopId) });
@@ -724,6 +751,8 @@ export function refresh() {
       }
     } catch (error) {
       useShared.setState({ syncingInitial: false, syncProgress: null });
+      if(isNavigationInterruption(error,lifecycle)||(error instanceof SharedNetworkError&&pageLifecycleEnded(lifecycle)))
+        throw new SharedNavigationInterrupted();
       if (remoteId) {
         if (isStorageQuotaError(error)) {
           noteStorageFailure(error);
@@ -779,7 +808,7 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
     await withSharedOperation(async () => {
       if (authorization) assertCheckoutAuthorization(authorization);
       await api("checkout", payload, remoteId, 20000, authorization);
-    }).finally(() => refresh().catch(() => notify("再接続してください")));
+    }).finally(() => refresh().catch(notifyReconnect));
     return;
   }
   // A legacy server is still usable online. Never send deferred sales until
@@ -790,7 +819,7 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
     await withSharedOperation(async () => {
       if (authorization) assertCheckoutAuthorization(authorization);
       await api("checkout", payload, remoteId, 20000, authorization);
-    }).finally(() => refresh().catch(() => notify("再接続してください")));
+    }).finally(() => refresh().catch(notifyReconnect));
     return;
   }
   // Refresh an expired grant while connected instead of blocking a new sale.
@@ -840,7 +869,9 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
           await db.pendingSales.update(entry.id, { deferred: true });
           await db.sharedSync.delete("snapshot");
         });
-        await offlineCache(error);
+        // A suspended page can lose the response after the server committed.
+        // Keep the durable same-ID outbox, but do not claim a network outage.
+        if(!isNavigationInterruption(error))await offlineCache(error);
       } else {
         await rejectCheckout(db, entry);
         throw error;
@@ -860,7 +891,7 @@ export async function mutate(action: string, payload: unknown) {
       await api(action, payload);
     });
   } finally {
-    await refresh().catch(() => notify("再接続してください"));
+    await refresh().catch(notifyReconnect);
   }
 }
 

@@ -1,3 +1,4 @@
+import {isNavigationInterruption,pageLifecycleEnded} from "../lib/page-lifecycle";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { receiptContentHash, type ReceiptRecord } from "../lib/receipt-model";
 import {permission} from "../lib/insights"
@@ -9,7 +10,7 @@ import { invitationMessage, invitationCode, invitationImage, invitationError, sh
 import { detailTransition } from "../lib/detail-transition";
 import { ChevronRight, ScanLine, ImageIcon, Keyboard, UserRoundPlus, UsersRound, Store, Clock, Share, Download, Copy as CopyIcon, Laptop, Wallet, History, RefreshCw, X } from "lucide-react";
 import "./invitation.css";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { RoleGuide } from "./role-guide";
 import QR from "qrcode";
 import { Button } from "./button";
@@ -79,9 +80,19 @@ export function useSharing(tab: number | undefined) {
         notify("ホーム画面から「ぽす」を開くとログインが完了します");
       }
     }
-    let running = false;
+    let running = false, again = false, disposed = false;
+    let observedToken=localStorage.getItem("pos.session");
+    function forgetDisplayedSession(){
+      observedToken=localStorage.getItem("pos.session");
+      usePOS.setState({ cart: [], discount: "", discountMode:"yen", notes:undefined, id: "" });
+      useShared.setState({ account: null, active: null, offline: false });
+    }
     async function resume() {
-      if (document.hidden || running) return;
+      if (disposed||document.hidden||pageLifecycleEnded()) return;
+      // A frozen/BFCache document may not have delivered another tab's
+      // storage event. Never retain an old account's visible store on resume.
+      if(observedToken!==localStorage.getItem("pos.session"))forgetDisplayedSession();
+      if(running){again=true;return;}
       running = true;
       try {
         const v = localStorage.getItem(pending);
@@ -92,14 +103,19 @@ export function useSharing(tab: number | undefined) {
           } else if ((await api<{ token?: string }>("exchange", v)).token) {
             localStorage.removeItem(pending);
             localStorage.removeItem("pos.pick");
+            if(observedToken!==localStorage.getItem("pos.session"))forgetDisplayedSession();
             notify("ログインしました");
           }
         }
         await refresh();
+        observedToken=localStorage.getItem("pos.session");
       } catch (e) {
-        if (navigator.onLine) fail(e);
+        if (!disposed && navigator.onLine && !document.hidden && !isNavigationInterruption(e)) fail(e);
       } finally {
         running = false;
+        // pageshow may arrive before Safari has rejected the suspended
+        // request. Do not lose the resume; reconcile immediately afterwards.
+        if(again){again=false;void resume();}
       }
     }
     void resume();
@@ -107,17 +123,18 @@ export function useSharing(tab: number | undefined) {
       if (localStorage.getItem(pending) || (remoteId && (useShared.getState().offline || useShared.getState().pendingCount))) void resume();
     }, 5000);
     function offline() {
-      sharedDisconnected();
+      if(!document.hidden&&!pageLifecycleEnded())sharedDisconnected();
     }
+    function pageShow(event:PageTransitionEvent){if(event.persisted)void resume();}
     document.addEventListener("visibilitychange", resume);
+    window.addEventListener("pageshow",pageShow);
     function sessionChanged(e: StorageEvent) {
       if (e.key === archiveKey(currentShopId)) {
         useShared.setState({ archived: sharedDestination(currentShopId) });
         void resume();
       }
       if (e.key === "pos.session") {
-        usePOS.setState({ cart: [], discount: "", discountMode:"yen", notes:undefined, id: "" });
-        useShared.setState({ account: null, active: null, offline: false });
+        forgetDisplayedSession();
         void resume();
       }
     }
@@ -125,8 +142,10 @@ export function useSharing(tab: number | undefined) {
     window.addEventListener("online", resume);
     window.addEventListener("offline", offline);
     return () => {
+      disposed=true;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("pageshow",pageShow);
       window.removeEventListener("storage", sessionChanged);
       window.removeEventListener("online", resume);
       window.removeEventListener("offline", offline);
@@ -350,6 +369,21 @@ function inviteRoles(targets:string):Roles {
 function historyStatus(invitation:HistoryInvite,now:number) {
   return invitation.consumed?"使用済み":invitation.revoked?"取消済み":invitation.expires<=now?"期限切れ":"未使用";
 }
+function InvitationHistoryRow({invitation,now,storeId,onReissue,onCancel}:{
+  invitation:HistoryInvite;now:number;storeId:string;
+  onReissue:(invitation:HistoryInvite)=>void;onCancel:(invitation:HistoryInvite)=>void;
+}) {
+  const status=historyStatus(invitation,now);
+  const canReissue=!invitation.consumed&&!invitation.revoked;
+  return <div className="invite-history-row">
+    <div className="invite-history-heading"><span className="invite-state" data-state={status}>{status}</span><strong>{labels[invitation.roles[storeId] as SharedShop["role"]]}</strong></div>
+    {status==="未使用"&&<div className="invite-expiry"><Clock size={16} aria-hidden="true"/>{remaining(invitation.expires,now)}</div>}
+    {canReissue&&<div className="invite-history-actions">
+      <Button variant="outline" onClick={()=>onReissue(invitation)}><RefreshCw size={17} aria-hidden="true"/>再発行</Button>
+      {status==="未使用"&&<Button variant="outline" className="invite-danger" onClick={()=>onCancel(invitation)}><X size={17} aria-hidden="true"/>招待を取消</Button>}
+    </div>}
+  </div>;
+}
 function Management({ account, store, onBack }: { account: Account; store: SharedShop; onBack?: () => void }) {
   const stores=[store];
   const members=account.members.filter(member=>member.store===store.id);
@@ -359,6 +393,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
   const [issued,show]=useState<IssuedInvite>(),[sharing,setSharing]=useState(false);
   const initialRole=useRef(""),shareLock=useRef(false),mutationLock=useRef(false),issuedScope=useRef<()=>boolean>(()=>false);
   const now=useInviteClock(),roleChoiceId=useId();
+  const issuedAllowed=useCallback(()=>issuedScope.current(),[]);
   const memberGuard=useUnsavedGuard(()=>person&&String(assign[store.id]??"")!==initialRole.current?JSON.stringify([person,assign]):undefined);
   const inviteGuard=useUnsavedGuard(()=>Object.keys(roles).length&&!issued?JSON.stringify(roles):undefined);
   const targetsFor=(r:Roles)=>stores.filter(s=>r[s.id]).map(s=>({...s,role:r[s.id] as SharedShop["role"]}));
@@ -409,7 +444,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     return confirmAction(reissue?"現在の招待コードを無効にして再発行しますか？":"この招待コードを取り消しますか？");
   }
   async function revoke(invitation:HistoryInvite) {
-    if(mutationLock.current||historyStatus(invitation,Date.now())!=="未使用")return;
+    if(mutationLock.current||historyStatus(invitation,now)!=="未使用")return;
     mutationLock.current=true;
     const token=localStorage.getItem("pos.session");
     try{
@@ -428,7 +463,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     await issueOnce({[store.id]:invitation.roles[store.id]},invitation.id);
   }
   async function shareInvite(image=false) {
-    if(!issued||!issuedScope.current()||issued.expires<=Date.now()||shareLock.current)return;
+    if(!issued||!issuedScope.current()||issued.expires<=now||shareLock.current)return;
     shareLock.current=true;setSharing(true);
     try{
       if(image) {
@@ -452,18 +487,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
       if(!shareCancelled(error)&&issuedScope.current())notify(image?"QR画像を保存・共有できませんでした。もう一度お試しください。":"招待を共有できませんでした。招待文をコピーしてください。");
     }finally{shareLock.current=false;setSharing(false);}
   }
-  function historyRow(invitation:HistoryInvite) {
-    const status=historyStatus(invitation,now);
-    const canReissue=!invitation.consumed&&!invitation.revoked;
-    return <div className="invite-history-row" key={invitation.id}>
-      <div className="invite-history-heading"><span className="invite-state" data-state={status}>{status}</span><strong>{labels[invitation.roles[store.id] as SharedShop["role"]]}</strong></div>
-      {status==="未使用"&&<div className="invite-expiry"><Clock size={16} aria-hidden="true"/>{remaining(invitation.expires,now)}</div>}
-      {canReissue&&<div className="invite-history-actions">
-        <Button variant="outline" onClick={()=>void reissue(invitation)}><RefreshCw size={17} aria-hidden="true"/>再発行</Button>
-        {status==="未使用"&&<Button variant="outline" className="invite-danger" onClick={()=>void revoke(invitation)}><X size={17} aria-hidden="true"/>招待を取消</Button>}
-      </div>}
-    </div>;
-  }
+  const historyRow=(invitation:HistoryInvite)=><InvitationHistoryRow key={invitation.id} invitation={invitation} now={now} storeId={store.id} onCancel={invitation=>void revoke(invitation)} onReissue={invitation=>void reissue(invitation)}/>;
   const go=(next:typeof panel)=>void detailTransition("forward",()=>setPanel(next));
   const finishIssued=()=>{show(undefined);issuedScope.current=()=>false;};
   const internal=Boolean(issued||panel!=="overview");
@@ -483,7 +507,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
         <ol className="invite-steps"><li>相手のぽすで 設定 → 店舗に参加する</li><li>QRを読み取ってもらう</li></ol>
         {issued.qr?<img className="invite-qr-image" alt="招待QRコード" src={issued.qr}/>:<p className="muted">QR画像を作成できませんでした。招待コードをご利用ください。</p>}
         <strong className="invite-code">{issued.code}</strong>
-        <Copy key={issued.code} text={issued.code} label="コードをコピー" allowed={issuedScope.current}/>
+        <Copy key={issued.code} text={issued.code} label="コードをコピー" allowed={issuedAllowed}/>
       </div>
       {expired&&<p className="invite-error" role="status">期限切れです。招待履歴から再発行してください。</p>}
       <Button disabled={expired||sharing} onClick={()=>void shareInvite()}><Share size={20} aria-hidden="true"/>招待を共有</Button>
@@ -492,7 +516,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
       <details className="invite-message-details">
         <summary>招待文を確認 <ChevronRight size={18} aria-hidden="true"/></summary>
         <p className="whitespace-pre-wrap break-all">{issued.message}</p>
-        <Copy key={issued.message} text={issued.message} label="招待文をコピー" allowed={issuedScope.current}/>
+        <Copy key={issued.message} text={issued.message} label="招待文をコピー" allowed={issuedAllowed}/>
       </details>
       <Button variant="outline" disabled={sharing} onClick={()=>void detailTransition("back",finishIssued)}>完了</Button>
     </>:person?<>
