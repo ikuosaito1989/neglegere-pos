@@ -12,7 +12,7 @@ import "./landing.css";
 import { PromoVideo } from "./promo-video";
 import { ScanDemo } from "./scan-demo";
 
-const title = "neglegere ぽす | 無料のスマホレジ";
+const title = "無料POSレジなら neglegere ぽす｜スマホで会計・値札作成・売上管理";
 const description = "フリマ、学園祭、小さなお店に。スマホだけでQR・バーコード会計、商品・在庫管理、値札印刷、売上集計。ひとりなら登録不要。複数人でも使える無料のスマホレジです。";
 
 export const metadata: Metadata = {
