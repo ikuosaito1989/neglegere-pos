@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { BackHeading } from "./back-heading";
 import { z } from "zod";
 import { api, useShared, type Account } from "../lib/shared";
+import { usagePercent } from "../lib/usage-percent";
 
 const response = z.object({
   stores: z.array(z.uuid()),
@@ -39,8 +40,6 @@ const freePlan = {
   aiQuestions: 10,
 } as const;
 const staffBenchmark = freePlan.members - 1;
-const formatCount = (value: number | null, benchmark: number, unit: string) =>
-  value === null ? undefined : value.toLocaleString("ja-JP") + " / " + benchmark.toLocaleString("ja-JP") + unit;
 const cacheLifetime = 5 * 60 * 1000;
 
 // Keep one non-persistent cache entry scoped to the owned-store set and
@@ -80,36 +79,37 @@ function subscribeOnline(listener: () => void) {
 const isOnline = () => navigator.onLine;
 const serverOnline = () => true;
 
-function Gauge({ label, icon: Icon, value, benchmark, loading, countLabel, showCount = false, actualLimit = false }: {
+function Gauge({ label, icon: Icon, value, benchmark, loading, atLeast = false, actualLimit = false }: {
   label: string;
   icon: typeof Database;
   value: number | null;
   benchmark: number;
   loading: boolean;
-  countLabel?: string;
-  showCount?: boolean;
+  atLeast?: boolean;
   actualLimit?: boolean;
 }) {
-  const known = value !== null;
-  const ratio = known ? Math.min(1, value / benchmark) : undefined;
-  const warning = known && value >= benchmark * 0.8;
-  const reached = known && value >= benchmark;
+  const percent = usagePercent(value, benchmark, atLeast);
+  const known = percent.ratio !== undefined;
+  const warning = known && value !== null && value / benchmark >= 0.8;
+  const reached = known && value !== null && value >= benchmark;
   const description = !known
     ? loading ? "確認中" : "現在確認できません"
     : reached ? actualLimit ? "AIの利用枠に達しています" : "使用量が目安に達しています"
     : warning ? actualLimit ? "AIの利用枠に近づいています" : "使用量が目安に近づいています"
+    : atLeast ? "概算の下限です"
     : actualLimit ? "利用枠の範囲内" : "目安の範囲内";
+  const labelText = "使用率 " + percent.label;
   return <div className="storage-usage-row" data-warning={warning ? "" : undefined}>
     <div className="storage-usage-label"><Icon size={21} aria-hidden="true"/><strong>{label}</strong>
-      {showCount && <span className="storage-usage-count">{countLabel ?? "—"}</span>}
+      <span className="storage-usage-count">{labelText}</span>
     </div>
     <div className="storage-usage-track" role="progressbar" aria-label={label + "の使用状況"}
       aria-valuemin={0} aria-valuemax={100}
-      aria-valuenow={ratio === undefined ? undefined : Math.round(ratio * 100)}
-      aria-valuetext={showCount && known && countLabel ? countLabel + "、" + description : description} data-unknown={!known ? "" : undefined}>
-      {ratio !== undefined && <span className="storage-usage-fill" style={{width: (ratio * 100) + "%"}}/>}
+      aria-valuenow={percent.ariaValue}
+      aria-valuetext={labelText + "、" + description} data-unknown={!known ? "" : undefined}>
+      {percent.ratio !== undefined && <span className="storage-usage-fill" style={{width: (percent.ratio * 100) + "%"}}/>}
     </div>
-    {(!known || warning) && <small className="storage-usage-message" role={!known ? "status" : undefined}>{description}</small>}
+    {(!known || warning || atLeast) && <small className="storage-usage-message" role={!known ? "status" : undefined}>{description}</small>}
   </div>;
 }
 export type PreparedUsage={scope:string;session:string;storage?:Usage|null;help?:HelpUsage|null};
@@ -177,16 +177,13 @@ function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, store
   const staffUsed = enabled ? daily?.staffCount ?? staffCount : null;
   return <section className="shared-storage-usage" aria-label="ご利用状況">
     {onBack ? <BackHeading title="ご利用状況" onBack={onBack} /> : <h2>ご利用状況</h2>}
-    <Gauge label="店舗データ" icon={Database} value={visible?.databaseBytes ?? null} benchmark={freePlan.databaseBytes} loading={loading}/>
-    <Gauge label="画像データ" icon={ImageIcon} value={empty ? 0 : visible?.imageBytes ?? null} benchmark={freePlan.imageBytes} loading={loading}/>
-    <Gauge label="共有店舗" icon={House} value={storesUsed} benchmark={freePlan.stores} loading={false} showCount
-      countLabel={formatCount(storesUsed, freePlan.stores, "店舗")}/>
-    <Gauge label="共有スタッフ" icon={Users} value={staffUsed} benchmark={staffBenchmark} loading={false} showCount
-      countLabel={formatCount(staffUsed, staffBenchmark, "人")}/>
-    <Gauge label="AIチャット（本日）" icon={Sparkles} value={daily?.used ?? null} benchmark={daily?.limit ?? freePlan.aiQuestions} loading={dailyLoading} showCount actualLimit
-      countLabel={daily ? formatCount(daily.used, daily.limit, "問") : undefined}/>
+    <Gauge label="店舗データ" icon={Database} value={visible?.databaseBytes ?? null} benchmark={freePlan.databaseBytes} loading={loading} atLeast={visible?.databaseAtLeast ?? false}/>
+    <Gauge label="画像データ" icon={ImageIcon} value={empty ? 0 : visible?.imageBytes ?? null} benchmark={freePlan.imageBytes} loading={loading} atLeast={!empty && (visible?.imageAtLeast ?? false)}/>
+    <Gauge label="共有店舗" icon={House} value={storesUsed} benchmark={freePlan.stores} loading={false}/>
+    <Gauge label="共有スタッフ" icon={Users} value={staffUsed} benchmark={staffBenchmark} loading={false}/>
+    <Gauge label="AIチャット（本日）" icon={Sparkles} value={daily?.used ?? null} benchmark={daily?.limit ?? freePlan.aiQuestions} loading={dailyLoading} actualLimit/>
     {daily && daily.limit !== freePlan.aiQuestions && <small className="storage-usage-actual-limit">現在のAI利用枠：{daily.limit.toLocaleString("ja-JP")}問／日（残り{daily.remaining.toLocaleString("ja-JP")}問）</small>}
-    <small>無料枠の目安です。店舗データには所有する全共有店舗のチャット履歴と本人の個人用履歴も含みます。スタッフは重複を除き、管理者を含めて3人が目安です。AIチャットは実際の利用枠を表示し、日本時間で毎日リセットされます。その他の項目は目安を超えても現在の利用は制限されません。</small>
+    <small>無料枠の目安です。「以上」は把握できた使用量の下限です。店舗データには所有する全共有店舗のチャット履歴と本人の個人用履歴も含みます。スタッフは重複を除き、管理者を含めて3人が目安です。AIチャットは実際の利用枠を表示し、日本時間で毎日リセットされます。その他の項目は目安を超えても現在の利用は制限されません。</small>
   </section>;
 }
 

@@ -14,6 +14,8 @@ async function fixture(page: Page, role: "owner" | "staff" | "cashier" = "owner"
   ];
   let usage: unknown = {staffCount:empty?0:2,used:empty?4:23,limit:empty?10:310,remaining:empty?6:287};
   const setUsage=(value:unknown)=>{usage=value;};
+  let storage={databaseBytes:empty?20000:800000,databaseAtLeast:false,imageBytes:100000000,imageAtLeast:true};
+  const setStorage=(value:Partial<typeof storage>)=>{storage={...storage,...value};};
   await page.addInitScript(({id,local})=>{
     Object.defineProperty(navigator,"standalone",{value:true});
     // Mock API requests must never escape through a service worker in WebKit.
@@ -31,7 +33,7 @@ async function fixture(page: Page, role: "owner" | "staff" | "cashier" = "owner"
     else if(action==="read")json={role,version:1,data:{products:[],productImages:[],categories:[],sales:[],saleItems:[],paymentQrs:[]}};
     else if(action==="accountStorageUsage"){
       calls.push(store === undefined ? "account" : store);
-      json={stores:empty?[]:mismatch?[stores[0].id]:stores.map(s=>s.id).sort(),databaseBytes:empty?20000:800000,databaseAtLeast:false,imageBytes:100000000,imageAtLeast:true,measuredAt:"2026-12-26T00:00:00.000Z"};
+      json={stores:empty?[]:mismatch?[stores[0].id]:stores.map(s=>s.id).sort(),...storage,measuredAt:"2026-12-26T00:00:00.000Z"};
     } else if(action==="accountHelpUsage"){
       helpCalls.push(store === undefined ? "account" : store);
       expect(route.request().headers()["authorization"]).toBe("Bearer "+"a".repeat(64));
@@ -39,7 +41,7 @@ async function fixture(page: Page, role: "owner" | "staff" | "cashier" = "owner"
     } else throw Error(action);
     await route.fulfill({json,headers:cors});
   });
-  return {stores,calls,helpCalls,setUsage};
+  return {stores,calls,helpCalls,setUsage,setStorage};
 }
 test("共有店舗管理者の目安バーは設定画面だけに表示し、アカウント全体を取得",async ({page})=>{
   const {calls,helpCalls,setUsage}=await fixture(page);
@@ -61,32 +63,32 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   const images=card.getByRole("progressbar",{name:"画像データの使用状況"});
   await expect(db).toHaveAttribute("aria-valuenow","80");
   await expect(images).toHaveAttribute("aria-valuenow","100");
-  await expect(db).toHaveAttribute("aria-valuetext","使用量が目安に近づいています");
-  await expect(images).toHaveAttribute("aria-valuetext","使用量が目安に達しています");
+  await expect(db).toHaveAttribute("aria-valuetext","使用率 80%、使用量が目安に近づいています");
+  await expect(images).toHaveAttribute("aria-valuetext","使用率 100%以上、使用量が目安に達しています");
   await expect(card.getByRole("heading",{name:"ご利用状況"})).toBeVisible();
   const stores = card.getByRole("progressbar",{name:"共有店舗の使用状況"});
   const staff = card.getByRole("progressbar",{name:"共有スタッフの使用状況"});
   await expect(card.getByRole("progressbar")).toHaveCount(5);
   await expect(stores).toHaveAttribute("aria-valuenow","100");
   await expect(staff).toHaveAttribute("aria-valuenow","100");
-  await expect(card.getByText("2 / 1店舗",{exact:true})).toBeVisible();
-  await expect(card.getByText("2 / 2人",{exact:true})).toBeVisible();
-  expect(await db.locator("xpath=..").innerText()).not.toMatch(/%|％|MB|D1|R2|\d/);
-  expect(await images.locator("xpath=..").innerText()).not.toMatch(/%|％|MB|D1|R2|\d/);
+  await expect(stores.locator("xpath=..").locator(".storage-usage-count")).toHaveText("使用率 200%");
+  await expect(staff.locator("xpath=..").locator(".storage-usage-count")).toHaveText("使用率 100%");
+  await expect(db.locator("xpath=..").locator(".storage-usage-count")).toHaveText("使用率 80%");
+  await expect(images.locator("xpath=..").locator(".storage-usage-count")).toHaveText("使用率 100%以上");
   const ai=card.getByRole("progressbar",{name:"AIチャット（本日）の使用状況"});
-  await expect(ai).toHaveAttribute("aria-valuenow","7");
+  await expect(ai).toHaveAttribute("aria-valuenow","7.4");
   await expect(ai.locator("xpath=..")).not.toHaveAttribute("data-warning","");
-  await expect(card.getByText("23 / 310問",{exact:true})).toBeVisible();
+  await expect(ai.locator("xpath=..").locator(".storage-usage-count")).toHaveText("使用率 7.4%");
   await expect(card.getByText("現在のAI利用枠：310問／日（残り287問）",{exact:true})).toBeVisible();
   expect(helpCalls).toEqual(["account"]);
   setUsage({staffCount:2,used:31,limit:30,remaining:0});
   await page.evaluate(()=>window.dispatchEvent(new Event("pos:help-usage-changed")));
-  await expect(card.getByText("31 / 30問",{exact:true})).toBeVisible();
+  await expect(ai.locator("xpath=..").locator(".storage-usage-count")).toHaveText("使用率 103.3%");
   await expect(card.getByText("現在のAI利用枠：30問／日（残り0問）",{exact:true})).toBeVisible();
   await expect(ai).toHaveAttribute("aria-valuenow","100");
   await expect(ai.locator("xpath=..").getByText("AIの利用枠に達しています")).toBeVisible();
   expect(helpCalls).toEqual(["account","account"]);
-  await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(121, 80, 23)");
+  await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(169, 64, 49)");
   await expect(images).toHaveCSS("height","16px");
   for(const width of [320,375,390]){
     await page.setViewportSize({width,height:667});
@@ -108,11 +110,12 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   await button("ご利用状況").click();
   await expect(db).toHaveAttribute("aria-valuenow","80");
   await expect(images).toHaveAttribute("aria-valuenow","100");
-  await expect(db).toHaveAttribute("aria-valuetext","使用量が目安に近づいています");
+  await expect(db).toHaveAttribute("aria-valuetext","使用率 80%、使用量が目安に近づいています");
   expect(calls).toEqual(["account","account"]);
   await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(244, 211, 148)");
   await page.context().setOffline(true);
   await expect(card.locator(".storage-usage-fill")).toHaveCount(0);
+  await expect(card.getByText("使用率 —",{exact:true})).toHaveCount(5);
   expect(calls).toEqual(["account","account"]);
 });
 test("旧API、異なる所有店舗集合の応答、通信断では使用量を推測しない",async ({browser,baseURL})=>{
@@ -166,13 +169,13 @@ test("ログイン中の所有者は端末内店舗でも全共有店舗の合�
       const card=page.locator(".shared-storage-usage");
       if(empty){
         await expect(card).toBeVisible();
-        await expect(card.getByText("0 / 1店舗",{exact:true})).toBeVisible();
-        await expect(card.getByText("0 / 2人",{exact:true})).toBeVisible();
+        await expect(card.getByRole("progressbar",{name:"共有店舗の使用状況"}).locator("xpath=..").locator(".storage-usage-count")).toHaveText("使用率 0%");
+        await expect(card.getByRole("progressbar",{name:"共有スタッフの使用状況"}).locator("xpath=..").locator(".storage-usage-count")).toHaveText("使用率 0%");
         await expect(card.getByRole("progressbar",{name:"共有店舗の使用状況"})).toHaveAttribute("aria-valuenow","0");
         await expect(card.getByRole("progressbar",{name:"共有スタッフの使用状況"})).toHaveAttribute("aria-valuenow","0");
         await expect(card.locator(".storage-usage-actual-limit")).toHaveCount(0);
         await expect(card.getByRole("progressbar",{name:"店舗データの使用状況"})).toHaveAttribute("aria-valuenow","2");
-        await expect(card.getByText("4 / 10問",{exact:true})).toBeVisible();
+        await expect(card.getByRole("progressbar",{name:"AIチャット（本日）の使用状況"}).locator("xpath=..").locator(".storage-usage-count")).toHaveText("使用率 40%");
         expect(calls).toEqual(["account"]);
         expect(helpCalls).toEqual(["account"]);
       }else{
@@ -193,5 +196,40 @@ test("AI使用量の不正・未取得応答で0問と誤表示しない",async 
   const ai=card.getByRole("progressbar",{name:"AIチャット（本日）の使用状況"});
   await expect(ai).toHaveAttribute("data-unknown","");
   await expect(ai.locator("xpath=..").getByText("現在確認できません")).toBeVisible();
-  await expect(ai.locator("xpath=..").locator(".storage-usage-count")).toHaveText("—");
+  await expect(ai.locator("xpath=..").locator(".storage-usage-count")).toHaveText("使用率 —");
+});
+
+test("使用率の正確な0・ごく少量・下限・超過・日付変更でも利用上限を変更しない",async({browser,baseURL})=>{
+  for(const sample of [
+    {databaseBytes:1,databaseAtLeast:false,imageBytes:1,imageAtLeast:true,db:"使用率 0.1%未満",image:"使用率 0.000001%以上"},
+    {databaseBytes:0,databaseAtLeast:false,imageBytes:125000000,imageAtLeast:true,db:"使用率 0%",image:"使用率 125%以上"},
+  ]){
+    const page=await browser.newPage({baseURL,serviceWorkers:"block",viewport:{width:320,height:667}});
+    try{
+      await page.clock.setFixedTime(new Date("2026-12-29T23:59:57+09:00"));
+      const {setUsage,setStorage,helpCalls}=await fixture(page);
+      setStorage(sample);
+      setUsage({staffCount:2,used:8,limit:10,remaining:2});
+      await page.goto("/");
+      await expect(page.locator(".shop-select")).toContainText("共有本店");
+      await page.getByRole("button",{name:"設定",exact:true}).click();
+      await page.getByRole("button",{name:"ご利用状況",exact:true}).click();
+      const card=page.locator(".shared-storage-usage");
+      const row=(label:string)=>card.getByRole("progressbar",{name:label+"の使用状況"}).locator("xpath=..");
+      await expect(row("店舗データ").locator(".storage-usage-count")).toHaveText(sample.db);
+      await expect(row("画像データ").locator(".storage-usage-count")).toHaveText(sample.image);
+      await expect(row("AIチャット（本日）").locator(".storage-usage-count")).toHaveText("使用率 80%");
+      await expect(row("AIチャット（本日）")).toHaveAttribute("data-warning","");
+      // Use the current real API's new balance after its JST day boundary.
+      setUsage({staffCount:2,used:0,limit:10,remaining:10});
+      await page.clock.setFixedTime(new Date("2026-12-30T00:00:01+09:00"));
+      await expect(row("AIチャット（本日）").locator(".storage-usage-count")).toHaveText("使用率 0%",{timeout:12000});
+      expect(helpCalls.length).toBeGreaterThanOrEqual(2);
+      await expect(row("AIチャット（本日）")).not.toHaveAttribute("data-warning","");
+      for(const label of await card.locator(".storage-usage-label").all()){
+        expect(await label.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+      }
+      if(sample.imageBytes>100000000)await expect(row("画像データ").getByRole("progressbar")).toHaveAttribute("aria-valuenow","100");
+    }finally{await page.close();}
+  }
 });
