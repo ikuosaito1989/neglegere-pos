@@ -26,7 +26,7 @@ export type CartDraft = {
   payment?: CartPayment;
   leaseUntil?: number;
 };
-type CartValues = { cart: Line[]; discount: string; discountMode?:DiscountMode; notes?:CheckoutNotes; id: string };
+export type CartValues = { cart: Line[]; discount: string; discountMode?:DiscountMode; notes?:CheckoutNotes; id: string };
 type Scope = { key: string; role?: string; token?: string; actor?: string; store: string | null; selectionStamp?: string };
 const empty = { cart: [] as Line[], discount: "", discountMode:"yen" as DiscountMode, notes:undefined as CheckoutNotes|undefined, id: "" };
 const localSelection = () => typeof window === "undefined" ? "" : localShopSelectionStamp();
@@ -134,6 +134,23 @@ async function resolveScope(): Promise<Scope> {
   verifyScope(scope);
   return scope;
 }
+export type CartPreferenceScope = {
+  key: string; store: string | null; role?: string; epoch: number; verify: () => void;
+};
+
+// Preferences on the register may use the same verified, current-store scope
+// as a cart. No token or cross-store record is exposed to the caller.
+export async function verifiedCartPreferenceScope(): Promise<CartPreferenceScope> {
+  const scope = await resolveScope();
+  const { epoch, ready, scope: key } = useCartDrafts.getState();
+  if (!ready || key !== scope.key) throw Error("カートを読み込んでから操作してください");
+  return { key, store: scope.store, role: scope.role, epoch, verify: () => {
+    verifyScope(scope);
+    const current = useCartDrafts.getState();
+    if (!current.ready || current.epoch !== epoch || current.scope !== key)
+      throw Error("店舗またはログイン状態が変更されました");
+  }};
+}
 function values(draft?: CartDraft): CartValues {
   return draft ? { cart: draft.cart, discount: draft.discount, discountMode:draft.discountMode??"yen" as DiscountMode, notes:draft.notes, id: draft.checkoutId } : empty;
 }
@@ -212,14 +229,23 @@ export function initializeCartDrafts() {
     if (!stale() && !(error instanceof CatalogPending)) throw error;
   });
 }
-export function mutateCartDraft(update: (current: CartValues) => CartValues) {
+function updateCartDraft(update: (current: CartValues, product?: Product) => CartValues,
+  registered?: { id: string; preference: CartPreferenceScope }) {
   return serialize(async () => {
     const scope = await resolveScope();
-    const next = await db.transaction("rw", db.cartDrafts, async () => {
+    registered?.preference.verify();
+    if (registered && registered.preference.key !== scope.key) throw Error("店舗を確認してください");
+    const next = await db.transaction("rw", registered ? [db.cartDrafts, db.products] : [db.cartDrafts], async () => {
       const current = await currentActive(scope);
       if (current?.status === "committing") throw Error("先に会計結果を確認してください");
-      const item = update(values(current));
+      registered?.preference.verify();
+      // A quick tile is a snapshot of the ordering, never the authoritative
+      // price or stock. Read the item and update the draft atomically.
+      const fresh = registered ? await db.products.get(registered.id) : undefined;
+      if (registered && (!fresh || fresh.deleted)) throw Error("商品が変更されました。商品一覧を確認してください");
+      const item = update(values(current), fresh);
       checkValues(item, true);
+      registered?.preference.verify();
       verifyScope(scope);
       if (!item.cart.length) {
         await db.cartDrafts.delete(activeKey(scope.key));
@@ -231,6 +257,16 @@ export function mutateCartDraft(update: (current: CartValues) => CartValues) {
     });
     install(scope, next);
   });
+}
+export function mutateCartDraft(update: (current: CartValues) => CartValues) {
+  return updateCartDraft(update);
+}
+export function mutateCartDraftForProduct(id: string, preference: CartPreferenceScope,
+  update: (current: CartValues, product: Product) => CartValues) {
+  return updateCartDraft((current, fresh) => {
+    if (!fresh) throw Error("商品が見つかりません");
+    return update(current, fresh);
+  }, {id, preference});
 }
 export const discardActiveCart = () => mutateCartDraft(() => empty);
 

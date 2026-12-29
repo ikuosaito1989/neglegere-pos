@@ -5340,7 +5340,7 @@ test("共有店舗の遅延同期と同一権限の再同期でカートを自�
   await expect.poll(async () => checkout.isEnabled({ timeout: 300 }).catch(() => false), { timeout: 2000 }).toBeFalsy();
   release();
   await expect(checkout).toBeEnabled();
-  await expect(page.getByText(product.name, { exact: true })).toBeVisible();
+  await expect(page.getByRole("region",{name:"カート"}).getByText(product.name, { exact: true })).toBeVisible();
   expect(await toast()).toBeNull();
 });
 
@@ -5381,7 +5381,7 @@ test("端末容量の警告と会計保存失敗から安全に再試行",async(
   await expect(dialog).toContainText("カートの商品は残っています");
   await page.evaluate(()=>{(window as unknown as {quotaFail:boolean}).quotaFail=false;});
   await button("カートに戻る").click();
-  await expect(page.getByText("容量テスト",{exact:true})).toBeVisible();
+  await expect(page.getByRole("region",{name:"カート"}).getByText("容量テスト",{exact:true})).toBeVisible();
   await button("会計へ進む").click();
   await page.getByLabel("お預かり").fill("300");
   await button("会計を完了").click();

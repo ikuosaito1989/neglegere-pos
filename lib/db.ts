@@ -167,6 +167,9 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
       if (row.productNumber === undefined) row.productNumber = numbers.get(row.productId);
     });
   });
+  // Sales touched by a recent refund can predate the ranking window.
+  // Add an index only; no records or backup format are modified.
+  database.version(13).stores({ sales: "id,createdAt,updatedAt" });
   return database;
 }
 export const db = remoteId

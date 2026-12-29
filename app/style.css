@@ -2624,3 +2624,34 @@ main:has(.cart) .payment-screen,
   .print-zoom-stage { border: 0!important; overflow: visible!important; background: white!important; }
   .print-zoom-stage img { transform: none!important; }
 }
+
+/* Compact, touch-friendly register quick products. The active camera is unchanged. */
+.register-actions{gap:10px}
+.register-actions > .scanner:not(.active){padding:clamp(10px,3vw,16px);gap:8px}
+.register-actions > .scanner:not(.active) .scanIllustration{min-height:96px;width:min(76%,280px);padding:11px 10px}
+.register-actions > .scanner:not(.active) .scanIllustration > svg{width:min(64px,42%)}
+.register-actions > .scanner:not(.active) .startScan{gap:7px;padding:6px 0;font-size:16px}
+.register-actions > .quick-products-card{padding:0;gap:0;overflow:hidden}
+.quick-products-list-button{display:flex;width:100%;min-height:49px;justify-content:space-between;padding:10px 13px;border-radius:0;color:var(--ink)}
+.quick-products-list-button>span,.quick-pin-option>span:last-child{display:flex;align-items:center;gap:7px}
+.quick-products-body{border-top:1px solid var(--line);padding:10px 12px 12px}
+.quick-products-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.quick-products-heading small{font-size:11px;color:var(--sub)}
+.quick-products-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.quick-product-tile{height:auto;min-height:84px;min-width:0;display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;gap:4px;white-space:normal;text-align:left;padding:7px 8px;border-radius:13px;font-size:12px;overflow:hidden}
+.quick-product-tile>b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;line-height:1.25}
+.quick-tile-icons{display:flex;align-items:center;justify-content:flex-end;gap:4px;color:var(--sub)}
+.quick-tile-plus{display:grid;place-items:center;border-radius:50%;background:var(--line);width:23px;height:23px;color:var(--ink)}
+.quick-tile-price{font-size:15px;font-weight:750;color:var(--primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.quick-pin-open{width:100%;margin:10px 0;justify-content:flex-start;gap:8px}
+.quick-pin-open small{margin-left:auto;color:var(--sub)}
+.quick-pin-editor{margin-top:12px}
+.quick-pin-row{min-width:0;display:flex;align-items:center;gap:3px;border-bottom:1px solid var(--line);padding:3px 0}
+.quick-pin-row>b{flex:1;overflow-wrap:anywhere}
+.quick-pin-row .quick-pin-index{color:var(--sub);font-size:12px;min-width:14px}
+.quick-pin-row button{min-width:44px;height:44px;padding:0}
+.quick-pin-save{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:5px 0}
+.quick-pin-option{min-height:48px;width:100%;justify-content:space-between;white-space:normal;text-align:left}
+.quick-pin-option>span:first-child{min-width:0;display:flex;flex-direction:column;overflow-wrap:anywhere}
+.quick-pin-option>span:last-child{flex-shrink:0}
+.quick-pin-option[aria-pressed=true]{background:var(--line)}
