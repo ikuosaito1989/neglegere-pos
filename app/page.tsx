@@ -212,13 +212,10 @@ export default function App() {
             products={products}
             onCreateProduct={!isPreview && canRegisterScannedProduct() ? (handoff) => {
               if (!currentRegistrationHandoff(handoff)) return;
-              setScanEdit(undefined);
-              setScanNew(handoff);
-              visit(0);
+              visit(0,()=>{if(!currentRegistrationHandoff(handoff))return false;setScanEdit(undefined);setScanNew(handoff);});
             } : undefined}
             editOutOfStock={!isPreview && !offline && active?.role !== "cashier" ? (product) => {
-              setScanEdit(product);
-              visit(0);
+              visit(0,()=>setScanEdit(product));
             } : undefined}
           />
         ) : index === 3 ? (

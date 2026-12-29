@@ -1,14 +1,18 @@
 "use client";
-import {useCallback,useLayoutEffect,useMemo,useRef} from "react";
-import {confirmDiscardExcept,guardUnsaved,registerDraft,type DraftReader} from "../lib/unsaved-drafts";
+import {useCallback,useId,useLayoutEffect,useRef} from "react";
+import {confirmDiscardExceptId,guardDraft,registerDraft,type DraftReader} from "../lib/unsaved-drafts";
 
+function useDraftRegistration(read:DraftReader) {
+  const id=useId();
+  const latest=useRef(read);
+  useLayoutEffect(()=>{latest.current=read;});
+  useLayoutEffect(()=>registerDraft(id,()=>latest.current()),[id]);
+  return id;
+}
 /** A draft reports its exact current signature only while it is unsaved. */
 export function useUnsavedGuard(read: DraftReader) {
-  const latest = useRef(read);
-  useLayoutEffect(() => { latest.current = read; });
-  const registered = useCallback(() => latest.current(), []);
-  useLayoutEffect(() => registerDraft(registered), [registered]);
-  return useMemo(()=>Object.assign((action: () => void) => guardUnsaved(action,new Set([registered])),{confirmOthers:()=>confirmDiscardExcept(registered)}),[registered]);
+  const id=useDraftRegistration(read);
+  return useCallback((action:()=>void)=>guardDraft(id,action),[id]);
 }
 function formSignature(form: HTMLFormElement, extra: unknown) {
   return JSON.stringify([extra,Array.from(form.elements).flatMap(control => {
@@ -30,10 +34,13 @@ export function useFormGuard(key: string | undefined, extra?: unknown) {
     baseline.current = ref.current ? formSignature(ref.current,latestExtra.current) : undefined;
   }, []);
   useLayoutEffect(markClean,[key,markClean]);
-  const guard = useUnsavedGuard(() => {
+  const id = useDraftRegistration(() => {
     if (!key || !ref.current || baseline.current === undefined) return undefined;
     const current=formSignature(ref.current,latestExtra.current);
     return current===baseline.current ? undefined : current;
   });
-  return {ref,markClean,guard};
+  const attach=useCallback((node:HTMLFormElement|null)=>{ref.current=node;},[]);
+  const guard=useCallback((action:()=>void)=>guardDraft(id,action),[id]);
+  const confirmOthers=useCallback(()=>confirmDiscardExceptId(id),[id]);
+  return {attach,markClean,guard,confirmOthers};
 }

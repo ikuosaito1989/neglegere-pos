@@ -1,6 +1,7 @@
 /** Read-only registry; only committed, mounted UIs register a draft. */
 export type DraftReader = () => string | undefined;
 const entries = new Set<DraftReader>();
+const byId=new Map<string,DraftReader>();
 let nativeExit = false;
 function dirty(readers:ReadonlySet<DraftReader> = entries) {
   return [...readers].flatMap(read => {
@@ -14,11 +15,13 @@ function unload(e: BeforeUnloadEvent) {
   e.preventDefault();
   e.returnValue = "";
 }
-export function registerDraft(read: DraftReader) {
+export function registerDraft(id:string,read: DraftReader) {
   if (!entries.size && typeof window !== "undefined") window.addEventListener("beforeunload", unload);
   entries.add(read);
+  byId.set(id,read);
   return () => {
     entries.delete(read);
+    if(byId.get(id)===read)byId.delete(id);
     if (!entries.size && typeof window !== "undefined") window.removeEventListener("beforeunload", unload);
   };
 }
@@ -41,7 +44,8 @@ export async function confirmDiscardApproval(readers: ReadonlySet<DraftReader> =
 export async function confirmDiscard(readers=entries) {
   return Boolean(await confirmDiscardApproval(readers));
 }
-export function confirmDiscardExcept(excluded:DraftReader){return confirmDiscard(new Set([...entries].filter(read=>read!==excluded)));}
+export function confirmDiscardExceptId(id:string){const excluded=byId.get(id);return confirmDiscard(new Set([...entries].filter(read=>read!==excluded)));}
+export function guardDraft(id:string,action:()=>void){const reader=byId.get(id);guardUnsaved(action,reader?new Set([reader]):new Set());}
 export function guardUnsaved(action: () => void, readers = entries) {
   if (!dirty(readers).length) { action(); return; }
   void confirmDiscard(readers).then(ok => { if (ok) action(); });

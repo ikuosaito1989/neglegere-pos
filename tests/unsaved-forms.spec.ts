@@ -22,9 +22,9 @@ test("未保存商品：初期値復帰、画像、タブ、戻る、削除承�
  await page.emulateMedia({colorScheme:"dark"});
  // iPhone-style swipe outside controls invokes the same confirmation.
  const pane=page.locator("main[aria-label=商品]");
- const pos=await pane.boundingBox();expect(pos).not.toBeNull();
+ const heading=await pane.getByRole("heading",{name:"新規商品"}).boundingBox();expect(heading).not.toBeNull();
  const client=await context.newCDPSession(page);
- const x=pos!.x+40,y=pos!.y+25;
+ const x=heading!.x+8,y=heading!.y+heading!.height/2;
  await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y}]});
  await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x+150,y}]});
  await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
@@ -49,7 +49,7 @@ test("決済QRの変更を保持または破棄し、保存後と方法変更時
  await method.selectOption("楽天ペイ");await b("破棄して戻る").click();await expect(method).toHaveValue("楽天ペイ");
  await name.fill("保存済み試験決済");
  await page.getByLabel("QRコード画像").setInputFiles({name:"qr.png",mimeType:"image/png",buffer:await QR.toBuffer("synthetic")});
- await b("決済方法を保存").click();await expect(page.getByRole("status")).toContainText("決済方法を保存しました");
+ await b("決済方法を保存").click();await expect(page.getByRole("status").filter({hasText:"決済方法を保存しました"})).toBeVisible();
  await b("戻る").click();await expect(b("決済方法")).toBeVisible();await expect(confirm).not.toBeVisible();
 });
 
@@ -66,4 +66,43 @@ test("会計仮入力ダイアログ：閉じる・キャンセルで保存さ�
  await expect(form.getByLabel("商品名")).toHaveValue("仮の品");
  await page.keyboard.press("Escape");await b("破棄して戻る").click();
  await expect(form).not.toBeVisible();await expect(page.getByRole("region",{name:"カート"})).not.toContainText("仮の品");
+});
+
+test("店舗切替では破棄承認まで元の店舗の未保存内容を維持",async({page})=>{
+ await page.goto("/");
+ const b=(name:string)=>page.getByRole("button",{name,exact:true});
+ await page.locator(".shop-select").click();await b("店舗管理").click();
+ await b("店舗を追加").click();await page.getByLabel("店舗名",{exact:true}).fill("検証支店");
+ await Promise.all([page.waitForNavigation(),b("追加して切り替え").click()]);
+ await expect(page.locator(".shop-select")).toContainText("検証支店");
+ await b("商品").click();await b("商品を登録").click();
+ const name=page.getByLabel("商品名",{exact:true});await name.fill("支店の未保存商品");
+ await page.locator(".shop-select").click();await b("店舗1").click();
+ await b("編集を続ける").click();await expect(name).toHaveValue("支店の未保存商品");
+ await expect(page.locator(".shop-select")).toContainText("検証支店");
+ await page.locator(".shop-select").click();await b("店舗1").click();
+ await Promise.all([page.waitForNavigation(),b("破棄して戻る").click()]);
+ await expect(page.locator(".shop-select")).toContainText("店舗1");
+ await expect(b("商品を登録")).toBeVisible();
+ await expect(page.getByText("支店の未保存商品",{exact:true})).toHaveCount(0);
+});
+
+test("確認後の別変更は承認を引き継がない・ブラウザ離脱でも確認",async({page})=>{
+ await page.goto("/");
+ const b=(name:string)=>page.getByRole("button",{name,exact:true});
+ const confirm=page.getByRole("dialog",{name:"変更を破棄しますか？"});
+ await b("商品").click();await b("商品を登録").click();
+ const name=page.getByLabel("商品名",{exact:true});await name.fill("元の入力");
+ await b("戻る").click();await expect(confirm).toBeVisible();
+ // A late input update (e.g. background image processing/recognition) is
+ // not covered by consent to discard the original draft.
+ await name.evaluate(el=>{(el as HTMLInputElement).value="後の変更"});
+ await b("破棄して戻る").click();await expect(confirm).not.toBeVisible();
+ await expect(name).toBeVisible();
+ await name.fill("離脱時の入力");
+ const native=page.waitForEvent("dialog");
+ const leaving=page.evaluate(()=>{location.href="/lp"}).catch(()=>undefined);
+ const browserPrompt=await native;expect(browserPrompt.type()).toBe("beforeunload");
+ await browserPrompt.dismiss();await leaving;
+ await expect(name).toHaveValue("離脱時の入力");
 });

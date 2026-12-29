@@ -27,7 +27,7 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
   const [items, setItems] = useState<Shop[]>([]);
   const [mode, setMode] = useState<"add" | "rename">();
   const [busy, setBusy] = useState(false);
-  const shopForm=useFormGuard(mode);
+  const {attach:attachShopForm,markClean:markShopFormClean,guard:guardShopForm,confirmOthers:confirmOtherForms}=useFormGuard(mode);
   const menu = useRef<HTMLDetailsElement>(null);
   const cart = usePOS((s) => s.cart);
   const { account, active: shared, archived, offline, pendingCount } = useShared();
@@ -57,7 +57,7 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
       return notify("会計を完了するか、カートを空にしてください");
     // Opening the form is not a store mutation. Mount it immediately so
     // a name typed into the old rename form is never lost to a late remount.
-    if (id === "add") { shopForm.guard(()=>setMode("add")); return; }
+    if (id === "add") { guardShopForm(()=>setMode("add")); return; }
     const approval=await confirmDiscardApproval();
     if (!approval || !await canSwitchShared()) return;
     try {
@@ -178,7 +178,7 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
               variant="outline"
               onClick={() => {
                 if (menu.current) menu.current.open = false;
-                shopForm.guard(()=>setMode(mode ? undefined : "rename"));
+                guardShopForm(()=>setMode(mode ? undefined : "rename"));
               }}
             >
               店舗管理
@@ -206,7 +206,7 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
           <h2>{mode === "add" ? "店舗を追加" : "店舗名を変更"}</h2>
           <form
             key={mode}
-            ref={shopForm.ref}
+            ref={attachShopForm}
             className="stack"
             onSubmit={async (event) => {
               event.preventDefault();
@@ -226,12 +226,12 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
                   return;
                 }
                 if (mode === "add") {
-                  if (!await shopForm.guard.confirmOthers()) return;
+                  if (!await confirmOtherForms()) return;
                   await withCartWriteLock(db.name, async () => {
                     if (!archived) await assertNoActiveCart();
                     const saved = form.has("duplicate") ? await duplicateShop(name) : saveShop(name);
                     if (!archived) await assertNoActiveCart();
-                    shopForm.markClean();
+                    markShopFormClean();
                     switchShop(saved.id);
                   });
                   return;
@@ -271,7 +271,7 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
                 type="button"
                 variant="ghost"
                 data-back
-                onClick={() => shopForm.guard(()=>setMode(undefined))}
+                onClick={() => guardShopForm(()=>setMode(undefined))}
               >
                 キャンセル
               </Button>

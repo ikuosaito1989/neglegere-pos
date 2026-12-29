@@ -27,7 +27,10 @@ export function ConfirmationDialog() {
   const request = useConfirmation((state) => state.request);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (request && !dialog.current?.open) dialog.current?.showModal();
+    if (request && !dialog.current?.open) {
+      dialog.current?.showModal();
+      if(request.discard)dialog.current?.querySelector("button")?.focus();
+    }
   }, [request]);
   return (
     <dialog

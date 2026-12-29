@@ -62,10 +62,11 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     document.body.style.removeProperty("--swipe-x");
     showPreview(null);
   }
-  function visit(next: number) {
+  function visit(next: number, before?:()=>void|boolean) {
     clear();
     if (disabled.includes(next)) return;
     if (next !== tab) guardUnsaved(() => {
+      if(before?.()===false)return;
       history.current = [...history.current.filter((t) => t !== tab), tab];
       fade.current = true;
       setTab(next);
