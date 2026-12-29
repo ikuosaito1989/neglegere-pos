@@ -33,7 +33,7 @@ test("レジのスキャン枠にQRとバーコードを横並びに表示する
     expect(Math.abs((left.x + right.x + right.width) / 2 - (frame.x + frame.width / 2))).toBeLessThan(1);
   }
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.locator(".scanner:not(.active)")).toHaveCSS("background-color", "rgb(81, 67, 40)");
+  await expect(page.locator(".scanner:not(.active)")).toHaveCSS("background-color", "rgb(57, 48, 38)");
   await expect(qr).toBeVisible();
   await expect(barcode).toBeVisible();
 });
@@ -2598,7 +2598,7 @@ test("商品候補は手入力を上書きせず、長い名前と読み込み�
   await expect(apply).toContainText(candidate);
   await expect(name).toHaveValue("");
   expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
-  await expect(apply).toHaveCSS("background-color", "rgb(41, 47, 39)");
+  await expect(apply).toHaveCSS("background-color", "rgb(46, 37, 30)");
   await apply.click();
   await expect(name).toHaveValue(candidate);
   await expect(apply).toHaveCount(0);
@@ -3252,7 +3252,7 @@ test("商品一覧の実タッチ横スワイプは削除ボタンだけを表�
   const buttonBox = (await deletion.boundingBox())!;
   expect(buttonBox.width).toBe(66);
   expect(buttonBox.height).toBe(54);
-  await expect(deletion).toHaveCSS("background-color", "rgb(166, 69, 50)");
+  await expect(deletion).toHaveCSS("background-color", "rgb(169, 64, 49)");
   await swipe(second, -90);
   await expect(page.locator(".product-swipe-row[data-open]")).toHaveCount(1);
   await expect(second).toHaveAttribute("data-open", "");
@@ -3631,16 +3631,16 @@ test.describe("冷起動の選択テーマ", () => {
         await hydration.promise;
         await route.continue();
       });
-      const paper = mode === "light" ? "rgb(255, 255, 255)" : "rgb(41, 47, 39)";
-      const ink = mode === "light" ? "rgb(53, 44, 34)" : "rgb(248, 241, 230)";
-      const muted = mode === "light" ? "rgb(109, 96, 82)" : "rgb(201, 194, 179)";
+      const paper = mode === "light" ? "rgb(255, 255, 255)" : "rgb(46, 37, 30)";
+      const ink = mode === "light" ? "rgb(75, 46, 30)" : "rgb(248, 241, 230)";
+      const ordinaryNav = ink;
       const shop = page.locator(".shop-select");
       try {
         await page.reload({ waitUntil: "commit" });
         await expect(page.locator("html")).toHaveAttribute("data-theme", mode);
         await expect(page.locator("html")).toHaveCSS("color-scheme", mode);
         // SSR has the main nav but not the asynchronously opened shop.
-        await expect(page.locator('nav button[aria-current="false"]').first()).toHaveCSS("color", muted);
+        await expect(page.locator('nav button[aria-current="false"]').first()).toHaveCSS("color", ordinaryNav);
         await expect(page.locator("html")).not.toHaveAttribute("data-pos-control-interacted");
       } finally { hydration.resolve(); }
       await expect(shop).toHaveCSS("background-color", paper);
@@ -3664,7 +3664,7 @@ test.describe("冷起動の選択テーマ", () => {
           expect(frame.shop).toBe(paper);
           expect(frame.shopText).toBe(ink);
         }
-        expect(frame.nav).toBe(muted);
+        expect(frame.nav).toBe(ordinaryNav);
         expect(milliseconds(frame.colorDuration)).toBe(0);
         if (frame.row) {
           expect(frame.row).toBe(paper);
@@ -4182,7 +4182,7 @@ test("招待・スタッフ編集の権限比較が正確で選択を変えな�
   await expect(role).toBeChecked();
   await page.emulateMedia({ colorScheme: "dark" });
   await help.click();
-  await expect(dialog).toHaveCSS("background-color", "rgb(41, 47, 39)");
+  await expect(dialog).toHaveCSS("background-color", "rgb(46, 37, 30)");
   await expect(dialog.locator(".role-guide-allowed").first()).toHaveCSS("color", "rgb(181, 220, 181)");
   await dialog.getByRole("button",{name:"閉じる",exact:true}).click();
   await page.getByRole("button",{name:/スタッフ一覧/}).click();
@@ -4391,7 +4391,7 @@ test("商品画像の中央プレビュー・写真絵文字シート・44px削�
   }
   await page.emulateMedia({colorScheme:"dark"});
   await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
-  await expect(page.locator(".product-image-card")).toHaveCSS("background-color","rgb(41, 47, 39)");
+  await expect(page.locator(".product-image-card")).toHaveCSS("background-color","rgb(46, 37, 30)");
   await expect(page.getByLabel("商品名")).toHaveValue("画像カードテスト");
   await expect(page.getByLabel("価格（円）")).toHaveValue("200");
   await expect(page.getByLabel("在庫数")).toHaveValue("9");
@@ -4444,7 +4444,7 @@ test("商品登録ボタンは一覧カードの外、短いネイティブソ�
   const count=page.getByText("4件の商品",{exact:true});
   const rows=page.locator(".product-swipe-row");
   await expect(rows).toHaveCount(4);
-  await expect(card).toHaveCSS("background-color","rgb(41, 47, 39)");
+  await expect(card).toHaveCSS("background-color","rgb(46, 37, 30)");
   await expect(create).toHaveCSS("background-color","rgb(167, 212, 177)");
   await expect(sort.locator("option")).toHaveText(["更新日（新）","更新日（旧）","登録日（新）","登録日（旧）","名前順","名前逆順","安い順","高い順"]);
   expect(await sort.evaluate(el=>el.tagName)).toBe("SELECT");
