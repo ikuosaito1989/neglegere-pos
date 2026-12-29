@@ -136,6 +136,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await expect(page.locator("main footer")).toContainText(
     `バージョン ${release.version}`,
   );
+  await button("決済方法").click();
   await page.getByLabel("QRコード画像").setInputFiles({
     name: "paypay.png",
     mimeType: "image/png",
@@ -803,6 +804,7 @@ test("スキャン音の試聴と設定の保存", async ({ page }) => {
   await page.goto("/");
   const settings = page.getByRole("button", { name: "設定", exact: true });
   await settings.click();
+  await page.getByRole("button",{name:"スキャン音",exact:true}).click();
   const toggle = page.getByLabel("読み取り時に音を鳴らす");
   const preview = page.getByRole("button", { name: "試聴する" });
   await page
@@ -820,6 +822,7 @@ test("スキャン音の試聴と設定の保存", async ({ page }) => {
   await expect(preview).toBeDisabled();
   await page.reload();
   await settings.click();
+  await page.getByRole("button",{name:"スキャン音",exact:true}).click();
   await expect(slider).toHaveValue("100");
   await expect(slider).toBeDisabled();
   await expect(page.getByRole("combobox", { name: "音の種類" })).toHaveValue(
@@ -870,6 +873,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   await button("商品").click();
   await expect(page.getByText("本店限定", { exact: true })).toBeVisible();
   await button("設定").click();
+  await button("バックアップ").click();
   const download = page.waitForEvent("download");
   await button("全データを保存").click();
   const buffer = await readFile(await (await download).path());
@@ -884,6 +888,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
     const clean = await cleanContext.newPage();
     await clean.goto(page.url());
     await clean.getByRole("button", { name: "設定", exact: true }).click();
+    await clean.getByRole("button",{name:"バックアップ",exact:true}).click();
     await clean.getByLabel("ファイルから復元").setInputFiles({
       name: "all.json",
       mimeType: "application/json",
@@ -982,27 +987,21 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
   await page.goto("/");
   await page.getByRole("button", { name: "設定", exact: true }).click();
   await expect(page.locator("main .settings-group-title")).toHaveText([
-    "店舗・アカウント", "レジ設定", "端末・画面", "データ管理", "サポート・情報",
+    "店舗・アカウント", "レジ・決済", "端末・画面", "データ管理", "サポート・情報",
   ]);
-  await expect(page.locator("main section h2")).toHaveText([
-    "店舗情報",
-    "アカウント管理",
-    "店舗に参加する",
-    "決済方法の設定",
-    "画面テーマ",
-    "スキャン音",
-    "バックアップ",
-    "サポート",
-    "お問い合わせ・運営",
+  await expect(page.locator("main .setting-row-title")).toHaveText([
+    "店舗情報", "店舗に参加する", "アカウント管理", "決済方法", "画面テーマ", "スキャン音",
+    "バックアップ", "操作マニュアル", "AIチャット", "お問い合わせ・運営",
   ]);
-  for (const [group, heading] of [
+  await expect(page.locator("main section input, main section select")).toHaveCount(0);
+  for (const [group, row] of [
     ["店舗・アカウント", "店舗情報"],
-    ["レジ設定", "決済方法の設定"],
+    ["レジ・決済", "決済方法"],
     ["端末・画面", "スキャン音"],
     ["データ管理", "バックアップ"],
-    ["サポート・情報", "サポート"],
+    ["サポート・情報", "お問い合わせ・運営"],
   ]) {
-    await expect(page.getByRole("group", { name: group, exact: true }).getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: group, exact: true }).getByRole("button", { name: row, exact: true })).toBeVisible();
   }
   await expect(page.getByText("バックアップ", { exact: true })).toHaveCSS(
     "user-select",
@@ -1305,6 +1304,7 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
   await page.getByText("「ぽす」を開く").click();
   await expect(page.locator(".shop-select")).toBeVisible();
   await page.getByRole("button", { name: "設定", exact: true }).click();
+  await page.getByRole("button",{name:"店舗に参加する",exact:true}).click();
   await page.getByPlaceholder("招待コード（英数字8桁）").fill("abcdef23");
   await page.getByText("招待を確認").click();
   await page.getByPlaceholder("表示名").fill("テスト店員");
@@ -1416,6 +1416,7 @@ test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照
   await button("保存する").click();
   await expect(page.getByText("在庫 1")).toBeVisible();
   await button("設定").click();
+  await button("アカウント管理").click();
   const share = button("共有店舗に切り替える");
   const confirmation = page.getByRole("dialog", { name: "確認" });
   await share.click();
@@ -1444,6 +1445,7 @@ test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照
   await expect(picker).toContainText("管理者");
   expect(calls).toBe(2);
   await button("設定").click();
+  await button("アカウント管理").click();
   await page.getByText("共有前のデータ", { exact:true }).click();
   const file = page.waitForEvent("download");
   await button("共有前のバックアップを保存").click();
@@ -1480,11 +1482,13 @@ test("管理者ログインは確認ページを挟まずぽすへ戻る", async
   });
   await page.goto("/");
   await page.getByRole("button",{name:"設定",exact:true}).click();
+  await page.getByRole("button",{name:"アカウント管理",exact:true}).click();
   const returned = page.waitForURL(url=>url.hash==="#login-complete");
   await page.getByRole("button",{name:"Googleで管理者ログイン"}).click();
   await returned;
   await expect.poll(()=>page.evaluate(()=>localStorage.getItem("pos.session"))).toBe("a".repeat(64));
   await page.getByRole("button",{name:"設定",exact:true}).click();
+  await page.getByRole("button",{name:"アカウント管理",exact:true}).click();
   await expect(page.getByRole("button",{name:"ログアウト"})).toBeVisible();
 });
 
@@ -1662,7 +1666,9 @@ test("スタッフと招待を選択中の共有店舗だけに表示する", as
   });
   await page.goto("/");
   await button("設定").click();
+  await button("アカウント管理").click();
   await expect(button("共有店舗に切り替える")).toBeVisible();
+  await button("戻る").click();
   await expect(management).toHaveCount(0);
 
   for (const store of [first, second]) {
@@ -1670,6 +1676,7 @@ test("スタッフと招待を選択中の共有店舗だけに表示する", as
     await button(`${store.name} ・ 管理者`).click();
     await expect(page.locator(".shop-select")).toContainText(store.name);
     await button("設定").click();
+    await button("スタッフ・招待").click();
     const own = members.find((member) => member.store === store.id)!;
     const other = members.find((member) => member.store !== store.id)!;
     await expect(management.getByRole("button", { name: new RegExp(own.name) })).toBeVisible();
@@ -1813,10 +1820,13 @@ test("設定でテーマを切り替え、再読み込み後も保持する", as
   const root = page.locator("html");
   await expect(root).toHaveCSS("color-scheme", "dark");
   await page.getByRole("button", { name: "設定", exact: true }).click();
+  await page.getByRole("button",{name:"画面テーマ",exact:true}).click();
   const theme = (name: string) => page.getByRole("radio", { name, exact: true });
   await page.getByRole("radiogroup", { name: "画面テーマ" }).getByText("ライト", { exact: true }).click();
   await expect(root).toHaveAttribute("data-theme", "light");
   await page.reload();
+  await expect(page.getByRole("button",{name:"画面テーマ",exact:true})).toContainText("ライト");
+  await page.getByRole("button",{name:"画面テーマ",exact:true}).click();
   await expect(theme("ライト")).toBeChecked();
   await expect(root).toHaveAttribute("data-theme", "light");
   await page.getByRole("radiogroup", { name: "画面テーマ" }).getByText("ダーク", { exact: true }).click();
@@ -1836,7 +1846,7 @@ test("店舗メニューの外側を押すと閉じる", async ({ page }) => {
   await page.getByRole("button", { name: "設定", exact: true }).click();
   const settingsMenu = page.locator("details.shop-menu");
   await settingsMenu.locator("summary").click();
-  await page.getByRole("heading", { name: "画面テーマ" }).click({ position: { x: 280, y: 10 } });
+  await page.getByRole("button", { name: "画面テーマ", exact:true }).click();
   await expect(settingsMenu).not.toHaveAttribute("open", "");
 });
 
@@ -2467,6 +2477,7 @@ test("商品登録のスキャン音は設定OFFで鳴らない", async ({ page 
   await page.route("https://opendata.neglegere.com/v1/**", route => route.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" } }));
   await page.goto("/");
   await page.getByRole("button", { name: "設定", exact: true }).click();
+  await page.getByRole("button",{name:"スキャン音",exact:true}).click();
   await page.getByLabel("読み取り時に音を鳴らす").uncheck();
   await expect(page.getByRole("region", { name: "スキャン音" })).toHaveAttribute("aria-busy", "false");
   await page.getByRole("button", { name: "商品", exact: true }).click();
@@ -4054,6 +4065,7 @@ test("招待・スタッフ編集の権限比較が正確で選択を変えな�
   await page.goto("/");
   await expect(page.locator(".shop-select")).toContainText(store.name);
   await button("設定").click();
+  await button("スタッフ・招待").click();
   await page.getByText("招待を発行", { exact: true }).click();
   const select = page.getByLabel(store.name, { exact: true });
   await expect(select).toHaveValue("");
@@ -4791,10 +4803,13 @@ test("保留中の会計は店舗の共有・削除・復元で失わない", as
   await btn("保留").click();
   await btn("設定").click();
   await page.reload();
+  await btn("アカウント管理").click();
   const share=btn("共有店舗に切り替える");
   await share.click();
   await expect(page.getByText("会計中・保留中のカートを完了するか削除してください",{exact:true})).toBeVisible();
   expect(shares).toBe(0);
+  await btn("戻る").click();
+  await btn("バックアップ").click();
   const download=page.waitForEvent("download");
   await btn("全データを保存").click();
   const buffer=await readFile(await (await download).path());
@@ -4867,7 +4882,7 @@ test("返品の受領サインは既存署名フレームを任意で開き、�
   await btn("商品を返品").click();await btn("署名確認商品の返品数量を増やす").click();await btn("返品内容を確認").click();
   await expect(btn("受領サインを追加")).toHaveCount(0);await btn("¥100の返品を確定").click();
   await expect(page.getByText("返品を登録しました")).toBeVisible();expect(frames).toBe(beforeOffline);
-  await btn("設定").click();const download=page.waitForEvent("download");await btn("全データを保存").click();
+  await btn("設定").click();await btn("バックアップ").click();const download=page.waitForEvent("download");await btn("全データを保存").click();
   const data=JSON.parse((await readFile(await (await download).path())).toString());
   const store=data.stores[0].data;
   expect(store.refundSignatures).toHaveLength(1);
@@ -5000,10 +5015,13 @@ test("署名付き端末店舗の共有移行は別途明示同意し、キャ�
   await page.goto("/");
   const btn=(name:string)=>page.getByRole("button",{name,exact:true});
   await btn("設定").click();
+  await btn("バックアップ").click();
   await page.getByLabel("ファイルから復元").setInputFiles({name:"signed.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(data))});
   const confirm=page.getByRole("dialog",{name:"確認"});
   await confirm.getByRole("button",{name:"続ける"}).click();
   await expect(page.getByText("復元しました")).toBeVisible();
+  await btn("戻る").click();
+  await btn("アカウント管理").click();
   await expect(btn("共有店舗に切り替える")).toBeVisible();
   async function first(){
     await btn("共有店舗に切り替える").click();
@@ -5370,7 +5388,7 @@ test("店舗情報の手入力を保存して選択中店舗の領収書に反�
   await page.goto("/");
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
   await button("設定").click();
-  await button("店舗情報を編集する").click();
+  await button("店舗情報").click();
   const pane=page.locator(".store-info-screen");
   await expect(pane.getByRole("heading",{name:"店舗情報",exact:true})).toBeVisible();
   await pane.getByLabel("店舗名",{exact:true}).fill("住所テスト店");
@@ -5383,7 +5401,7 @@ test("店舗情報の手入力を保存して選択中店舗の領収書に反�
   await expect(page.getByText("店舗情報を保存しました")).toBeVisible();
   await page.reload();
   await button("設定").click();
-  await button("店舗情報を編集する").click();
+  await button("店舗情報").click();
   await expect(pane.getByLabel(/町名・番地/)).toHaveValue("あざみ野1-2");
   await expect(pane.getByLabel("店舗名",{exact:true})).toHaveValue("住所テスト店");
   await button("戻る").click();
@@ -5420,7 +5438,7 @@ test("店舗情報は郵便番号の複数候補と都道府県・市区町村AP
   await page.route("https://opendata.neglegere.com/**",route=>route.fulfill({headers:{"access-control-allow-origin":"*"},json:responses[new URL(route.request().url()).pathname]??[]}));
   await page.goto("/");
   await page.getByRole("button",{name:"設定",exact:true}).click();
-  await page.getByRole("button",{name:"店舗情報を編集する"}).click();
+  await page.getByRole("button",{name:"店舗情報"}).click();
   const pane=page.locator(".store-info-screen");
   await pane.getByLabel(/郵便番号/).fill("2250011");
   await pane.getByRole("button",{name:"住所を検索",exact:true}).click();
@@ -5457,11 +5475,11 @@ test("店舗情報の短い詳細画面と戻る遷移は不透明なビュー�
   await page.goto("/");
   const b=(name:string)=>page.getByRole("button",{name,exact:true});
   await b("設定").click();
-  await b("店舗情報を編集する").click();
+  await b("店舗情報").click();
   await expect(page.locator(".store-info-screen")).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
   await b("戻る").click();
-  await expect(b("店舗情報を編集する")).toBeVisible();
+  await expect(b("店舗情報")).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
   const samples=await page.evaluate(()=>(window as unknown as {slideFrames:unknown[]}).slideFrames);
   expect(samples).toEqual(["forward","back"].map(direction=>({
@@ -5469,19 +5487,24 @@ test("店舗情報の短い詳細画面と戻る遷移は不透明なビュー�
     oldOpacity:"1",newOpacity:"1",groupAnimation:"none",oldShop:"block",newShop:"none",oldNav:"block",newNav:"none",mainCapture:"none"
   })));
   await page.evaluate(()=>Object.defineProperty(document,"startViewTransition",{value:undefined,configurable:true}));
-  await b("店舗情報を編集する").click();
+  await b("店舗情報").click();
   await expect(page.locator(".store-info-screen")).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
   await b("戻る").click();
-  await expect(b("店舗情報を編集する")).toBeVisible();
+  await expect(b("店舗情報")).toBeVisible();
 });
 
-test("商品番号をスキャン画面内で照合し商品確認・カートへ追加できる", async ({page}) => {
+test("商品番号をスキャン画面内で自動照合し番号の競合・IME・カメラ復帰を扱う", async ({page}) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "standalone", { value: true, configurable: true });
-    const streams: MediaStream[] = [];
-    Object.assign(window, { scannerTestStreams: streams });
+    const streams: MediaStream[] = [], notes: number[] = [];
+    Object.assign(window, { scannerTestStreams: streams, scannerTestNotes: notes });
+    const tone = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (this: OscillatorNode, when?: number) {
+      notes.push(this.frequency.value);
+      tone.call(this, when);
+    };
     navigator.mediaDevices.getUserMedia = async () => {
       const c = document.createElement("canvas");
       // Alternate aspect ratios on reopening, as iOS can change orientation.
@@ -5505,18 +5528,73 @@ test("商品番号をスキャン画面内で照合し商品確認・カート�
   await page.getByLabel("価格（円）").fill("200");
   await button("保存する").click();
   await expect(page.getByText("番号テスト",{exact:true})).toBeVisible();
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open("neglegere-pos");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction("products", "readwrite");
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+      tx.onabort = () => reject(tx.error);
+      for (const productNumber of [123, 1234]) tx.objectStore("products").add({
+        id: "P" + String(productNumber).padStart(16, "0"), name: "競合商品" + productNumber,
+        productNumber, price: 100, stock: 10, category: "", taxRate: 0, createdAt: productNumber, updatedAt: productNumber,
+      });
+    };
+  }));
   await button("レジ").click();
   await button("QR・バーコードをスキャン").click();
   const input = page.getByLabel("商品番号",{exact:true});
-  await input.fill("999");
-  await button("照合").click();
-  await expect(page.getByRole("dialog",{name:"スキャン結果"})).toContainText("一致する商品番号がありません");
-  await button("閉じる").click();
-  await input.fill("001");
-  await button("照合").click();
+  const status = page.locator(".scanNumberStatus");
   const result = page.getByRole("dialog",{name:"スキャン結果"});
+  const notes = () => page.evaluate(() => (window as unknown as { scannerTestNotes: number[] }).scannerTestNotes);
+  await expect(button("照合")).toHaveCount(0);
+  await input.fill("999");
+  await expect(status).toHaveText("一致する商品番号がありません");
+  await expect(input).toHaveValue("999");
+  await expect(result).toHaveCount(0);
+  expect(await notes()).toEqual([]);
+  await input.fill("123");
+  await expect(status).toContainText("完了キー");
+  await expect(result).toHaveCount(0);
+  await input.fill("1234");
+  await expect(result).toContainText("競合商品1234");
+  await expect.poll(notes).toEqual([2800]);
+  await expect(button("カートを見る")).toHaveCount(0);
+  await button("キャンセル").click();
+  await input.fill("123");
+  await expect(status).toContainText("完了キー");
+  await input.press("Enter");
+  await expect(result).toContainText("No.123");
+  await expect(result).not.toContainText("No.1234");
+  await expect.poll(notes).toEqual([2800, 2800]);
+  await button("キャンセル").click();
+  // The iOS numeric keypad has no Return key on some versions.
+  await input.fill("123");
+  await expect(status).toContainText("枠タップ");
+  await page.locator(".scanner.active .target").tap();
+  await expect(result).toContainText("No.123");
+  await expect.poll(notes).toEqual([2800, 2800, 2800]);
+  await button("キャンセル").click();
+  await input.fill("1");
+  await expect(status).toContainText("表示の番号");
+  await input.dispatchEvent("compositionstart");
+  await input.fill("００１");
+  await input.press("Enter");
+  await page.waitForTimeout(450);
+  await expect(result).toHaveCount(0);
+  expect(await notes()).toEqual([2800, 2800, 2800]);
+  await input.dispatchEvent("compositionend", { data: "００１" });
   await expect(result).toContainText("No.001");
   await expect(result).toContainText("番号テスト");
+  await expect.poll(notes).toEqual([2800, 2800, 2800, 2800]);
+  await button("キャンセル").click();
+  // Explicit completion can supersede debounce, but must not beep twice.
+  await input.fill("001");
+  await input.press("Enter");
+  await expect(result).toContainText("No.001");
+  await page.waitForTimeout(400);
+  expect(await notes()).toEqual([2800, 2800, 2800, 2800, 2800]);
+  await expect(button("カートを見る")).toHaveCount(0);
   await button("カートに入れる").click();
   await expect(button("カートを見る")).toBeVisible();
   const camera = page.locator(".scanner[data-full=true]");
@@ -5669,4 +5747,196 @@ test("商品ごとの円・率値引きと会計全体率割引を併用して�
   await expect(page.getByText(/会計完了/)).toBeVisible();
   await button("売上").click();
   await expect(page.getByText(/¥387/).first()).toBeVisible();
+});
+
+test("設定は5グループのコンパクトな一覧から個別画面へ進み、戻ると現在値を表示する", async ({page}) => {
+  await page.setViewportSize({width:320,height:680});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/");
+  const b=(name:string)=>page.getByRole("button",{name,exact:true});
+  await b("設定").click();
+  const menu=page.locator(".settings-groups");
+  await expect(menu.locator(".settings-group")).toHaveCount(5);
+  await expect(menu.locator("input, select")).toHaveCount(0);
+  for (const row of await menu.locator(".setting-row").all()) {
+    const bounds=await row.boundingBox();
+    expect(bounds&&bounds.height>=44&&bounds.x>=0&&bounds.x+bounds.width<=320).toBeTruthy();
+  }
+  const sections=[
+    ["アカウント管理","アカウント管理"],
+    ["店舗に参加する","店舗に参加する"],
+    ["決済方法","決済方法の設定"],
+    ["画面テーマ","画面テーマ"],
+    ["スキャン音","スキャン音"],
+    ["バックアップ","バックアップ"],
+    ["お問い合わせ・運営","お問い合わせ・運営"],
+  ];
+  for(const [row,title] of sections){
+    await b(row).click();
+    await expect(page.getByRole("heading",{name:title,exact:true})).toBeVisible();
+    await expect(menu).toHaveCount(0);
+    await b("戻る").click();
+    await expect(menu).toBeVisible();
+  }
+  await b("画面テーマ").click();
+  await page.getByRole("radiogroup",{name:"画面テーマ"}).getByText("ダーク",{exact:true}).click();
+  await b("戻る").click();
+  await expect(b("画面テーマ")).toContainText("ダーク");
+  await b("スキャン音").click();
+  await b("設定").click();
+  await expect(menu).toBeVisible();
+  await expect(b("画面テーマ")).toContainText("ダーク");
+});
+
+test("モバイルの会計・商品コードのコンパクト画面で従来操作を保つ", async ({page, context}, testInfo) => {
+  const button = (name: string) => page.getByRole("button", {name, exact:true});
+  await page.setViewportSize({width:375,height:667});
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "standalone", {value:true, configurable:true});
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 480; canvas.height = 360;
+      canvas.getContext("2d")!.fillRect(0,0,480,360);
+      return canvas.captureStream(15);
+    };
+  });
+  await page.route("https://opendata.neglegere.com/v1/**", route => route.fulfill({status:404,headers:{"Access-Control-Allow-Origin":"*"}}));
+  const barcode = async (value: string, format: "EAN8" | "EAN13") => {
+    const {image} = await writeBarcode(value,{format,scale:5,addQuietZones:true});
+    if (!image) throw Error("barcode fixture");
+    return Buffer.from(await image.arrayBuffer());
+  };
+  const shot = async (name: string) => {
+    if (!process.env.POS_CAPTURE_MANUAL) return;
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      document.querySelector("main")?.scrollTo(0,0);
+    });
+    await expect(page.locator(".notification-toast")).toHaveCount(0);
+    await page.screenshot({path:testInfo.outputPath(name), animations:"disabled"});
+  };
+  await page.goto("/");
+  await button("商品").click();
+  await button("商品を登録").click();
+  const code = page.getByRole("group",{name:"商品コード"});
+  const price=page.getByLabel("価格（円）"), tax=page.getByLabel("税率（内税）"), stock=page.getByLabel("在庫数");
+  const name = page.getByLabel("商品名", {exact:true});
+  await expect(code).toContainText("保存時に自動発番");
+  await name.fill("ウェットティッシュ");
+  await price.fill("500");
+  await tax.selectOption("10");
+  await stock.fill("10");
+  await page.getByLabel("原価（円・任意）").fill("200");
+  await page.getByLabel("メモ（任意）").fill("在庫管理用");
+  await page.setViewportSize({width:390,height:844});
+  await shot("compact-new-product.png");
+  await page.setViewportSize({width:375,height:667});
+  await code.getByRole("button",{name:/商品バーコードをスキャン/}).click();
+  await page.locator(".scanner[data-full=true] input[type=file]").setInputFiles({name:"barcode.png",mimeType:"image/png",buffer:await barcode("2910082603601","EAN13")});
+  await expect(code).toContainText("2910082603601");
+  await button("保存する").click();
+  await page.getByRole("button",{name:/ウェットティッシュ/}).click();
+  await expect(code).toContainText("No.001");
+  await expect(code).toContainText("登録済みバーコード");
+  await expect(code).toContainText("2910082603601");
+  await expect(code.getByRole("button",{name:"再スキャン",exact:true})).toBeVisible();
+  for (const width of [375,320]) {
+    await page.setViewportSize({width,height:667});
+    const [a,b,c,d,e] = await Promise.all([code.boundingBox(),tax.boundingBox(),stock.boundingBox(),button("再スキャン").boundingBox(),button("商品コードを外す").boundingBox()]);
+    expect(a && b && c && d && e).toBeTruthy();
+    expect(a!.x).toBeGreaterThanOrEqual(0);
+    expect(a!.x+a!.width).toBeLessThanOrEqual(width);
+    expect(d!.width).toBeGreaterThanOrEqual(44);
+    expect(d!.height).toBeGreaterThanOrEqual(44);
+    expect(e!.height).toBeGreaterThanOrEqual(44);
+    if (width===375) {
+      expect(b!.x+b!.width).toBeLessThan(c!.x);
+      expect(Math.abs(b!.y-c!.y)).toBeLessThan(1);
+    } else expect(b!.y+b!.height).toBeLessThan(c!.y);
+    expect(await code.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  }
+  await page.setViewportSize({width:375,height:667});
+  await shot("compact-product-code.png");
+  await button("再スキャン").click();
+  await page.locator(".scanner[data-full=true] input[type=file]").setInputFiles({name:"jan.png",mimeType:"image/png",buffer:await barcode("45123450","EAN8")});
+  await expect(code).toContainText("45123450");
+  await button("保存する").click();
+  await page.getByRole("button",{name:/ウェットティッシュ/}).click();
+  await expect(code).toContainText("45123450");
+  await button("商品コードを外す").click();
+  await expect(code.getByRole("button",{name:/商品バーコードをスキャン/})).toBeVisible();
+  await expect(code).toContainText("No.001");
+  await expect(price).toHaveValue("500");
+  await expect(tax).toHaveValue("10");
+  await expect(stock).toHaveValue("10");
+  await expect(page.getByLabel("原価（円・任意）")).toHaveValue("200");
+  await expect(page.getByLabel("メモ（任意）")).toHaveValue("在庫管理用");
+  await button("保存する").click();
+  await page.getByRole("button",{name:/ウェットティッシュ/}).click();
+  await expect(code.getByRole("button",{name:/商品バーコードをスキャン/})).toBeVisible();
+  await expect(code).not.toContainText("45123450");
+  await button("戻る").click();
+  await button("設定").click();
+  await button("決済方法").click();
+  await page.getByLabel("QRコード画像").setInputFiles({name:"example.png",mimeType:"image/png",buffer:await QR.toBuffer("example only")});
+  await button("決済方法を保存").click();
+  await button("レジ").click();
+  await button("商品一覧から追加").click();
+  await page.getByText("ウェットティッシュ",{exact:true}).click();
+  await button("会計へ進む").click();
+  const payment=page.locator(".payment-screen");
+  await expect(payment).toContainText("¥500");
+  const cash=payment.locator(".payment-cash-card"), received=page.getByLabel("お預かり（円）");
+  await expect(button("会計を完了")).toBeDisabled();
+  await button("丁度").click();
+  await expect(received).toHaveValue("500");
+  await expect(payment.locator(".payment-change-row")).toContainText("¥0");
+  for (const width of [375,320]) {
+    await page.setViewportSize({width,height:667});
+    await expect.poll(()=>payment.evaluate(el=>{
+      const rows=Array.from(el.querySelectorAll(".payment-method-row,.payment-customer-flip,.payment-cash-card,.payment-options,.payment-complete"));
+      const box=el.getBoundingClientRect(), rects=rows.map(row=>row.getBoundingClientRect());
+      return rects.every((r,i)=>r.left>=box.left && r.right<=box.right && (!i||r.top>=rects[i-1].bottom-1))&&el.scrollWidth<=el.clientWidth+1;
+    })).toBe(true);
+    await expect.poll(()=>cash.evaluate(el=>{
+      const buttons=Array.from(el.querySelectorAll(".cash-tender-buttons button"),b=>b.getBoundingClientRect());
+      const input=el.querySelector("input")!.getBoundingClientRect(), label=el.querySelector("label span")!.getBoundingClientRect();
+      return buttons.length===4 && buttons.every((r,i)=>r.width>=44&&r.height>=44&&Math.abs(r.top-buttons[0].top)<1&&(!i||r.left>=buttons[i-1].right)) && input.left>=label.right;
+    })).toBe(true);
+    for (const row of await payment.locator(".payment-option-row,.payment-customer-flip,.payment-complete").all())
+      expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await page.setViewportSize({width:375,height:667});
+  await page.locator("main").evaluate(el=>el.scrollTo(0,0));
+  await expect.poll(()=>payment.evaluate(el=>{
+    const complete=el.querySelector(".payment-complete")!.getBoundingClientRect();
+    const pane=el.closest("main")!.getBoundingClientRect();
+    return complete.bottom<=pane.bottom+1;
+  })).toBe(true);
+  await shot("compact-payment.png");
+  await button("¥1,000").click();
+  await expect(received).toHaveValue("1000");
+  await expect(cash).toContainText("¥500");
+  await payment.getByRole("button",{name:/会計メモ・値引き理由/}).click();
+  const memo=page.getByRole("dialog",{name:"会計メモ・値引き理由"});
+  await memo.getByLabel("会計メモ（任意）").fill("サンプル");
+  await button("メモを反映").click();
+  await expect(payment.locator(".payment-option-row").first()).toContainText("入力済み");
+  await button("領収書（見本・発行）").click();
+  await expect(page.getByRole("dialog",{name:"領収書"})).toBeVisible();
+  await page.getByRole("dialog",{name:"領収書"}).getByRole("button",{name:"閉じる"}).click();
+  await page.getByLabel("支払い方法").selectOption("PayPay");
+  await expect(cash).toHaveCount(0);
+  await expect(payment).toContainText("決済アプリで入金を確認してから");
+  await expect(page.getByAltText("PayPayの決済QRコード")).toBeHidden();
+  await button("お客さま向けに反転").click();
+  const customer=page.getByRole("dialog",{name:"お客さま向け会計表示"});
+  await expect(customer).toContainText("¥500");
+  await expect(customer.getByAltText("PayPayの決済QRコード")).toBeVisible();
+  await customer.getByRole("button",{name:"戻る"}).click();
+  await page.getByLabel("支払い方法").selectOption("現金");
+  await expect(received).toHaveValue("1000");
+  await context.setOffline(true);
+  await button("会計を完了").click();
+  await expect(page.getByText(/会計完了/)).toBeVisible();
 });

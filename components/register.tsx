@@ -25,6 +25,7 @@ import {
   ChevronRight,
   LayoutGrid,
   ShoppingCart,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "./button";
 import { Scanner } from "./scanner";
@@ -188,7 +189,7 @@ export function Register({
       )}
       {!draftReady && !preview && <section><p>カートを確認中…</p><Button variant="outline" disabled={draftBusy} onClick={() => void initializeCartDrafts().catch(fail)}>読み込み直す</Button></section>}
       {pay && !uncertainPayment && (
-        <section>
+        <section className="payment-screen" aria-label="お支払い">
           <BackHeading
             title="お支払い"
             disabled={busy}
@@ -210,8 +211,8 @@ export function Register({
               {qrPayment && <PaymentQrCard payment={qrPayment} />}
             </div>
           </dialog>
-          <label>
-            支払い方法
+          <label className="payment-method-row">
+            <span>支払い方法</span>
             <select value={method} onChange={(e) => choose(e.target.value)}>
               {methodIds.map((x) => (
                 <option key={x} value={x}>
@@ -223,8 +224,10 @@ export function Register({
           <Button
             type="button"
             variant="outline"
+            className="payment-customer-flip"
             onClick={() => customerView.current?.showModal()}
           >
+            <RefreshCw size={18} aria-hidden="true" />
             お客さま向けに反転
           </Button>
           {qrPayment && (
@@ -233,9 +236,9 @@ export function Register({
             </small>
           )}
           {method === "現金" && (
-            <>
-              <label>
-                お預かり（円）
+            <div className="payment-cash-card">
+              <label className="payment-received-row">
+                <span>お預かり（円）</span>
                 <input
                   inputMode="numeric"
                   value={paid}
@@ -257,15 +260,17 @@ export function Register({
                   </Button>
                 ))}
               </div>
-              <div className="between">
+              <div className="payment-change-row" aria-live="polite">
                 <h2>{received < total ? "不足" : "お釣り"}</h2>
                 <b className="total">{yen(Math.abs(received - total))}</b>
               </div>
-            </>
+            </div>
           )}
-          {checkoutNotesAvailable && <CheckoutNotesEditor disabled={busy || cartLocked || !cart.length}/>}
-          <ReceiptPreview cart={cart} subtotal={subtotal} total={total} checkoutId={checkoutId} choice={receiptChoice} onChoice={setReceiptChoice} enabled={receiptAvailable&&!busy&&!cartLocked&&valid&&!!cart.length}/>
-          <Button disabled={busy || cartLocked || adHocBlocked || !valid || !cart.length || received < total} onClick={() => void finish()}>
+          <div className="payment-options">
+            {checkoutNotesAvailable && <CheckoutNotesEditor disabled={busy || cartLocked || !cart.length}/>}
+            <ReceiptPreview cart={cart} subtotal={subtotal} total={total} checkoutId={checkoutId} choice={receiptChoice} onChoice={setReceiptChoice} enabled={receiptAvailable&&!busy&&!cartLocked&&valid&&!!cart.length}/>
+          </div>
+          <Button className="payment-complete" disabled={busy || cartLocked || adHocBlocked || !valid || !cart.length || received < total} onClick={() => void finish()}>
             会計を完了
           </Button>
         </section>

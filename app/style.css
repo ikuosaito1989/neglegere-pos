@@ -2215,11 +2215,19 @@ body[data-swiping="settle"] .back-preview {
 
 .refund-sign-retry-code {position:absolute;z-index:2;bottom:8px;left:8px;padding:4px 8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px;pointer-events:none;}
 
-.settings-groups { gap: 24px; }
-.settings-group { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.settings-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
+.settings-group { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .settings-group-title { margin: 0 4px; font-size: 14px; line-height: 1.4; font-weight: 700; color: var(--sub); }
-.settings-manual-entry{display:flex;align-items:center;gap:12px;min-height:52px;color:var(--ink);text-decoration:none;-webkit-tap-highlight-color:transparent}
-.settings-manual-entry span{flex:1}.settings-manual-entry small{display:block;color:var(--sub)}
+.settings-rows { display: grid; min-width:0; border:1px solid var(--line); border-radius:18px; background:var(--paper); overflow:hidden; box-shadow:var(--shadow); }
+.settings-rows > .setting-row { display:flex; align-items:center; gap:12px; width:100%; min-width:0; min-height:54px; padding:11px 14px; border:0; border-radius:0; background:transparent; color:var(--ink); text-align:start; text-decoration:none; font-size:15px; font-weight:600; box-shadow:none; cursor:pointer; }
+.settings-rows > .setting-row + .setting-row { border-top:1px solid var(--line); }
+.settings-rows > .setting-row:focus-visible { outline:2px solid var(--sub); outline-offset:-3px; }
+.settings-rows > .setting-row:active:not(:disabled) { background:var(--brand-muted); transform:none; }
+.settings-rows > .setting-row:disabled { cursor:default; opacity:.55; }
+.setting-row-title { flex:1; min-width:0; }
+.setting-row-icon { flex:none; color:var(--ink); }
+.setting-row-chevron { flex:none; color:var(--sub); opacity:.72; }
+.setting-row small { flex:none; font-weight:500; color:var(--sub); }
 
 /* Receipt issuance never adds a screen to the normal checkout path. */
 .receipt-editor { width:min(460px,94vw); padding:16px; }
@@ -2347,7 +2355,8 @@ body[data-swiping="settle"] .back-preview {
    scanner viewport when the keyboard is actually showing on mobile. */
 .scanNumber {
   pointer-events: auto;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   width: min(100%, 520px);
@@ -2359,14 +2368,15 @@ body[data-swiping="settle"] .back-preview {
 }
 .scanNumber label { font-size: 13px; font-weight: 700; white-space: nowrap; margin: 0; }
 .scanNumber input {
-  flex: 1; min-width: 0; width: 0; font-size: 16px;
+  min-width: 0; width: 100%; font-size: 16px;
   padding: 8px; height: 42px; margin: 0; border-radius: 8px;
 }
-.scanner.active .scanNumber button {
-  min-height: 42px; padding: 0 14px; background: #1e3a8a; border-radius: 8px;
-  font-weight: 700; color: white; white-space: nowrap;
+.scanNumberStatus {
+  grid-column: 1 / -1;
+  color: var(--sub);
+  font-size: 12px;
+  line-height: 1.4;
 }
-.scanner.active .scanNumber button:disabled { opacity: .5; }
 .scanner.active[data-full="true"][data-number-entry="true"] {
   top: var(--scan-entry-top, 0px); bottom: auto;
   height: var(--scan-entry-height, 100dvh);
@@ -2403,3 +2413,156 @@ body[data-swiping="settle"] .back-preview {
 
 .line-discount-trigger { font-size:12px; color:var(--sub); background:transparent; border:0; padding:4px 0; text-decoration:underline; text-underline-offset:3px; text-align:left; min-height:28px; }
 .line-discount-trigger:disabled { opacity:.6; }
+
+/* Checkout: keep the payment action, amount and change visually distinct.
+   Everything stays in the existing scroll pane so a smaller phone or the
+   on-screen keyboard cannot cover controls with a floating footer. */
+main:has(.cart) .payment-screen,
+.payment-screen {
+  gap: 3px;
+  padding: 7px 15px;
+}
+.payment-screen .payment-amount-summary {
+  padding: 0 0 4px;
+  border-bottom: 1px solid var(--line);
+}
+.payment-screen .payment-amount-summary > p:first-child { line-height: 1.2; }
+.payment-screen .payment-amount-line strong { font-size: clamp(1.6rem, 10.7vw, 2.6rem); line-height: 1.05; }
+.payment-method-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 500;
+}
+.payment-method-row > span { flex: 0 0 auto; }
+.payment-method-row select {
+  width: auto;
+  min-width: 100px;
+  max-width: 67%;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  padding: 5px 6px;
+  text-align: right;
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+.payment-screen .payment-customer-flip { width: 100%; min-height: 44px; padding: 6px 10px; border-radius: 12px; }
+.payment-cash-card {
+  background: color-mix(in srgb, var(--bg) 85%, var(--paper));
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 6px 10px;
+  display: grid;
+  gap: 4px;
+}
+.payment-received-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(90px, .98fr);
+  align-items: center;
+  gap: 8px;
+}
+.payment-received-row > input {
+  min-width: 0;
+  min-height: 44px;
+  background: var(--paper);
+  text-align: right;
+  font-weight: 700;
+  padding: 6px 10px;
+}
+.payment-screen .cash-tender-buttons { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.payment-screen .cash-tender-buttons button {
+  min-height: 44px;
+  min-width: 0;
+  font-size: clamp(11px, 3.3vw, 13px);
+  padding: 4px 2px;
+  border-radius: 10px;
+}
+.payment-change-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.payment-change-row h2 { flex: none; font-size: 15px; }
+.payment-change-row .total { min-width: 0; font-size: clamp(22px, 7vw, 28px); text-align: end; line-height: 1.05; }
+.payment-options { display: flex; flex-direction: column; }
+.payment-screen .payment-option-row {
+  width: 100%;
+  display: flex;
+  justify-content: flex-start;
+  text-align: start;
+  gap: 7px;
+  min-height: 44px;
+  padding: 4px 2px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+.payment-option-row svg, .payment-option-row small, .payment-option-row .receipt-selected { flex: none; }
+.payment-option-label { min-width: 0; }
+.payment-option-row small { color: var(--sub); font-size: 12px; }
+.payment-option-chevron { margin-inline-start: auto; }
+.payment-screen .payment-complete { width: 100%; min-height: 50px; }
+@media (max-width: 340px) {
+  .payment-screen { padding-inline: 12px; }
+  .payment-screen .payment-option-row { gap: 4px; font-size: 13px; }
+  .payment-cash-card { padding-inline: 8px; }
+  .payment-screen .cash-tender-buttons { gap: 4px; }
+}
+
+/* Product-code card groups the immutable number, the scanned barcode, and its
+   separate unlink action. Only the rescan control requests the camera. */
+.product-code-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 12px 0;
+  min-width: 0;
+}
+.product-code-card > h3 { font-size: 15px; padding-bottom: 7px; }
+.product-code-number {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  border-block: 1px solid var(--line);
+  font-size: 14px;
+}
+.product-code-number > span { flex: none; }
+.product-code-number > strong, .product-code-number > small { min-width: 0; text-align: end; overflow-wrap: anywhere; }
+.product-code-card .scanner.registrationScanner:not(.active) {
+  width: 100%;
+  padding: 6px 0;
+  display: block;
+  justify-items: stretch;
+}
+.product-code-card .registrationScanner .productScanButton {
+  border: 0;
+  padding: 6px 2px;
+  border-radius: 9px;
+  min-height: 48px;
+}
+.product-code-scan-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; min-width: 0; width: 100%; }
+.product-code-scan-row > svg { flex: none; color: var(--brand-ink); }
+.product-code-scan-row .productScanText b { font-size: 14px; overflow-wrap: anywhere; }
+.product-code-card .registrationScanner .product-code-scan-row .productRescan {
+  width: auto;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 5px 8px;
+  background: color-mix(in srgb, var(--brand-muted) 50%, var(--paper));
+  white-space: nowrap;
+}
+.product-code-remove-row { display: flex; justify-content: flex-end; border-top: 1px solid var(--line); }
+.product-code-card .scanCodeRemove { min-height: 44px; font-size: 13px; font-weight: 650; padding: 4px 0 4px 10px; }
+.product-code-card > p { padding-block: 4px 8px; }
+.product-tax-stock { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 10px; }
+.product-tax-stock label { display: grid; gap: 3px; align-items: start; }
+.product-tax-notices { grid-column: 1 / -1; display: grid; gap: 3px; }
+.product-tax-notices small { font-weight: 400; line-height: 1.4; }
+@media (max-width: 350px) {
+  .product-tax-stock { grid-template-columns: minmax(0, 1fr); }
+  .product-code-card { padding-inline: 9px; }
+  .product-code-scan-row { gap: 5px; }
+  .product-code-scan-row > svg { width: 23px; }
+}

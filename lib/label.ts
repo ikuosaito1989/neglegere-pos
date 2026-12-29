@@ -1,6 +1,7 @@
 import { includedTax } from "./sales";
 import type { Product } from "./db";
 import { yen } from "./store";
+import { formatProductNumber } from "./product-number";
 
 export const presets = { 小: 20, 中: 30, 大: 40 };
 export function dimensions(
@@ -16,9 +17,145 @@ export function dimensions(
   return kind === "タグ" ? [h, w] : [w, h];
 }
 
+
+type LabelProduct = Pick<Product, "id" | "name" | "price" | "taxRate" | "productNumber">;
+
+// Preserve compatibility with an older offline snapshot that has no number yet.
+// Never manufacture a serial from the internal QR ID.
+export function labelNumber(product: Pick<Product, "id" | "productNumber">) {
+  const n = product.productNumber;
+  return n !== undefined && Number.isSafeInteger(n) && n > 0
+    ? "No." + formatProductNumber(n)
+    : product.id;
+}
+
+function graphemes(value: string) {
+  return Array.from(new Intl.Segmenter("ja").segment(value), part => part.segment);
+}
+
+export function labelNameLines(
+  value: string,
+  fits: (value: string) => boolean,
+) {
+  const text = value.replace(/\s+/gu, " ").trim();
+  if (fits(text)) return [text];
+  const chars = graphemes(text);
+  let first = "";
+  while (chars.length && fits(first + chars[0])) first += chars.shift();
+  // An orphaned single kana/syllable is worse than a slightly shorter first line.
+  if (chars.length === 1) {
+    const previous = graphemes(first);
+    if (previous.length > 1) {
+      const tail = previous.pop()!;
+      if (fits(tail + chars[0])) {
+        first = previous.join("");
+        chars.unshift(tail);
+      }
+    }
+  }
+  // Japanese line breaks should not begin with a small kana, prolonged-vowel
+  // mark or closing punctuation. Move the preceding grapheme with it.
+  const preceding = graphemes(first);
+  while (preceding.length > 1 && /^[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶー、。！？・））」』】]/u.test(chars[0] ?? "")) {
+    chars.unshift(preceding.pop()!);
+  }
+  first = preceding.join("");
+  let rest = chars.join("").trimStart();
+  if (!fits(rest)) {
+    while (chars.length && !fits(chars.join("").trim() + "…")) chars.pop();
+    rest = chars.join("").trim() + "…";
+  }
+  return [first.trimEnd(), rest];
+}
+
+export function drawLabelName(
+  ctx: CanvasRenderingContext2D,
+  value: string,
+  x: number,
+  centerY: number,
+  width: number,
+  size: number,
+  align: "center" | "left" = "left",
+  weight = "",
+) {
+  ctx.textBaseline = "middle";
+  ctx.textAlign = align;
+  const font = (s: number) => (weight ? weight + " " : "") + s + "px sans-serif";
+  ctx.font = font(size);
+  // Allow modest natural resizing before wrapping a nearly fitting name.
+  const measured = ctx.measureText(value).width;
+  if (measured > width && measured <= width / 0.9) {
+    size *= width / measured * 0.995;
+    ctx.font = font(size);
+  }
+  const lines = labelNameLines(value, text => ctx.measureText(text).width <= width);
+  const lineHeight = size * 1.14;
+  lines.forEach((line, i) => ctx.fillText(
+    line, x, centerY + (i - (lines.length - 1) / 2) * lineHeight, width,
+  ));
+}
+
+export function drawLabelNumber(
+  ctx: CanvasRenderingContext2D,
+  product: Pick<Product, "id" | "productNumber">,
+  center: number,
+  baseline: number,
+  width: number,
+  size: number,
+) {
+  const text = labelNumber(product);
+  ctx.save();
+  ctx.fillStyle = "#000";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  ctx.font = (product.productNumber !== undefined ? "bold " : "") + size + "px sans-serif";
+  const measured = ctx.measureText(text).width;
+  if (measured > width) {
+    ctx.font = (product.productNumber !== undefined ? "bold " : "") + (size * width / measured * 0.99) + "px sans-serif";
+  }
+  ctx.fillText(text, center, baseline, width);
+  ctx.restore();
+}
+
+export function drawPriceBlock(
+  ctx: CanvasRenderingContext2D,
+  product: Pick<Product, "price" | "taxRate">,
+  { x, baseline, width, size, taxSize, netSize, netGap, align = "left", weight = "bold", netPrefix = "税抜 " }: {
+    x: number; baseline: number; width: number; size: number; taxSize: number;
+    netSize: number; netGap: number; align?: "left" | "center"; weight?: string; netPrefix?: string;
+  },
+) {
+  const taxed = !!product.taxRate;
+  const amount = yen(product.price);
+  ctx.save();
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+  ctx.font = taxSize + "px sans-serif";
+  const taxWidth = taxed ? ctx.measureText("税込").width : 0;
+  const gap = taxed ? taxSize * 0.42 : 0;
+  const amountAvailable = width - taxWidth - gap;
+  const priceFont = (s: number) => weight + " " + s + "px sans-serif";
+  ctx.font = priceFont(size);
+  const measured = ctx.measureText(amount).width;
+  if (measured > amountAvailable) ctx.font = priceFont(size * amountAvailable / measured * 0.995);
+  const amountWidth = Math.min(amountAvailable, ctx.measureText(amount).width);
+  const blockWidth = amountWidth + gap + taxWidth;
+  const left = align === "center" ? x - blockWidth / 2 : x;
+  ctx.fillText(amount, left, baseline, amountAvailable);
+  if (taxed) {
+    ctx.font = taxSize + "px sans-serif";
+    ctx.fillText("税込", left + amountWidth + gap, baseline, taxWidth + 0.05);
+    ctx.font = netSize + "px sans-serif";
+    ctx.textAlign = align;
+    const net = product.price - includedTax(product.price, product.taxRate);
+    ctx.fillText(netPrefix + yen(net), align === "center" ? x : left, baseline + netGap, width);
+  }
+  ctx.restore();
+}
+
 export function drawLabel(
   ctx: CanvasRenderingContext2D,
-  product: Pick<Product, "id" | "name" | "price" | "taxRate">,
+  product: LabelProduct,
   qr: HTMLCanvasElement,
   width: number,
   height: number,
@@ -27,9 +164,8 @@ export function drawLabel(
   design: string,
 ) {
   const portrait = height > width;
-  // Fit a 2:1 design without distorting the QR modules.
-  const unit =
-    Math.min(Math.min(width, height), Math.max(width, height) / 2) / 20;
+  // Fit a 2:1 design without distorting QR modules or changing paper dimensions.
+  const unit = Math.min(Math.min(width, height), Math.max(width, height) / 2) / 20;
   const market = design === "スーパー風";
   const natural = design === "ナチュラル";
   const framed = natural || design === "セレクトショップ風";
@@ -44,114 +180,45 @@ export function drawLabel(
   );
   ctx.scale(unit, unit);
   ctx.fillStyle = "#000";
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "center";
 
-  const qrX = portrait ? 10 : framed ? 30.5 : 9.5;
-  const qrY = portrait ? 20 : market && name ? 2.6 : 0.6;
+  const hasText = name || price;
+  const qrX = portrait ? 10 : !hasText ? 20 : framed ? 30.4 : 9.5;
+  const qrY = portrait ? (hasText ? 19.6 : 10.2) : framed ? 0.7 : 0.35;
+  // Keep the complete 17 mm QR, including its four-module quiet zone.
   ctx.drawImage(qr, qrX - 8.5, qrY, 17, 17);
-  ctx.font = "1.26px monospace";
-  ctx.fillText(product.id, qrX, portrait ? 38 : market && name ? 18.8 : 18, 17);
+  drawLabelNumber(ctx, product, qrX, qrY + (framed && !portrait ? 18.4 : 18.6), 17, framed && !portrait ? 1.9 : 2.0);
+  if (!hasText) return;
 
   const left = portrait || framed ? 1.5 : 19;
-  const available = portrait ? 17 : 19.5;
-  ctx.textAlign = "left";
+  const available = portrait ? 17 : framed ? 18.2 : 19.5;
+  const align = portrait ? "center" : "left";
+  const x = portrait ? 10 : left;
   if (name) {
-    ctx.font = "2.3px sans-serif";
+    const centerY = price ? 4.25 : 10;
     if (market) {
-      const span = portrait ? 20 : 40;
-      ctx.fillRect(0, 0, span, 3.8);
+      // Keep the banner away from the QR and the number even in the smallest
+      // horizontal label. Previously it painted across the code's top edge.
+      ctx.fillRect(left, centerY - 3.15, available, 6.3);
       ctx.fillStyle = "#fff";
-      ctx.textAlign = "center";
-      ctx.fillText(product.name, span / 2, 1.9, span - 2);
+      drawLabelName(ctx, product.name, left + available / 2, centerY, available - 1.4, 2.3, "center", "bold");
       ctx.fillStyle = "#000";
-      ctx.textAlign = "left";
     } else {
-      const chars = Array.from(
-        new Intl.Segmenter("ja").segment(product.name),
-        (part) => part.segment,
-      );
-      let first = "";
-      while (
-        chars.length &&
-        ctx.measureText(first + chars[0]).width <= available
-      )
-        first += chars.shift();
-      const y = framed && !price ? 8 : 3.5;
-      ctx.fillText(first, left, y, available);
-      if (chars.length) {
-        const rest = chars.join("");
-        if (ctx.measureText(rest).width > available) {
-          while (
-            chars.length &&
-            ctx.measureText(chars.join("") + "…").width > available
-          )
-            chars.pop();
-          chars.push("…");
-        }
-        ctx.fillText(chars.join(""), left, y + 2.5, available);
-      }
+      drawLabelName(ctx, product.name, x, centerY, available, 2.3, align);
     }
   }
   if (!price) return;
   if (framed && name) {
     ctx.beginPath();
-    ctx.moveTo(left, 8.5);
-    ctx.lineTo(left + available, 8.5);
+    ctx.moveTo(left, 7.6);
+    ctx.lineTo(left + available, 7.6);
     ctx.stroke();
   }
-  const taxed = !!product.taxRate;
-  const y = framed ? (name ? 12.5 : 9) : market ? 12 : 11;
-  const amount = yen(product.price);
-  ctx.font = market
-    ? "900 5.6px sans-serif"
-    : framed
-      ? "4.55px sans-serif"
-      : "bold 5px sans-serif";
-  const amountWidth = Math.min(
-    available - (taxed ? 4 : 0),
-    ctx.measureText(amount).width,
-  );
-  ctx.fillText(amount, left, y, amountWidth);
-  if (taxed) {
-    ctx.font = "1.55px sans-serif";
-    ctx.fillText("税込", left + amountWidth + 0.6, y + 1.1, 3.4);
-    ctx.font = "1.75px sans-serif";
-    const net = product.price - includedTax(product.price, product.taxRate);
-    ctx.fillText(
-      (market ? "本体価格 " : "税抜 ") + yen(net),
-      left,
-      market ? 6.8 : 16.9,
-      available,
-    );
-  }
-}
-
-export function drawPrice(
-  ctx: CanvasRenderingContext2D,
-  product: Product,
-  center: number,
-) {
-  const amount = yen(product.price);
-  const taxed = !!product.taxRate;
-  const y = taxed ? 11.65 : 13.4;
-  ctx.font = "bold 4.4px sans-serif";
-  const badgeWidth = 4.6;
-  const gap = 0.6;
-  const reserved = taxed ? badgeWidth + gap : 0;
-  const amountWidth = Math.min(18 - reserved, ctx.measureText(amount).width);
-  ctx.fillText(amount, center - reserved / 2, y, amountWidth);
-  if (taxed) {
-    const badgeX = center + (amountWidth + gap - badgeWidth) / 2;
-    ctx.beginPath();
-    ctx.roundRect(badgeX, y - 1.45, badgeWidth, 2.9, 0.68);
-    ctx.fill();
-    ctx.fillStyle = "#fff";
-    ctx.font = "bold 1.55px sans-serif";
-    ctx.fillText("税込", badgeX + badgeWidth / 2, y, 4);
-    ctx.fillStyle = "#000";
-    ctx.font = "bold 2.05px sans-serif";
-    const net = product.price - includedTax(product.price, product.taxRate);
-    ctx.fillText("（税抜 " + yen(net) + "）", center, 16.05, 18);
-  }
+  drawPriceBlock(ctx, product, {
+    x, width: available, align,
+    baseline: name ? (product.taxRate ? 12.4 : 14) : (product.taxRate ? 11 : 12),
+    size: market ? 5.4 : framed ? 4.8 : 5.1,
+    taxSize: 1.55, netSize: 1.8, netGap: 3.05,
+    weight: market ? "900" : framed ? "500" : "bold",
+    netPrefix: market ? "本体価格 " : "税抜 ",
+  });
 }

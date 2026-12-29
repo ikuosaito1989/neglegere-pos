@@ -1,5 +1,6 @@
 import { Database, Image as ImageIcon, House, Users, Sparkles } from "lucide-react";
-import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { BackHeading } from "./back-heading";
 import { z } from "zod";
 import { api, useShared, type Account } from "../lib/shared";
 
@@ -111,13 +112,12 @@ function Gauge({ label, icon: Icon, value, benchmark, loading, countLabel, showC
     {(!known || warning) && <small className="storage-usage-message" role={!known ? "status" : undefined}>{description}</small>}
   </div>;
 }
-function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, storeCount, staffCount }: {
+function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, storeCount, staffCount, onBack }: {
   scope: string; session: string; enabled: boolean; storageEnabled: boolean; helpEnabled: boolean;
-  storeCount: number; staffCount: number;
+  storeCount: number; staffCount: number; onBack?: () => void;
 }) {
   const [result, setResult] = useState<{session:string; value:Usage|null}>();
   const [help, setHelp] = useState<{session:string; value:HelpUsage|null}>();
-  const title = useId();
   useEffect(() => {
     if (!storageEnabled || !session) return;
     let active = true;
@@ -166,8 +166,8 @@ function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, store
   const empty = enabled && storeCount === 0;
   const storesUsed = enabled ? storeCount : null;
   const staffUsed = enabled ? daily?.staffCount ?? staffCount : null;
-  return <section className="shared-storage-usage" aria-labelledby={title}>
-    <h2 id={title}>ご利用状況</h2>
+  return <section className="shared-storage-usage" aria-label="ご利用状況">
+    {onBack ? <BackHeading title="ご利用状況" onBack={onBack} /> : <h2>ご利用状況</h2>}
     <Gauge label="店舗データ" icon={Database} value={visible?.databaseBytes ?? null} benchmark={freePlan.databaseBytes} loading={loading}/>
     <Gauge label="画像データ" icon={ImageIcon} value={empty ? 0 : visible?.imageBytes ?? null} benchmark={freePlan.imageBytes} loading={loading}/>
     <Gauge label="共有店舗" icon={House} value={storesUsed} benchmark={freePlan.stores} loading={false} showCount
@@ -185,7 +185,7 @@ export function canSeeSharedStorageUsage(account: Account | null): account is Ac
   return Boolean(account?.owner && (account.accountHelpUsage || account.stores.some(store => store.role === "owner")));
 }
 
-export function SharedStorageUsage({ preview = false }: { preview?: boolean }) {
+export function SharedStorageUsage({ preview = false, onBack }: { preview?: boolean; onBack?: () => void }) {
   const { account, offline, error } = useShared();
   const online = useSyncExternalStore(subscribeOnline, isOnline, serverOnline);
   if (!canSeeSharedStorageUsage(account)) return null;
@@ -201,5 +201,5 @@ export function SharedStorageUsage({ preview = false }: { preview?: boolean }) {
   // additionally prevent showing a previous user's balance after login changes.
   return <UsageCard key={scope + ":" + enabled + ":" + storageEnabled + ":" + helpEnabled} scope={scope} session={session}
     enabled={enabled} storageEnabled={storageEnabled} helpEnabled={helpEnabled}
-    storeCount={owned.length} staffCount={staffCount}/>;
+    storeCount={owned.length} staffCount={staffCount} onBack={onBack}/>;
 }

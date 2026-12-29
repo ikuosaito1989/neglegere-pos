@@ -23,7 +23,7 @@ import { remoteId, useShared } from "../lib/shared";
 import release from "../version.json";
 import { BackHeading } from "./back-heading";
 import { SoundSettings } from "./sound-settings";
-import { ThemeSettings } from "./theme-settings";
+import { ThemeSettings, useThemeLabel } from "./theme-settings";
 import { PaymentQrSettings } from "./payment-qr";
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -45,7 +45,7 @@ import {
   productPrice,
   yen,
 } from "../lib/store";
-import { BookOpen, ChevronRight, Wallet } from "lucide-react";
+import { BookOpen, ChevronRight, Wallet, Store, Users, UserRound, UserRoundPlus, Palette, Volume2, Gauge, DatabaseBackup, Info } from "lucide-react";
 import { CashClosing } from "./cash-closing";
 import { SalesExport } from "./sales-export";
 import { isStorageQuotaError } from "../lib/device-storage";
@@ -330,37 +330,22 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
   );
 }
 
-export function Preferences({ preview = false, onHelp }: { preview?: boolean; onHelp?: () => void }) {
-  const admin = useShared((s) => !remoteId || s.active?.role === "owner");
+type SettingPanel = "store" | "staff" | "join" | "account" | "payment" | "theme" | "sound" | "usage" | "backup" | "contact";
+
+function SettingRow({ title, Icon, value, onClick, disabled, href }: {
+  title: string; Icon: typeof Store; value?: string; onClick?: () => void; disabled?: boolean; href?: string;
+}) {
+  const body = <><Icon size={21} aria-hidden="true" className="setting-row-icon" /><span className="setting-row-title">{title}</span>{value && <small>{value}</small>}<ChevronRight size={18} aria-hidden="true" className="setting-row-chevron" /></>;
+  return href
+    ? <a className="setting-row" href={href} aria-label={title} onClick={onClick ? event => { event.preventDefault(); onClick(); } : undefined}>{body}</a>
+    : <button type="button" className="setting-row" aria-label={title} disabled={disabled} onClick={onClick}>{body}</button>;
+}
+
+function BackupSettings({onBack}: {onBack: () => void}) {
   const [backupBusy, setBackupBusy] = useState(false);
-  const [storeInfoOpen,setStoreInfoOpen]=useState(false);
-  const profileReady=useShared(s=>!remoteId||Boolean(s.account?.storeProfiles&&!s.offline&&!s.error));
-  const hasSharedUsage = useShared(s=>canSeeSharedStorageUsage(s.account));
-  if(storeInfoOpen&&admin&&!preview)return <StoreInfoScreen onBack={()=>setStoreInfoOpen(false)}/>;
   return (
-    <div className="split settings-groups">
-      <div className="settings-group" role="group" aria-label="店舗・アカウント">
-        <h2 className="settings-group-title">店舗・アカウント</h2>
-        {admin&&<section><h2>店舗情報</h2><p>住所・電話番号などを登録できます。</p><Button variant="outline" disabled={preview||!profileReady} onClick={()=>void detailTransition("forward",()=>setStoreInfoOpen(true))}>店舗情報を編集する<ChevronRight size={18}/></Button>{!profileReady&&<small>共有店舗に再接続してください。</small>}</section>}
-        <Sharing />
-      </div>
-      {admin && (
-        <div className="settings-group" role="group" aria-label="レジ設定">
-          <h2 className="settings-group-title">レジ設定</h2>
-          <PaymentQrSettings />
-        </div>
-      )}
-      <div className="settings-group" role="group" aria-label="端末・画面">
-        <h2 className="settings-group-title">端末・画面</h2>
-        <ThemeSettings />
-        <SoundSettings />
-      </div>
-      {(!remoteId || hasSharedUsage) && <div className="settings-group" role="group" aria-label="データ管理">
-        <h2 className="settings-group-title">データ管理</h2>
-        <SharedStorageUsage preview={preview} />
-        {!remoteId && (
           <section>
-            <h2>バックアップ</h2>
+            <BackHeading title="バックアップ" onBack={onBack} disabled={backupBusy} />
             <p>端末内の全店舗が対象です。共有店舗は含みません。受領サイン画像も含まれます。保存ファイルの取り扱いにご注意ください。</p>
             <Button
               disabled={backupBusy}
@@ -415,19 +400,12 @@ export function Preferences({ preview = false, onHelp }: { preview?: boolean; on
               />
             </label>
           </section>
-        )}
-      </div>}
-      <div className="settings-group" role="group" aria-label="サポート・情報">
-        <h2 className="settings-group-title">サポート・情報</h2>
-        <section aria-label="サポート">
-          <h2>サポート</h2>
-          <a className="settings-manual-entry" href="/manual">
-            <BookOpen aria-hidden="true" size={22} /><span><b>操作マニュアル</b><small>「ぽす」の使い方を調べる</small></span><ChevronRight aria-hidden="true" size={18} />
-          </a>
-          <a className="settings-manual-entry" href="/help" onClick={onHelp ? (event) => { event.preventDefault(); onHelp(); } : undefined}><MessageCircle aria-hidden="true" size={22}/><span><b>AIチャット</b><small>使い方・店舗データを質問する</small></span><ChevronRight aria-hidden="true" size={18}/></a>
-        </section>
+  );
+}
+function ContactSettings({onBack}: {onBack: () => void}) {
+  return (
         <section>
-          <h2>お問い合わせ・運営</h2>
+          <BackHeading title="お問い合わせ・運営" onBack={onBack} />
           <div className="settings-links">
             <LegalLinks />
             <a
@@ -446,13 +424,87 @@ export function Preferences({ preview = false, onHelp }: { preview?: boolean; on
             </a>
           </div>
         </section>
+  );
+}
+
+export function Preferences({ preview = false, onHelp }: { preview?: boolean; onHelp?: () => void }) {
+  const admin = useShared((s) => !remoteId || s.active?.role === "owner");
+  const account = useShared(s => s.account);
+  const activeRole = useShared(s => s.active?.role);
+  const canManage = account?.owner === true && activeRole === "owner";
+  const canJoin = account?.owner !== true;
+  const profileReady = useShared(s => !remoteId || Boolean(s.account?.storeProfiles && !s.offline && !s.error));
+  const hasSharedUsage = canSeeSharedStorageUsage(account);
+  const theme = useThemeLabel();
+  const [panel, setPanel] = useState<SettingPanel>();
+  function open(next: SettingPanel) {
+    if (preview) return;
+    void detailTransition("forward", () => { setPanel(next); scrollToPageTop(); });
+  }
+  function onBack() {
+    setPanel(undefined);
+    scrollToPageTop();
+  }
+  // A swipe preview always renders the parent list; it never mounts a second
+  // authenticated detail panel or triggers its request while dragging.
+  if (!preview && panel) {
+    switch (panel) {
+      case "store": if (admin && profileReady) return <StoreInfoScreen onBack={onBack}/>; break;
+      case "staff": if (canManage) return <Sharing panel="staff" onBack={onBack}/>; break;
+      case "join": if (canJoin) return <Sharing panel="join" onBack={onBack}/>; break;
+      case "account": return <Sharing panel="account" onBack={onBack}/>;
+      case "payment": if (admin) return <PaymentQrSettings onBack={onBack}/>; break;
+      case "theme": return <ThemeSettings onBack={onBack}/>;
+      case "sound": return <SoundSettings onBack={onBack}/>;
+      case "usage": if (hasSharedUsage) return <SharedStorageUsage onBack={onBack}/>; break;
+      case "backup": if (!remoteId) return <BackupSettings onBack={onBack}/>; break;
+      case "contact": return <ContactSettings onBack={onBack}/>;
+    }
+  }
+  const row = (next: SettingPanel) => () => open(next);
+  return (
+    <div className="settings-groups">
+      <div className="settings-group" role="group" aria-label="店舗・アカウント">
+        <h2 className="settings-group-title">店舗・アカウント</h2>
+        <div className="settings-rows">
+          {admin && <SettingRow title="店舗情報" Icon={Store} value={!profileReady ? "要再接続" : undefined} disabled={preview || !profileReady} onClick={row("store")}/>}
+          {canManage && <SettingRow title="スタッフ・招待" Icon={Users} disabled={preview} onClick={row("staff")}/>}
+          {canJoin && <SettingRow title="店舗に参加する" Icon={UserRoundPlus} disabled={preview} onClick={row("join")}/>}
+          <SettingRow title="アカウント管理" Icon={UserRound} disabled={preview} onClick={row("account")}/>
+        </div>
+      </div>
+      {admin && <div className="settings-group" role="group" aria-label="レジ・決済">
+        <h2 className="settings-group-title">レジ・決済</h2>
+        <div className="settings-rows"><SettingRow title="決済方法" Icon={Wallet} disabled={preview} onClick={row("payment")}/></div>
+      </div>}
+      <div className="settings-group" role="group" aria-label="端末・画面">
+        <h2 className="settings-group-title">端末・画面</h2>
+        <div className="settings-rows">
+          <SettingRow title="画面テーマ" Icon={Palette} value={theme} disabled={preview} onClick={row("theme")}/>
+          <SettingRow title="スキャン音" Icon={Volume2} disabled={preview} onClick={row("sound")}/>
+        </div>
+      </div>
+      {(!remoteId || hasSharedUsage) && <div className="settings-group" role="group" aria-label="データ管理">
+        <h2 className="settings-group-title">データ管理</h2>
+        <div className="settings-rows">
+          {hasSharedUsage && <SettingRow title="ご利用状況" Icon={Gauge} disabled={preview} onClick={row("usage")}/>}
+          {!remoteId && <SettingRow title="バックアップ" Icon={DatabaseBackup} disabled={preview} onClick={row("backup")}/>}
+        </div>
+      </div>}
+      <div className="settings-group" role="group" aria-label="サポート・情報">
+        <h2 className="settings-group-title">サポート・情報</h2>
+        <div className="settings-rows">
+          <SettingRow title="操作マニュアル" Icon={BookOpen} href="/manual"/>
+          <SettingRow title="AIチャット" Icon={MessageCircle} href="/help" onClick={onHelp}/>
+          <SettingRow title="お問い合わせ・運営" Icon={Info} disabled={preview} onClick={row("contact")}/>
+        </div>
+      </div>
         <footer className="col-span-full py-3 text-center">
           <p>neglegere POS</p>
           <small>バージョン {release.version} <span className="settings-beta-badge">ベータ版</span></small>
           <p className="settings-beta-note">開発中のため、予期しない不具合が発生する場合があります。</p>
           <UpdateSettings />
         </footer>
-      </div>
     </div>
   );
 }

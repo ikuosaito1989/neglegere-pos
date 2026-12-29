@@ -487,6 +487,7 @@ export function Print({ products }: { products: Product[] }) {
 
 const sample = {
   id: "P1234567890ABCDEF",
+  productNumber: 1,
   name: "手作りポーチ",
   price: 1500,
   taxRate: 10,

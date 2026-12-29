@@ -5,11 +5,10 @@ import {
 } from "./catalog";
 import { useShared } from "./shared";
 import { currentShopId, shops } from "./shops";
-import { drawLabel, dimensions } from "./label";
+import { drawLabel, dimensions, drawLabelName, drawLabelNumber, drawPriceBlock } from "./label";
 import QR from "qrcode";
 import { PDFDocument } from "pdf-lib";
 import { db, type Product } from "./db";
-import { productPrice } from "./store";
 export const sizes = {
   A4: [210, 297],
   A3: [297, 420],
@@ -214,7 +213,9 @@ export async function renderPrintPage(
         if (!menu)
           drawLabel(ctx, p, qr, width, height, o.name, o.price, o.design);
         else {
-          ctx.drawImage(qr, 1, (height - q) / 2, q, q);
+          const qrTop = (height - q - 4) / 2;
+          ctx.drawImage(qr, 1, qrTop, q, q);
+          drawLabelNumber(ctx, p, 1 + q / 2, qrTop + q + 2.8, q, 2.35);
           let x = q + 2;
           const img = snapshot.photos.get(p.id);
           const side = Math.min(19, width - q - 23);
@@ -244,17 +245,25 @@ export async function renderPrintPage(
               URL.revokeObjectURL(url);
             }
           }
+          const available = width - x - 2;
+          const sectionHeight = 4 + (o.name ? 8 : 0) + (o.price ? (p.taxRate ? 10 : 6) : 0);
+          const top = (height - sectionHeight) / 2;
           ctx.textBaseline = "middle";
-          let y = height / 2 - 5;
-          function text(value: string, size: number, color = "#000") {
-            ctx!.font = "bold " + size + "px sans-serif";
-            ctx!.fillStyle = color;
-            ctx!.fillText(value, x, y, width - x - 2);
-            y += 6;
+          ctx.textAlign = "left";
+          ctx.font = "bold 2.6px sans-serif";
+          ctx.fillStyle = "#007665";
+          ctx.fillText(p.category || "未分類", x, top + 2, available);
+          let y = top + 4;
+          ctx.fillStyle = "#000";
+          if (o.name) {
+            drawLabelName(ctx, p.name, x, y + 4, available, 3.4, "left", "bold");
+            y += 8;
           }
-          text(p.category || "未分類", 3, "#007665");
-          if (o.name) text(p.name, 3.6);
-          if (o.price) text(productPrice(p.price, p.taxRate), 4.5);
+          if (o.price) drawPriceBlock(ctx, p, {
+            x, width: available, baseline: y + 5,
+            size: 4.8, taxSize: 1.8, netSize: 2, netGap: 3.4,
+          });
+
         }
         ctx.restore();
       }

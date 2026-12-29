@@ -9,6 +9,7 @@ import { useEffect, useId, useState } from "react";
 import { RoleGuide } from "./role-guide";
 import QR from "qrcode";
 import { Button } from "./button";
+import { BackHeading } from "./back-heading";
 import { fromPhoto } from "./scan-tools";
 import {
   api,
@@ -206,7 +207,7 @@ export function ExternalInvite({ code }: { code: string }) {
     </section>
   );
 }
-function Join() {
+function Join({onBack}: {onBack?: () => void}) {
   const [code, set] = useState(""),
     [name, rename] = useState(""),
     [data, show] = useState<Preview>();
@@ -216,7 +217,7 @@ function Join() {
   }
   return (
     <section>
-      <h2>店舗に参加する</h2>
+      {onBack ? <BackHeading title="店舗に参加する" onBack={onBack} /> : <h2>店舗に参加する</h2>}
       {data ? (
         <>
           <Stores stores={data.stores} />
@@ -335,7 +336,7 @@ function RolePicker({
     </>
   );
 }
-function Management({ account, store }: { account: Account; store: SharedShop }) {
+function Management({ account, store, onBack }: { account: Account; store: SharedShop; onBack?: () => void }) {
   const stores = [store];
   const members = account.members.filter((member) => member.store === store.id);
   const invitations = account.invitations
@@ -390,7 +391,7 @@ function Management({ account, store }: { account: Account; store: SharedShop })
   const text = mode === "コード" ? issued?.code : issued?.message;
   return (
     <section>
-      <h2>スタッフ・招待</h2>
+      {onBack ? <BackHeading title="スタッフ・招待" onBack={() => person ? edit("") : issued ? show(undefined) : onBack()} /> : <h2>スタッフ・招待</h2>}
       {issued && text ? (
         <>
           <Stores stores={issued.stores} />
@@ -437,9 +438,9 @@ function Management({ account, store }: { account: Account; store: SharedShop })
             try{const r=await permission(crypto.randomUUID(),{insight:"permit",staff:person,code:code||null});if(!r.updated)throw Error();notify(code?"許可を登録しました":"許可を解除しました")}catch{notify("管理者のログインと接続を確認してください")}
           }}>店舗分析の許可・解除</Button>}
           <Button onClick={() => withLoading("権限を保存中…", save).catch(fail)}>権限を保存</Button>
-          <Button variant="ghost" onClick={() => edit("")}>
+          {!onBack && <Button variant="ghost" onClick={() => edit("")}>
             戻る
-          </Button>
+          </Button>}
         </>
       ) : (
         <>
@@ -507,7 +508,7 @@ function Management({ account, store }: { account: Account; store: SharedShop })
     </section>
   );
 }
-export function Sharing() {
+export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" | "staff" | "join"; onBack?: () => void } = {}) {
   const { account: a, active, archived } = useShared();
   const [busy, setBusy] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
@@ -629,8 +630,8 @@ export function Sharing() {
   }
   return (
     <>
-      <section>
-        <h2>アカウント管理</h2>
+      {(panel === "all" || panel === "account") && <section>
+        {onBack ? <BackHeading title="アカウント管理" onBack={onBack} disabled={busy || signingIn} /> : <h2>アカウント管理</h2>}
         {archived &&
           a?.stores.some((s) => s.id === archived && s.role === "owner") && (
             <details>
@@ -730,10 +731,10 @@ export function Sharing() {
             </Button>
           </>
         )}
-      </section>
-      {a?.owner ? (
-        active?.role === "owner" && <Management key={active.id} account={a} store={active} />
-      ) : <Join />}
+      </section>}
+      {(panel === "all" || panel === "staff" || panel === "join") && (a?.owner ? (
+        (panel !== "join" && active?.role === "owner") && <Management key={active.id} account={a} store={active} onBack={onBack} />
+      ) : panel !== "staff" && <Join onBack={onBack} />)}
     </>
   );
 }

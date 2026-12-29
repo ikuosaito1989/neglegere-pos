@@ -81,7 +81,7 @@ test("設定からAIチャットを開き、文字数・根拠・上限と戻る
   await expect(page.getByText(/オフラインです/)).toBeVisible();
   await context.setOffline(false);
   await page.getByLabel("「ぽす」へ戻る").click();
-  await expect(page.getByRole("heading", { name: "サポート", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "サポート・情報", exact: true })).toBeVisible();
 });
 test("未ログインからもマニュアルへ移動できる", async ({ page }) => {
   await page.route("https://neglegere.com/api/pos/help", (route) =>
@@ -290,6 +290,7 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
   await page.goto("/");
   await expect(page.locator(".shop-select")).toContainText(store.name);
   await page.getByRole("button",{name:"設定",exact:true}).click();
+  await page.getByRole("button",{name:"アカウント管理",exact:true}).click();
   if(role==="owner"){
     await page.getByText("アカウントの退会",{exact:true}).click();
     await expect(page.getByRole("link",{name:"退会手続きへ"})).toHaveAttribute("href","https://neglegere.com/me/settings");
@@ -297,6 +298,7 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
   } else {
     await expect(page.getByText("アカウントの退会",{exact:true})).toHaveCount(0);
   }
+  await page.getByRole("button",{name:"戻る",exact:true}).click();
   await page.getByRole("link",{name:/AIチャット/}).click();
   const input=page.getByRole("textbox",{name:"質問"});
   const ask=async(q:string)=>{
