@@ -1,3 +1,4 @@
+import {useUnsavedGuard} from "./unsaved-guard";
 import { RequiredMark, RequiredLegend } from "./required-field";
 import { useState, useRef } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -71,6 +72,13 @@ export function CashClosing({ onBack }: { onBack: () => void }) {
     "deposit",
   );
   const [busy, setBusy] = useState(false);
+  const savedOperator=useRef("");
+  const savedDirection=useRef<"deposit"|"withdrawal">("deposit");
+  const sessionOpen=Boolean(data?.sessions.some(entry=>!entry.close));
+  useUnsavedGuard(()=>{
+    const changed=(!remoteId&&operator!==savedOperator.current)||(sessionOpen?(actual!==""||amount!==""||note!==""||direction!==savedDirection.current):opening!=="");
+    return changed?JSON.stringify([operator,opening,actual,amount,note,direction]):undefined;
+  });
   const retry = useRef<{ key: string; id: string } | null>(null);
   function operationId(key: string) {
     if (retry.current?.key !== key)
@@ -88,10 +96,12 @@ export function CashClosing({ onBack }: { onBack: () => void }) {
     try {
       await withLoading("レジ締めを保存中…", () => changeCash(action, name));
       retry.current = null;
+      savedOperator.current=operator;
       if (action.kind === "open") setOpening("");
       if (action.kind === "movement") {
         setAmount("");
         setNote("");
+        savedDirection.current=direction;
       }
       if (action.kind === "close") setActual("");
       notify(message);

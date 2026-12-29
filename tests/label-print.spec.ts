@@ -18,12 +18,25 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
   });
   await page.addInitScript(() => {
     const original = CanvasRenderingContext2D.prototype.fillText;
-    const printed: Array<{ text: string; y: number; baseline: string; font: string }> = [];
-    Object.assign(window, { labelPrintText: printed });
+    const printed: Array<{ text: string; y: number; baseline: string; font: string; ascent: number; descent: number }> = [];
+    const qrInk: Array<{ top: number; bottom: number }> = [];
+    Object.assign(window, { labelPrintText: printed, labelQrInk: qrInk });
+    const originalImage = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function (this: CanvasRenderingContext2D, ...args: [CanvasImageSource, ...number[]]) {
+      const [source, x, y, w, h] = args;
+      if (this.canvas.width === 2520 && this.canvas.height === 3564 && source instanceof HTMLCanvasElement &&
+          args.length === 5 && w === h && source.width === source.height) {
+        const t = this.getTransform();
+        const quiet = h * 48 / source.height;
+        qrInk.push({ top: t.b*x + t.d*(y+quiet)+t.f, bottom: t.b*x + t.d*(y+h-quiet)+t.f });
+      }
+      Reflect.apply(originalImage, this, args);
+    } as typeof CanvasRenderingContext2D.prototype.drawImage;
     CanvasRenderingContext2D.prototype.fillText = function(text, x, y, maxWidth?) {
       if (this.canvas.width === 2520 && this.canvas.height === 3564) {
         const t = this.getTransform();
-        printed.push({ text, y: t.b * x + t.d * y + t.f, baseline: this.textBaseline, font: this.font });
+        const metrics = this.measureText(text);
+        printed.push({ text, y: t.b * x + t.d * y + t.f, baseline: this.textBaseline, font: this.font, ascent: metrics.actualBoundingBoxAscent * t.d, descent: metrics.actualBoundingBoxDescent * t.d });
       }
       return maxWidth === undefined ? original.call(this, text, x, y) : original.call(this, text, x, y, maxWidth);
     };
@@ -53,23 +66,34 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
   }), products);
   await page.reload();
   await b("バーコード").click();
-  await b("変更").click();
+  await b("印刷する商品を選ぶ").click();
   await b("表示対象をすべて選択（3件）").click();
-  await b("完了").click();
+  await b("決定").click();
 
   async function verify(name: string, checkPrice = true) {
-    await page.evaluate(() => (window as unknown as { labelPrintText: unknown[] }).labelPrintText.length = 0);
+    await page.evaluate(() => { const trace = window as unknown as {labelPrintText:unknown[];labelQrInk:unknown[]}; trace.labelPrintText.length = trace.labelQrInk.length = 0; });
     await page.getByRole("button", { name: /プレビューを作成/ }).click();
     const preview = page.locator("#sheets img");
     await expect(preview).toBeVisible();
     await preview.evaluate(async (el: HTMLImageElement) => { await el.decode(); });
     const printed = await page.evaluate(() => (window as unknown as {
-      labelPrintText: Array<{ text: string; y: number; baseline: string; font: string }>
+      labelPrintText: Array<{ text: string; y: number; baseline: string; font: string; ascent: number; descent: number }>
     }).labelPrintText);
     expect(printed.filter(x => x.text.startsWith("No.")).map(x => x.text).sort()).toEqual(["No.001", "No.032", "No.100005"]);
     expect(printed.filter(x => products.some(p => p.id === x.text)).map(x => x.text).sort()).toEqual(products.map(p => p.id).sort());
     const serials = printed.filter(x => x.text.startsWith("No."));
     expect(serials.every(x => !/\bbold\b|\b[6-9]00\b/i.test(x.font))).toBe(true);
+    if (name.startsWith("シール-") && checkPrice) {
+      const ranges = await page.evaluate(() => (window as unknown as { labelQrInk: Array<{top:number;bottom:number}> }).labelQrInk);
+      expect(ranges).toHaveLength(3);
+      for (const [i, serial] of serials.entries()) {
+        expect(Math.abs(serial.y - serial.ascent - ranges[i].top)).toBeLessThan(2);
+        const start = printed.indexOf(serial);
+        const end = printed.findIndex((entry,index) => index > start && products.some(p => p.id===entry.text));
+        const block = printed.slice(start, end < 0 ? undefined : end);
+        expect(block.filter(row => row.y + row.descent > ranges[i].bottom + 2), `${name}: QR下端をはみ出す文字`).toEqual([]);
+      }
+    }
     if (checkPrice) {
       for (const p of products) {
         const serial = serials.find(x => x.text === "No." + String(p.productNumber).padStart(3, "0"));
@@ -87,7 +111,7 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
       expect(printed.some(x => x.text.endsWith("¥463"))).toBe(true);
     }
     // Recheck the PDF render rather than relying only on the preview canvas.
-    await page.evaluate(() => (window as unknown as { labelPrintText: unknown[] }).labelPrintText.length = 0);
+    await page.evaluate(() => { const trace = window as unknown as {labelPrintText:unknown[];labelQrInk:unknown[]}; trace.labelPrintText.length = trace.labelQrInk.length = 0; });
     const download = page.waitForEvent("download");
     await b("PDFを保存").click();
     const data = await readFile(await (await download).path());
@@ -133,6 +157,16 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
   await verify("シール-QRのみ", false);
   await page.getByLabel("商品名", { exact: true }).check();
   await page.getByLabel("価格", { exact: true }).check();
+  await page.getByLabel("用紙").selectOption("2L");
+  await page.getByRole("button", { name: /プレビューを作成/ }).click();
+  await expect(page.locator("#sheets img")).toBeVisible();
+  const jpegDownload = page.waitForEvent("download");
+  await b("JPEGを保存（1）").click();
+  const jpeg = await readFile(await (await jpegDownload).path());
+  await writeFile(testInfo.outputPath("シール-2L.jpg"),jpeg);
+  const qrHits = await readBarcodes(jpeg, {formats:["QRCode"], maxNumberOfSymbols:12, tryHarder:true, tryDownscale:false});
+  expect(qrHits.map(hit => hit.text).sort()).toEqual(products.map(p=>p.id).sort());
+  await b("戻る").click();
   for(const kind of ["メニュー", "商品一覧"]) {
     await page.getByRole("combobox", {name:"種類",exact:true}).selectOption(kind);
     await verify(kind);

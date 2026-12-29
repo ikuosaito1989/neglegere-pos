@@ -1,3 +1,4 @@
+import {useUnsavedGuard} from "./unsaved-guard";
 import { receiptContentHash, type ReceiptRecord } from "../lib/receipt-model";
 import {permission} from "../lib/insights"
 import { assertNoCartDrafts, withCartWriteLock } from "../lib/cart-drafts";
@@ -5,7 +6,7 @@ import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { withLoading } from "../lib/loading";
 import { invitationMessage } from "../lib/invite";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { RoleGuide } from "./role-guide";
 import QR from "qrcode";
 import { Button } from "./button";
@@ -211,7 +212,10 @@ function Join({onBack}: {onBack?: () => void}) {
   const [code, set] = useState(""),
     [name, rename] = useState(""),
     [data, show] = useState<Preview>();
+  const accepted=useRef(false);
+  useUnsavedGuard(()=>!accepted.current&&(code!==""||name!=="")?JSON.stringify([code,name]):undefined);
   async function preview(s: string) {
+    accepted.current=false;
     set(s);
     show(await api<Preview>("preview", { code: s }));
   }
@@ -240,8 +244,9 @@ function Join({onBack}: {onBack?: () => void}) {
             onClick={() =>
               api("join", { code, name: data.name ? undefined : name })
                 .then(() => {
+                  accepted.current=true;
                   show(undefined);
-                  set("");
+                  set("");rename("");
                   notify("店舗に参加しました");
                   if (
                     data.stores.length === 1 &&
@@ -266,7 +271,7 @@ function Join({onBack}: {onBack?: () => void}) {
           <input
             placeholder="招待コード（英数字8桁）"
             value={code}
-            onChange={(e) => set(inviteCode(e.target.value))}
+            onChange={(e) => {accepted.current=false;set(inviteCode(e.target.value));}}
           />
           <Button
             disabled={!/^[A-Z0-9]{8}$/.test(code)}
@@ -353,6 +358,9 @@ function Management({ account, store, onBack }: { account: Account; store: Share
       stores: SharedShop[];
     }>(),
     [mode, switchMode] = useState("QR");
+  const initialRole=useRef("");
+  const memberGuard=useUnsavedGuard(()=>person&&String(assign[store.id]??"")!==initialRole.current?JSON.stringify([person,assign]):undefined);
+  const inviteGuard=useUnsavedGuard(()=>Object.keys(roles).length&&!issued?JSON.stringify(roles):undefined);
   const targetsFor = (r: Roles) =>
     stores
       .filter((s) => r[s.id])
@@ -369,6 +377,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
       qr: await QR.toDataURL(result.code, { width: 360 }),
       stores,
     });
+    set({});
     await refresh();
   }
   async function save() {
@@ -391,7 +400,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
   const text = mode === "コード" ? issued?.code : issued?.message;
   return (
     <section>
-      {onBack ? <BackHeading title="スタッフ・招待" onBack={() => person ? edit("") : issued ? show(undefined) : onBack()} /> : <h2>スタッフ・招待</h2>}
+      {onBack ? <BackHeading title="スタッフ・招待" protect={person?memberGuard:inviteGuard} onBack={() => person ? edit("") : issued ? show(undefined) : onBack()} /> : <h2>スタッフ・招待</h2>}
       {issued && text ? (
         <>
           <Stores stores={issued.stores} />
@@ -438,7 +447,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
             try{const r=await permission(crypto.randomUUID(),{insight:"permit",staff:person,code:code||null});if(!r.updated)throw Error();notify(code?"許可を登録しました":"許可を解除しました")}catch{notify("管理者のログインと接続を確認してください")}
           }}>店舗分析の許可・解除</Button>}
           <Button onClick={() => withLoading("権限を保存中…", save).catch(fail)}>権限を保存</Button>
-          {!onBack && <Button variant="ghost" onClick={() => edit("")}>
+          {!onBack && <Button variant="ghost" onClick={() => memberGuard(()=>edit(""))}>
             戻る
           </Button>}
         </>
@@ -449,8 +458,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
               key={member.staff}
               variant="outline"
               onClick={() => {
-                edit(member.staff);
-                change({ [store.id]: member.role });
+                edit(member.staff);initialRole.current=member.role;change({ [store.id]: member.role });
               }}
             >
               {member.name} ・ {labels[member.role]}　権限を編集

@@ -176,6 +176,101 @@ export function drawPriceBlock(
   ctx.restore();
 }
 
+// QR.toCanvas uses scale 12 and margin 4 in both the actual page and
+// design sample. Align against the first/last black modules, not the image
+// rectangle which also contains its required quiet zone.
+export function qrInkRange(qr: HTMLCanvasElement, y: number, size: number): [number, number] {
+  const quiet = size * (4 * 12) / qr.height;
+  return [y + quiet, y + size - quiet];
+}
+
+function numberInkBaseline(ctx: CanvasRenderingContext2D, product: LabelProduct, top: number, width: number, size: number) {
+  const text = labelNumber(product);
+  if (!text) return top;
+  ctx.save();
+  ctx.textBaseline = "alphabetic";
+  ctx.font = size + "px sans-serif";
+  const measured = ctx.measureText(text).width;
+  if (measured > width) ctx.font = (size * width / measured * 0.99) + "px sans-serif";
+  const ascent = ctx.measureText(text).actualBoundingBoxAscent;
+  ctx.restore();
+  return top + (ascent || size * .8);
+}
+
+function drawHorizontalInfo(
+  ctx: CanvasRenderingContext2D, product: LabelProduct, qr: HTMLCanvasElement,
+  qrY: number, left: number, available: number, name: boolean, price: boolean,
+  market: boolean, framed: boolean,
+) {
+  const [top, bottom] = qrInkRange(qr, qrY, 17);
+  const numbered = Boolean(labelNumber(product));
+  // Reserve space for two title lines and tax details. Fit the complete
+  // information block into the visible QR height without moving or scaling
+  // the QR, its identifier, or physical label dimensions.
+  const numberHeight = numbered ? 1.75 : 0;
+  const nameHeight = name ? 4.95 : 0;
+  const priceHeight = price ? (product.taxRate ? 7.6 : 5.7) : 0;
+  const rows = Number(numbered) + Number(name) + Number(price);
+  if (!rows) return;
+  const gaps = Math.max(0, rows - 1);
+  const naturalHeight = numberHeight + nameHeight + priceHeight + gaps * .42;
+  const usableHeight = bottom - top - .28;
+  const scale = Math.min(1, usableHeight / naturalHeight);
+  const gap = gaps
+    ? Math.min(2.0, Math.max(.42 * scale, (usableHeight - (numberHeight + nameHeight + priceHeight) * scale) / gaps))
+    : 0;
+  let cursor = top;
+  if (numbered) {
+    const size = 1.55 * scale;
+    const align = market || (!name && !price) ? "center" : "left";
+    const x = align === "center" ? left + available / 2 : left;
+    drawLabelNumber(ctx, product, x, numberInkBaseline(ctx, product, cursor, available, size), available, size, align);
+    cursor += numberHeight * scale + gap;
+  }
+  if (name) {
+    const centerY = cursor + nameHeight * scale / 2;
+    const nameSize = 2.25 * scale;
+    if (market) {
+      ctx.fillRect(left, cursor, available, nameHeight * scale);
+      ctx.fillStyle = "#fff";
+      drawLabelName(ctx, product.name, left + available / 2, centerY, available - 1.4, nameSize, "center", "bold");
+      ctx.fillStyle = "#000";
+    } else {
+      drawLabelName(ctx, product.name, left, centerY, available, nameSize, "left");
+    }
+    cursor += nameHeight * scale;
+    if (framed && price) {
+      ctx.beginPath();
+      ctx.moveTo(left, cursor + gap / 2);
+      ctx.lineTo(left + available, cursor + gap / 2);
+      ctx.stroke();
+    }
+    cursor += gap;
+  }
+  if (price) {
+    // Use a baseline common to both amount and tax marker. Price and net
+    // occupy separate lines within the remaining visible QR extent.
+    const priceSize = (market ? 5.4 : framed ? 4.8 : 5.1) * scale;
+    const netSize = 1.8 * scale, netGap = 2.6 * scale;
+    const weight = market ? "900" : framed ? "500" : "bold";
+    const netPrefix = market ? "本体価格 " : "税抜 ";
+    const lastText = product.taxRate
+      ? netPrefix + yen(product.price - includedTax(product.price, product.taxRate))
+      : yen(product.price);
+    ctx.save();
+    ctx.textBaseline = "alphabetic";
+    ctx.font = product.taxRate ? netSize + "px sans-serif" : weight + " " + priceSize + "px sans-serif";
+    const descent = ctx.measureText(lastText).actualBoundingBoxDescent || 0;
+    ctx.restore();
+    const baseline = Math.min(cursor + (product.taxRate ? 4.2 : 4.75) * scale,
+      bottom - .2 - descent - (product.taxRate ? netGap : 0));
+    drawPriceBlock(ctx, product, {
+      x: left, width: available, baseline, size: priceSize,
+      taxSize: 1.55 * scale, netSize, netGap, weight, netPrefix,
+    });
+  }
+}
+
 export function drawLabel(
   ctx: CanvasRenderingContext2D,
   product: LabelProduct,
@@ -214,6 +309,12 @@ export function drawLabel(
 
   const left = portrait || framed ? 1.5 : 19;
   const available = portrait ? 17 : framed ? 18.2 : 19.5;
+  if (!portrait) {
+    drawHorizontalInfo(ctx, product, qr, qrY, left, available, name, price, market, framed);
+    return;
+  }
+  // Portrait tags deliberately stack information above QR; side-by-side
+  // alignment is not applicable and the existing physical layout is kept.
   const align = portrait ? "center" : "left";
   const x = portrait ? 10 : left;
   // The number is secondary metadata immediately above the title (or the

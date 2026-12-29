@@ -72,7 +72,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("バーコード").click();
   await expect(page.getByLabel("ラベルサイズ")).toHaveValue("中");
   await expect(page.getByLabel("余白（mm）").locator("option")).toHaveCount(3);
-  await button("変更").click();
+  await button("印刷する商品を選ぶ").click();
   await page.getByRole("searchbox", { name: "商品検索" }).fill("該当なし");
   await expect(page.getByLabel("いちごの枚数")).toHaveCount(0);
   await page.getByRole("searchbox", { name: "商品検索" }).fill("いちご");
@@ -83,7 +83,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("表示対象をすべて解除（1件）").click();
   await expect(page.getByLabel("いちごの枚数")).toHaveValue("");
   await button("表示対象をすべて選択（1件）").click();
-  await button("完了").click();
+  await button("決定").click();
   await page.getByText(/プレビューを作成/).click();
   await expect(page.getByRole("heading", { name: "印刷プレビュー" })).toBeInViewport();
   await expect(page.getByRole("heading", { name: "印刷設定" })).toHaveCount(0);
@@ -133,6 +133,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("閉じる").click();
   await expect(page.getByLabel("お預かり")).toHaveValue("500");
   await button("設定").click();
+  await button("破棄して戻る").click();
   await expect(page.locator("main footer")).toContainText(
     `バージョン ${release.version}`,
   );
@@ -701,9 +702,9 @@ test("Apple Home Screen printing shares a PDF", async ({ page }) => {
   await page.getByLabel("価格（円）").fill("100");
   await page.getByRole("button", { name: "保存する" }).click();
   await page.getByRole("button", { name: "バーコード", exact: true }).click();
-  await page.getByRole("button", { name: "変更", exact: true }).click();
+  await page.getByRole("button", { name: "印刷する商品を選ぶ", exact: true }).click();
   await page.getByRole("button", { name: "表示対象をすべて選択（1件）", exact: true }).click();
-  await page.getByRole("button", { name: "完了", exact: true }).click();
+  await page.getByRole("button", { name: "決定", exact: true }).click();
   await page.getByRole("button", { name: /プレビューを作成/ }).click();
   await page.getByRole("button", { name: "共有から印刷" }).click();
   await expect(page.getByText("PDF作成済み（1ページ）")).toBeVisible();
@@ -1200,9 +1201,9 @@ test("小サイズの横長・縦長ラベルと商品一覧から商品コー�
   await page.getByLabel("価格（円）").fill("99999999");
   await button("保存する").click();
   await button("バーコード").click();
-  await button("変更").click();
+  await button("印刷する商品を選ぶ").click();
   await button("表示対象をすべて選択（1件）").click();
-  await button("完了").click();
+  await button("決定").click();
   await page.getByLabel("ラベルサイズ").selectOption("小");
   for(const [kind, design] of [
     ["シール", "シンプル"], ["シール", "スーパー風"],
@@ -1896,18 +1897,18 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
   }));
   await page.reload();
   await page.getByRole("button", { name: "バーコード", exact: true }).click();
-  await page.getByRole("button", { name: "変更", exact: true }).click();
+  await page.getByRole("button", { name: "印刷する商品を選ぶ", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "印刷する商品" });
   const anchor = dialog.locator(".print-picker-controls");
   const heading = dialog.getByRole("heading", { name: "印刷する商品" });
-  const opener = page.getByRole("button", { name: "変更", exact: true });
+  const opener = page.getByRole("button", { name: "印刷する商品を選ぶ", exact: true });
   const back = dialog.getByRole("button", { name: "戻る", exact: true });
   await expect(anchor).toBeFocused();
   await expect(anchor).toHaveCSS("outline-style", "none");
   await expect(heading).not.toBeFocused();
   await expect(heading).not.toHaveAttribute("tabindex", /.+/);
   await expect(dialog.getByRole("searchbox")).not.toBeFocused();
-  await expect(dialog.getByText("0商品を選択中", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("0商品を選択中・0枚", { exact: true })).toBeVisible();
   // The static autofocus target is not a Tab stop. Keyboard users still
   // receive focus on the actual controls and Escape closes the native modal.
   await page.keyboard.press("Tab");
@@ -1918,7 +1919,7 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
   await expect(anchor).toBeFocused();
   await back.click();
   await expect(dialog).toBeHidden();
-  await expect(page.locator("main fieldset").getByText("0商品を選択中", { exact: true })).toBeVisible();
+  await expect(page.locator("main fieldset").getByText("0商品を選択中・0枚", { exact: true })).toBeVisible();
   await opener.click();
   await expect(dialog.getByRole("spinbutton")).toHaveCount(20);
   await dialog.getByLabel("試験商品25の枚数", { exact: true }).fill("3");
@@ -1931,7 +1932,7 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
   await expect(dialog.getByLabel("試験商品25の枚数")).toHaveValue("3");
   await search.fill("");
   await expect(dialog.getByRole("spinbutton")).toHaveCount(20);
-  await dialog.getByRole("checkbox", { name: "選択済みのみ" }).check();
+  await dialog.getByRole("button", { name: /^選択済み（/ }).click();
   await expect(dialog.getByRole("spinbutton")).toHaveCount(2);
   await expect(dialog.getByLabel("試験商品1の枚数", { exact: true })).toHaveValue("2");
   const client = await page.context().newCDPSession(page);
@@ -1984,17 +1985,17 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
       (node as HTMLDialogElement & { swipeTestEvents?: string[] }).swipeTestEvents));
     throw error;
   }
-  await expect(page.getByText("2商品を選択中・5枚")).toBeVisible();
+  await expect(page.locator("main fieldset").getByText("2商品を選択中・5枚")).toBeVisible();
   await opener.click();
   await expect(anchor).toBeFocused();
-  await expect(dialog.getByText("2商品を選択中", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("2商品を選択中・5枚", { exact: true })).toBeVisible();
   await back.click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("2商品を選択中・5枚")).toBeVisible();
+  await expect(page.locator("main fieldset").getByText("2商品を選択中・5枚")).toBeVisible();
   await opener.click();
-  await dialog.getByRole("button", { name: "完了" }).click();
+  await dialog.getByRole("button", { name: "決定" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("2商品を選択中・5枚")).toBeVisible();
+  await expect(page.locator("main fieldset").getByText("2商品を選択中・5枚")).toBeVisible();
 });
 
 test("レジ締めの営業開始・現金照合・再起動・店舗切替", async ({ page, context }) => {
@@ -3865,10 +3866,10 @@ test("複数ページ印刷は1ページだけプレビューし、全ページ�
   await page.getByLabel("価格（円）").fill("100");
   await button("保存する").click();
   await button("バーコード").click();
-  await button("変更").click();
+  await button("印刷する商品を選ぶ").click();
   // A4 medium label: 3 columns x 9 rows, 28 copies gives two pages.
   await page.getByLabel("複数ページ商品の枚数").fill("28");
-  await button("完了").click();
+  await button("決定").click();
   await page.getByRole("button", { name: /プレビューを作成/ }).click();
   const image = page.locator("#sheets img");
   await expect(image).toHaveCount(1);
@@ -3944,7 +3945,7 @@ test("複数ページ印刷は1ページだけプレビューし、全ページ�
   expect(pdf.getPage(0).getWidth()).toBeCloseTo(210 * 72 / 25.4, 4);
   expect(pdf.getPage(1).getHeight()).toBeCloseTo(297 * 72 / 25.4, 4);
   await button("戻る").click();
-  await expect(page.getByText(/1商品を選択中・28枚/)).toBeVisible();
+  await expect(page.locator("main fieldset").getByText(/1商品を選択中・28枚/)).toBeVisible();
   await page.getByLabel("用紙").selectOption("L");
   await page.getByRole("button", { name: /プレビューを作成/ }).click();
   await expect(image).toHaveCount(1);
@@ -3975,15 +3976,15 @@ test("100ページの実ラベルPDFを一枚ずつ生成し、101ページを�
   await page.getByLabel("幅（mm）").fill("200");
   await page.getByLabel("高さ（mm）").fill("150");
   // A4 standard margins: 200 x 287 mm -> exactly one label per page.
-  await button("変更").click();
+  await button("印刷する商品を選ぶ").click();
   await page.getByLabel("100ページ実印刷の枚数").fill("101");
-  await button("完了").click();
+  await button("決定").click();
   await page.getByRole("button", { name: /プレビューを作成/ }).click();
   await expect(page.getByText("一度に100ページ以内で作成してください", { exact: true })).toBeVisible();
   await expect(page.locator("#sheets")).toHaveCount(0);
-  await button("変更").click();
+  await button("印刷する商品を選ぶ").click();
   await page.getByLabel("100ページ実印刷の枚数").fill("100");
-  await button("完了").click();
+  await button("決定").click();
   await page.getByRole("button", { name: /プレビューを作成/ }).click();
   await expect(page.getByText("1 / 100 ページ")).toBeVisible();
   await expect(page.locator("#sheets img")).toHaveCount(1);
@@ -4171,6 +4172,7 @@ test("招待・スタッフ編集の権限比較が正確で選択を変えな�
   await dialog.getByRole("button",{name:"閉じる",exact:true}).click();
   await expect(select).toHaveValue("");
   await button("戻る").click();
+  await page.getByRole("dialog",{name:"変更を破棄しますか？"}).getByRole("button",{name:"破棄して戻る"}).click();
   await page.getByText("招待を発行", { exact: true }).click();
   await expect(select).toHaveValue("cashier");
   expect(writes).toBe(0);
@@ -4220,6 +4222,7 @@ test("お支払いの鉛筆で金額だけを変更し現金・領収書・反�
   await input.fill("299");
   await expect(dialog).toContainText("−¥101");
   await dialog.getByRole("button",{name:"金額変更を閉じる"}).click();
+  await page.getByRole("dialog",{name:"変更を破棄しますか？"}).getByRole("button",{name:"破棄して戻る"}).click();
   await expect(summary).toContainText("¥400");
   await pencil.click();
   await input.fill("399");
@@ -4305,6 +4308,7 @@ test("商品画像の中央プレビュー・写真絵文字シート・44px削�
   await picker.getByRole("button",{name:"絵文字を使う"}).click();
   await picker.getByLabel("好きな絵文字").fill("🎁");
   await picker.getByRole("button",{name:"画像選択を閉じる"}).click();
+  await page.getByRole("dialog",{name:"変更を破棄しますか？"}).getByRole("button",{name:"破棄して戻る"}).click();
   await expect(img).toHaveAttribute("src",emoji!);
   // The photo chooser is opened by an explicit tap from the native sheet.
   await button("画像を変更").click();
@@ -4369,6 +4373,7 @@ test("商品画像の中央プレビュー・写真絵文字シート・44px削�
   await expect(img).toHaveCount(0);
   await expect(button("画像を追加")).toBeVisible();
   await button("戻る").click();
+  await page.getByRole("dialog",{name:"変更を破棄しますか？"}).getByRole("button",{name:"破棄して戻る"}).click();
   await page.getByRole("button",{name:/画像カードテスト/}).click();
   await expect(img).toHaveAttribute("src",original!);
   await button("画像を外す").tap();
@@ -5248,7 +5253,7 @@ test("領収書は希望時だけ発行、売上履歴から再発行できる",
  await add();await b("領収書（見本・発行）").click();
  await page.getByLabel("宛名").fill("宛名サンプル");await page.getByLabel("発行者名",{exact:true}).fill("お店サンプル");
  await b("発行者情報を保存").click();await expect(page.getByText("発行者情報をこの端末に保存しました")).toBeVisible();
- await b("閉じる").click();await b("領収書（見本・発行）").click();
+ await b("閉じる").click();await b("破棄して戻る").click();await b("領収書（見本・発行）").click();
  await expect(page.getByLabel("発行者名",{exact:true})).toHaveValue("お店サンプル");await expect(page.getByLabel("宛名")).toHaveValue("");
  expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith("pos.receiptIssuer.")).map(k=>localStorage.getItem(k)).join())).not.toContain("宛名サンプル");
  await page.getByLabel("宛名").fill("宛名サンプル");

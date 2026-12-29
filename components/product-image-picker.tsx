@@ -1,3 +1,4 @@
+import {useUnsavedGuard} from "./unsaved-guard";
 import { Camera, ChevronLeft, Smile, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
@@ -16,6 +17,7 @@ export function ProductImagePicker({ existing, onClose, onPhoto, onEmoji }: {
   const [showEmoji, setShowEmoji] = useState(false);
   const [emoji, setEmoji] = useState("");
   const [error, setError] = useState("");
+  const guard=useUnsavedGuard(()=>showEmoji&&emoji?emoji:undefined);
   const gesture = useRef<{ id: number; x: number; y: number } | null>(null);
   useLayoutEffect(() => {
     const modal = dialog.current;
@@ -28,6 +30,7 @@ export function ProductImagePicker({ existing, onClose, onPhoto, onEmoji }: {
     dialog.current?.close();
     onClose();
   }
+  function cancel(){guard(dismiss);}
   function photo() {
     // Close the native modal synchronously before the file-input click so
     // Safari can open its system photo picker within this same tap.
@@ -48,11 +51,11 @@ export function ProductImagePicker({ existing, onClose, onPhoto, onEmoji }: {
     gesture.current = null;
     if (!start || start.id !== event.pointerId) return;
     const dy = event.clientY - start.y;
-    if (dy >= 65 && Math.abs(event.clientX - start.x) < dy * 0.5) dismiss();
+    if (dy >= 65 && Math.abs(event.clientX - start.x) < dy * 0.5) cancel();
   }
   return createPortal(
     <dialog className="product-image-picker" ref={dialog} aria-labelledby={title}
-      onCancel={event => { event.preventDefault(); dismiss(); }}>
+      onCancel={event => { event.preventDefault(); cancel(); }}>
       <div ref={node => { content.current = node; node?.setAttribute("autofocus", ""); }}
         className="product-image-picker-content" tabIndex={-1}>
         <div className="product-image-picker-handle-area" aria-hidden="true"
@@ -62,11 +65,11 @@ export function ProductImagePicker({ existing, onClose, onPhoto, onEmoji }: {
         </div>
         <div className="product-image-picker-heading">
           {showEmoji && <Button type="button" size="icon" variant="ghost" aria-label="画像の選択に戻る"
-            onClick={() => { setShowEmoji(false); setEmoji(""); setError(""); content.current?.focus({preventScroll:true}); }}>
+            onClick={() => guard(()=>{ setShowEmoji(false); setEmoji(""); setError(""); content.current?.focus({preventScroll:true}); })}>
             <ChevronLeft aria-hidden="true" />
           </Button>}
           <h2 id={title}>{showEmoji ? "絵文字を選択" : existing ? "画像を変更" : "画像を追加"}</h2>
-          <Button type="button" size="icon" variant="ghost" aria-label="画像選択を閉じる" onClick={dismiss}><X aria-hidden="true" /></Button>
+          <Button type="button" size="icon" variant="ghost" aria-label="画像選択を閉じる" onClick={cancel}><X aria-hidden="true" /></Button>
         </div>
         {!showEmoji ? <div className="product-image-picker-options">
           <Button type="button" variant="outline" onClick={photo}><Camera size={21} aria-hidden="true" />写真を使う</Button>

@@ -1,3 +1,4 @@
+import {authorizedReload} from "./unsaved-drafts";
 import {storeProfile,type StoreProfile} from "./store-profile-model";
 import { z } from "zod";
 
@@ -112,7 +113,7 @@ export function switchShop(id: string) {
     throw Error("店舗が見つかりません");
   clearSharedSelection();
   localStorage.setItem(activeKey, id);
-  window.location.reload();
+  authorizedReload();
 }
 
 

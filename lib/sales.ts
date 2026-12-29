@@ -304,7 +304,7 @@ export function cancel(id: string) {
   }));
 }
 export const day = (t: number) => new Date(t).toLocaleDateString("sv-SE");
-export function summarize(sales: Sale[], items: Item[], mode: string) {
+export function summarize(sales: Sale[], items: Item[], mode: string, dateOf = day) {
   const map = new Map<
     string,
     { label: string; count: number; value: number }
@@ -313,14 +313,14 @@ export function summarize(sales: Sale[], items: Item[], mode: string) {
   const movements = [
     ...items.flatMap((line) => {
       const sale = active.get(line.saleId);
-      return sale ? [{ line, sale, date: day(sale.createdAt), sign: 1 }] : [];
+      return sale ? [{ line, sale, date: dateOf(sale.createdAt), sign: 1 }] : [];
     }),
     ...refundMovements(sales, items).flatMap(
       ({ items, sale, time, returnDate }) =>
         items.map((line) => ({
           line,
           sale,
-          date: returnDate ?? day(time),
+          date: returnDate ?? dateOf(time),
           sign: -1,
         })),
     ),

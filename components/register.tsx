@@ -1,3 +1,4 @@
+import { useUnsavedGuard } from "./unsaved-guard";
 import {detailTransition} from "../lib/detail-transition";
 import { isStorageQuotaError, noteStorageSuccess } from "../lib/device-storage";
 import { confirmAction } from "./confirmation-dialog";
@@ -34,7 +35,7 @@ import { List } from "./products";
 import { usePOS, notify, fail, productPrice, yen } from "../lib/store";
 import { checkoutCartDraft, discardActiveCart, initializeCartDrafts, mutateCartDraft, mutateCartDraftForProduct, useCartDrafts, type CartValues, type CartPreferenceScope, type CartPayment } from "../lib/cart-drafts";
 import { QuickProductCard, QuickPinEditor } from "./quick-products";
-import { readQuickSelection, saveQuickPins, quickPinsEditable, type QuickSelection } from "../lib/quick-products";
+import { readQuickSelection, saveQuickPins, quickPinsEditable, quickSelectionMayDisplay, type QuickSelection } from "../lib/quick-products";
 import { HeldCarts, HoldCartButton } from "./cart-holds";
 import { AdHocItemEntry } from "./ad-hoc-item";
 import { validateAdHocLine } from "../lib/ad-hoc-item";
@@ -45,11 +46,15 @@ import { remoteId, useShared } from "../lib/shared";
 export function Register({
   products,
   preview,
+  preparedQuick,
+  catalogReady,
   editOutOfStock,
   onCreateProduct,
 }: {
   products: Product[];
   preview: boolean;
+  preparedQuick: QuickSelection | null | undefined;
+  catalogReady: boolean;
   editOutOfStock?: (p: Product) => void;
   onCreateProduct?: (handoff: ProductRegistrationHandoff) => void;
 }) {
@@ -66,8 +71,13 @@ export function Register({
     [method, choose] = useState("現金"),
     [busy, lock] = useState(false),
     [manual, toggle] = useState(false), [editPins,setEditPins]=useState(false);
-  const [quick,setQuick]=useState<QuickSelection>();
-  const [quickReload,reloadQuick]=useState(0);
+  // The ranking is frozen for this register visit; the app prepares a fresh
+  // snapshot before the next visit. Only an explicit save or completed checkout
+  // refreshes the current ordering (security changes take precedence).
+  const [quick,setQuick]=useState<QuickSelection|null|undefined>(preparedQuick);
+  // Payment input survives returning to the cart, but not leaving this screen.
+  useUnsavedGuard(()=>!preview&&cart.length>0&&!busy&&(paid!==""||method!=="現金"||receiptChoice?.checkoutId===checkoutId)?JSON.stringify([paid,method,receiptChoice?.checkoutId===checkoutId?receiptChoice.fields:null]):undefined);
+  const pinProtection=useRef<(action:()=>void)=>void>(action=>action());
   const cartSection = useRef<HTMLElement>(null);
   const customerView = useRef<HTMLDialogElement>(null);
   const paymentQrs = useLiveQuery(() => db.paymentQrs.toArray()) ?? [];
@@ -89,14 +99,19 @@ export function Register({
       "その他",
     ]),
   ];
-  const { ready: draftReady, busy: draftBusy, payment: uncertainPayment, scope: draftScope, epoch: draftEpoch } = useCartDrafts();
-  useEffect(()=>{
-    if(preview||!draftReady)return;
-    let active=true;
-    void readQuickSelection().then(selection=>{if(active)setQuick(selection)}).catch(()=>{if(active)setQuick(undefined)});
-    return ()=>{active=false};
-  },[preview,draftReady,draftScope,draftEpoch,quickReload]);
-  const visibleQuick=quick&&draftReady&&quick.scope.key===draftScope&&quick.scope.epoch===draftEpoch?quick:undefined;
+  const { ready: draftReady, busy: draftBusy, payment: uncertainPayment } = useCartDrafts();
+  const safeFrozen=quick&&quickSelectionMayDisplay(quick)?quick:undefined;
+  const unsafeFrozen=Boolean(quick&&!safeFrozen);
+  const candidate=preparedQuick&&quickSelectionMayDisplay(preparedQuick)?preparedQuick:undefined;
+  const adoptPrepared=quick===undefined||unsafeFrozen||(quick===null&&Boolean(candidate));
+  const visibleQuick=safeFrozen??(adoptPrepared?candidate:undefined);
+  const preparing=quick===undefined&&preparedQuick===undefined;
+  // Adjust the retained snapshot before painting the first prepared frame.
+  if(!preview&&adoptPrepared&&preparedQuick!==undefined)
+    setQuick(candidate??null);
+  async function refreshQuick() {
+    try { setQuick(await readQuickSelection()); } catch { setQuick(previous=>previous&&quickSelectionMayDisplay(previous)?previous:null); }
+  }
   const cartEditDisabled = !draftReady || Boolean(uncertainPayment);
   const cartLocked = cartEditDisabled || draftBusy;
   const add = useCallback(async (p: Product, preference?:CartPreferenceScope) => {
@@ -134,7 +149,7 @@ export function Register({
       if(!visibleQuick||cartLocked)throw Error("店舗と通信状況を確認してください");
       await saveQuickPins(visibleQuick.scope,pins);
       setEditPins(false);
-      reloadQuick(n=>n+1);
+      await refreshQuick();
       notify("固定商品を保存しました");
       return true;
     }catch(error){fail(error);return false;}
@@ -186,7 +201,7 @@ export function Register({
       set(false);
       toggle(false);
       setEditPins(false);
-      reloadQuick(n=>n+1);
+      await refreshQuick();
       notify("会計完了 ・ お釣り " + yen((retry?.paid ?? received) - total) +
         (remoteId && useShared.getState().pendingCount ? "（未同期）" : ""));
       scrollToPageTop();
@@ -208,6 +223,13 @@ export function Register({
       lock(false);
     }
   }
+  // Never expose an empty quick section and grow it after first paint. While
+  // the initial catalog/ranking is pending, the whole register waits; the
+  // main menu remains usable. Once mounted, checkout state is never remounted.
+  if(!catalogReady||preparing||(preview&&quick===undefined)) return <section className="register-preparation" role="status" aria-label="レジ準備中">
+    <p>レジを準備中…</p>
+    {!draftReady&&!preview&&<Button variant="outline" disabled={draftBusy} onClick={()=>void initializeCartDrafts().catch(fail)}>読み込み直す</Button>}
+  </section>;
   return (
     <>
       {receiptRequest&&<ReceiptIssuance key={receiptRequest.saleId} request={receiptRequest} onClose={()=>setReceiptRequest(undefined)}/>}
@@ -223,6 +245,7 @@ export function Register({
         <section className="payment-screen" aria-label="お支払い">
           <BackHeading
             title="お支払い"
+            protect={action=>action()}
             disabled={busy}
             onBack={() => set(false)}
           />
@@ -321,14 +344,14 @@ export function Register({
             checkout={!cartLocked && !adHocBlocked && valid && cart.length ? beginPayment : undefined}
           />
           {!manual ? (
-            <QuickProductCard products={products} selection={visibleQuick} cart={cart} disabled={cartLocked}
+            <QuickProductCard products={products} selection={visibleQuick} loading={!visibleQuick&&(unsafeFrozen||quick===null)&&products.some(p=>!p.deleted&&(p.stock===null||p.stock>0))} loadingFailed={preparedQuick===null} cart={cart} disabled={cartLocked}
               open={()=>void detailTransition("forward",()=>{setEditPins(false);toggle(true)})} add={p=>void quickAdd(p)}/>
           ) : (
             <section>
-              <BackHeading title={editPins?"固定商品を編集":"商品一覧"} onBack={() => editPins?setEditPins(false):toggle(false)} />
+              <BackHeading title={editPins?"固定商品を編集":"商品一覧"} protect={action=>editPins?pinProtection.current(action):action()} onBack={() => editPins?setEditPins(false):toggle(false)} />
               {products.length>0&&controls}
               {editPins&&visibleQuick ? <QuickPinEditor products={products} filtered={filtered} initial={visibleQuick.pins} filterKey={filterKey}
-                disabled={cartLocked||!quickPinsEditable(visibleQuick.scope)} save={savePins} cancel={()=>setEditPins(false)}/> : <>
+                disabled={cartLocked||!quickPinsEditable(visibleQuick.scope)} save={savePins} cancel={()=>setEditPins(false)} guardBridge={pinProtection}/> : <>
               {visibleQuick&&<Button variant="outline" className="quick-pin-open" disabled={cartLocked||!quickPinsEditable(visibleQuick.scope)}
                 onClick={()=>setEditPins(true)}><Pin size={18}/>固定商品を編集 <small>{visibleQuick.pins.length} / 3</small></Button>}
               {filtered.length ? (

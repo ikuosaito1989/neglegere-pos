@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { Button } from "./button";
 
-type Confirmation = { message: string; resolve: (confirmed: boolean) => void };
+type Confirmation = { discard?: boolean; message: string; resolve: (confirmed: boolean) => void };
 const useConfirmation = create<{ request: Confirmation | null }>(() => ({
   request: null,
 }));
@@ -14,31 +14,57 @@ export function confirmAction(message: string): Promise<boolean> {
   return new Promise((resolve) => useConfirmation.setState({ request: { message, resolve } }));
 }
 
+export function confirmDiscardChanges(): Promise<boolean> {
+  if (useConfirmation.getState().request) return Promise.resolve(false);
+  return new Promise(resolve => useConfirmation.setState({ request: {
+    discard: true,
+    message: "保存されていない変更があります。\nこのまま戻ると、入力内容が失われます。",
+    resolve,
+  } }));
+}
+
 export function ConfirmationDialog() {
   const request = useConfirmation((state) => state.request);
   const dialog = useRef<HTMLDialogElement>(null);
+  const expectedClose = useRef(0);
+  function settle(confirmed:boolean) {
+    const current=useConfirmation.getState().request;
+    if(!current)return;
+    // Release the request synchronously. A rapid second navigation after a
+    // user cancellation must not accidentally see the previous request.
+    useConfirmation.setState({request:null});
+    if(dialog.current?.open){expectedClose.current++;dialog.current.close();}
+    current.resolve(confirmed);
+  }
   useEffect(() => {
-    if (request && !dialog.current?.open) dialog.current?.showModal();
+    if (request && !dialog.current?.open) {
+      dialog.current?.showModal();
+      if(request.discard)dialog.current?.querySelector("button")?.focus();
+    }
   }, [request]);
   return (
     <dialog
       ref={dialog}
       className="confirmation-dialog"
+      onClick={event => {
+        if (!request?.discard || event.target !== event.currentTarget) return;
+        const box = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) settle(false);
+      }}
       aria-labelledby="confirmation-title"
       aria-describedby="confirmation-message"
-      onClose={(event) => {
-        const confirmed = event.currentTarget.returnValue === "confirmed";
-        event.currentTarget.returnValue = "";
-        useConfirmation.setState({ request: null });
-        request?.resolve(confirmed);
-      }}
+      onCancel={event=>{event.preventDefault();settle(false);}}
+      onClose={()=>{if(expectedClose.current>0){expectedClose.current--;return;}settle(false);}}
     >
-      <h2 id="confirmation-title">確認</h2>
+      <h2 id="confirmation-title" style={request?.discard?{justifyContent:"center",textAlign:"center"}:undefined}>{request?.discard ? "変更を破棄しますか？" : "確認"}</h2>
       <p id="confirmation-message">{request?.message}</p>
-      <Button onClick={() => dialog.current?.close("confirmed")}>続ける</Button>
-      <Button autoFocus variant="outline" onClick={() => dialog.current?.close()}>
-        キャンセル
-      </Button>
+      {request?.discard ? <>
+        <Button key="continue-edit" autoFocus onClick={() => settle(false)}>編集を続ける</Button>
+        <Button key="discard-edit" variant="outline" style={{color:"var(--red)",borderColor:"var(--red)"}} onClick={() => settle(true)}>破棄して戻る</Button>
+      </> : <>
+        <Button onClick={() => settle(true)}>続ける</Button>
+        <Button autoFocus variant="outline" onClick={() => settle(false)}>キャンセル</Button>
+      </>}
     </dialog>
   );
 }

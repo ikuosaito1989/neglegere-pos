@@ -36,6 +36,7 @@ if (process.argv.includes("--sw")) {
     "/ruri-license.txt",
     "/manifest.webmanifest",
     "/pos-logo.webp",
+    "/lp/qr-payment-sample.webp",
     ...readdirSync("public/launch").map((name) => "/launch/" + name),
     "/180.png",
     "/maskable-512.png",

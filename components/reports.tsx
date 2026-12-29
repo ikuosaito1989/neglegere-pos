@@ -1,3 +1,4 @@
+import {guardUnsaved} from "../lib/unsaved-drafts";
 import { discountYen } from "../lib/checkout-discounts";
 import {StoreInfoScreen} from "./store-info-screen";
 import {detailTransition} from "../lib/detail-transition";
@@ -18,6 +19,7 @@ import {
   refundMovements,
   refundTotal,
   returnedQuantity,
+  returnDay,
 } from "../lib/refunds";
 import { remoteId, useShared } from "../lib/shared";
 import release from "../version.json";
@@ -51,20 +53,23 @@ import { SalesExport } from "./sales-export";
 import { isStorageQuotaError } from "../lib/device-storage";
 import { SharedStorageUsage, canSeeSharedStorageUsage } from "./shared-storage-usage";
 import { Button } from "./button";
+import { SalesTrend, useSalesDay } from "./sales-trend";
+import { recentSalesDays } from "../lib/sales-overview";
 export function Reports() {
   const [showAll, setShowAll] = useState(false);
+  const [detailScreen, setDetailScreen] = useState(false);
+  const currentDay = useSalesDay();
   const [cashScreen, setCashScreen] = useState(false);
   const canCloseCash = useShared((s) => !remoteId || (s.active?.role === "owner" && s.account?.cashClosing));
   const cashSessions = useLiveQuery(() => db.cashSessions.orderBy("openedAt").reverse().toArray());
   const [mode, set] = useState("日別");
   const result = useLiveQuery(() =>
     db.transaction("r", db.sales, db.saleItems, async () => ({
-      currentDay: day(Date.now()),
       sales: await db.sales.orderBy("createdAt").reverse().toArray(),
       items: await db.saleItems.toArray(),
     })),
   );
-  if (!result) return null;
+  if (!result || !currentDay) return null;
   const { sales, items } = result;
   function navigate(all: boolean) {
     setShowAll(all);
@@ -79,50 +84,46 @@ export function Reports() {
         <Paginated items={sales} label="売上履歴" render={(page) => <SaleRows sales={page} items={items} />} />
       </section>
     );
-  const today = sales.filter(
-    (s) => !s.void && day(s.createdAt) === result.currentDay,
-  );
+  const days = recentSalesDays(sales, items, currentDay);
+  const today = days[6];
   const returns = refundMovements(sales, items);
+  function navigateDetail(open: boolean) {
+    setDetailScreen(open);
+    scrollToPageTop();
+  }
+  const summaries = <section>
+    <h2>売上集計</h2>
+    <select aria-label="集計方法" value={mode} onChange={(e) => set(e.target.value)}>
+      {["日別", "月別", "商品別", "支払い別", "税率別"].map((x) => <option key={x}>{x}</option>)}
+    </select>
+    <Paginated key={mode} items={summarize(sales, items, mode, returnDay)} label="売上集計" render={(page) => page.map((r, i) => (
+      <div key={i} className="line">
+        <b className="flex-1">{r.label}</b><small>{r.count} 点</small><b>{yen(r.value)}</b>
+      </div>
+    ))} />
+  </section>;
   return (
     <div className="split">
-      <section className="sales-overview">
+      {detailScreen ? <>
+        <section><BackHeading title="売上の詳細" onBack={() => navigateDetail(false)} /></section>
+        {summaries}
+      </> : <section className="sales-overview">
         <h2>本日の売上</h2>
         <div className="between">
           <strong className="total">
-            {yen(
-              today.reduce((a, b) => a + b.total, 0) -
-                returns
-                  .filter(
-                    (entry) =>
-                      (entry.returnDate ?? day(entry.time)) ===
-                      result.currentDay,
-                  )
-                  .reduce((sum, entry) => sum + entry.total, 0),
-            )}
+            {yen(today.value)}
           </strong>
-          {today.length} 件
+          {today.transactions} 件
         </div>
         {canCloseCash && <Button variant="outline" className="w-full justify-between" onClick={() => void detailTransition("forward",()=>{setCashScreen(true);scrollToPageTop();})}>
           <span className="flex items-center gap-2"><Wallet aria-hidden="true" />レジ締め</span>
-          <span className="flex items-center gap-2 text-sm font-normal">{cashSessions?.some((entry) => !entry.close) ? "営業中" : cashSessions?.[0]?.close && day(cashSessions[0].close.at) === result.currentDay ? "締め済み" : "未実施"}<ChevronRight aria-hidden="true" /></span>
+          <span className="flex items-center gap-2 text-sm font-normal">{cashSessions?.some((entry) => !entry.close) ? "営業中" : cashSessions?.[0]?.close && returnDay(cashSessions[0].close.at) === currentDay ? "締め済み" : "未実施"}<ChevronRight aria-hidden="true" /></span>
         </Button>}
-        <select
-          aria-label="集計方法"
-          value={mode}
-          onChange={(e) => set(e.target.value)}
-        >
-          {["日別", "月別", "商品別", "支払い別", "税率別"].map((x) => (
-            <option key={x}>{x}</option>
-          ))}
-        </select>
-        <Paginated key={mode} items={summarize(sales, items, mode)} label="売上集計" render={(page) => page.map((r, i) => (
-          <div key={i} className="line">
-            <b className="flex-1">{r.label}</b>
-            <small>{r.count} 点</small>
-            <b>{yen(r.value)}</b>
-          </div>
-        ))} />
-      </section>
+        <SalesTrend days={days}/>
+        <Button variant="outline" className="w-full justify-between" onClick={()=>void detailTransition("forward",()=>navigateDetail(true))}>
+          売上の詳細を見る <ChevronRight aria-hidden="true" size={18}/>
+        </Button>
+      </section>}
       <section>
         <h2>税率別売上（取消を除く全期間）</h2>
         {[0, 1, 8, 10].map((rate) => {
@@ -153,7 +154,7 @@ export function Reports() {
           </Button>
         )}
       </section>
-      <SalesExport sales={sales} items={items} today={result.currentDay} />
+      <SalesExport sales={sales} items={items} today={currentDay} />
     </div>
   );
 }
@@ -301,7 +302,7 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
                   close={() => setReturnId(undefined)}
                 />
               ) : (
-                <Button variant="outline" onClick={() => setReturnId(s.id)}>
+                <Button variant="outline" onClick={() => guardUnsaved(()=>setReturnId(s.id))}>
                   商品を返品
                 </Button>
               ))}
