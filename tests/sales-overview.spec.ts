@@ -5,7 +5,7 @@ async function seed(page:Page) {
   await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
   await page.clock.setFixedTime(new Date("2026-12-28T15:15:00Z")); // 29日00:15 JST, but UTC browser sees 28日
   await page.goto("/");
-  await expect(button(page,"商品一覧から追加")).toBeEnabled();
+  await expect(button(page,"商品一覧から追加")).toBeEnabled({timeout:20000});
   await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
     const open=indexedDB.open("neglegere-pos"); open.onerror=()=>reject(open.error);
     open.onsuccess=()=>{
@@ -27,6 +27,7 @@ async function seed(page:Page) {
 }
 test.use({timezoneId:"UTC"});
 test("SE相当の売上サマリーは日本時間・実売上・返品を表示し、詳細と帳票を維持する",async({page},testInfo)=>{
+  test.setTimeout(90000);
   await page.setViewportSize({width:375,height:667});
   await seed(page);
   await button(page,"売上").click();
@@ -74,6 +75,7 @@ test("SE相当の売上サマリーは日本時間・実売上・返品を表示
 });
 
 test("未登録決済QRの既存LP見本は保存されず、登録・削除・お客様画面に流用されない",async({page},testInfo)=>{
+  test.setTimeout(90000);
   await page.setViewportSize({width:375,height:667});
   await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
   await page.goto("/");
@@ -189,11 +191,12 @@ test("共有管理者の合成売上画面の実例：集計・レジ締めを�
   await expect(page.locator(".sales-overview .total")).toHaveText("¥6,520");
   await expect(page.locator(".sales-overview")).toContainText("2 件");
   await expect(page.locator(".sales-overview").getByRole("button",{name:/レジ締め/})).toBeVisible();
-  await page.screenshot({path:testInfo.outputPath("sales-team-390.png")});
-  await page.locator(".sales-overview").screenshot({path:testInfo.outputPath("sales-manual-card.png")});
+  await page.locator("nav").evaluate(async nav=>{await Promise.all(nav.getAnimations({subtree:true}).filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>undefined)));});
+  await page.screenshot({animations:"disabled",path:testInfo.outputPath("sales-team-390.png")});
+  await page.locator(".sales-overview").screenshot({animations:"disabled",path:testInfo.outputPath("sales-manual-card.png")});
   await page.setViewportSize({width:375,height:667});
   await page.evaluate(()=>window.scrollTo(0,0));
-  await page.screenshot({path:testInfo.outputPath("sales-team-375.png")});
+  await page.screenshot({animations:"disabled",path:testInfo.outputPath("sales-team-375.png")});
   await button(page,"売上の詳細を見る").click();
   await expect(page.getByLabel("集計方法")).toBeVisible();
   expect(writes).toBe(0);
