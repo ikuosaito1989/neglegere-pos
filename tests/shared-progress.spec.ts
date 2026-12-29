@@ -165,3 +165,67 @@ for (const count of [0,1]) test(`全同期${count}行：0件・少数でも確�
     await expect(scanner(page)).toBeEnabled();
   }finally{pageGate.open();completeGate.open();}
 });
+
+test("初回同期中の権限変更・通信失敗後の再試行：旧進捗や商品を残さない",async({page,context})=>{
+  test.setTimeout(60000);
+  const store={id:crypto.randomUUID(),name:"合成権限進捗店舗",role:"owner"};
+  await seed(page,store.id);
+  const roleChange=gate(), protectNewPlan=gate(), failNewPage=gate(), retryPage=gate();
+  let plans=0,completed=0;
+  const oldRows=Array.from({length:1000},(_,i)=>({...row(i),name:"旧権限商品"+i}));
+  const newRow={...row(2000),name:"現在の権限の商品"};
+  await context.route("https://neglegere.com/api/pos",async route=>{
+    if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
+    const {action,payload}=route.request().postDataJSON();
+    const summary=()=>({role:store.role,version:store.role==="owner"?1:2,serverTime:Date.now(),cursor:"v"+(store.role==="owner"?1:2)});
+    let json:unknown;
+    if(action==="account")json={owner:store.role==="owner",deltaSync:true,stores:[store],members:[],invitations:[]};
+    else if(action==="read"&&payload.snapshot?.complete){completed++;json={...summary(),data:{}};}
+    else if(action==="read"&&payload.snapshot?.token==="old"){
+      const offset=payload.snapshot.offset;
+      if(offset===500){await roleChange.wait();store.role="cashier";}
+      json={...summary(),data:{products:oldRows.slice(offset,offset+500)}};
+    }else if(action==="read"&&payload.snapshot){
+      if(plans===2){await failNewPage.wait();return route.abort("failed");}
+      await retryPage.wait();json={...summary(),data:{products:[newRow]}};
+    }else if(action==="read"){
+      plans++;
+      if(plans===2)await protectNewPlan.wait();
+      json={...summary(),data:{},snapshotPlan:{token:store.role==="owner"?"old":"new",pageSize:500,collections:{products:store.role==="owner"?1000:1}}};
+    }else throw Error("unexpected action "+action);
+    await route.fulfill({json,headers});
+  });
+  try{
+    await page.goto("/");
+    await expect(page.getByText("50.0%",{exact:true})).toBeVisible();
+    roleChange.open();
+    await expect.poll(()=>plans).toBe(2);
+    await expect(page.getByText("同期対象を確認中…",{exact:true})).toBeVisible();
+    await expect(page.getByText("50.0%",{exact:true})).toHaveCount(0);
+    await expect(scanner(page)).toBeDisabled();
+    protectNewPlan.open();
+    await expect(page.getByText("0.0%",{exact:true})).toBeVisible();
+    failNewPage.open();
+    const retry=page.getByRole("button",{name:"もう一度読み込む",exact:true});
+    await expect(retry).toBeVisible();
+    await expect(page.getByText("店舗データを同期中",{exact:true})).toHaveCount(0);
+    await retry.click();
+    await expect.poll(()=>plans).toBe(3);
+    await expect(page.getByText("0.0%",{exact:true})).toBeVisible();
+    await expect(page.getByText("50.0%",{exact:true})).toHaveCount(0);
+    retryPage.open();
+    await expect(scanner(page)).toBeEnabled({timeout:30000});
+    expect(completed).toBe(1);
+    const persisted=await page.evaluate(id=>new Promise<{names:string[];role?:string}>((resolve,reject)=>{
+      const req=indexedDB.open("neglegere-pos-remote-"+id);
+      req.onerror=()=>reject(req.error);
+      req.onsuccess=()=>{
+        const db=req.result,tx=db.transaction(["products","sharedSync"]);
+        const rows=tx.objectStore("products").getAll(),snap=tx.objectStore("sharedSync").get("snapshot");
+        tx.oncomplete=()=>{resolve({names:rows.result.map(p=>p.name),role:snap.result?.shop.role});db.close();};
+        tx.onerror=()=>{reject(tx.error);db.close();};
+      };
+    }),store.id);
+    expect(persisted).toEqual({names:[newRow.name],role:"cashier"});
+  }finally{roleChange.open();protectNewPlan.open();failNewPage.open();retryPage.open();}
+});
