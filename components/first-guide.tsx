@@ -58,7 +58,6 @@ export function FirstGuideDialog({onDismiss}:{onDismiss:()=>void}){
     <div className="first-guide-content" ref={content}>
       <div className="first-guide-art" onPointerDown={pointerDown} onPointerUp={pointerUp} onPointerCancel={()=>{drag.current=null;}}>
         {/* The approved vector artwork is a fixed, local illustration. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={`/first-guide/${slide.art}.svg`} width={336} height={186} alt={slide.alt} draggable={false}/>
       </div>
       <h2 id={title} ref={heading} tabIndex={-1} aria-live="polite">{slide.title}</h2>

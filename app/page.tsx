@@ -377,7 +377,7 @@ export default function App() {
         </div>
       </nav>
       <AutomaticFirstGuide authorized={sharedId!==undefined&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}
-        ready={sharedId!==undefined&&loadedProducts!==undefined&&!blocked&&!navigationPending&&!external&&!helpOpen&&!manualOpen&&!syncingInitial&&!refreshing&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}/>
+        ready={sharedId!==undefined&&loadedProducts!==undefined&&!blocked&&!navigationPending&&!external&&!helpOpen&&!manualOpen&&!syncingInitial&&!refreshing&&(!sharedId||!syncError)&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}/>
       <DeviceStorageDialog/>
       <OperationRecovery/>
       {helpMounted && <HelpOverlay open={helpOpen} close={closeHelp} />}

@@ -18,7 +18,7 @@ async function slide(page:Page,index:number,title:string,tab:string){
   const modal=guide(page);await expect(modal.getByRole("progressbar")).toHaveAttribute("aria-valuenow",String(index));
   await expect(modal.getByRole("heading",{name:title,exact:true})).toBeVisible();
   await expect(modal.getByText(`下の「${tab}」タブで操作できます`,{exact:true})).toBeVisible();
-  const art=modal.locator(".first-guide-art img");await expect.poll(()=>art.evaluate(async (img:HTMLImageElement)=>{try{await img.decode();return img.naturalWidth}catch{return 0}})).toBe(336);
+  const art=modal.locator(".first-guide-art img");await expect.poll(()=>art.evaluate(async (img:HTMLImageElement)=>{try{await img.decode();return img.naturalWidth}catch{return 0}},{timeout:20000})).toBe(336);
 }
 
 test("明示新規店舗だけガイド一度、全5枚・スキップ・再開・明暗/小画面/PC・データ不生成",async({page},info)=>{

@@ -33,7 +33,10 @@ function currentCandidate():Candidate|undefined{
   }catch{return;}
 }
 function sameCandidate(candidate:Candidate){const current=currentCandidate();return !!current&&firstGuideKey(current.scope)===firstGuideKey(candidate.scope)&&current.token===candidate.token;}
-function noCompetingOperation(){return !document.hidden&&!document.querySelector("dialog[open]")&&!hasUnsavedDrafts()&&!useLoading.getState().operations.length&&!useNavigationPreparation.getState().visible&&!history.state?.posManual&&!history.state?.posAiHelp;}
+function noCompetingOperation(){
+  const state=useShared.getState();
+  if(remoteId&&(state.refreshing||state.syncingInitial||state.syncError))return false;
+  return !document.hidden&&!document.querySelector("dialog[open]")&&!hasUnsavedDrafts()&&!useLoading.getState().operations.length&&!useNavigationPreparation.getState().visible&&!history.state?.posManual&&!history.state?.posAiHelp;}
 
 /** Only the creation device has a pending marker. Synchronization, invitation,
  * app update and ordinary opening/switching of an old shop cannot manufacture it. */
@@ -42,14 +45,18 @@ export function AutomaticFirstGuide({ready,authorized}:{ready:boolean;authorized
   useEffect(()=>{
     if(!ready||opened)return;
     const candidate=currentCandidate();if(!candidate||!guidePending(localStorage,candidate.scope))return;
-    let cancelled=false,running=false;
+    let cancelled=false,running=false,finished=false;
+    let creatorHash:Promise<string>|undefined;
     async function attempt(){
-      if(cancelled||running||!noCompetingOperation()||!sameCandidate(candidate!))return;
+      if(cancelled||running||finished||!noCompetingOperation()||!sameCandidate(candidate!))return;
       running=true;
       try{
-        const hash=candidate!.token?await sessionHash(candidate!.token):undefined;
+        const hash=candidate!.token?await (creatorHash??=sessionHash(candidate!.token)):undefined;
         const apply=()=>{
           if(cancelled||!noCompetingOperation()||!sameCandidate(candidate!))return;
+          // A wrong actor or already consumed marker is terminal for this
+          // candidate. Do not re-hash on every subsequent DOM mutation.
+          finished=true;
           if(claimGuide(localStorage,candidate!.scope,hash)){
             claimed.current=candidate;setOpened(true);
           }
@@ -58,7 +65,7 @@ export function AutomaticFirstGuide({ready,authorized}:{ready:boolean;authorized
         // lack of a Web Locks implementation never blocks the business UI.
         if(navigator.locks)await navigator.locks.request("pos-first-guide:"+firstGuideKey(candidate!.scope),{ifAvailable:true},lock=>{if(lock)apply();});
         else apply();
-      }catch{/* Optional guide must never interfere with checkout or store sync. */}
+      }catch{finished=true;/* Optional guide must never interfere with checkout or store sync. */}
       finally{running=false;}
     }
     const observer=new MutationObserver(()=>{void attempt();});
