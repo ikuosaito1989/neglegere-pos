@@ -37,6 +37,7 @@ export function FirstGuideDialog({onDismiss}:{onDismiss:()=>void}){
   }
   function keys(event:KeyboardEvent<HTMLDialogElement>){
     if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+    if(event.key==="Escape"){event.preventDefault();event.stopPropagation();dismiss();return;}
     if(event.key==="ArrowRight"){event.preventDefault();move(1);}
     if(event.key==="ArrowLeft"){event.preventDefault();move(-1);}
   }
@@ -52,7 +53,7 @@ export function FirstGuideDialog({onDismiss}:{onDismiss:()=>void}){
     if(Math.abs(dx)>=55&&Math.abs(dy)<Math.abs(dx)*.5)move(dx<0?1:-1);
   }
   return <dialog className="first-guide-dialog" ref={dialog} aria-label="はじめてガイド" aria-describedby={description} onKeyDown={keys}
-    onCancel={event=>{event.preventDefault();dismiss();}}>
+    onCancel={event=>{if(event.target!==event.currentTarget)return;event.preventDefault();event.stopPropagation();dismiss();}}>
     <div className="first-guide-top">
       <strong>はじめてガイド</strong><span aria-live="polite" aria-label={`${step+1} / ${slides.length} ページ`}>{step+1} / {slides.length}</span>
       <Button type="button" variant="ghost" onClick={dismiss} className="first-guide-skip">スキップ</Button>
