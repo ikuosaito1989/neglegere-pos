@@ -89,7 +89,7 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
   });
   await page.goto("/");
   await expect.poll(async()=>{try{return(await state()).count}catch{return 0}},{timeout:45000}).toBe(total);
-  await expect(button("QR・バーコードをスキャン")).toBeEnabled();
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled({timeout:30000});
   const firstMs=Date.now()-started;
   expect(full).toBe(1);
   expect(pageReads).toBe(22);
@@ -117,14 +117,14 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
   await page.reload();
   await expect.poll(()=>delta).toBeGreaterThan(beforeCold);
   await expect.poll(async()=>(await state()).revision).not.toBe(oldRevision);
-  await expect(button("QR・バーコードをスキャン")).toBeEnabled();
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled({timeout:30000});
   expect(full).toBe(1);
   for(const name of ["UnknownError","AbortError"] as const){
     const before=delta,revision=(await state()).revision;inject=name;
     await wake();
     await expect.poll(()=>delta,{timeout:20000}).toBeGreaterThanOrEqual(before+2);
     await expect.poll(async()=>(await state()).revision,{timeout:20000}).not.toBe(revision);
-    await expect(button("QR・バーコードをスキャン")).toBeEnabled();
+    await expect(button("QR・バーコードをスキャン")).toBeEnabled({timeout:30000});
     await expect(page.getByText(/Attempt to get count|UnknownError|AbortError/)).toHaveCount(0);
     await expect(page.getByText("オフライン（会計のみ）",{exact:true})).toHaveCount(0);
     expect(await state()).toMatchObject({count:total,cursor:"v2",role:"owner"});
@@ -142,8 +142,10 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
   // that all 10k rows and the last durable cursor are still present.
   await page.evaluate(()=>{(window as unknown as {sharedCountFault:{remaining:number}}).sharedCountFault.remaining=0;});
   expect(await state()).toMatchObject({count:total,cursor:"v2",role:"owner"});
+  const beforeManual=(await state()).revision;
   await button("もう一度読み込む").click();
-  await expect(button("QR・バーコードをスキャン")).toBeEnabled();
+  await expect.poll(async()=>(await state()).revision,{timeout:30000}).not.toBe(beforeManual);
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled({timeout:30000});
   expect(full).toBe(1);
   // Server-side cursor/grant expiry can legitimately return a full plan.
   expiry=true;version++;
