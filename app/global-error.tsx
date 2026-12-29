@@ -1,27 +1,15 @@
 "use client";
 
-import { useEffect } from "react";
-import * as Sentry from "@sentry/nextjs";
-import { posBrowserMonitoringEnabled } from "../lib/pos-error-monitoring";
+import { ErrorRecovery } from "../components/error-recovery";
 import "./style.css";
 
-const reported = new WeakSet<Error>();
-export default function GlobalError({ error, reset }: { error: Error; reset: () => void }) {
-  useEffect(() => {
-    if (!posBrowserMonitoringEnabled() || reported.has(error)) return;
-    reported.add(error);
-    try { Sentry.captureException(error, { tags: { pos_source: "react" } }); }
-    catch { /* Ignore telemetry failure. */ }
-  }, [error]);
-  return (
-    <html lang="ja">
-      <body>
-        <main style={{ maxWidth: 480, margin: "auto", padding: 24 }}>
-          <h1>画面を表示できませんでした</h1>
-          <p>もう一度お試しください。保存済みのデータは削除しません。</p>
-          <button type="button" onClick={reset}>もう一度試す</button>
-        </main>
-      </body>
-    </html>
-  );
+// A failed root layout may not have run its theme initializer. Read only the
+// display preference and choose the same shared light/dark palette.
+const fallbackTheme = `(()=>{try{const m=localStorage.getItem("pos.theme");document.documentElement.dataset.theme=m==="dark"||m==="light"?m:matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}catch{}})()`;
+
+export default function GlobalError({error,reset}:{error:Error;reset:()=>void}) {
+  return <html lang="ja" suppressHydrationWarning>
+    <head><script dangerouslySetInnerHTML={{__html:fallbackTheme}}/></head>
+    <body><ErrorRecovery error={error} reset={reset}/></body>
+  </html>;
 }

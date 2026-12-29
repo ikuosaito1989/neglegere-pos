@@ -63,3 +63,35 @@ test("不明なページも日本語の復旧案内を表示",async({page})=>{
   await expect(page.getByRole("link",{name:"ぽすへ戻る"})).toHaveAttribute("href","/");
   await expect(page.getByText("This page could not be found")).toHaveCount(0);
 });
+
+test("描画時の未知例外を日本語だけ表示し、再試行して保存済み商品を復元",async({page})=>{
+  await page.route("https://neglegere.com/**",route=>route.abort());
+  await page.setViewportSize({width:375,height:667});
+  await page.goto("/");
+  const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名").fill("境界テスト商品");
+  await page.getByLabel("価格（円）").fill("12345");
+  await button("保存する").click();
+  await expect(page.getByText("境界テスト商品",{exact:true})).toBeVisible();
+  await button("設定").click();
+  await page.evaluate(secret=>{
+    const w=window as unknown as {restoreNumberFormat?:()=>void};
+    const original=Number.prototype.toLocaleString;
+    Number.prototype.toLocaleString=function(this:number,...args:Parameters<typeof original>){
+      if(Number(this)===12345)throw new Error("unexpected render failure "+secret);
+      return original.apply(this,args);
+    };
+    w.restoreNumberFormat=()=>{Number.prototype.toLocaleString=original;};
+  },rawSecret);
+  await button("商品").click();
+  await expect(page.getByRole("heading",{name:"画面を表示できませんでした"})).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("保存済みのデータは削除しません。");
+  await expect(page.locator("body")).not.toContainText(rawSecret);
+  await expect(page.locator("body")).not.toContainText("unexpected render failure");
+  await page.evaluate(()=>{(window as unknown as {restoreNumberFormat:()=>void}).restoreNumberFormat();});
+  await button("もう一度試す").click();
+  await button("商品").click();
+  await expect(page.getByText("境界テスト商品",{exact:true})).toBeVisible();
+});
