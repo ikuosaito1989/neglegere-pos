@@ -289,6 +289,7 @@ function bindConfirmationTransaction(check?:StoreConfirmation){
   check.assert();
   const transaction=Dexie.currentTransaction;
   if(!transaction)throw Error("店舗データを読み込めませんでした。もう一度読み込んでください。");
+  check.atomicStarted();
   const cancel=()=>{try{transaction.abort();}catch{/* completed transaction is already atomic */}};
   const cleanup=()=>check.signal.removeEventListener("abort",cancel);
   transaction.on("complete",cleanup);transaction.on("abort",cleanup);transaction.on("error",cleanup);
