@@ -1,4 +1,5 @@
 import {create} from "zustand";
+import {loadingDelay} from "./loading";
 import {flushSync} from "react-dom";
 import {detailTransition,setNavigationCancellation} from "./detail-transition";
 import {capturePageLifecycle,pageLifecycleEnded} from "./page-lifecycle";
@@ -32,7 +33,7 @@ export async function prepareNavigation<T>(key:string,read:(signal:AbortSignal)=
   cancelNavigationPreparation();
   const lifecycle=capturePageLifecycle();
   const controller=new AbortController();
-  const entry:Pending={key,controller,focus:document.activeElement,timer:setTimeout(()=>{if(pending===entry)useNavigationPreparation.setState({visible:true});},300),deadline:setTimeout(()=>controller.abort("timeout"),25000)};
+  const entry:Pending={key,controller,focus:document.activeElement,timer:setTimeout(()=>{if(pending===entry)useNavigationPreparation.setState({visible:true});},loadingDelay),deadline:setTimeout(()=>controller.abort("timeout"),25000)};
   pending=entry;
   const valid=()=>pending===entry&&!controller.signal.aborted&&!pageLifecycleEnded(lifecycle)&&current();
   try{

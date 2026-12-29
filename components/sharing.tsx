@@ -3,13 +3,17 @@ import { logoutBlocked } from "../lib/logout-state";
 import { confirmDiscardApproval } from "../lib/unsaved-drafts";
 import {capturePageLifecycle,isNavigationInterruption,pageLifecycleEnded} from "../lib/page-lifecycle";
 import {useUnsavedGuard} from "./unsaved-guard";
-import {StaffDisplayName,staffNameOwner,type NameEdit} from "./staff-display-name";
+import {StaffDisplayName,staffNameOwner,prepareNameEdit,type NameEdit} from "./staff-display-name";
+import {PendingStaffChanges} from "./pending-staff-changes";
+import {captureSettingsOwner,listPendingMemberSettings,memberPendingId,pendingRecordBase,stageSettingsSave,clearPendingSettings,SettingsSaveUncertain,SettingsSaveConflict,type PendingMemberAccess} from "../lib/pending-settings-save";
+import {verifyMemberSettings,verifyAndResolveMember} from "../lib/member-settings-save";
+import {recoverOperation} from "../lib/operation-recovery";
 import { receiptContentHash, type ReceiptRecord } from "../lib/receipt-model";
 import {permission} from "../lib/insights"
 import { assertNoCartDrafts, withCartWriteLock } from "../lib/cart-drafts";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
-import { withLoading } from "../lib/loading";
+import { startLoading,withLoading } from "../lib/loading";
 import { invitationMessage, invitationCode, invitationImage, invitationError, shareCancelled } from "../lib/invite";
 import { detailTransition } from "../lib/detail-transition";
 import {discardDetailScroll,scrollToPageTop} from "../lib/scroll";
@@ -253,8 +257,9 @@ export function ExternalInvite({ code }: { code: string }) {
     const parsed=invitationCode(code);
     if(!parsed){queueMicrotask(()=>message("招待コードを確認してください"));return}
     let current=true;
-    api<Preview>("preview", { code:parsed }).then(value=>{if(current)set(value)}, e=>{if(current)message(invitationError(e))});
-    return()=>{current=false};
+    const stop=startLoading("招待内容を確認中…");
+    void api<Preview>("preview", { code:parsed }).then(value=>{if(current)set(value)}, e=>{if(current)message(invitationError(e))}).finally(stop);
+    return()=>{current=false;stop();};
   }, [code]);
   return (
     <section>
@@ -295,6 +300,7 @@ function Join({onBack}: {onBack?: () => void}) {
   async function check(input:string|File) {
     if(working.current)return;
     working.current=true;setBusy(true);showError("");
+    const stop=startLoading("招待内容を確認中…");
     try{
       let raw:string|undefined;
       if(typeof input==="string")raw=input;
@@ -311,9 +317,10 @@ function Join({onBack}: {onBack?: () => void}) {
       // Only the normalized code reaches the authoritative existing preview.
       const result=await api<Preview>("preview",{code:parsed});
       if(!result.stores?.length||result.stores.some(store=>store.role!=="staff"&&store.role!=="cashier")||!Number.isFinite(result.expires))throw Error("招待が無効です。再発行を依頼してください");
+      stop();
       if(alive.current)await detailTransition("forward",()=>{show(result);if(parsed!==code)rename("");});
     }catch(e){if(alive.current)showError(invitationError(e));}
-    finally{working.current=false;if(alive.current)setBusy(false);}
+    finally{stop();working.current=false;if(alive.current)setBusy(false);}
   }
   async function join() {
     if(!data||working.current||(!data.name&&!name.trim()))return;
@@ -417,6 +424,8 @@ function Management({ account, store, onBack }: { account: Account; store: Share
   const initialRole=useRef(""),shareLock=useRef(false),mutationLock=useRef(false),issuedScope=useRef<()=>boolean>(()=>false);
   const now=useInviteClock();
   const [roleBusy,setRoleBusy]=useState(false),[roleError,setRoleError]=useState("");
+  const managementAlive=useRef(true);
+  useEffect(()=>{managementAlive.current=true;return()=>{managementAlive.current=false}},[]);
   const issuedAllowed=useCallback(()=>issuedScope.current(),[]);
   const memberGuard=useUnsavedGuard(()=>person&&String(assign[store.id]??"")!==initialRole.current?JSON.stringify([person,assign]):undefined);
   const inviteGuard=useUnsavedGuard(()=>Object.keys(roles).length&&!issued?JSON.stringify(roles):undefined);
@@ -455,40 +464,67 @@ function Management({ account, store, onBack }: { account: Account; store: Share
   }
   async function saveAccess(remove=false) {
     const token=localStorage.getItem("pos.session"),staff=person,expectedRole=initialRole.current;
-    const role=remove?null:assign[store.id];
+    const chosen=assign[store.id];
+    const role=remove?null:chosen==="staff"||chosen==="cashier"?chosen:undefined;
     const target=members.find(member=>member.staff===staff);
-    if(!target||!token||!currentOwner(token)||mutationLock.current||!navigator.onLine||useShared.getState().offline||(!remove&&((role!=="staff"&&role!=="cashier")||role===expectedRole)))return;
+    if(!target||!token||!currentOwner(token)||mutationLock.current||!navigator.onLine||useShared.getState().offline||role===undefined||(!remove&&role===expectedRole)||(expectedRole!=="staff"&&expectedRole!=="cashier"))return;
+    if(useShared.getState().pendingCount){notify("未同期の会計を同期してから操作してください");return;}
     mutationLock.current=true;setRoleBusy(true);setRoleError("");
     const valid=()=>currentOwner(token)&&useShared.getState().account?.members.some(member=>member.store===store.id&&member.staff===staff&&member.role===expectedRole);
+    let durable:PendingMemberAccess|undefined;
     const done=async()=>{
       if(!currentOwner(token))return;
-      await detailTransition("back",()=>{edit("");change({});setRoleError("");});
+      if(managementAlive.current)await detailTransition("back",()=>{edit("");change({});setRoleError("");});
       notify(remove?"この店舗から外しました":"権限を保存しました");
       try{await refresh()}catch(error){if(!isNavigationInterruption(error)&&currentOwner(token))notify("変更は受け付けられました。スタッフ一覧を再読み込みしてください");}
     };
+    const errorText="変更結果を確認できませんでした。通信状況とスタッフ一覧を確認してください。";
     try{
       if(remove&&!await confirmAction(`「${store.name}」から「${target.name}」を外しますか？\nこのスタッフはこの店舗のアクセス権を失います。他の店舗やアカウント、確定済みの会計履歴は削除されません。`))return;
       if(!valid()){setRoleError("スタッフの権限が変更されました。開き直して確認してください。");return;}
+      const scope=await captureSettingsOwner();
+      if(scope.store!==store.id||scope.token!==token)throw new SettingsSaveUncertain();
       await withLoading(remove?"スタッフを外しています…":"権限を保存中…",async()=>{
+        const existing=(await listPendingMemberSettings(scope)).find(row=>row.staff===staff);
+        if(existing){
+          if(existing.kind!=="memberAccess"||existing.nextRole!==role||existing.initialRole!==expectedRole)throw new SettingsSaveConflict();
+          const verified=await verifyMemberSettings(existing,scope);
+          if(verified==="applied"){await clearPendingSettings(existing,scope);await done();return;}
+          if(verified!=="unchanged")throw new SettingsSaveConflict();
+          // Same current membership + explicit user action only. No automatic
+          // resend, and remove always repeats the confirmation above.
+          durable=existing;
+        }
+        const row:PendingMemberAccess=durable??{...pendingRecordBase(memberPendingId(scope,staff,"memberAccess"),scope),kind:"memberAccess",staff,initialRole:expectedRole,nextRole:role};
+        await stageSettingsSave(row,scope);durable=row;
         try{
-          await api("access",{staff,role,expectedRole},store.id,20000,undefined,token);
-          await done();
+          await api("access",{staff,role,expectedRole},store.id,20000,undefined,scope.token);
+          await clearPendingSettings(row,scope);await done();
         }catch(error){
-          if(!currentOwner(token)||isNavigationInterruption(error))return;
-          // A missing response is not proof the mutation failed. Compare the
-          // authoritative member list under the captured owner/store session.
+          if(!scope.current()||isNavigationInterruption(error))return;
+          if(error instanceof Error&&error.message==="未同期の会計を同期してから操作してください"){
+            // assertOnlineMutation stopped before the request; definitively not sent.
+            await clearPendingSettings(row,scope);setRoleError(error.message);return;
+          }
           try{
-            const latest=await api<Account>("account",undefined,store.id,10000,undefined,token);
-            if(!currentOwner(token))return;
-            if(!latest.owner||!latest.stores.some(s=>s.id===store.id&&s.role==="owner")){
-              useShared.setState({active:null,account:null,offline:false,error:"店舗の権限を確認してください"});return;
-            }
-            const member=latest.members.find(m=>m.store===store.id&&m.staff===staff);
-            if(remove?!member:member?.role===role){await done();return;}
-          }catch{/* Keep the editor; no blind retry after an uncertain write. */}
-          if(currentOwner(token))setRoleError("変更結果を確認できませんでした。通信状況とスタッフ一覧を確認してください。");
+            const result=await verifyAndResolveMember(row,scope);
+            if(result==="applied"){await done();return;}
+            if(result==="conflict")throw new SettingsSaveConflict();
+          }catch(e){if(e instanceof SettingsSaveConflict)throw e;}
+          throw new SettingsSaveUncertain();
         }
       });
+    }catch(error){
+      if(currentOwner(token)&&!isNavigationInterruption(error)){
+        setRoleError(errorText);
+        const current=durable;
+        recoverOperation(error,current?async()=>{
+          const scope=await captureSettingsOwner();
+          const result=await verifyAndResolveMember(current,scope);
+          if(result==="applied"){notify("変更結果を確認しました");void refresh().catch(()=>undefined);}
+          else if(result==="conflict")throw new SettingsSaveConflict();
+        }:undefined);
+      }
     }finally{mutationLock.current=false;setRoleBusy(false);}
   }
   async function confirmHistory(invitation:HistoryInvite,reissue=false) {
@@ -595,19 +631,23 @@ function Management({ account, store, onBack }: { account: Account; store: Share
         <p className="muted">他の店舗やアカウントは削除されません</p>
       </div>
     </>:panel==="members"?<>
+      <PendingStaffChanges store={store.id}/>
       {!members.length&&<p className="muted">登録済みスタッフはありません。</p>}
       <Paginated items={members} label="店舗メンバー" page={membersPage} onPageChange={setMembersPage} render={page=>page.map(member=><div key={member.staff} className="invite-member-row">
         <Button variant="outline" onClick={()=>void detailTransition("forward",()=>{edit(member.staff);initialRole.current=member.role;change({[store.id]:member.role});setRoleError("")})}>{member.name} ・ {labels[member.role]}　権限を編集</Button>
-        {account.staffDisplayNames&&Number.isSafeInteger(member.nameRevision)&&<Button variant="ghost" aria-label={member.name+"の表示名を編集"} onClick={()=>{
+        {account.staffDisplayNames&&Number.isSafeInteger(member.nameRevision)&&<Button variant="ghost" aria-label={member.name+"の表示名を編集"} onClick={async()=>{
           const token=localStorage.getItem("pos.session");
           if(!token||!staffNameOwner(store.id,token)||!navigator.onLine||useShared.getState().offline||useShared.getState().pendingCount){notify("店舗・通信状況を確認してください");return;}
-          void detailTransition("forward",()=>setNameEdit({member:{...member,nameRevision:member.nameRevision!},token}));
+          try{const prepared=await prepareNameEdit({...member,nameRevision:member.nameRevision!});
+            if(prepared.scope.store===store.id&&prepared.scope.token===token&&prepared.scope.current())void detailTransition("forward",()=>setNameEdit(prepared));
+          }catch(error){recoverOperation(error);}
         }}>表示名を編集</Button>}
       </div>)}/>
     </>:panel==="history"?<>
       {!invitations.length&&<p className="muted">招待履歴はありません。</p>}
       <Paginated items={invitations} label="招待履歴" page={invitationsPage} onPageChange={setInvitationsPage} render={page=>page.map(historyRow)}/>
     </>:<>
+      <PendingStaffChanges store={store.id}/>
       <Button variant="outline" className="invite-staff-link" onClick={()=>go("members")}><UsersRound size={24} aria-hidden="true"/><b>スタッフ一覧</b><small>登録済みスタッフを見る</small><ChevronRight size={18} aria-hidden="true"/></Button>
       <div className="invite-card invite-create">
         <h3><UserRoundPlus size={26} aria-hidden="true"/>スタッフを招待</h3>
@@ -664,6 +704,8 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     }
   }
   async function share() {
+    let stop=startLoading("共有店舗を確認中…");
+    try {
     if (usePOS.getState().cart.length) throw Error("カートを空にしてください");
     if (sharedDestination(currentShopId)) throw Error("この店舗は共有済みです");
     const { db } = await import("../lib/db");
@@ -680,6 +722,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     if(localSignatures.length && !navigator.locks) throw Error("署名付き店舗の共有移行には新しいブラウザが必要です。店舗は端末内に残ります。");
     if(localSignatures.length && !(await api<Account>("account")).refundSignatures) throw Error("受領サインの共有移行に対応していません。店舗は端末内に残ります。");
     if(localSignatures.length>256 || localSignatures.reduce((n,s)=>n+signatureBytes(s.signature).length,0)>4*1024*1024) throw Error("署名の共有移行上限（256件・4MB）を超えています。店舗は端末内に残ります。");
+    stop();
     if (
       !await confirmAction(
         `「${name}」を共有店舗に切り替えますか？\n\n商品・在庫・写真・売上・決済QRはそのまま引き継ぎます。データは消えません。\n\n通信切断時は最後に取得した商品で会計を一時継続でき、復旧時に同期します。商品編集や管理にはインターネット接続が必要です。`,
@@ -687,6 +730,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     )
       return;
     if(localSignatures.length && !await confirmAction("受領サイン "+localSignatures.length+"件も共有店舗へ移行しますか？\n署名は共有店舗の管理者のみ閲覧できます。キャンセルした場合、店舗と署名は端末内に残ります。")) return;
+    stop=startLoading("共有店舗に切り替え中…");
     await withCartWriteLock(db.name,async()=>{
     await assertNoCartDrafts(db);
     const snapshot = JSON.parse(await backup());
@@ -723,6 +767,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     useShared.setState({ archived: id });
     await selectShared(id);
     });
+    }finally{stop();}
   }
   async function downloadArchive() {
     const token = localStorage.getItem("pos.session");
@@ -773,7 +818,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
                 disabled={busy}
                 onClick={() => {
                   setBusy(true);
-                  void withLoading("共有店舗に切り替え中…", share)
+                  void share()
                     .catch(fail)
                     .finally(() => setBusy(false));
                 }}

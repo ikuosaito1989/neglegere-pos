@@ -396,15 +396,18 @@ function BackupSettings({onBack}: {onBack: () => void}) {
                   e.target.value = "";
                   if (!file) return;
                   setBackupBusy(true);
-                  const stop = startLoading("バックアップを復元中…");
+                  let stop = startLoading("バックアップを確認中…");
                   try {
-                    const result = await restoreDevice(await file.text(), (all) =>
-                      confirmAction(
+                    const result = await restoreDevice(await file.text(), async (all) => {
+                      stop();
+                      const approved=await confirmAction(
                         all
                           ? "このPOSの全店舗とカートを置き換えます。他のタブを閉じてから復元してください。"
                           : "単一店舗のバックアップです。選択中の店舗のデータとカートを置き換えますか？",
-                      ),
-                    );
+                      );
+                      if(approved)stop=startLoading("バックアップを復元中…");
+                      return approved;
+                    });
                     if (result === "device") window.location.reload();
                     else if (result) {
                       usePOS.setState({ cart: [], id: "", discount: "", discountMode:"yen", notes:undefined });

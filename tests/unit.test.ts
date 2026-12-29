@@ -1517,3 +1517,21 @@ it("印刷対象の登録日は端末タイムゾーンによらず日本時間�
   ]);
   expect(printRegistrationRange(now, "all")).toEqual([-Infinity, Infinity]);
 });
+
+it("operation overlay delay is tied to its stable start and timed short operations leave no stale display",async()=>{
+  const {startLoading,startTrackedLoading,useLoading,visibleLoadingOperation}=await import("../lib/loading");
+  useLoading.setState({operations:[]});
+  const short=startLoading("短い処理");const initial=useLoading.getState().operations[0];
+  expect(visibleLoadingOperation(initial.startedAt+299)).toBeUndefined();short();expect(visibleLoadingOperation(initial.startedAt+500)).toBeUndefined();
+  let cancelled=false;const tracked=startTrackedLoading("印刷",()=>{cancelled=true});const original=useLoading.getState().operations[0];
+  tracked.progress(1,9);const visible=visibleLoadingOperation(original.startedAt+300)!;
+  expect(visible.id).toBe(original.id);expect(visible.startedAt).toBe(original.startedAt);expect(visible.progress).toEqual({loaded:1,total:9});visible.cancel?.();expect(cancelled).toBe(true);
+  tracked.stop();tracked.progress(2,9);expect(useLoading.getState().operations).toEqual([]);
+});
+it("chunked CSV download preserves all bytes including BOM, CRLF and formula escaping", async()=>{
+  const {csvDownloadBlob}=await import("../lib/csv-download");
+  const rows=Array.from({length:1031},(_,i)=>({商品名:i%2?'緑,茶\n改行':'=1+1',価格:i,メモ:'"絵文字😀"'}));
+  const actual=new Uint8Array(await (await csvDownloadBlob(Object.keys(rows[0]),rows)).arrayBuffer());
+  const expected=new Uint8Array(await new Blob(["\ufeff",csv(rows)]).arrayBuffer());
+  expect(actual).toEqual(expected);
+});

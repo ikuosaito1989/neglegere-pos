@@ -9,7 +9,7 @@ import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { rateOnePeriod } from "../lib/tax-rate";
 import { useRateOneActive } from "./use-rate-one-active";
-import { startLoading } from "../lib/loading";
+import { startLoading,withLoading,yieldToBrowser,useLoading } from "../lib/loading";
 import { remoteId, useShared, canExportSharedProducts } from "../lib/shared";
 import { BackHeading } from "./back-heading";
 import { ClearableInput } from "./clearable-input";
@@ -434,7 +434,7 @@ export function Products({
       if (selectedRemote && (localStorage.getItem("pos.session") !== session || !navigator.onLine ||
         state.active?.id !== remoteId || state.active.role === "cashier" || state.offline || state.pendingCount))
         throw Error("店舗または権限を確認し、開き直してください");
-      await remove(product.id, product.updatedAt);
+      await withLoading("商品を削除中…",()=>remove(product.id, product.updatedAt));
       set(current => current?.id === product.id ? undefined : current);
       notify("商品を削除しました");
     } catch (error) {
@@ -518,8 +518,9 @@ export function Products({
                 wait(true);
                 try {
                   if (remoteId && f.size > maxSharedCsvBytes) throw Error("CSVは4MB以内にしてください");
-                  const data = await f.text();
-                  const preview = await previewImport(data);
+                  const {data,preview}=await withLoading("商品CSVを確認中…",async()=>{
+                    const data=await f.text();return {data,preview:await previewImport(data)};
+                  });
                   const message = preview.retry
                     ? `前回のCSV取込結果が未確定です。同じ${preview.rows}件の結果を確認しますか？`
                     : `${preview.rows}件（新規${preview.inserted}件・更新${preview.updated}件）を取り込みますか？ 同じIDの商品は上書きします。`;
@@ -544,11 +545,14 @@ export function Products({
                 disabled={busy || !products.length || Boolean(remoteId && (!sharedExportReady || !sharedSnapshot ||
                   sharedSnapshot.shop.id !== remoteId || sharedSnapshot.dirtyProductIds?.length))}
                 onClick={async () => {
-                  if (!remoteId) return exportRows(productRows(products), "商品");
-                  if (busy) return;
+                  if (busy || useLoading.getState().operations.length) return;
                   wait(true);
                   try {
-                    await exportSharedProductCsv();
+                    const scope=listScope();
+                    const assertCurrent=()=>{if(scope!==listScope())throw Error("店舗または権限を確認し、もう一度お試しください");};
+                    await withLoading("商品CSVを作成中…",async()=>{await yieldToBrowser();assertCurrent();
+                      if(remoteId)await exportSharedProductCsv();else await exportRows(productRows(products), "商品",assertCurrent);
+                    });
                   } catch (error) {
                     fail(error);
                   } finally {
