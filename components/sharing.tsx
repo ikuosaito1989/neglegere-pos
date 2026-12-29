@@ -8,6 +8,7 @@ import { Paginated } from "./paginated";
 import { withLoading } from "../lib/loading";
 import { invitationMessage, invitationCode, invitationImage, invitationError, shareCancelled } from "../lib/invite";
 import { detailTransition } from "../lib/detail-transition";
+import {discardDetailScroll,scrollToPageTop} from "../lib/scroll";
 import { ChevronRight, ScanLine, ImageIcon, Keyboard, UserRoundPlus, UsersRound, Store, Clock, Share, Download, Copy as CopyIcon, Laptop, Wallet, History, RefreshCw, X } from "lucide-react";
 import "./invitation.css";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -320,7 +321,7 @@ function Join({onBack}: {onBack?: () => void}) {
         // revalidate expiration, one-time use, targets and current identity.
         await api("join",{code,name:data.name?undefined:name.trim()});
         accepted.current=true;
-        if(alive.current){show(undefined);set("");rename("");}
+        if(alive.current){discardDetailScroll();show(undefined);set("");rename("");scrollToPageTop();}
         notify("店舗に参加しました");
         try{if(data.stores.length===1&&!usePOS.getState().cart.length)await selectShared(data.stores[0].id);
         else await refresh();}
@@ -432,6 +433,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
   const invitations=account.invitations.map(invitation=>({...invitation,roles:inviteRoles(invitation.targets)})).filter(invitation=>invitation.roles[store.id]).sort((a,b)=>b.expires-a.expires);
   const [roles,set]=useState<Roles>({}),[person,edit]=useState(""),[assign,change]=useState<Roles>({});
   const [panel,setPanel]=useState<"overview"|"members"|"history">("overview");
+  const [membersPage,setMembersPage]=useState(0),[invitationsPage,setInvitationsPage]=useState(0);
   const [issued,show]=useState<IssuedInvite>(),[sharing,setSharing]=useState(false);
   const initialRole=useRef(""),shareLock=useRef(false),mutationLock=useRef(false),issuedScope=useRef<()=>boolean>(()=>false);
   const now=useInviteClock(),roleChoiceId=useId();
@@ -461,7 +463,6 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     await detailTransition("forward",()=>{
       show({...result,code:parsed,qr,message:invitationMessage(targetsStores.map(s=>s.name),parsed),stores:targetsStores});
       set({});
-      setPanel("overview");
     });
     try{await refresh()}catch{notify("招待を発行しました。招待履歴の更新を確認してください")}
   }
@@ -476,7 +477,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     const role=assign[store.id]||null;
     if(!role&&!await confirmAction(`このスタッフを「${store.name}」から退出させますか？`))return;
     await api("access",{staff:person,role},store.id);
-    edit("");await refresh();notify("権限を保存しました");
+    await detailTransition("back",()=>edit(""));await refresh();notify("権限を保存しました");
   }
   async function confirmHistory(invitation:HistoryInvite,reissue=false) {
     const r=invitation.roles;
@@ -530,8 +531,9 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     }finally{shareLock.current=false;setSharing(false);}
   }
   const historyRow=(invitation:HistoryInvite)=><InvitationHistoryRow key={invitation.id} invitation={invitation} now={now} storeId={store.id} onCancel={invitation=>void revoke(invitation)} onReissue={invitation=>void reissue(invitation)}/>;
-  const go=(next:typeof panel)=>void detailTransition("forward",()=>setPanel(next));
+  const go=(next:typeof panel)=>void detailTransition("forward",()=>{if(next==="members")setMembersPage(0);if(next==="history")setInvitationsPage(0);setPanel(next);});
   const finishIssued=()=>{show(undefined);issuedScope.current=()=>false;};
+  const completeIssued=()=>void detailTransition("back",()=>{finishIssued();setPanel("overview");},{backSteps:panel==="history"?2:1});
   const internal=Boolean(issued||panel!=="overview");
   const screenTitle=issued?"スタッフを招待":person?"スタッフの権限編集":panel==="members"?"スタッフ一覧":panel==="history"?"招待履歴":"スタッフ・招待";
   const back=()=>person?edit(""):issued?finishIssued():panel!=="overview"?setPanel("overview"):onBack?.();
@@ -560,7 +562,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
         <p className="whitespace-pre-wrap break-all">{issued.message}</p>
         <Copy key={issued.message} text={issued.message} label="招待文をコピー" allowed={issuedAllowed}/>
       </details>
-      <Button variant="outline" disabled={sharing} onClick={()=>void detailTransition("back",finishIssued)}>完了</Button>
+      <Button variant="outline" disabled={sharing} onClick={completeIssued}>完了</Button>
     </>:person?<>
       <strong>{members.find(m=>m.staff===person)?.name}</strong>
       <RolePicker roles={assign} set={change} stores={stores}/>
@@ -575,10 +577,10 @@ function Management({ account, store, onBack }: { account: Account; store: Share
       <Button onClick={()=>withLoading("権限を保存中…",save).catch(fail)}>権限を保存</Button>
     </>:panel==="members"?<>
       {!members.length&&<p className="muted">登録済みスタッフはありません。</p>}
-      <Paginated items={members} label="店舗メンバー" render={page=>page.map(member=><Button key={member.staff} variant="outline" onClick={()=>void detailTransition("forward",()=>{edit(member.staff);initialRole.current=member.role;change({[store.id]:member.role})})}>{member.name} ・ {labels[member.role]}　権限を編集</Button>)}/>
+      <Paginated items={members} label="店舗メンバー" page={membersPage} onPageChange={setMembersPage} render={page=>page.map(member=><Button key={member.staff} variant="outline" onClick={()=>void detailTransition("forward",()=>{edit(member.staff);initialRole.current=member.role;change({[store.id]:member.role})})}>{member.name} ・ {labels[member.role]}　権限を編集</Button>)}/>
     </>:panel==="history"?<>
       {!invitations.length&&<p className="muted">招待履歴はありません。</p>}
-      <Paginated items={invitations} label="招待履歴" render={page=>page.map(historyRow)}/>
+      <Paginated items={invitations} label="招待履歴" page={invitationsPage} onPageChange={setInvitationsPage} render={page=>page.map(historyRow)}/>
     </>:<>
       <Button variant="outline" className="invite-staff-link" onClick={()=>go("members")}><UsersRound size={24} aria-hidden="true"/><b>スタッフ一覧</b><small>登録済みスタッフを見る</small><ChevronRight size={18} aria-hidden="true"/></Button>
       <div className="invite-card invite-create">

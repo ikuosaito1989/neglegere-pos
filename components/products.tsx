@@ -13,7 +13,7 @@ import { startLoading } from "../lib/loading";
 import { remoteId, useShared, canExportSharedProducts } from "../lib/shared";
 import { BackHeading } from "./back-heading";
 import { ClearableInput } from "./clearable-input";
-import { getPageScrollPosition, scrollToPagePosition, scrollToPageTop } from "../lib/scroll";
+import { getPageScrollPosition, scrollToPagePosition, scrollToPageTop, discardDetailScroll } from "../lib/scroll";
 import { emojiPhoto, resizePhoto } from "../lib/photo";
 import { draftImageBlob, type BackgroundEditorSession } from "../lib/background-editor";
 import { ProductBackgroundEditor } from "./product-background-editor";
@@ -178,7 +178,7 @@ function backgroundWriteAllowed(state: ReturnType<typeof useShared.getState>) {
 
 function listScope() {
   const selected = localStorage.getItem("pos.remote") ?? sessionStorage.getItem("pos.remote");
-  return JSON.stringify([remoteId, selected, remoteId ? localStorage.getItem("pos.session") : localShopSelectionStamp()]);
+  return JSON.stringify([remoteId, selected, remoteId ? localStorage.getItem("pos.session") : localShopSelectionStamp(), remoteId?localStorage.getItem("pos.sharedConfirmedRole:"+remoteId):null,remoteId?localStorage.getItem("pos.sharedScopeBlocked:"+remoteId):null]);
 }
 
 export function Products({
@@ -222,6 +222,7 @@ export function Products({
   const listSection = useRef<HTMLElement>(null);
   const returnView = useRef<{ view: ProductListView; scope: string; database: typeof db } | undefined>(undefined);
   const draftId = draft?.id;
+  const wasDraft=useRef(false);
   const {attach:attachProductForm,guard:guardProductForm}=useFormGuard(draftId,[src,draft?.scanCode ?? null]);
 
   // Both the back button and the existing swipe invoke the same detail close.
@@ -232,9 +233,11 @@ export function Products({
       return;
     }
     if (draftId) {
+      wasDraft.current=true;
       scrollToPageTop();
       return;
     }
+    if(wasDraft.current){discardDetailScroll();wasDraft.current=false;}
     const saved = returnView.current;
     if (!saved) return;
     returnView.current = undefined;
@@ -311,7 +314,7 @@ export function Products({
     if (scope !== listScope() || (guard && !guard())) return false;
     let opened = false;
     await detailTransition("forward",()=>{
-      if(scope!==listScope()||(guard&&!guard()))return;
+      if(scope!==listScope()||(guard&&!guard()))return false;
       draftScope.current = scope;
       image(productImage);
       setPhotoKind("photo");

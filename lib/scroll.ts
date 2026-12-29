@@ -72,9 +72,11 @@ export function captureDetailScroll(direction:"forward"|"back",steps=1) {
   if(!pane||pane.classList.contains("op-guide"))return undefined;
   const stamp=scope(),stack=history(pane,stamp);
   const from=getPageScrollPosition();
-  return (commit:()=>void)=>{
+  return (commit:()=>unknown)=>{
     applying++;
-    try {commit();} finally {applying--;}
+    let committed:unknown;
+    try {committed=commit();} finally {applying--;}
+    if(committed===false)return;
     if(!pane.isConnected||pagePane()!==pane||stamp!==scope()){
       // An account/shop/role change cannot restore the former scope's view.
       histories.delete(pane);
@@ -91,4 +93,23 @@ export function captureDetailScroll(direction:"forward"|"back",steps=1) {
       scrollToPagePosition(restored?.top??0);
     }
   };
+}
+
+type TabPosition={scope:Scope;view:string;top:number};
+function rootView(pane:HTMLElement) {
+  if(Array.from(pane.querySelectorAll('button[data-back="screen"]')).some(button=>button.getClientRects().length))return undefined;
+  // The root tab is remounted. Only restore a position if its visible list
+  // identity (filters and pages included) matches the old root. A stale
+  // numerical offset must not be applied to a different detail or dataset.
+  const groups=Array.from(pane.querySelectorAll<HTMLElement>('[aria-label$="のページ切り替え"]')).filter(el=>el.getClientRects().length).map(el=>[el.getAttribute("aria-label"),el.querySelector("small")?.textContent]);
+  const filters=Array.from(pane.querySelectorAll<HTMLInputElement|HTMLSelectElement>('input[type="search"],select')).filter(el=>el.getClientRects().length).map(el=>[el.getAttribute("aria-label"),el.value]);
+  return JSON.stringify([pane.getAttribute("aria-label"),pane.querySelector("h2")?.textContent,groups,filters]);
+}
+export function captureTabPosition():TabPosition|undefined{
+  const pane=pagePane(),view=pane?rootView(pane):undefined;
+  return view===undefined?undefined:{scope:scope(),view,top:getPageScrollPosition()};
+}
+export function restoreTabPosition(position:TabPosition|undefined){
+  const pane=pagePane();
+  scrollToPagePosition(position&&pane&&scope()===position.scope&&rootView(pane)===position.view?position.top:0);
 }

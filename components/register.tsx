@@ -15,7 +15,7 @@ import { useProductFilter } from "./product-filter";
 import { BackHeading } from "./back-heading";
 import { useRegisterWakeLock } from "./use-register-wake-lock";
 import { playSound, prepareAudio, readSound } from "../lib/scan-sound";
-import { scrollToPageTop } from "../lib/scroll";
+import { scrollToPageTop, clearDetailScroll } from "../lib/scroll";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PaymentQrCard } from "./payment-qr";
 import { useState, useCallback, useEffect, useRef } from "react";
@@ -61,6 +61,7 @@ export function Register({
 }) {
   useRegisterWakeLock(!preview);
   const { filtered, controls, filterKey } = useProductFilter(products);
+  const [manualList,setManualList]=useState<{key:string;page:number}>();
   const { cart, discount, discountMode,id: checkoutId } = usePOS();
   const discountsAvailable=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&(s.account?.checkoutDiscounts||(s.offline&&s.cachedCheckoutDiscounts))));
   const checkoutNotesAvailable = useShared(s => !remoteId || Boolean(s.active && (s.account?.checkoutNotes || (s.offline && s.cachedCheckoutNotes))));
@@ -149,7 +150,7 @@ export function Register({
     try {
       if(!visibleQuick||cartLocked)throw Error("店舗と通信状況を確認してください");
       await saveQuickPins(visibleQuick.scope,pins);
-      setEditPins(false);
+      await detailTransition("back",()=>setEditPins(false));
       await refreshQuick();
       notify("固定商品を保存しました");
       return true;
@@ -199,6 +200,7 @@ export function Register({
       if(!remoteId || !useShared.getState().pendingCount)noteStorageSuccess();
       cash("");
       choose("現金");
+      clearDetailScroll();
       set(false);
       toggle(false);
       setEditPins(false);
@@ -216,7 +218,7 @@ export function Register({
     } catch (e) {
       if(isStorageQuotaError(e)){
         const unresolved=Boolean(useCartDrafts.getState().payment);
-        if(!unresolved){set(false);scrollToPageTop();}
+        if(!unresolved){void detailTransition("back",()=>set(false));}
         fail(e,unresolved?"checkout-uncertain":"checkout-failed");
       }else fail(e);
     } finally {
@@ -346,17 +348,17 @@ export function Register({
           />
           {!manual ? (
             <QuickProductCard products={products} selection={visibleQuick} loading={!visibleQuick&&(unsafeFrozen||quick===null)&&products.some(p=>!p.deleted&&(p.stock===null||p.stock>0))} loadingFailed={preparedQuick===null} cart={cart} disabled={cartLocked}
-              open={()=>void detailTransition("forward",()=>{setEditPins(false);toggle(true)})} add={p=>void quickAdd(p)}/>
+              open={()=>void detailTransition("forward",()=>{setManualList(undefined);setEditPins(false);toggle(true)})} add={p=>void quickAdd(p)}/>
           ) : (
             <section>
               <BackHeading title={editPins?"固定商品を編集":"商品一覧"} protect={action=>editPins?pinProtection.current(action):action()} onBack={() => editPins?setEditPins(false):toggle(false)} />
               {products.length>0&&controls}
               {editPins&&visibleQuick ? <QuickPinEditor products={products} filtered={filtered} initial={visibleQuick.pins} filterKey={filterKey}
-                disabled={cartLocked||!quickPinsEditable(visibleQuick.scope)} save={savePins} cancel={()=>setEditPins(false)} guardBridgeRef={pinProtection}/> : <>
+                disabled={cartLocked||!quickPinsEditable(visibleQuick.scope)} save={savePins} cancel={()=>void detailTransition("back",()=>setEditPins(false))} guardBridgeRef={pinProtection}/> : <>
               {visibleQuick&&<Button variant="outline" className="quick-pin-open" disabled={cartLocked||!quickPinsEditable(visibleQuick.scope)}
-                onClick={()=>setEditPins(true)}><Pin size={18}/>固定商品を編集 <small>{visibleQuick.pins.length} / 3</small></Button>}
+                onClick={()=>void detailTransition("forward",()=>setEditPins(true))}><Pin size={18}/>固定商品を編集 <small>{visibleQuick.pins.length} / 3</small></Button>}
               {filtered.length ? (
-                <List key={filterKey} hideSearch products={filtered} select={async (p) => {
+                <List key={filterKey} hideSearch products={filtered} page={manualList?.key===filterKey?manualList.page:0} onPageChange={page=>setManualList({key:filterKey,page})} select={async (p) => {
                     if (!cartLocked && await add(p)) {
                       void detailTransition("back",()=>{toggle(false);scrollToPageTop();});
                     }
@@ -368,7 +370,7 @@ export function Register({
             </section>
           )}
           <AdHocItemEntry disabled={cartLocked} add={addAdHoc}/>
-          <HeldCarts disabled={cartLocked} onResume={() => { cash(""); choose("現金"); set(false); toggle(false); setEditPins(false); scrollToPageTop(); }} />
+          <HeldCarts disabled={cartLocked} onResume={() => { clearDetailScroll();cash(""); choose("現金"); set(false); toggle(false); setEditPins(false); scrollToPageTop(); }} />
         </div>
         <section ref={cartSection} tabIndex={-1} aria-label="カート">
           <div className="between">
