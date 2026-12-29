@@ -46,8 +46,8 @@ export function AdHocItemEntry({disabled, add}: {disabled:boolean; add:(line:Lin
       <form className="stack" onSubmit={submit}>
         <RequiredLegend />
         <label>商品名<input value={name} maxLength={100} placeholder="未登録商品" onChange={e=>setName(e.target.value)} disabled={busy}/></label>
-        <label>単価（円） <RequiredMark /><input aria-required="true" value={price} inputMode="numeric" placeholder="0" onChange={e=>setPrice(e.target.value.normalize("NFKC").slice(0,16))} disabled={busy}/></label>
-        <label>数量 <RequiredMark /><input aria-required="true" value={quantity} inputMode="numeric" onChange={e=>setQuantity(e.target.value.normalize("NFKC").slice(0,16))} disabled={busy}/></label>
+        <label><span>単価（円） <RequiredMark /></span><input aria-required="true" value={price} inputMode="numeric" placeholder="0" onChange={e=>setPrice(e.target.value.normalize("NFKC").slice(0,16))} disabled={busy}/></label>
+        <label><span>数量 <RequiredMark /></span><input aria-required="true" value={quantity} inputMode="numeric" onChange={e=>setQuantity(e.target.value.normalize("NFKC").slice(0,16))} disabled={busy}/></label>
         <label>税率（内税）<select value={tax} onChange={e=>setTax(Number(e.target.value))} disabled={busy}>
           <option value={0}>税設定なし</option><option value={10}>10％（標準税率）</option><option value={8}>8％（軽減税率）</option>
           <option value={1} disabled={!activeRateOne||!canRateOne}>1％（軽減税率）</option>

@@ -19,7 +19,7 @@ function Fields({value,change,scope,locked=false}:{value:ReceiptFields;change:(v
   {!locked&&<RequiredLegend />}
   <label>宛名<input value={value.recipient} maxLength={100} placeholder="お客様のお名前" disabled={locked} onChange={e=>set("recipient",e.target.value)}/></label>
   <label>但し書き<input value={value.purpose} maxLength={100} disabled={locked} onChange={e=>set("purpose",e.target.value)}/></label>
-  <label>発行者名 {!locked&&<RequiredMark />}<input aria-required={!locked} value={value.issuer} maxLength={100} disabled={locked} onChange={e=>set("issuer",e.target.value)}/></label>
+  <label><span>発行者名 {!locked&&<RequiredMark />}</span><input aria-required={!locked} value={value.issuer} maxLength={100} disabled={locked} onChange={e=>set("issuer",e.target.value)}/></label>
   <details><summary>発行者の追加情報</summary>
    <label>住所<input value={value.address} maxLength={180} disabled={locked} onChange={e=>set("address",e.target.value)}/></label>
    <label>電話番号<input value={value.phone} maxLength={40} disabled={locked} onChange={e=>set("phone",e.target.value)}/></label>

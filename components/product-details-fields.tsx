@@ -22,7 +22,7 @@ export function ProductPriceFields({ product, edit, details, codeFields, taxFiel
     {codeFields}
     <div className="product-tax-stock">
       {taxField}
-      <label>在庫数 {product.stock !== null && <RequiredMark />}
+      <label><span>在庫数 {product.stock !== null && <RequiredMark />}</span>
         <ClearableInput name="stock" required disabled={product.stock === null} inputMode="numeric" pattern="[0-9]{1,8}"
           defaultValue={product.stock ?? 1} />
       </label>

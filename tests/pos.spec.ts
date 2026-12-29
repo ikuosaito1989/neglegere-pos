@@ -3891,6 +3891,26 @@ test("複数ページ印刷は1ページだけプレビューし、全ページ�
   expect(await image.evaluate(el=>el.style.transform)).not.toBe(transform);
   await zoom.getByRole("button",{name:"元に戻す"}).click();
   await expect(zoom.getByLabel("表示倍率")).toHaveText("100%");
+  if (page.context().browser()?.browserType().name() === "chromium") {
+    // Real two-finger input rather than invoking the component handler.
+    await paper.scrollIntoViewIfNeeded();
+    const box = (await paper.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = Math.max(130, Math.min(page.viewportSize()!.height - 140, box.y + 150));
+    const client = await page.context().newCDPSession(page);
+    await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:x-25,y,id:0},{x:x+25,y,id:1}]});
+    await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x-45,y,id:0},{x:x+45,y,id:1}]});
+    await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await expect(paper).toHaveAttribute("data-zoomed","");
+    await expect(zoom.getByLabel("表示倍率")).not.toHaveText("100%");
+    const beforeDrag=await image.evaluate(el=>el.style.transform);
+    await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y,id:0}]});
+    await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x+32,y:y+10,id:0}]});
+    await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    expect(await image.evaluate(el=>el.style.transform)).not.toBe(beforeDrag);
+    await zoom.getByRole("button",{name:"元に戻す"}).click();
+    await client.detach();
+  }
   await zoom.getByRole("button",{name:"拡大",exact:true}).click();
   await button("次へ").click();
   await expect(zoom.getByLabel("表示倍率")).toHaveText("100%");

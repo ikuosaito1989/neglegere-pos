@@ -35,7 +35,7 @@ test("SE幅：起動時の明示ライト、画面復帰、OSテーマ切替",as
 });
 test("SE幅：クラウドAIとオフラインAIを色・アイコン・範囲で区別",async({page})=>{
  await page.goto("/");
- await page.getByRole("link",{name:/AIチャット/}).click();
+ await page.getByRole("button",{name:"AIチャット",exact:true}).click();
  const picker=page.getByLabel("チャットのモデル");
  await expect(picker).toHaveValue("luna");
  await expect(page.locator(".chat-model-picker .lucide-cloud")).toBeVisible();
@@ -47,4 +47,22 @@ test("SE幅：クラウドAIとオフラインAIを色・アイコン・範囲�
  await expect(page.locator(".thread-context")).toContainText("操作案内のみ");
  await expect(page.locator(".chat-mode-scope")).toContainText("通信不要");
  expect(await picker.evaluate(e=>getComputedStyle(e).color)).not.toBe(cloud);
+});
+
+test("LPの価格カード直後に匿名の7行比較表：SEからPCまで横にはみ出さず出典確認",async({page})=>{
+ await page.goto("/lp");
+ const table=page.getByRole("table",{name:"無料プランのスマホレジ機能比較"});
+ await expect(table).toBeVisible();
+ await expect(table.locator("tbody tr")).toHaveCount(7);
+ const supported=[[1,0,0,0,0],[1,0,0,0,0],[1,0,0,0,0],[1,0,1,1,0],[1,1,1,1,1],[1,1,1,1,1],[1,0,0,1,0]];
+ expect(await table.locator("tbody tr").evaluateAll(rows=>rows.map(r=>Array.from(r.querySelectorAll("td")).map(td=>Number(td.dataset.supported==="true"))))).toEqual(supported);
+ for(const width of [320,375,390,1280]){
+  await page.setViewportSize({width,height:800});
+  expect(await table.evaluate(e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=window.innerWidth+1})).toBe(true);
+ }
+ const comparison=page.locator(".lp-free-comparison");
+ expect(await comparison.evaluate(e=>Boolean(e.previousElementSibling?.classList.contains("lp-start-cost-note-before-table")&&e.nextElementSibling?.classList.contains("lp-start-cost-growth-title")))).toBe(true);
+ await page.getByText("比較条件・調査根拠",{exact:true}).click();
+ await expect(comparison.getByRole("link")).toHaveCount(12);
+ await expect(comparison).toContainText("2026年12月29日");
 });

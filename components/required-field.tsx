@@ -5,5 +5,5 @@ export function RequiredMark() {
 }
 
 export function RequiredLegend() {
-  return <p className="required-legend"><span className="required-mark" aria-hidden="true">＊</span> は入力必須</p>;
+  return <p className="required-legend"><span className="required-mark" aria-hidden="true">＊</span><span className="sr-only">アスタリスク</span> は入力必須</p>;
 }

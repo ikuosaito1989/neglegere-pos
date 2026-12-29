@@ -95,8 +95,13 @@ export function PrintPreviewImage({ url, index, jpeg }: { url: string; index: nu
     };
   }, []);
   const changeZoom = (zoom: number) => {
-    const ratio = Math.max(1, Math.min(4, zoom)) / current.current.zoom;
-    show({ zoom, x: current.current.x * ratio, y: current.current.y * ratio });
+    const next = Math.max(1, Math.min(4, zoom));
+    const ratio = next / current.current.zoom;
+    // Printed labels are laid out from the top of the sheet. Zoom the first
+    // button press toward the top, rather than magnifying blank page center.
+    const y = current.current.zoom === 1 && next > 1 && stage.current
+      ? stage.current.clientHeight * (next - 1) / 2 : current.current.y * ratio;
+    show({ zoom: next, x: current.current.x * ratio, y });
   };
   return <div className="print-zoom">
     <div className="print-zoom-controls" aria-label="プレビューの拡大・縮小" role="group">
