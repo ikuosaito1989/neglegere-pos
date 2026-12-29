@@ -15,7 +15,7 @@ const slides=[
 /** A native modal, not a new store screen. Slides contain only fixed help
  * artwork/text and never read, generate, or update a product or transaction. */
 export function FirstGuideDialog({onDismiss}:{onDismiss:()=>void}){
-  const dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null),content=useRef<HTMLDivElement>(null);
+  const dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null),content=useRef<HTMLDivElement>(null),forward=useRef<HTMLButtonElement>(null);
   const dismissRef=useRef(onDismiss),dismissed=useRef(false);
   const [step,setStep]=useState(0);const title=useId(),description=useId();
   const drag=useRef<{id:number;x:number;y:number}|null>(null);
@@ -30,6 +30,9 @@ export function FirstGuideDialog({onDismiss}:{onDismiss:()=>void}){
   function dismiss(){if(dismissed.current)return;dismissed.current=true;dialog.current?.close();onDismiss();}
   function move(delta:number){
     const next=step+delta;if(next<0||next>=slides.length)return;
+    // At page one the Back control is removed. Move focus before that
+    // removal (Safari may otherwise send later arrow keys to the page).
+    if(next===0||!dialog.current?.contains(document.activeElement))forward.current?.focus({preventScroll:true});
     setStep(next);content.current?.scrollTo({top:0,behavior:"instant"});
   }
   function keys(event:KeyboardEvent<HTMLDialogElement>){
@@ -66,7 +69,7 @@ export function FirstGuideDialog({onDismiss}:{onDismiss:()=>void}){
     </div>
     <div className="first-guide-controls">
       {step>0&&<Button type="button" variant="outline" onClick={()=>move(-1)}><ChevronLeft size={16} aria-hidden="true"/>戻る</Button>}
-      <Button type="button" onClick={()=>last?dismiss():move(1)}>{last?"はじめる":<>次へ<ChevronRight size={17} aria-hidden="true"/></>}</Button>
+      <Button ref={forward} type="button" onClick={()=>last?dismiss():move(1)}>{last?"はじめる":<>次へ<ChevronRight size={17} aria-hidden="true"/></>}</Button>
     </div>
   </dialog>;
 }
