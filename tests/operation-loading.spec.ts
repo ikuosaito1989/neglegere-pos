@@ -102,7 +102,7 @@ test("外部招待リンクでも照合中の操作ロックと遅延overlayが�
     await expect(page.locator("body > main")).toHaveAttribute("inert","");
     expect(calls).toBe(1);
   }finally{release();}
-  await expect(page.getByText("合成招待店舗",{exact:true})).toBeVisible({timeout:20000});
+  await expect(page.getByText(/合成招待店舗 ・ スタッフ/)).toBeVisible({timeout:20000});
   await expect(overlay(page)).toHaveCount(0);
   await expect(page.locator("body > main")).not.toHaveAttribute("inert","");
 });
