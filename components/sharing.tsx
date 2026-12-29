@@ -134,7 +134,13 @@ export function useSharing(tab: number | undefined) {
       if(disposed||document.hidden)return;
       clearTimeout(resumeTimer);
       // pageshow and visibilitychange commonly describe the same wake.
-      resumeTimer=setTimeout(()=>{void resume();},30);
+      resumeTimer=setTimeout(()=>{
+        // A new burst while an older account/read is in flight must leave
+        // one trailing revalidation. The older response may predate a role
+        // change; paired events inside this debounce still count only once.
+        wakeEpoch++;
+        void resume();
+      },30);
     }
     function onVisibility(){
       if(document.hidden){wakeEpoch++;return;}
