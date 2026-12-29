@@ -226,11 +226,14 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
                   return;
                 }
                 if (mode === "add") {
-                  if (!await confirmOtherForms()) return;
+                  const approval=await confirmOtherForms();
+                  if (!approval) return;
                   await withCartWriteLock(db.name, async () => {
                     if (!archived) await assertNoActiveCart();
+                    if(!approval())return;
                     const saved = form.has("duplicate") ? await duplicateShop(name) : saveShop(name);
                     if (!archived) await assertNoActiveCart();
+                    if(!approval()){setItems(localShops());setMode(undefined);notify("店舗を追加しました。入力変更があるため現在の店舗を維持します");return;}
                     markShopFormClean();
                     switchShop(saved.id);
                   });

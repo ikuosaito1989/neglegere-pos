@@ -3,8 +3,9 @@ export type DraftReader = () => string | undefined;
 const entries = new Set<DraftReader>();
 const byId=new Map<string,DraftReader>();
 let nativeExit = false;
-function dirty(readers:ReadonlySet<DraftReader> = entries) {
-  return [...readers].flatMap(read => {
+type ReaderSet=ReadonlySet<DraftReader>|(()=>ReadonlySet<DraftReader>);
+function dirty(readers:ReaderSet = entries) {
+  return [...(typeof readers==="function"?readers():readers)].flatMap(read => {
     const value = read();
     return value === undefined ? [] : [{ read, value }];
   });
@@ -26,7 +27,7 @@ export function registerDraft(id:string,read: DraftReader) {
   };
 }
 export function hasUnsavedDrafts() { return Boolean(dirty().length); }
-export async function confirmDiscardApproval(readers: ReadonlySet<DraftReader> = entries):Promise<(()=>boolean)|undefined> {
+export async function confirmDiscardApproval(readers: ReaderSet = entries):Promise<(()=>boolean)|undefined> {
   const snapshot = dirty(readers);
   if (snapshot.length) {
     const { confirmDiscardChanges } = await import("../components/confirmation-dialog");
@@ -44,7 +45,7 @@ export async function confirmDiscardApproval(readers: ReadonlySet<DraftReader> =
 export async function confirmDiscard(readers=entries) {
   return Boolean(await confirmDiscardApproval(readers));
 }
-export function confirmDiscardExceptId(id:string){const excluded=byId.get(id);return confirmDiscard(new Set([...entries].filter(read=>read!==excluded)));}
+export function confirmDiscardExceptId(id:string){return confirmDiscardApproval(()=>new Set([...entries].filter(read=>read!==byId.get(id))));}
 export function guardDraft(id:string,action:()=>void){const reader=byId.get(id);guardUnsaved(action,reader?new Set([reader]):new Set());}
 export function guardUnsaved(action: () => void, readers = entries) {
   if (!dirty(readers).length) { action(); return; }
