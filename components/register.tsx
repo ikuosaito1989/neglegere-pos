@@ -99,10 +99,11 @@ export function Register({
   const safeFrozen=quick&&quickSelectionMayDisplay(quick)?quick:undefined;
   const unsafeFrozen=Boolean(quick&&!safeFrozen);
   const candidate=preparedQuick&&quickSelectionMayDisplay(preparedQuick)?preparedQuick:undefined;
-  const visibleQuick=safeFrozen??((quick===undefined||unsafeFrozen)?candidate:undefined);
+  const adoptPrepared=quick===undefined||unsafeFrozen||(quick===null&&Boolean(candidate));
+  const visibleQuick=safeFrozen??(adoptPrepared?candidate:undefined);
   const preparing=quick===undefined&&preparedQuick===undefined;
   // Adjust the retained snapshot before painting the first prepared frame.
-  if(!preview&&(quick===undefined||unsafeFrozen)&&preparedQuick!==undefined)
+  if(!preview&&adoptPrepared&&preparedQuick!==undefined)
     setQuick(candidate??null);
   async function refreshQuick() {
     try { setQuick(await readQuickSelection()); } catch { setQuick(previous=>previous&&quickSelectionMayDisplay(previous)?previous:null); }
@@ -338,7 +339,7 @@ export function Register({
             checkout={!cartLocked && !adHocBlocked && valid && cart.length ? beginPayment : undefined}
           />
           {!manual ? (
-            <QuickProductCard products={products} selection={visibleQuick} loading={unsafeFrozen&&preparedQuick===undefined} cart={cart} disabled={cartLocked}
+            <QuickProductCard products={products} selection={visibleQuick} loading={!visibleQuick&&(unsafeFrozen||quick===null)&&products.some(p=>!p.deleted&&(p.stock===null||p.stock>0))} loadingFailed={preparedQuick===null} cart={cart} disabled={cartLocked}
               open={()=>void detailTransition("forward",()=>{setEditPins(false);toggle(true)})} add={p=>void quickAdd(p)}/>
           ) : (
             <section>

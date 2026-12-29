@@ -10,8 +10,8 @@ import { yen } from "../lib/store";
 import { QUICK_PRODUCT_LIMIT } from "../lib/quick-product-ranking";
 import { quickSelectionMayDisplay, type QuickSelection } from "../lib/quick-products";
 
-export function QuickProductCard({products,selection,loading,cart,disabled,open,add}:{
-  products:Product[];selection?:QuickSelection;loading?:boolean;cart:Line[];disabled:boolean;
+export function QuickProductCard({products,selection,loading,loadingFailed,cart,disabled,open,add}:{
+  products:Product[];selection?:QuickSelection;loading?:boolean;loadingFailed?:boolean;cart:Line[];disabled:boolean;
   open:()=>void;add:(p:Product)=>void;
 }) {
   const catalog = useMemo(()=>new Map(products.filter(p=>!p.deleted).map(p=>[p.id,p])),[products]);
@@ -34,7 +34,7 @@ export function QuickProductCard({products,selection,loading,cart,disabled,open,
       <span><Search size={19}/><ChevronRight size={17}/></span>
     </Button>
     {Boolean(selection?.ids.length||loading)&&<div className="quick-products-body">
-      <div className="quick-products-heading"><b>売れ筋</b><small>{loading?"準備中…":selection?.ranked?"直近3日間":"登録順・固定商品"}</small></div>
+      <div className="quick-products-heading"><b>売れ筋</b><small>{loading?(loadingFailed?"取得待ち":"準備中…"):selection?.ranked?"直近3日間":"登録順・固定商品"}</small></div>
       <div className="quick-products-grid" role="group" aria-label="売れ筋商品" aria-busy={loading||undefined}>
         {loading&&Array.from({length:3},(_,index)=><div key={index} className="quick-product-placeholder" aria-hidden="true"/>)}
         {!loading&&selection?.ids.map(id=>{
