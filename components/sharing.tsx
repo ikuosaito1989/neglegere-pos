@@ -3,7 +3,11 @@ import { logoutBlocked } from "../lib/logout-state";
 import { confirmDiscardApproval } from "../lib/unsaved-drafts";
 import {capturePageLifecycle,isNavigationInterruption,pageLifecycleEnded} from "../lib/page-lifecycle";
 import {useUnsavedGuard} from "./unsaved-guard";
-import {StaffDisplayName,staffNameOwner,type NameEdit} from "./staff-display-name";
+import {StaffDisplayName,staffNameOwner,prepareNameEdit,type NameEdit} from "./staff-display-name";
+import {PendingStaffChanges} from "./pending-staff-changes";
+import {captureSettingsOwner,listPendingMemberSettings,memberPendingId,pendingRecordBase,stageSettingsSave,clearPendingSettings,SettingsSaveUncertain,SettingsSaveConflict,type PendingMemberAccess} from "../lib/pending-settings-save";
+import {verifyMemberSettings,verifyAndResolveMember} from "../lib/member-settings-save";
+import {recoverOperation} from "../lib/operation-recovery";
 import { receiptContentHash, type ReceiptRecord } from "../lib/receipt-model";
 import {permission} from "../lib/insights"
 import { assertNoCartDrafts, withCartWriteLock } from "../lib/cart-drafts";
@@ -417,6 +421,8 @@ function Management({ account, store, onBack }: { account: Account; store: Share
   const initialRole=useRef(""),shareLock=useRef(false),mutationLock=useRef(false),issuedScope=useRef<()=>boolean>(()=>false);
   const now=useInviteClock();
   const [roleBusy,setRoleBusy]=useState(false),[roleError,setRoleError]=useState("");
+  const managementAlive=useRef(true);
+  useEffect(()=>{managementAlive.current=true;return()=>{managementAlive.current=false}},[]);
   const issuedAllowed=useCallback(()=>issuedScope.current(),[]);
   const memberGuard=useUnsavedGuard(()=>person&&String(assign[store.id]??"")!==initialRole.current?JSON.stringify([person,assign]):undefined);
   const inviteGuard=useUnsavedGuard(()=>Object.keys(roles).length&&!issued?JSON.stringify(roles):undefined);
@@ -455,40 +461,62 @@ function Management({ account, store, onBack }: { account: Account; store: Share
   }
   async function saveAccess(remove=false) {
     const token=localStorage.getItem("pos.session"),staff=person,expectedRole=initialRole.current;
-    const role=remove?null:assign[store.id];
+    const chosen=assign[store.id];
+    const role=remove?null:chosen==="staff"||chosen==="cashier"?chosen:undefined;
     const target=members.find(member=>member.staff===staff);
-    if(!target||!token||!currentOwner(token)||mutationLock.current||!navigator.onLine||useShared.getState().offline||(!remove&&((role!=="staff"&&role!=="cashier")||role===expectedRole)))return;
+    if(!target||!token||!currentOwner(token)||mutationLock.current||!navigator.onLine||useShared.getState().offline||role===undefined||(!remove&&role===expectedRole)||(expectedRole!=="staff"&&expectedRole!=="cashier"))return;
     mutationLock.current=true;setRoleBusy(true);setRoleError("");
     const valid=()=>currentOwner(token)&&useShared.getState().account?.members.some(member=>member.store===store.id&&member.staff===staff&&member.role===expectedRole);
+    let durable:PendingMemberAccess|undefined;
     const done=async()=>{
       if(!currentOwner(token))return;
-      await detailTransition("back",()=>{edit("");change({});setRoleError("");});
+      if(managementAlive.current)await detailTransition("back",()=>{edit("");change({});setRoleError("");});
       notify(remove?"この店舗から外しました":"権限を保存しました");
       try{await refresh()}catch(error){if(!isNavigationInterruption(error)&&currentOwner(token))notify("変更は受け付けられました。スタッフ一覧を再読み込みしてください");}
     };
+    const errorText="変更結果を確認できませんでした。通信状況とスタッフ一覧を確認してください。";
     try{
       if(remove&&!await confirmAction(`「${store.name}」から「${target.name}」を外しますか？\nこのスタッフはこの店舗のアクセス権を失います。他の店舗やアカウント、確定済みの会計履歴は削除されません。`))return;
       if(!valid()){setRoleError("スタッフの権限が変更されました。開き直して確認してください。");return;}
+      const scope=await captureSettingsOwner();
+      if(scope.store!==store.id||scope.token!==token)throw new SettingsSaveUncertain();
       await withLoading(remove?"スタッフを外しています…":"権限を保存中…",async()=>{
+        const existing=(await listPendingMemberSettings(scope)).find(row=>row.staff===staff);
+        if(existing){
+          if(existing.kind!=="memberAccess"||existing.nextRole!==role||existing.initialRole!==expectedRole)throw new SettingsSaveConflict();
+          const verified=await verifyMemberSettings(existing,scope);
+          if(verified==="applied"){await clearPendingSettings(existing,scope);await done();return;}
+          if(verified!=="unchanged")throw new SettingsSaveConflict();
+          // Same current membership + explicit user action only. No automatic
+          // resend, and remove always repeats the confirmation above.
+          durable=existing;
+        }
+        const row:PendingMemberAccess=durable??{...pendingRecordBase(memberPendingId(scope,staff,"memberAccess"),scope),kind:"memberAccess",staff,initialRole:expectedRole,nextRole:role};
+        await stageSettingsSave(row,scope);durable=row;
         try{
-          await api("access",{staff,role,expectedRole},store.id,20000,undefined,token);
-          await done();
+          await api("access",{staff,role,expectedRole},store.id,20000,undefined,scope.token);
+          await clearPendingSettings(row,scope);await done();
         }catch(error){
-          if(!currentOwner(token)||isNavigationInterruption(error))return;
-          // A missing response is not proof the mutation failed. Compare the
-          // authoritative member list under the captured owner/store session.
+          if(!scope.current()||isNavigationInterruption(error))return;
           try{
-            const latest=await api<Account>("account",undefined,store.id,10000,undefined,token);
-            if(!currentOwner(token))return;
-            if(!latest.owner||!latest.stores.some(s=>s.id===store.id&&s.role==="owner")){
-              useShared.setState({active:null,account:null,offline:false,error:"店舗の権限を確認してください"});return;
-            }
-            const member=latest.members.find(m=>m.store===store.id&&m.staff===staff);
-            if(remove?!member:member?.role===role){await done();return;}
-          }catch{/* Keep the editor; no blind retry after an uncertain write. */}
-          if(currentOwner(token))setRoleError("変更結果を確認できませんでした。通信状況とスタッフ一覧を確認してください。");
+            const result=await verifyAndResolveMember(row,scope);
+            if(result==="applied"){await done();return;}
+            if(result==="conflict")throw new SettingsSaveConflict();
+          }catch(e){if(e instanceof SettingsSaveConflict)throw e;}
+          throw new SettingsSaveUncertain();
         }
       });
+    }catch(error){
+      if(currentOwner(token)&&!isNavigationInterruption(error)){
+        setRoleError(errorText);
+        const current=durable;
+        recoverOperation(error,current?async()=>{
+          const scope=await captureSettingsOwner();
+          const result=await verifyAndResolveMember(current,scope);
+          if(result==="applied"){notify("変更結果を確認しました");void refresh().catch(()=>undefined);}
+          else if(result==="conflict")throw new SettingsSaveConflict();
+        }:undefined);
+      }
     }finally{mutationLock.current=false;setRoleBusy(false);}
   }
   async function confirmHistory(invitation:HistoryInvite,reissue=false) {
@@ -595,19 +623,23 @@ function Management({ account, store, onBack }: { account: Account; store: Share
         <p className="muted">他の店舗やアカウントは削除されません</p>
       </div>
     </>:panel==="members"?<>
+      <PendingStaffChanges store={store.id}/>
       {!members.length&&<p className="muted">登録済みスタッフはありません。</p>}
       <Paginated items={members} label="店舗メンバー" page={membersPage} onPageChange={setMembersPage} render={page=>page.map(member=><div key={member.staff} className="invite-member-row">
         <Button variant="outline" onClick={()=>void detailTransition("forward",()=>{edit(member.staff);initialRole.current=member.role;change({[store.id]:member.role});setRoleError("")})}>{member.name} ・ {labels[member.role]}　権限を編集</Button>
-        {account.staffDisplayNames&&Number.isSafeInteger(member.nameRevision)&&<Button variant="ghost" aria-label={member.name+"の表示名を編集"} onClick={()=>{
+        {account.staffDisplayNames&&Number.isSafeInteger(member.nameRevision)&&<Button variant="ghost" aria-label={member.name+"の表示名を編集"} onClick={async()=>{
           const token=localStorage.getItem("pos.session");
           if(!token||!staffNameOwner(store.id,token)||!navigator.onLine||useShared.getState().offline||useShared.getState().pendingCount){notify("店舗・通信状況を確認してください");return;}
-          void detailTransition("forward",()=>setNameEdit({member:{...member,nameRevision:member.nameRevision!},token}));
+          try{const prepared=await prepareNameEdit({...member,nameRevision:member.nameRevision!});
+            if(prepared.scope.store===store.id&&prepared.scope.token===token&&prepared.scope.current())void detailTransition("forward",()=>setNameEdit(prepared));
+          }catch(error){recoverOperation(error);}
         }}>表示名を編集</Button>}
       </div>)}/>
     </>:panel==="history"?<>
       {!invitations.length&&<p className="muted">招待履歴はありません。</p>}
       <Paginated items={invitations} label="招待履歴" page={invitationsPage} onPageChange={setInvitationsPage} render={page=>page.map(historyRow)}/>
     </>:<>
+      <PendingStaffChanges store={store.id}/>
       <Button variant="outline" className="invite-staff-link" onClick={()=>go("members")}><UsersRound size={24} aria-hidden="true"/><b>スタッフ一覧</b><small>登録済みスタッフを見る</small><ChevronRight size={18} aria-hidden="true"/></Button>
       <div className="invite-card invite-create">
         <h3><UserRoundPlus size={26} aria-hidden="true"/>スタッフを招待</h3>

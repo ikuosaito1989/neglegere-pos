@@ -2,7 +2,7 @@ import {api,useShared,scopeBlockedKey,type Account} from "./shared";
 import {clearPendingSettings,SettingsSaveUncertain,type PendingMemberSettings,type SettingsOwner} from "./pending-settings-save";
 export type MemberVerification="applied"|"unchanged"|"conflict";
 export async function verifyMemberSettings(row:PendingMemberSettings,scope:SettingsOwner):Promise<MemberVerification>{
-  if(!scope.current())throw new SettingsSaveUncertain();
+  if(!scope.current()||row.store!==scope.store||row.role!=="owner"||(row.tokenHash!==scope.tokenHash&&!(row.actor&&row.actor===scope.actor)))throw new SettingsSaveUncertain();
   const account=await api<Account>("account",undefined,scope.store,10000,undefined,scope.token);
   if(!scope.current())throw new SettingsSaveUncertain();
   if(!account.owner||!account.stores.some(store=>store.id===scope.store&&store.role==="owner")){
