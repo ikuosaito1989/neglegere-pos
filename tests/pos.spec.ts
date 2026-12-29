@@ -1606,7 +1606,7 @@ test("共有店舗の管理者が名前変更と削除の確認を行える", as
     await expect(progress).not.toHaveAttribute("aria-valuenow", /.+/);
     await expect(progress).toHaveAttribute("data-indeterminate", "");
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-    await expect(saving).toHaveCSS("background-color", "color(srgb 0.113725 0.129412 0.109804 / 0.9)");
+    await expect(saving).toHaveCSS("background-color", "color(srgb 0.129412 0.109804 0.0941176 / 0.9)");
     await expect(progress.locator(".loading-fill")).toHaveCSS("animation-name", "none");
     await expect(page.locator("main")).toHaveAttribute("inert", "");
   } finally {
@@ -2829,7 +2829,7 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   await expect(progress).not.toHaveAttribute("aria-valuenow", /.+/);
   await expect(page.getByText("同期対象を確認中…", { exact: true })).toBeVisible();
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.locator(".initial-sync-overlay")).toHaveCSS("background-color", "color(srgb 0.113725 0.129412 0.109804 / 0.9)");
+  await expect(page.locator(".initial-sync-overlay")).toHaveCSS("background-color", "color(srgb 0.129412 0.109804 0.0941176 / 0.9)");
   planGate.open();
   await expect(progress).toHaveAttribute("aria-valuemax", "100");
   await expect(progress).toHaveAttribute("aria-valuenow", "0");
