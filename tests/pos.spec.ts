@@ -3623,7 +3623,7 @@ test.describe("冷起動の選択テーマ", () => {
       });
       const paper = mode === "light" ? "rgb(255, 255, 255)" : "rgb(41, 47, 39)";
       const ink = mode === "light" ? "rgb(53, 44, 34)" : "rgb(248, 241, 230)";
-      const muted = mode === "light" ? "rgb(71, 85, 105)" : "rgb(203, 213, 225)";
+      const muted = mode === "light" ? "rgb(109, 96, 82)" : "rgb(201, 194, 179)";
       const shop = page.locator(".shop-select");
       try {
         await page.reload({ waitUntil: "commit" });
