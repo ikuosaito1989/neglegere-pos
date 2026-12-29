@@ -9,6 +9,7 @@ import { it, expect, beforeEach, vi } from "vitest";
 import { findProductName, isJapanJan, isJanBarcode, isRegistrationBarcode, registrationMasterKey, expandUpce } from "../lib/product-code";
 import { lookupProductMaster, lookupMasterSource, productMasterSources } from "../lib/jan-product-master";
 import { blank, db, lookup, lookupProductNumber, save, remove } from "../lib/db";
+import { lookupScannedProductNumber } from "../lib/scan-product-number";
 import { amount, includedTax, cancel, cancelRefund, checkout, returnProducts, summarize } from "../lib/sales";
 import { signatureData, signatureDimensions, signatureMessage, chooseSignatureTransport, readSignatureResult, signatureRejectCode, validateSignatureResult, type SignatureMessage } from "../lib/refund-signature";
 import { refundLine } from "../lib/refunds";
@@ -1299,6 +1300,31 @@ it("allocates stable store product numbers, never reuses deletions and records r
   expect((await db.saleItems.toArray())[0]?.productNumber).toBe(1);
 });
 
+it("automatic scanner numbers require an unambiguous printed number or explicit completion", async () => {
+  const entries = [
+    { ...blank(), name: "短い", productNumber: 10 },
+    { ...blank(), name: "長い", productNumber: 123 },
+    { ...blank(), name: "さらに長い", productNumber: 1234 },
+    { ...blank(), name: "削除済", productNumber: 12345, deleted: true },
+    { ...blank(), name: "上限", productNumber: Number.MAX_SAFE_INTEGER },
+    { ...blank(), name: "上限の接頭辞", productNumber: 900719925474099 },
+  ];
+  await db.products.bulkPut(entries);
+  for (const prefix of ["1", "01", "123", "１２３", "900719925474099"])
+    expect(await lookupScannedProductNumber(prefix)).toEqual({ kind: "ambiguous" });
+  for (const [input, id] of [
+    ["001", p.id],
+    ["００１", p.id],
+    ["010", entries[0].id],
+    ["1234", entries[2].id],
+    [String(Number.MAX_SAFE_INTEGER), entries[4].id],
+  ]) expect(await lookupScannedProductNumber(input)).toMatchObject({ kind: "match", product: { id } });
+  expect(await lookupScannedProductNumber("123", true)).toMatchObject({ kind: "match", product: { id: entries[1].id } });
+  expect(await lookupScannedProductNumber("1", true)).toMatchObject({ kind: "match", product: { id: p.id } });
+  for (const input of ["", "0", "1x", "12345", "9007199254740992"])
+    expect(await lookupScannedProductNumber(input)).toEqual({ kind: "missing" });
+});
+
 it("optional product cost and 300-character Unicode memo survive CSV and backup; historical cost is immutable", async () => {
   const { productMargins } = await import("../lib/product-details");
   const memo = "🙂".repeat(298) + "\n茶";
@@ -1411,4 +1437,18 @@ it("unregistered item checkout keeps master untouched, history/backup/returns an
   expect(saved.sales[0].void).toBe(true);
   const bad=structuredClone(saved);bad.saleItems.find(line=>line.adHoc)!.tracked=true;
   expect(()=>validate(JSON.stringify(bad))).toThrow();
+});
+
+it("printed product numbers remain distinct from QR IDs; names avoid orphaned characters", async () => {
+  const { labelNumber, labelNameLines } = await import("../lib/label");
+  const fits = (text: string) => [...text].length <= 8;
+  expect(labelNumber({ id: "P0000000000000001", productNumber: 1 })).toBe("No.001");
+  expect(labelNumber({ id: "P0000000000000001", productNumber: 12345 })).toBe("No.12345");
+  expect(labelNumber({ id: "P0000000000000001" })).toBe("P0000000000000001");
+  expect(labelNameLines("ウェットティッシュ", fits)).toEqual(["ウェットティッ", "シュ"]);
+  expect(labelNameLines("ペプシゼロ", fits)).toEqual(["ペプシゼロ"]);
+  const long = labelNameLines("とても長い商品名が二行では表示できない場合", fits);
+  expect(long).toHaveLength(2);
+  expect(long[1].endsWith("…")).toBe(true);
+  expect(long.every(fits)).toBe(true);
 });

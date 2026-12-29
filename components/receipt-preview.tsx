@@ -62,7 +62,7 @@ export function ReceiptPreview({cart,subtotal,total,checkoutId,choice,onChoice,e
  function submit(){try{if(!scope||!receiptScopeCurrent(scope))throw Error("店舗または接続状態を確認してください");onChoice({checkoutId,fields:receiptFields.parse(fields),scope});dialog.current?.close();}catch(e){setError(e instanceof Error?e.message:"発行者情報を確認してください");}}
  const selected=choice?.checkoutId===checkoutId;
  return <>
-  <Button variant="ghost" onClick={()=>void open()}><ReceiptText size={19}/>領収書（見本・発行）{selected&&<span className="receipt-selected">発行予定</span>}</Button>
+  <Button variant="ghost" className="payment-option-row" aria-haspopup="dialog" onClick={()=>void open()}><ReceiptText size={19} aria-hidden="true"/><span className="payment-option-label">領収書（見本・発行）</span>{selected&&<span className="receipt-selected">発行予定</span>}<ChevronRight className="payment-option-chevron" size={17} aria-hidden="true"/></Button>
   <dialog className="receipt-preview receipt-editor" ref={dialog} aria-label={sample?"領収書の見本":"領収書"} onClose={()=>{setOpened(false);setSample(false);setError("");}}> {opened&&<>
    <div className="between"><h2>{sample?"手書き用の見本":"領収書"}</h2><Button size="icon" variant="ghost" aria-label="閉じる" onClick={()=>dialog.current?.close()}><X/></Button></div>
    {sample?<><Sample cart={cart} subtotal={subtotal} total={total} shop={receiptStoreName()} date={sampleDate}/><Button variant="outline" className="mt-4 w-full" onClick={()=>setSample(false)}>発行内容に戻る</Button></>:<>

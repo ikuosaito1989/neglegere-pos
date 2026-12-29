@@ -16,7 +16,7 @@ import { emojiPhoto, resizePhoto } from "../lib/photo";
 import { draftImageBlob, type BackgroundEditorSession } from "../lib/background-editor";
 import { ProductBackgroundEditor } from "./product-background-editor";
 import { ProductImagePicker } from "./product-image-picker";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Package, Plus, Copy, Trash2, ChevronRight, ArrowDownUp, ExternalLink, Search, ImagePlus, X } from "lucide-react";
 import QR from "qrcode";
@@ -201,6 +201,7 @@ export function Products({
     state.account.stores.some(shop => shop.id === remoteId && shop.role === state.active?.role)));
   const canDelete = useShared((state) => !remoteId || (state.active?.id === remoteId && state.active.role !== "cashier" && !state.offline && !state.pendingCount));
   const rateOneActive = useRateOneActive();
+  const taxNoticeId = useId();
   const canRateOne = useShared((state) => !remoteId || state.account?.taxRateOne === true);
   const canBulkImport = useShared((state) => !remoteId || (state.account?.productBulkImport === true && state.active?.role !== "cashier" && !state.offline));
   const canSharedExport = useShared(canExportSharedProducts);
@@ -596,7 +597,7 @@ export function Products({
       }}
       key={p.id}
     >
-      <section>
+      <section className="product-edit-screen">
         <BackHeading
           title={edit ? "商品を編集" : "新規商品"}
           disabled={busy}
@@ -607,18 +608,6 @@ export function Products({
             set(undefined);
           }}
         />
-        {p.productNumber !== undefined && <p className="text-sm text-[var(--sub)]">商品番号 No.{formatProductNumber(p.productNumber)}</p>}
-        <Scanner onCapture={capture} scanCode={p.scanCode} disabled={busy || !canScanProducts} />
-        {!canScanProducts && <p>共有店舗の商品コード登録機能を更新しています。</p>}
-        {p.scanCode && (
-          <button type="button" className="scanCodeRemove" disabled={busy || !canScanProducts} onClick={() => {
-            masterRequest.current++;
-            setMasterName("");
-            setMasterSource(undefined);
-            setMasterStatus("");
-            set({ ...p, scanCode: null });
-          }}>商品コードを外す</button>
-        )}
         <label>
           商品名
           <ClearableInput
@@ -671,7 +660,44 @@ export function Products({
               </>}
           </div>
         )}
-        <ProductPriceFields product={p} edit={edit} details={canUseDetails} />
+        <ProductPriceFields product={p} edit={edit} details={canUseDetails}
+          codeFields={<div className="product-code-card" aria-label="商品コード" role="group">
+            <h3>商品コード</h3>
+            <div className="product-code-number">
+              <span>商品番号</span>
+              {p.productNumber !== undefined
+                ? <strong>No.{formatProductNumber(p.productNumber)}</strong>
+                : <small>保存時に自動発番</small>}
+            </div>
+            <Scanner onCapture={capture} scanCode={p.scanCode}
+              scanCodeRegistered={edit && Boolean(p.scanCode && products.find(product => product.id === p.id)?.scanCode === p.scanCode)}
+              disabled={busy || !canScanProducts} />
+            {!canScanProducts && <p>共有店舗の商品コード登録機能を更新しています。</p>}
+            {p.scanCode && (
+              <div className="product-code-remove-row">
+                <button type="button" className="scanCodeRemove danger" disabled={busy || !canScanProducts} onClick={() => {
+                  masterRequest.current++;
+                  setMasterName("");
+                  setMasterSource(undefined);
+                  setMasterStatus("");
+                  set({ ...p, scanCode: null });
+                }}>商品コードを外す</button>
+              </div>
+            )}
+          </div>}
+          taxField={<label>
+          税率（内税）
+          <select name="taxRate" value={p.taxRate ?? 0} aria-describedby={!rateOneActive || !canRateOne ? taxNoticeId : undefined} onChange={(e) => set({ ...p, taxRate: Number(e.target.value) as Product["taxRate"] })}>
+            <option value="0">税設定なし</option>
+            <option value="10">10％</option>
+            <option value="8">8％</option>
+            <option value="1" disabled={!rateOneActive || !canRateOne}>1％（飲食料品）</option>
+          </select>
+        </label>}
+          taxNotice={(!rateOneActive || !canRateOne) && <div id={taxNoticeId} className="product-tax-notices">
+            <small>{rateOneActive ? "共有店舗での1％税率対応を確認してください" : `${rateOnePeriod}のみ1％を選択できます。`}</small>
+            {p.taxRate === 1 && <small>保存するには利用可能な税率へ変更してください。</small>}
+          </div>} />
         <label>
           <input
             type="checkbox"
@@ -747,17 +773,6 @@ export function Products({
               setBackground(undefined);
             }} />}
         </div>
-        <label>
-          税率（内税）
-          <select name="taxRate" value={p.taxRate ?? 0} onChange={(e) => set({ ...p, taxRate: Number(e.target.value) as Product["taxRate"] })}>
-            <option value="0">税設定なし</option>
-            <option value="10">10％（標準税率）</option>
-            <option value="8">8％（軽減税率）</option>
-            <option value="1" disabled={!rateOneActive || !canRateOne}>1％（軽減税率・飲食料品）</option>
-          </select>
-          {(!rateOneActive || !canRateOne) && <small>{rateOneActive ? "共有店舗での1％税率対応を確認してください" : `${rateOnePeriod}のみ1％を選択できます。`}</small>}
-          {p.taxRate === 1 && (!rateOneActive || !canRateOne) && <small>保存するには利用可能な税率へ変更してください。</small>}
-        </label>
         <label>
           カテゴリー
           <select

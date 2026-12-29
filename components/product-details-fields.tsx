@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ClearableInput } from "./clearable-input";
 import type { Product } from "../lib/db";
 import { maxProductMemoLength, productMargins } from "../lib/product-details";
@@ -6,21 +6,26 @@ import { maxProductMemoLength, productMargins } from "../lib/product-details";
 const percent = (value: number | null | undefined) => value == null
   ? "—" : value.toLocaleString("ja-JP", { maximumFractionDigits: 1 }) + "％";
 
-export function ProductPriceFields({ product, edit, details }: {product: Product; edit: boolean; details: boolean}) {
+export function ProductPriceFields({ product, edit, details, codeFields, taxField, taxNotice }: {
+  product: Product; edit: boolean; details: boolean; codeFields: ReactNode; taxField: ReactNode; taxNotice?: ReactNode;
+}) {
   const [price, setPrice] = useState(edit || product.price ? String(product.price) : "");
   const [cost, setCost] = useState(product.cost == null ? "" : String(product.cost));
   const margins = /^[0-9]{1,8}$/.test(price) && /^[0-9]{1,8}$/.test(cost)
     ? productMargins(Number(price), Number(cost)) : undefined;
   return <>
-    <div className="row">
-      <label>価格（円）
-        <ClearableInput name="price" required inputMode="numeric" pattern="[0-9]{1,8}" placeholder="0"
-          value={price} onValueChange={setPrice} />
-      </label>
+    <label>価格（円）
+      <ClearableInput name="price" required inputMode="numeric" pattern="[0-9]{1,8}" placeholder="0"
+        value={price} onValueChange={setPrice} />
+    </label>
+    {codeFields}
+    <div className="product-tax-stock">
+      {taxField}
       <label>在庫数
         <ClearableInput name="stock" required disabled={product.stock === null} inputMode="numeric" pattern="[0-9]{1,8}"
           defaultValue={product.stock ?? 1} />
       </label>
+      {taxNotice}
     </div>
     {details && <>
       <label>原価（円・任意）

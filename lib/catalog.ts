@@ -1,6 +1,6 @@
 import QR from "qrcode";
 import type { Product } from "./db";
-import { drawPrice } from "./label";
+import { drawLabelName, drawLabelNumber, drawPriceBlock } from "./label";
 
 export const CATALOG_PER_PAGE = 9;
 export const MAX_CATALOG_PRODUCTS = 900;
@@ -69,17 +69,14 @@ export async function drawCatalogPage(
           URL.revokeObjectURL(url);
         }
       }
-      ctx.font = "bold 5.4px sans-serif";
-      ctx.fillText(p.name, 4, photo ? height - 34 : height / 3, width - 8);
+      drawLabelName(ctx, p.name, width / 2, photo ? height - 34 : height / 3, width - 8, photo ? 4.1 : 5.4, "center", "bold");
       ctx.fillStyle = "#cbd5e1";
       ctx.fillRect(4, height - 29, width - 8, 0.25);
       ctx.fillStyle = ink;
-      ctx.textAlign = "center";
-      ctx.save();
-      ctx.translate(2, height - 35);
-      ctx.scale((width - 28) / 18, 1.85);
-      drawPrice(ctx, p, 9);
-      ctx.restore();
+      drawPriceBlock(ctx, p, {
+        x: 4, width: width - 31, baseline: height - (p.taxRate ? 15 : 10),
+        size: 7.6, taxSize: 2.6, netSize: 3.1, netGap: 5,
+      });
       await QR.toCanvas(qr, p.id, {
         margin: 4,
         scale: 12,
@@ -87,8 +84,7 @@ export async function drawCatalogPage(
       });
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(qr, width - 25, height - 28, 23, 23);
-      ctx.font = "bold 2.25px monospace";
-      ctx.fillText(p.id, width - 13.5, height - 3.6, 25);
+      drawLabelNumber(ctx, p, width - 13.5, height - 2.6, 23, 3.2);
       ctx.restore();
     }
     ctx.fillStyle = "#eef1f5";
@@ -98,7 +94,7 @@ export async function drawCatalogPage(
     ctx.fillStyle = ink;
     ctx.font = "bold 3.6px sans-serif";
     ctx.fillText(
-      "「税込」表示のある商品のカッコ内は税抜価格です",
+      "「税込」表示のある商品の税抜価格を下に表示しています",
       margin + 4,
       290 - margin,
     );

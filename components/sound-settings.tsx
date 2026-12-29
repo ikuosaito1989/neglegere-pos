@@ -8,8 +8,9 @@ import {
 } from "../lib/scan-sound";
 import { fail, notify } from "../lib/store";
 import { Button } from "./button";
+import { BackHeading } from "./back-heading";
 
-export function SoundSettings() {
+export function SoundSettings({ onBack }: {onBack?: () => void} = {}) {
   const [sound, setSound] = useState<ScanSound>();
   const [pending, setPending] = useState(0);
   const audio = useRef<AudioContext | null>(null);
@@ -19,7 +20,7 @@ export function SoundSettings() {
       void audio.current?.close();
     };
   }, []);
-  if (!sound) return null;
+  if (!sound) return onBack ? <section><BackHeading title="スキャン音" onBack={onBack} /><p role="status">読み込み中…</p></section> : null;
   function change(next: ScanSound) {
     setSound(next);
     setPending((count) => count + 1);
@@ -29,7 +30,7 @@ export function SoundSettings() {
   }
   return (
     <section aria-label="スキャン音" aria-busy={pending > 0}>
-      <h2>スキャン音</h2>
+      {onBack ? <BackHeading title="スキャン音" onBack={onBack} /> : <h2>スキャン音</h2>}
       <label>
         <input
           type="checkbox"

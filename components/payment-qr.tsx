@@ -6,6 +6,7 @@ import { db, paymentQr, stamp, type PaymentQr } from "../lib/db";
 import { resizePhoto } from "../lib/photo";
 import { fail, notify } from "../lib/store";
 import { Button } from "./button";
+import { BackHeading } from "./back-heading";
 
 const qrMethods = ["QR決済", "PayPay", "楽天ペイ", "d払い", "au PAY"];
 
@@ -19,13 +20,13 @@ export function PaymentQrCard({ payment }: { payment: PaymentQr }) {
   );
 }
 
-export function PaymentQrSettings() {
+export function PaymentQrSettings({ onBack }: {onBack?: () => void} = {}) {
   const [method, select] = useState("PayPay");
   const saved = useLiveQuery(() => db.paymentQrs.toArray());
-  if (!saved) return null;
+  if (!saved) return onBack ? <section><BackHeading title="決済方法の設定" onBack={onBack} /><p role="status">読み込み中…</p></section> : null;
   return (
     <section>
-      <h2>決済方法の設定</h2>
+      {onBack ? <BackHeading title="決済方法の設定" onBack={onBack} /> : <h2>決済方法の設定</h2>}
       <label>
         決済方法
         <select value={method} onChange={(e) => select(e.target.value)}>

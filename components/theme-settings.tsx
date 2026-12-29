@@ -1,5 +1,6 @@
 import { Moon, Palette, Smartphone, Sun } from "lucide-react";
 import { useId, useSyncExternalStore } from "react";
+import { BackHeading } from "./back-heading";
 
 const themes = [
   { value: "light", label: "ライト", Icon: Sun },
@@ -13,17 +14,26 @@ function subscribe(update: () => void) {
   return () => window.removeEventListener(event, update);
 }
 
-export function ThemeSettings() {
-  const id = useId();
-  const mode = useSyncExternalStore(
+function useThemeMode() {
+  return useSyncExternalStore(
     subscribe,
     () => document.documentElement.dataset.themePreference ?? "system",
     () => "system",
   );
+}
+
+export function useThemeLabel() {
+  const mode = useThemeMode();
+  return themes.find(theme => theme.value === mode)?.label ?? "自動";
+}
+
+export function ThemeSettings({ onBack }: {onBack?: () => void} = {}) {
+  const id = useId();
+  const mode = useThemeMode();
   return (
     <section className="theme-settings">
-      <h2 id={id}><Palette size={21} aria-hidden="true" />画面テーマ</h2>
-      <div className="theme-options" role="radiogroup" aria-labelledby={id}>
+      {onBack ? <BackHeading title="画面テーマ" onBack={onBack} /> : <h2 id={id}><Palette size={21} aria-hidden="true" />画面テーマ</h2>}
+      <div className="theme-options" role="radiogroup" aria-label="画面テーマ">
         {themes.map(({ value, label, Icon }) => (
           <label key={value}>
             <input

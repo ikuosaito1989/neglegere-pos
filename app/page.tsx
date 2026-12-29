@@ -43,6 +43,7 @@ const subscribeToShop = () => () => {};
 export default function App() {
   useStorageMonitoring();
   const [helpOpen, setHelpOpen] = useState(false);
+  const [settingsMenuVisit, setSettingsMenuVisit] = useState(0);
   const [helpMounted, setHelpMounted] = useState(false);
   const helpClosing = useRef(false);
   useEffect(() => {
@@ -222,7 +223,7 @@ export default function App() {
         ) : index === 3 ? (
           <Reports />
         ) : (
-          <Preferences preview={isPreview} onHelp={isPreview ? undefined : openHelp} />
+          <Preferences key={db.name + ":" + (active?.role ?? "local") + ":" + settingsMenuVisit + ":" + (isPreview ? "preview" : "live")} preview={isPreview} onHelp={isPreview ? undefined : openHelp} />
         )}
       </>
     );
@@ -302,6 +303,7 @@ export default function App() {
                 aria-current={i === tab}
                 disabled={disabledTabs.includes(i)}
                 onClick={() => {
+                  if (i === 4 && tab === 4) setSettingsMenuVisit(n => n + 1);
                   visit(i);
                 }}
               >

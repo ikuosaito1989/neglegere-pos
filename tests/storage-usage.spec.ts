@@ -22,7 +22,7 @@ async function fixture(page: Page, role: "owner" | "staff" | "cashier" = "owner"
     localStorage.setItem("pos.session","a".repeat(64));
     if (!localStorage.getItem("pos.remote")) localStorage.setItem("pos.remote",local ? "" : id);
   },{id:stores[0].id,local});
-  const cors={"access-control-allow-origin":"http://localhost:3000","access-control-allow-headers":"Content-Type, Authorization","access-control-allow-methods":"POST, OPTIONS","access-control-max-age":"600"};
+  const cors={"access-control-allow-origin":"*","access-control-allow-headers":"Content-Type, Authorization","access-control-allow-methods":"POST, OPTIONS","access-control-max-age":"600"};
   await page.route("https://neglegere.com/api/pos",async route=>{
     if(route.request().method()==="OPTIONS") { await route.fulfill({status:204,headers:cors}); return; }
     const {action,store}=route.request().postDataJSON();
@@ -50,10 +50,13 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   await expect(card).toHaveCount(0);
   expect(calls).toEqual([]);
   await button("設定").click();
-  await expect(card).toBeVisible();
   const dataGroup = page.getByRole("group", {name:"データ管理",exact:true});
-  await expect(dataGroup.locator("section h2")).toHaveText(["ご利用状況"]);
-  await expect(page.getByRole("group",{name:"店舗・アカウント",exact:true}).getByRole("heading",{name:"スタッフ・招待"})).toBeVisible();
+  await expect(dataGroup.getByRole("button",{name:"ご利用状況",exact:true})).toBeVisible();
+  await expect(page.getByRole("group",{name:"店舗・アカウント",exact:true}).getByRole("button",{name:"スタッフ・招待"})).toBeVisible();
+  await expect(card).toHaveCount(0);
+  expect(calls).toEqual([]);
+  await button("ご利用状況").click();
+  await expect(card).toBeVisible();
   const db=card.getByRole("progressbar",{name:"店舗データの使用状況"});
   const images=card.getByRole("progressbar",{name:"画像データの使用状況"});
   await expect(db).toHaveAttribute("aria-valuenow","80");
@@ -95,13 +98,14 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   }
   await page.emulateMedia({colorScheme:"dark"});
   await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(246, 172, 81)");
-  await button("レジ").click();await button("設定").click();
+  await button("レジ").click();await button("設定").click();await button("ご利用状況").click();
   await expect(db).toHaveAttribute("aria-valuenow","80");
   expect(calls).toEqual(["account"]);
   await page.locator(".shop-select").click();
   await button("共有支店 ・ 管理者").click();
   await expect(page.locator(".shop-select")).toContainText("共有支店");
   await button("設定").click();
+  await button("ご利用状況").click();
   await expect(db).toHaveAttribute("aria-valuenow","80");
   await expect(images).toHaveAttribute("aria-valuenow","100");
   await expect(db).toHaveAttribute("aria-valuetext","使用量が目安に近づいています");
@@ -119,6 +123,7 @@ test("旧API、異なる所有店舗集合の応答、通信断では使用量�
       await page.goto("/");
       await expect(page.locator(".shop-select")).toContainText("共有本店");
       await page.getByRole("button",{name:"設定",exact:true}).click();
+      await page.getByRole("button",{name:"ご利用状況",exact:true}).click();
       const card=page.locator(".shared-storage-usage");
       await expect(card.getByText("現在確認できません")).toHaveCount(3);
       expect(helpCalls).toHaveLength(0);
@@ -135,8 +140,8 @@ test("スタッフ・レジのみ・端末内店舗に管理者向け使用量�
       await page.goto("/");
       await page.getByRole("button",{name:"設定",exact:true}).click();
       await expect(page.locator(".shared-storage-usage")).toHaveCount(0);
-      await expect(page.getByRole("group",{name:"レジ設定",exact:true})).toHaveCount(0);
-      await expect(page.getByRole("group",{name:"端末・画面",exact:true}).getByRole("heading",{name:"画面テーマ"})).toBeVisible();
+      await expect(page.getByRole("group",{name:"レジ・決済",exact:true})).toHaveCount(0);
+      await expect(page.getByRole("group",{name:"端末・画面",exact:true}).getByRole("button",{name:"画面テーマ",exact:true})).toBeVisible();
       await expect(page.getByRole("group",{name:"データ管理",exact:true})).toHaveCount(0);
       expect(calls).toEqual([]);
       expect(helpCalls).toEqual([]);
@@ -157,6 +162,7 @@ test("ログイン中の所有者は端末内店舗でも全共有店舗の合�
       const {calls,helpCalls}=await fixture(page,"owner",true,false,true,empty);
       await page.goto("/");
       await page.getByRole("button",{name:"設定",exact:true}).click();
+      await page.getByRole("button",{name:"ご利用状況",exact:true}).click();
       const card=page.locator(".shared-storage-usage");
       if(empty){
         await expect(card).toBeVisible();
@@ -182,6 +188,7 @@ test("AI使用量の不正・未取得応答で0問と誤表示しない",async 
   setUsage({staffCount:2,used:9,limit:30,remaining:23});
   await page.goto("/");
   await page.getByRole("button",{name:"設定",exact:true}).click();
+  await page.getByRole("button",{name:"ご利用状況",exact:true}).click();
   const card=page.locator(".shared-storage-usage");
   const ai=card.getByRole("progressbar",{name:"AIチャット（本日）の使用状況"});
   await expect(ai).toHaveAttribute("data-unknown","");

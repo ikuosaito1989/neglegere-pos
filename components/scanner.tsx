@@ -3,7 +3,8 @@ import { ScanGate, scanArea } from "../lib/scan";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, QrCode, Barcode, ScanLine, ShoppingCart } from "lucide-react";
-import { lookup, lookupProductNumber, type Product } from "../lib/db";
+import { lookup, type Product } from "../lib/db";
+import { lookupScannedProductNumber } from "../lib/scan-product-number";
 import { notify, fail, insufficientStock, usePOS } from "../lib/store";
 import { Button } from "./button";
 import { ScanTools, ScanSheet, toggleLight, readCodePhoto } from "./scan-tools";
@@ -11,6 +12,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { readSound, prepareAudio, playSound } from "../lib/scan-sound";
 import { isRegistrationCodeText, isRegistrationBarcode, registrationBarcodeNotice, type ScannedCode } from "../lib/product-code";
 import { currentRegistrationHandoff, productRegistrationScope, registrationHandoff, registeredScanCode, type ProductRegistrationHandoff } from "../lib/product-registration";
+const numberDebounce = 300;
 const cameraConstraints: MediaStreamConstraints = {
   video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
   audio: false,
@@ -30,6 +32,7 @@ export function Scanner({
   onCreateProduct,
   onCapture,
   scanCode,
+  scanCodeRegistered,
   disabled,
 }: {
   total?: string;
@@ -40,6 +43,7 @@ export function Scanner({
   add?: (p: Product) => boolean | Promise<boolean>;
   onCapture?: (value: ScannedCode) => boolean;
   scanCode?: string | null;
+  scanCodeRegistered?: boolean;
   disabled?: boolean;
 }) {
   const registration = !!onCapture;
@@ -76,12 +80,40 @@ export function Scanner({
   const paused = useRef(false);
   const [number, setNumber] = useState("");
   const [numberFocused, setNumberFocused] = useState(false);
-  const [numberBusy, setNumberBusy] = useState(false);
+  const [numberStatus, setNumberStatus] = useState("");
   const numberEntry = useRef(false);
   const numberEpoch = useRef(0);
   const numberInput = useRef<HTMLInputElement>(null);
   const numberPending = useRef(false);
+  const numberCompleting = useRef(false);
+  const numberTimer = useRef<number | undefined>(undefined);
+  const numberValue = useRef("");
+  const composingNumber = useRef(false);
+  const imeEnter = useRef(false);
   const activeRef = useRef(false);
+  const cameraScope = useRef("");
+  const cancelNumberAttempt = useCallback(() => {
+    window.clearTimeout(numberTimer.current);
+    numberTimer.current = undefined;
+    numberEpoch.current++;
+    numberPending.current = false;
+    numberCompleting.current = false;
+  }, []);
+  const resetNumber = useCallback(() => {
+    cancelNumberAttempt();
+    numberValue.current = "";
+    numberEntry.current = false;
+    composingNumber.current = false;
+    imeEnter.current = false;
+    setNumber("");
+    setNumberFocused(false);
+    setNumberStatus("");
+  }, [cancelNumberAttempt]);
+  useEffect(() => () => {
+    activeRef.current = false;
+    cameraScope.current = "";
+    cancelNumberAttempt();
+  }, [cancelNumberAttempt]);
   useEffect(() => {
     if (!active || registration) return;
     const vv = window.visualViewport;
@@ -119,38 +151,89 @@ export function Scanner({
         setUnregistered(handoff);
     }).catch(() => {});
   }, [display]);
-  function changeNumber(value: string) {
-    numberEpoch.current++;
-    numberEntry.current = !!value || document.activeElement === numberInput.current;
+  function changeNumber(value: string, composing = composingNumber.current) {
+    if (document.activeElement !== numberInput.current) { resetNumber(); return; }
+    cancelNumberAttempt();
+    numberValue.current = value;
+    numberEntry.current = true;
     setNumber(value);
-  }
-  const focusNumber = () => { numberEpoch.current++; numberEntry.current = true; setNumberFocused(true); mark(undefined); };
-  async function matchNumber(event: React.FormEvent) {
-    event.preventDefault();
-    if (registration || numberPending.current || sheet || !number.trim()) return;
+    setNumberStatus("");
+    if (composing || !value) return;
+    if (!/^[0-9０-９]{1,16}$/.test(value)) {
+      setNumberStatus("数字で入力してください");
+      return;
+    }
     const scope = productRegistrationScope();
-    const key = ++numberEpoch.current;
-    numberPending.current = true;
-    setNumberBusy(true);
+    const epoch = numberEpoch.current;
+    numberTimer.current = window.setTimeout(() => {
+      numberTimer.current = undefined;
+      if (epoch === numberEpoch.current) void matchNumber(value, false, scope);
+    }, numberDebounce);
+  }
+  function focusNumber() {
+    numberEntry.current = true;
+    setNumberFocused(true);
+    mark(undefined);
+    // Audio activation belongs to the user's tap, not the delayed lookup.
     audio.current = prepareAudio(audio.current);
+  }
+  function blurNumber() {
+    setNumberFocused(false);
+    // An explicit keyboard submit may dismiss the keyboard before the async
+    // lookup completes. A normal blur cancels a partial input and resumes scan.
+    if (!numberCompleting.current) resetNumber();
+  }
+  async function matchNumber(value: string, explicit: boolean, scope = productRegistrationScope()) {
+    if (!activeRef.current || registration || paused.current || composingNumber.current ||
+        document.hidden || !value || numberValue.current !== value ||
+        cameraScope.current !== scope || productRegistrationScope() !== scope ||
+        (numberPending.current && (!explicit || numberCompleting.current))) return;
+    cancelNumberAttempt();
+    const key = numberEpoch.current;
+    const shown = version.current;
+    numberPending.current = true;
+    numberCompleting.current = explicit;
     try {
-      const product = await lookupProductNumber(number);
-      if (!activeRef.current || key !== numberEpoch.current || scope !== productRegistrationScope()) return;
-      numberInput.current?.blur();
-      numberEntry.current = false;
-      setNumber("");
-      setNumberFocused(false);
-      if (product) showProduct(product);
-      else {
-        display("一致する商品番号がありません");
-        playSound(audio.current, latestSound.current, true);
+      const result = await lookupScannedProductNumber(value, explicit);
+      if (!activeRef.current || key !== numberEpoch.current || shown !== version.current ||
+          scope !== productRegistrationScope() || paused.current || document.hidden ||
+          composingNumber.current || numberValue.current !== value) return;
+      if (result.kind === "match") {
+        resetNumber();
+        numberInput.current?.blur();
+        showProduct(result.product);
+      } else if (document.activeElement !== numberInput.current) {
+        resetNumber();
+      } else {
+        // A partial/unregistered number never opens a dialog or plays an error
+        // tone. When a longer printed number shares the prefix, keep typing.
+        setNumberStatus(result.kind === "ambiguous"
+          ? "表示の番号を入力、または完了キー・枠タップで確定"
+          : "一致する商品番号がありません");
       }
     } catch (error) {
-      if (activeRef.current && key === numberEpoch.current) fail(error);
+      if (activeRef.current && key === numberEpoch.current && scope === productRegistrationScope()) fail(error);
     } finally {
-      numberPending.current = false;
-      setNumberBusy(false);
+      if (key === numberEpoch.current) {
+        numberPending.current = false;
+        numberCompleting.current = false;
+        if (activeRef.current && document.activeElement !== numberInput.current) resetNumber();
+      }
     }
+  }
+  function submitNumber(event: React.FormEvent) {
+    event.preventDefault();
+    if (composingNumber.current || imeEnter.current) { imeEnter.current = false; return; }
+    audio.current = prepareAudio(audio.current);
+    void matchNumber(numberValue.current, true);
+  }
+  function completeNumberInGuide(event: React.PointerEvent) {
+    // iPhone's numeric keypad may have no Return key. Tapping the scan frame
+    // deliberately completes the current number without an extra button.
+    if (!numberFocused || !numberValue.current || composingNumber.current || registration) return;
+    event.preventDefault();
+    audio.current = prepareAudio(audio.current);
+    void matchNumber(numberValue.current, true);
   }
   const version = useRef(0);
   async function readPhoto(file: File) {
@@ -191,12 +274,8 @@ export function Scanner({
     if (request) cancelRequest(request);
     display("");
     activeRef.current = false;
-    numberEpoch.current++;
-    numberEntry.current = false;
-    numberPending.current = false;
-    setNumber("");
-    setNumberFocused(false);
-    setNumberBusy(false);
+    cameraScope.current = "";
+    resetNumber();
     retry.current = false;
     light(false);
     mark(undefined);
@@ -205,7 +284,7 @@ export function Scanner({
 
     if (document.fullscreenElement === panel.current && panel.current)
       return document.exitFullscreen().catch(() => {});
-  }, [display]);
+  }, [display, resetNumber]);
   async function createUnregisteredProduct() {
     const handoff = unregistered;
     if (!handoff || !onCreateProduct || openingRegistration.current) return;
@@ -265,6 +344,7 @@ export function Scanner({
     registrationDone.current = false;
     usePOS.setState({ message: "" });
     audio.current = prepareAudio(audio.current);
+    cameraScope.current = productRegistrationScope();
     activeRef.current = true;
     set(true);
     // CSS owns the viewport on every platform; native fullscreen can consume
@@ -354,6 +434,10 @@ export function Scanner({
       // Stop the native capture session while the app is backgrounded, not
       // just its video playback. A still-live track can also be stale on iOS.
       stream?.getTracks().forEach(track => track.stop());
+      if (numberEntry.current || numberPending.current) {
+        resetNumber();
+        numberInput.current?.blur();
+      }
       mark(undefined);
       lock(false);
     }
@@ -630,7 +714,7 @@ export function Scanner({
       if (audio.current && audio.current.state !== "closed") void audio.current.close().catch(console.warn);
       audio.current = null;
     };
-  }, [active, stopCamera, showUnregistered, showProduct, registration]);
+  }, [active, stopCamera, showUnregistered, showProduct, registration, resetNumber]);
   const content = (
     <div
       ref={panel}
@@ -643,7 +727,7 @@ export function Scanner({
 
       {active ? (
         <>
-          <div ref={guide} className="target">
+          <div ref={guide} className="target" onPointerDown={completeNumberInGuide}>
             {registration && <span className="searchFrame" data-found={!!box} />}
             <span className={"aim" + (registration ? "" : " checkoutAim") + (box ? " found" : "")} style={box} />
           </div>
@@ -666,15 +750,31 @@ export function Scanner({
             {registration && <div className="scanNotice" aria-live="polite">{sheet && typeof sheet === "string" ? sheet === "busy" ? "写真を確認中…" : sheet : message || "商品バーコードを枠内に合わせてください"}</div>}
             {registration && <button type="button" className="retryScan" onClick={stopCamera}>キャンセル</button>}
             {!registration && !sheet && (
-              <form className="scanNumber" onSubmit={matchNumber}>
+              <form className="scanNumber" onSubmit={submitNumber} noValidate>
                 <label htmlFor="scan-product-number">商品番号</label>
-                <input id="scan-product-number" ref={numberInput} value={number} disabled={numberBusy}
+                <input id="scan-product-number" ref={numberInput} value={number}
                   inputMode="numeric" pattern="[0-9０-９]*" autoComplete="off" maxLength={16}
-                  placeholder="番号を入力" enterKeyHint="search"
+                  placeholder="番号を入力" enterKeyHint="done"
+                  aria-describedby={numberStatus ? "scan-number-status" : undefined}
                   onFocus={focusNumber}
-                  onBlur={() => { numberEntry.current = !!number; setNumberFocused(false); }}
-                  onChange={e => changeNumber(e.target.value.replace(/[^0-9０-９]/g,""))} />
-                <button type="submit" disabled={!number.trim() || numberBusy}>照合</button>
+                  onBlur={blurNumber}
+                  onCompositionStart={() => {
+                    composingNumber.current = true;
+                    imeEnter.current = false;
+                    cancelNumberAttempt();
+                    setNumberStatus("");
+                  }}
+                  onCompositionEnd={e => {
+                    composingNumber.current = false;
+                    changeNumber(e.currentTarget.value, false);
+                  }}
+                  onKeyDown={e => {
+                    // Enter during IME composition only commits the composing
+                    // text; it must not submit a different partial number.
+                    if (e.key === "Enter") imeEnter.current = composingNumber.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
+                  }}
+                  onChange={e => changeNumber(e.target.value, composingNumber.current || (e.nativeEvent as InputEvent).isComposing)} />
+                {numberStatus && <span id="scan-number-status" className="scanNumberStatus" role="status">{numberStatus}</span>}
               </form>
             )}
             {!registration && !numberFocused && message && (
@@ -742,31 +842,37 @@ export function Scanner({
         </>
       ) : (
         <>
-          <Button
-            type="button"
-            disabled={disabled}
-            variant={registration ? "outline" : "default"}
-            className={registration ? "productScanButton" : "startScan"}
-            onClick={startCamera}
-          >
-            {registration ? (
-              <>
-                {scanCode ? <Barcode size={28} /> : <ScanLine size={28} />}
+          {registration && scanCode ? (
+            <div className="product-code-scan-row">
+              <Barcode size={28} aria-hidden="true" />
+              <span className="productScanText">
+                <small>{isRegistrationCodeText(scanCode) ? scanCodeRegistered ? "登録済みバーコード" : "読み取った商品バーコード" : "登録済みの商品コード"}</small>
+                <b>{scanCode}</b>
+              </span>
+              <Button type="button" disabled={disabled} variant="ghost" className="productScanButton productRescan" onClick={startCamera}>再スキャン</Button>
+            </div>
+          ) : (
+            <Button
+              type="button"
+              disabled={disabled}
+              variant={registration ? "outline" : "default"}
+              className={registration ? "productScanButton" : "startScan"}
+              onClick={startCamera}
+            >
+              {registration ? <>
+                <ScanLine size={26} aria-hidden="true" />
                 <span className="productScanText">
-                  {scanCode ? <><small>{isRegistrationCodeText(scanCode) ? "読み取った商品バーコード" : "登録済みの商品コード"}</small><b>{scanCode}</b></> : <><b>商品バーコードをスキャン</b><small>市販品のバーコードに対応</small></>}
+                  <b>商品バーコードをスキャン</b><small>未登録・市販品のバーコードに対応</small>
                 </span>
-                {scanCode && <span className="productRescan">再スキャン</span>}
-              </>
-            ) : (
-              <>
+              </> : <>
                 <span className="scanIllustration" aria-hidden="true">
                   <QrCode strokeWidth={1.45} />
                   <Barcode strokeWidth={1.45} />
                 </span>
                 <span>QR・バーコードをスキャン</span>
-              </>
-            )}
-          </Button>
+              </>}
+            </Button>
+          )}
         </>
       )}
     </div>

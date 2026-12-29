@@ -1,4 +1,4 @@
-import { Pencil, X } from "lucide-react";
+import { Pencil, ChevronRight, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { checkoutNote, maxCheckoutNoteLength, normalizeCheckoutNotes } from "../lib/checkout-notes";
 import { mutateCartDraft, useCartDrafts } from "../lib/cart-drafts";
@@ -51,10 +51,12 @@ export function CheckoutNotesEditor({ disabled }: { disabled: boolean }) {
   }, [checkoutId, scope]);
 
   return <>
-    <Button variant="outline" className="w-full justify-between" type="button"
+    <Button variant="ghost" className="payment-option-row" type="button"
       disabled={disabled || saving} aria-haspopup="dialog" onClick={open}>
-      <span className="flex items-center gap-2"><Pencil size={18}/>会計メモ・値引き理由</span>
+      <Pencil size={18} aria-hidden="true"/>
+      <span className="payment-option-label">会計メモ・値引き理由</span>
       <small>{notes?.memo || notes?.discountReason ? "入力済み" : "任意"}</small>
+      <ChevronRight className="payment-option-chevron" size={17} aria-hidden="true"/>
     </Button>
     <dialog className="payment-amount-editor" ref={dialog} aria-labelledby={id+"-title"}
       onClose={() => { opened.current = null; }}>
