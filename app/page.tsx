@@ -179,7 +179,6 @@ export default function App() {
   // when another tab changes the store, account, or its authorization.
   useEffect(()=>{
     if(!sharedId||active?.id===sharedId||!helpOpen)return;
-    setHelpOpen(false);
     if(!helpClosing.current&&history.state?.posAiHelp){helpClosing.current=true;history.back();}
   },[sharedId,active?.id,helpOpen]);
   const blocked = shopLoading || Boolean(operation);

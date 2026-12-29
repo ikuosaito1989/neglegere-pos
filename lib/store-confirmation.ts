@@ -18,6 +18,7 @@ export class StoreConfirmation {
   private stage:ConfirmationStage="serial";
   private stopped:StoreConfirmationStopped|undefined;
   private completed=false;
+  private atomicWait:{started:boolean}|undefined;
   private readonly expiry=5000;
   constructor(private readonly onStop:(reason:ConfirmationStop)=>void) {this.schedule();}
   private schedule(){
@@ -26,6 +27,19 @@ export class StoreConfirmation {
       this.timer=setTimeout(()=>this.stop("timeout"),Math.max(0,this.expiry-(Date.now()-this.progress)));
   }
   get currentStage(){return this.stage;}
+  get hasAtomicWait(){return this.atomicWait?.started===true;}
+  atomicStarted(){this.assert();if(!this.atomicWait)throw Error("Missing scoped atomic operation");this.atomicWait.started=true;}
+  atomic<T>(operation:()=>Promise<T>):Promise<T>{
+    this.assert();
+    const slot={started:false};this.atomicWait=slot;
+    const done=()=>{if(this.atomicWait===slot)this.atomicWait=undefined;};
+    let task:Promise<T>;
+    try{task=operation();}catch(error){done();throw error;}
+    // Use underlying completion, not the outward canceled wait. A
+    // transaction still queued at the DB has not started mutating rows.
+    task.then(done,done);
+    return this.wait(task);
+  }
   phase(stage:ConfirmationStage){this.assert();this.stage=stage;}
   touch(stage:ConfirmationStage){
     this.assert();

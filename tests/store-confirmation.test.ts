@@ -25,6 +25,20 @@ describe("shared store confirmation lease",()=>{
     check.stop("cancel");await rejected;p.reject(new Error("untrusted private data"));
     await Promise.resolve();expect(stopped).toHaveBeenCalledTimes(1);
   });
+  it("only a started and not completed atomic transaction is uncertain",async()=>{
+    vi.useFakeTimers();const check=new StoreConfirmation(()=>{});
+    const pending=Promise.withResolvers<number>();const result=check.atomic(()=>pending.promise);
+    expect(check.hasAtomicWait).toBe(false);check.atomicStarted();expect(check.hasAtomicWait).toBe(true);
+    pending.resolve(1);await expect(result).resolves.toBe(1);expect(check.hasAtomicWait).toBe(false);check.finish();
+  });
+  it("outward cancellation does not finish a started atomic wait until the actual promise settles",async()=>{
+    vi.useFakeTimers();const check=new StoreConfirmation(()=>{});
+    const pending=Promise.withResolvers<number>();const result=check.atomic(()=>pending.promise);check.atomicStarted();
+    const rejected=expect(result).rejects.toMatchObject({reason:"cancel"});
+    check.stop("cancel");await rejected;expect(check.hasAtomicWait).toBe(true);
+    pending.reject(new DOMException("abort","AbortError"));await Promise.resolve();
+    expect(check.hasAtomicWait).toBe(false);
+  });
   it("expired wall clock after a frozen tab is detected even before delayed timer callback",()=>{
     vi.useFakeTimers();const check=new StoreConfirmation(()=>{});
     vi.setSystemTime(Date.now()+5001);

@@ -290,6 +290,7 @@ function bindConfirmationTransaction(check?:StoreConfirmation){
   check.assert();
   const transaction=Dexie.currentTransaction;
   if(!transaction)throw Error("店舗データを読み込めませんでした。もう一度読み込んでください。");
+  check.atomicStarted();
   const cancel=()=>{try{transaction.abort();}catch{/* completed transaction is already atomic */}};
   const cleanup=()=>check.signal.removeEventListener("abort",cancel);
   transaction.on("complete",cleanup);transaction.on("abort",cleanup);transaction.on("error",cleanup);
@@ -300,7 +301,7 @@ async function forgetSnapshot(db: typeof shopDatabase, guard:()=>void=()=>{},che
   guard();
   useShared.setState({ active: null, cachedCheckoutNotes:false,cachedCheckoutDiscounts:false });
   usePOS.setState({ cart: [], discount: "", discountMode:"yen",notes:undefined, id: "" });
-  const operation=db.transaction("rw", db.tables, async () => {
+  const operation=()=>db.transaction("rw", db.tables, async () => {
     bindConfirmationTransaction(check);guard();
     for (const table of dataTables(db)){guard();await table.clear();check?.touch("snapshot-save");}
     await db.refundSignatures.clear();check?.touch("snapshot-save");
@@ -309,7 +310,7 @@ async function forgetSnapshot(db: typeof shopDatabase, guard:()=>void=()=>{},che
     await db.sharedCache.clear();check?.touch("snapshot-save");
     guard();
   });
-  await(check?check.wait(operation):operation);
+  await(check?check.atomic(operation):operation());
 }
 
 // The durable reference list and pending downloads are changed in the same
@@ -329,7 +330,7 @@ async function syncProductImages(db: typeof shopDatabase, snapshot: SharedSync, 
     ));
     const received=await(check?check.wait(requests):requests);
     check?.touch("image");
-    const operation=db.transaction("rw", db.productImages, db.sharedSync, async () => {
+    const operation=()=>db.transaction("rw", db.productImages, db.sharedSync, async () => {
       bindConfirmationTransaction(check);check?.assert();
       const current = await db.sharedSync.get("snapshot");
       check?.assert();
@@ -345,7 +346,7 @@ async function syncProductImages(db: typeof shopDatabase, snapshot: SharedSync, 
       });
       assertRefreshScope(token,lifecycle);check?.assert();
     });
-    await(check?check.wait(operation):operation);
+    await(check?check.atomic(operation):operation());
     check?.touch("image");
   }
 }
@@ -355,13 +356,13 @@ let serial: Promise<unknown> = Promise.resolve();
 // Remove the active checkout draft atomically with the acknowledged outbox
 // entry, including cashier sessions that cannot read the sales collection.
 async function settleCheckout(db: typeof shopDatabase, checkoutId: string,guard:()=>void=()=>{},check?:StoreConfirmation) {
-  const operation=db.transaction("rw", db.pendingSales, db.cartDrafts, async () => {
+  const operation=()=>db.transaction("rw", db.pendingSales, db.cartDrafts, async () => {
     bindConfirmationTransaction(check);guard();
     await db.pendingSales.delete(checkoutId);
     await db.cartDrafts.where("checkoutId").equals(checkoutId).delete();
     guard();
   });
-  await(check?check.wait(operation):operation);
+  await(check?check.atomic(operation):operation());
 }
 
 export function withSharedOperation<T>(operation: () => Promise<T>, check?:StoreConfirmation) {
@@ -496,7 +497,7 @@ async function applyRead(
   token: string, expected: SharedSync | undefined, checkoutNotes: boolean, checkoutDiscounts:boolean,assertScope:()=>void,check?:StoreConfirmation,
 ) {
   const { result } = request;
-  const operation=db.transaction("rw", db.tables, async () => {
+  const operation=()=>db.transaction("rw", db.tables, async () => {
     bindConfirmationTransaction(check);assertScope();
     if(!roleMatches(shop.role))throw new SharedScopeError("店舗の権限が変更されました");
     if (await db.pendingSales.count()) return;
@@ -603,7 +604,7 @@ async function applyRead(
     if(!roleMatches(shop.role))throw new SharedScopeError("店舗の権限が変更されました");
     return snapshot;
   });
-  return check?check.wait(operation):operation;
+  return check?check.atomic(operation):operation();
 }
 
 const snapshotCollections = new Set([
@@ -738,10 +739,11 @@ export function refresh(coalesce=false) {
         requestedToken!==localStorage.getItem("pos.session")||
         (remoteId&&selectedScope()!==remoteId))return;
     if(!remoteId)return;
-    // An interrupted local catalog commit must not be treated as an
-    // authoritatively complete snapshot even on reload. Preserve durable
-    // pending rows and require a fresh full reconciliation before reuse.
-    const uncertainCommit=check.currentStage==="snapshot-save"||check.currentStage==="outbox-settle";
+    // Normal page-lifecycle/scope interruption rolls the Dexie transaction
+    // back and must not invalidate a completed cursor. Only a genuinely
+    // unresolved atomic save on timeout or explicit cancellation needs full
+    // reconciliation. A stage label retained after completion is not proof.
+    const uncertainCommit=reason!=="scope"&&!publicationComplete&&check.hasAtomicWait;
     if(uncertainCommit){
       try{localStorage.setItem(scopeBlockedKey(),crypto.randomUUID());}
       catch(error){noteStorageFailure(error);}
@@ -836,7 +838,7 @@ export function refresh(coalesce=false) {
       // delta after replaying it, even if the queue is now empty.
       if (queued.length && expected) {
         syncReason("outbox");
-        check.phase("snapshot-save");await check.wait(db.transaction("rw",db.sharedSync,async()=>{bindConfirmationTransaction(check);assertScope();await db.sharedSync.delete("snapshot");assertScope();}));check.touch("snapshot-save");
+        check.phase("snapshot-save");await check.atomic(()=>db.transaction("rw",db.sharedSync,async()=>{bindConfirmationTransaction(check);assertScope();await db.sharedSync.delete("snapshot");assertScope();}));check.touch("snapshot-save");
         expected = undefined;
       }
       // Account permission is confirmed. A completed same-scope snapshot

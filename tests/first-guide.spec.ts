@@ -44,13 +44,13 @@ test("明示新規店舗だけガイド一度、全5枚・スキップ・再開�
     expect(next!.height).toBeGreaterThanOrEqual(44);expect(next!.y+next!.height).toBeLessThanOrEqual(height+1);
   }
   await page.setViewportSize({width:375,height:667});
-  await modal.getByRole("button",{name:"次へ"}).click();await slide(page,2,"値札やQRコードを作る","バーコード");
+  await modal.getByRole("button",{name:"次へ"}).click();await slide(page,2,"値札やQRコードを作る","バーコード");await page.screenshot({path:info.outputPath("guide-step-2.png"),animations:"disabled"});
   await expect(modal).toContainText("市販のバーコードを登録した商品は印刷不要です");
   await modal.getByRole("button",{name:"戻る"}).click();await slide(page,1,"売りたい商品を登録しよう","商品");
   await page.keyboard.press("ArrowRight");await slide(page,2,"値札やQRコードを作る","バーコード");
-  await page.keyboard.press("ArrowRight");await slide(page,3,"ピッと読み取って会計","レジ");
-  await modal.getByRole("button",{name:"次へ"}).click();await slide(page,4,"売上がひと目でわかる","売上");
-  await modal.getByRole("button",{name:"次へ"}).click();await slide(page,5,"自分のお店に合わせて設定","設定");await expect(modal).toContainText("共有店舗なら同期済みデータを別端末でも利用できます");
+  await page.keyboard.press("ArrowRight");await slide(page,3,"ピッと読み取って会計","レジ");await page.screenshot({path:info.outputPath("guide-step-3.png"),animations:"disabled"});
+  await modal.getByRole("button",{name:"次へ"}).click();await slide(page,4,"売上がひと目でわかる","売上");await page.screenshot({path:info.outputPath("guide-step-4.png"),animations:"disabled"});
+  await modal.getByRole("button",{name:"次へ"}).click();await slide(page,5,"自分のお店に合わせて設定","設定");await page.screenshot({path:info.outputPath("guide-step-5.png"),animations:"disabled"});await expect(modal).toContainText("共有店舗なら同期済みデータを別端末でも利用できます");
   await modal.getByRole("button",{name:"はじめる"}).click();await expect(modal).toHaveCount(0);
   const localId=await page.evaluate(()=>localStorage.getItem("neglegere-pos:active")!);
   expect(await page.evaluate(key=>localStorage.getItem(key),firstGuideKey({kind:"local",id:localId}))).toBe("shown");
@@ -62,7 +62,8 @@ test("明示新規店舗だけガイド一度、全5枚・スキップ・再開�
   await button(page,"設定").click();await button(page,"はじめてガイド").click();await slide(page,1,"売りたい商品を登録しよう","商品");
   await modal.getByRole("button",{name:"スキップ"}).click();await expect(modal).toHaveCount(0);
   await page.getByRole("link",{name:"操作マニュアル",exact:true}).click();
-  await page.getByRole("button",{name:/はじめてガイド/}).click();await slide(page,1,"売りたい商品を登録しよう","商品");
+  const manual=page.getByRole("dialog",{name:"操作マニュアル"});await expect(manual).toBeVisible();
+  await manual.getByRole("button",{name:/はじめてガイド/}).click();await expect(manual.getByRole("dialog",{name:"はじめてガイド"})).toBeVisible();await slide(page,1,"売りたい商品を登録しよう","商品");
   await page.keyboard.press("Escape");await expect(modal).toHaveCount(0);await expect(page.getByRole("dialog",{name:"操作マニュアル"})).toBeVisible();
   await page.getByRole("dialog",{name:"操作マニュアル"}).getByRole("link",{name:"戻る",exact:true}).click();
   await expect(page.getByRole("dialog",{name:"操作マニュアル"})).not.toBeVisible();

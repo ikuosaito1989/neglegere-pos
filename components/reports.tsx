@@ -5,7 +5,7 @@ import {StoreInfoScreen,prepareStoreInfo,type PreparedStoreInfo} from "./store-i
 import {prepareNavigation,cancelNavigationPreparation} from "../lib/navigation-preparation";
 import {readSound,type ScanSound} from "../lib/scan-sound";
 import {storeInfoScopeCurrent} from "../lib/store-info";
-import {detailTransition} from "../lib/detail-transition";
+import {detailTransition,cancelPendingNavigation} from "../lib/detail-transition";
 import { ReceiptIssuance,prepareReceipt,type ReceiptRequest } from "./receipt-preview";
 import { captureReceiptScope } from "../lib/receipts";
 import { MessageCircle, FileText, ShieldCheck } from "lucide-react";
@@ -529,7 +529,7 @@ export function Preferences({ preview = false, onHelp, onManual }: { preview?: b
       <div className="settings-group" role="group" aria-label="サポート・情報">
         <h2 className="settings-group-title">サポート・情報</h2>
         <div className="settings-rows">
-          <SettingRow title="はじめてガイド" Icon={BookOpen} disabled={preview} onClick={()=>setFirstGuide(true)}/>
+          <SettingRow title="はじめてガイド" Icon={BookOpen} disabled={preview} onClick={()=>{cancelPendingNavigation();setFirstGuide(true);}}/>
           <SettingRow title="操作マニュアル" Icon={BookOpen} href="/manual" onClick={onManual}/>
           <SettingRow title="AIチャット" Icon={MessageCircle} href="/help" onClick={onHelp}/>
           <SettingRow title="お問い合わせ・運営" Icon={Info} disabled={preview} onClick={()=>open("contact")}/>

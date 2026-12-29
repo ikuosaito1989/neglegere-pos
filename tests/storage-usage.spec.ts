@@ -116,8 +116,12 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   expect(calls).toEqual(["account","account"]);
   await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(244, 211, 148)");
   await page.context().setOffline(true);
+  // This fixture deliberately has no authorized offline grant. The shared
+  // scope must fail closed instead of leaving the previous usage numbers
+  // visible; the separate unknown-data tests cover the five em-dash rows.
+  await expect(page.getByRole("alert").filter({hasText:"共有店舗に接続できませんでした"})).toBeVisible();
+  await expect(card).toHaveCount(0);
   await expect(card.locator(".storage-usage-fill")).toHaveCount(0);
-  await expect(card.getByText("使用率 —",{exact:true})).toHaveCount(5);
   expect(calls).toEqual(["account","account"]);
 });
 test("旧API、異なる所有店舗集合の応答、通信断では使用量を推測しない",async ({browser,baseURL})=>{

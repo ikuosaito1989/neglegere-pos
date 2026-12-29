@@ -193,7 +193,7 @@ test("別タブの共有店舗切替は元店舗の表示と操作を安全停�
   const f:Fixture={version:1,accounts:0,reads:0,pages:0,writes:0,alternate:true};await api(context,f);
   await select(page);await page.goto("/");await expect(scan(page)).toBeEnabled({timeout:15000});
   await btn(page,"商品").click();await expect(page.getByText("架空商品0",{exact:true})).toBeVisible();
-  const other=await context.newPage();await other.goto("/");await expect(scan(other)).toBeEnabled({timeout:15000});
+  const other=await context.newPage();await other.goto("/");await expect(other.locator(".shop-select")).toContainText("架空確認店舗",{timeout:15000});
   await other.locator(".shop-select").click();
   await Promise.all([other.waitForNavigation(),btn(other,"別の合成共有店舗 ・ 管理者").click()]);
   await expect(other.locator(".shop-select")).toContainText("別の合成共有店舗");
@@ -225,7 +225,7 @@ test("別タブの共有店舗選択変更で開いていたAIモーダルと旧
   await chat.getByRole("combobox",{name:"チャットのモデル"}).selectOption("local");
   await expect(chat.locator(".local-ruri-chat")).toBeVisible();
   // No question, history mutation, or model download is performed.
-  const other=await context.newPage();await other.goto("/");await expect(scan(other)).toBeEnabled({timeout:15000});
+  const other=await context.newPage();await other.goto("/");await expect(other.locator(".shop-select")).toContainText("架空確認店舗",{timeout:15000});
   await other.locator(".shop-select").click();
   await Promise.all([other.waitForNavigation(),btn(other,"別の合成共有店舗 ・ 管理者").click()]);
   await expect(other.locator(".shop-select")).toContainText("別の合成共有店舗");
