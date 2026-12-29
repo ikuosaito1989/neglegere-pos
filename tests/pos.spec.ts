@@ -3847,7 +3847,17 @@ test("共有店舗の背景編集は店舗・権限・通信の有効範囲に�
   });
   // Offline may make the shared product form disappear; in either case
   // the editor cannot be opened and no additional image is sent.
-  await expect.poll(async()=>await button("背景を変更").count()===0 || await button("背景を変更").isDisabled()).toBe(true);
+  await expect.poll(()=>page.evaluate(()=>navigator.onLine)).toBe(false);
+  // Read both absence and disabled state in a single DOM snapshot. A separate
+  // count() followed by isDisabled() races with a shared-store form unmount:
+  // isDisabled can wait for a button that has already disappeared.
+  await expect.poll(()=>button("背景を変更").evaluateAll(nodes=>
+    nodes.every(node=>(node as HTMLButtonElement).disabled))).toBe(true);
+  // Even a synthetic click on a remaining disabled DOM node must not open
+  // the external editor or transmit a second image.
+  await button("背景を変更").evaluateAll(nodes=>nodes.forEach(node=>
+    node.dispatchEvent(new MouseEvent("click",{bubbles:true}))));
+  await expect(dialog).toHaveCount(0);
   expect(requests).toBe(1);
   role="cashier";
   await context.setOffline(false);
