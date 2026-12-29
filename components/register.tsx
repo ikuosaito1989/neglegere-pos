@@ -101,10 +101,9 @@ export function Register({
   const candidate=preparedQuick&&quickSelectionMayDisplay(preparedQuick)?preparedQuick:undefined;
   const visibleQuick=safeFrozen??((quick===undefined||unsafeFrozen)?candidate:undefined);
   const preparing=quick===undefined&&preparedQuick===undefined;
-  useEffect(()=>{
-    if(!preview&&(quick===undefined||unsafeFrozen)&&preparedQuick!==undefined)
-      setQuick(candidate??null);
-  },[preview,quick,unsafeFrozen,preparedQuick,candidate]);
+  // Adjust the retained snapshot before painting the first prepared frame.
+  if(!preview&&(quick===undefined||unsafeFrozen)&&preparedQuick!==undefined)
+    setQuick(candidate??null);
   async function refreshQuick() {
     try { setQuick(await readQuickSelection()); } catch { setQuick(previous=>previous&&quickSelectionMayDisplay(previous)?previous:null); }
   }

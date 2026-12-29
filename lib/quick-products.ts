@@ -89,11 +89,11 @@ export function quickSelectionMayDisplay(selection: QuickSelection) {
   } catch { return false; }
 }
 
-export function quickPreparationCurrent(selection: QuickSelection) {
+export function quickPreparationCurrent(selection: QuickSelection, day = quickProductWindow(Date.now()).lastDay) {
   return quickSelectionMayDisplay(selection) &&
     selection.salesReadable === salesAllowed(selection.scope) &&
     selection.catalogVersion === useShared.getState().catalogVersion &&
-    selection.day === quickProductWindow(Date.now()).lastDay;
+    selection.day === day;
 }
 
 export async function saveQuickPins(scope: CartPreferenceScope, input: string[]) {

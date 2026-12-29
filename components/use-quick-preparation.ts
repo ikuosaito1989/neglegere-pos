@@ -13,17 +13,17 @@ const observedTables = ["products", "productImages", "settings", "sales", "saleI
 // even when the register is not mounted.
 export function useQuickPreparation(enabled: boolean, tab: number): QuickSelection | null | undefined {
   const {ready,scope,epoch}=useCartDrafts();
-  const {active,account,offline,error,catalogVersion,pendingCount,refreshing,syncError}=useShared();
+  const {active,account,offline,error,catalogVersion,pendingCount,syncError}=useShared();
   const [generation,setGeneration]=useState(0);
   const [resolved,setResolved]=useState<{key:string;tab:number;value:QuickSelection|null}>();
-  const day=quickProductWindow(Date.now()).lastDay;
+  const [day,setDay]=useState(()=>quickProductWindow(Date.now()).lastDay);
   const online=typeof navigator!=="undefined"&&navigator.onLine;
   const canRead=active?.role!=="cashier"&&Boolean(account?.stores.some(store=>store.id===active?.id&&store.role===active?.role));
-  const key=JSON.stringify([enabled,ready,scope,epoch,active?.id,active?.role,offline,online,Boolean(error),canRead,catalogVersion,pendingCount,refreshing,Boolean(syncError),day,generation]);
+  const key=JSON.stringify([enabled,ready,scope,epoch,active?.id,active?.role,offline,online,Boolean(error),canRead,catalogVersion,pendingCount,Boolean(syncError),day,generation]);
 
   useEffect(()=>{
     const prefixes=observedTables.map(table=>"idb://"+db.name+"/"+table+"/");
-    const invalidate=()=>setGeneration(n=>n+1);
+    const invalidate=()=>{setDay(quickProductWindow(Date.now()).lastDay);setGeneration(n=>n+1)};
     const mutation=(parts:Record<string,unknown>)=>{
       if(Object.keys(parts).some(part=>prefixes.some(prefix=>part.startsWith(prefix))))invalidate();
     };
@@ -57,18 +57,18 @@ export function useQuickPreparation(enabled: boolean, tab: number): QuickSelecti
   useEffect(()=>{
     if(!enabled||!ready)return;
     // A previous failure is not a successful cache hit on re-entry.
-    if(resolved?.key===key&&(resolved.value===null?resolved.tab===tab:quickPreparationCurrent(resolved.value)))return;
+    if(resolved?.key===key&&(resolved.value===null?resolved.tab===tab:quickPreparationCurrent(resolved.value,day)))return;
     let live=true;
     // Coalesce bursts from a completed sync or a multi-table write; no I/O
     // outside the current local/shop database and no ranking API calls.
     const timer=window.setTimeout(()=>{
       void readQuickSelection().then(value=>{
-        if(live)setResolved({key,tab,value:quickPreparationCurrent(value)?value:null});
+        if(live)setResolved({key,tab,value:quickPreparationCurrent(value,day)?value:null});
       }).catch(()=>{if(live)setResolved({key,tab,value:null})});
     },0);
     return()=>{live=false;window.clearTimeout(timer)};
-  },[enabled,ready,key,tab,resolved]);
+  },[enabled,ready,key,tab,resolved,day]);
 
   if(!enabled||!ready||resolved?.key!==key)return undefined;
-  return resolved.value&&quickPreparationCurrent(resolved.value)?resolved.value:resolved.value===null&&resolved.tab===tab?null:undefined;
+  return resolved.value&&quickPreparationCurrent(resolved.value,day)?resolved.value:resolved.value===null&&resolved.tab===tab?null:undefined;
 }

@@ -177,14 +177,18 @@ test("レジの初回・再入場は1万件でも売れ筋カードと商品写�
  }
  const frames=()=>page.evaluate(()=>(window as unknown as {quickFrames:number[][]}).quickFrames);
  await page.waitForTimeout(150);
+ expect((await frames()).length).toBeGreaterThan(0);
  expect((await frames()).every(frame=>frame[0]===3)).toBeTruthy();
  expect(Math.max(...(await frames()).map(frame=>frame[1]))-Math.min(...(await frames()).map(frame=>frame[1]))).toBeLessThanOrEqual(1);
  await button(page,"商品").click();
  await expect(page.getByRole("main",{name:"商品"})).toBeVisible();
  await page.evaluate(()=>{(window as unknown as {quickFrames:number[][]}).quickFrames=[]});
+ const began=Date.now();
  await button(page,"レジ").click();
  await expect(tiles(page)).toHaveCount(3);
+ console.log("10000件・準備済み再入場",Date.now()-began,"ms（操作待ち含む）");
  await page.waitForTimeout(150);
+ expect((await frames()).length).toBeGreaterThan(0);
  expect((await frames()).every(frame=>frame[0]===3)).toBeTruthy();
  await page.emulateMedia({colorScheme:"dark"});
  await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
@@ -193,4 +197,35 @@ test("レジの初回・再入場は1万件でも売れ筋カードと商品写�
  await tiles(page).first().click();
  await expect(page.getByRole("region",{name:"カート"})).toContainText("クッキー");
  await expect(tiles(page).locator("b")).toHaveText(["クッキー","ミニポーチ","コーヒー"]);
+});
+
+test("準備済みの共有売れ筋は通信断で即失効し、同じレジ画面で登録順へ戻る",async({page})=>{
+ const store={id:crypto.randomUUID(),name:"合成共有店舗",role:"owner"};
+ const now=Date.now();
+ const products=["登録先","登録中","売れ筋最高","売れ筋次点"].map((name,i)=>({id:"P"+String(i+1).padStart(16,"0"),productNumber:10001+i,name,price:100,stock:null,category:"",taxRate:0,createdAt:i+1,updatedAt:9}));
+ const sales=[{id:"rank-sale",createdAt:now,updatedAt:now,total:100,paid:100,discount:0,method:"現金",void:false}];
+ const saleItems=[3,4].map((p,i)=>({id:"rank"+p,saleId:"rank-sale",productId:products[p-1].id,name:products[p-1].name,taxRate:0,price:100,quantity:10-i,net:100,tracked:false,createdAt:now,updatedAt:now}));
+ let reachable=true,writes=0;
+ await page.addInitScript(id=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","a".repeat(64))},store.id);
+ await page.route("https://neglegere.com/api/pos",async route=>{
+  if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"authorization, content-type","access-control-allow-methods":"POST, OPTIONS"}});
+  if(!reachable)return route.abort("failed");
+  const{action,store:target}=route.request().postDataJSON();expect(target).toBe(store.id);
+  let json:unknown={};
+  if(action==="account")json={owner:true,offlineCheckout:true,stores:[store],members:[],invitations:[]};
+  else if(action==="read")json={role:"owner",version:1,offlineGrant:{actor:"quick-test-actor",issuedAt:now,expiresAt:now+600000,proofs:Object.fromEntries(products.map(p=>[p.id,"proof"]))},data:{products,sales,saleItems,categories:[],productImages:[],paymentQrs:[],cashSessions:[],cashMovements:[]}};
+  else writes++;
+  await route.fulfill({json,headers:{"access-control-allow-origin":"*"}});
+ });
+ await page.goto("/");
+ await expect(tiles(page).locator("b")).toHaveText(["売れ筋最高","売れ筋次点","登録先"]);
+ // Simulate actual offline state without relying on the headless runner's
+ // network toggling (the server route is synthetic and locally blocked).
+ reachable=false;
+ await page.evaluate(()=>{Object.defineProperty(navigator,"onLine",{configurable:true,get:()=>false});window.dispatchEvent(new Event("offline"))});
+ await expect(tiles(page).locator("b")).toHaveText(["登録先","登録中","売れ筋最高"]);
+ await expect(page.locator(".quick-products-heading")).toContainText("登録順・固定商品");
+ await tiles(page).first().click();
+ await expect(page.getByRole("region",{name:"カート"})).toContainText("登録先");
+ expect(writes).toBe(0);
 });
