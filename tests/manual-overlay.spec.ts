@@ -44,10 +44,17 @@ for(const mode of [
   await expect(page.getByRole("region",{name:"カート"})).toContainText("架空マニュアル商品");
   await button(page,"設定").click();
   await manualLink(page).scrollIntoViewIfNeeded();
-  const before=await scroll(page);
+  // Playwright may scroll a link clear of the fixed bottom menu while
+  // dispatching its click. Measure the actual user's position at click time.
+  await manualLink(page).evaluate(el=>el.addEventListener("click",()=>{
+    const y=document.documentElement.hasAttribute("data-ios-standalone")?document.querySelector("body > main")?.scrollTop??0:window.scrollY;
+    Object.defineProperty(window,"manualOpeningScroll",{value:y,configurable:true});
+  },{capture:true,once:true}));
   await expect(manualLink(page)).toHaveAttribute("href","/manual");
   await manualLink(page).click();
   await atRoot(page);
+  const before=await page.evaluate(()=> (window as unknown as {manualOpeningScroll:number}).manualOpeningScroll);
+  expect(before).toBeGreaterThan(0);
   await page.screenshot({animations:"disabled",path:testInfo.outputPath("manual-overlay-"+mode.width+".png")});
   await expect(page.locator("html")).toHaveAttribute("data-theme",mode.dark?"dark":"light");
   expect(new URL(page.url()).pathname).toBe("/");
