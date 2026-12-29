@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import QR from "qrcode";
 import { writeBarcode } from "zxing-wasm/writer";
@@ -221,6 +222,23 @@ test("LPのQR決済は実画面とぽすの支払い不可の見本を表示す�
       await section.screenshot({path:screenshot,type:"jpeg",quality:85,animations:"disabled"});
       await testInfo.attach("QR-payment-"+width,{path:screenshot,contentType:"image/jpeg"});
     }
+  }
+});
+
+test("LP紹介動画は先頭の確認と途中再生に必要な範囲だけを返す", async ({request})=>{
+  for (const file of ["cm-16x9.mp4", "cm-9x16.mp4"]) {
+    const path = "/lp/video/" + file;
+    const first = await request.get(path, {headers:{Range:"bytes=0-1"}});
+    expect(first.status()).toBe(206);
+    expect(first.headers()["content-type"]).toContain("video/mp4");
+    expect(first.headers()["content-range"]).toMatch(/^bytes 0-1\/\d+$/);
+    expect((await first.body()).length).toBe(2);
+    const size = Number(first.headers()["content-range"].split("/")[1]);
+    expect(size).toBe(statSync("public/lp/pos-story-46.mp4").size);
+    const middle = await request.get(path, {headers:{Range:"bytes=512000-513023"}});
+    expect(middle.status()).toBe(206);
+    expect(middle.headers()["content-range"]).toBe("bytes 512000-513023/" + size);
+    expect((await middle.body()).length).toBe(1024);
   }
 });
 
