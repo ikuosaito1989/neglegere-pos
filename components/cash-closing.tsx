@@ -46,7 +46,11 @@ function Balance({
   );
 }
 
-export function CashClosing({ onBack }: { onBack: () => void }) {
+export async function prepareCashClosing(){
+  const database=db;return database.transaction("r",database.sales,database.cashSessions,database.cashMovements,async()=>({sales:await database.sales.toArray(),sessions:await database.cashSessions.orderBy("openedAt").reverse().toArray(),movements:await database.cashMovements.toArray()}));
+}
+export type PreparedCashClosing=Awaited<ReturnType<typeof prepareCashClosing>>;
+export function CashClosing({ onBack,prepared }: { onBack: () => void;prepared?:PreparedCashClosing }) {
   const { active: shop, account, offline } = useShared();
   const pending = useLiveQuery(() => db.pendingSales.count()) ?? 0;
   const unavailable = !!remoteId && (offline || pending > 0);
@@ -62,7 +66,7 @@ export function CashClosing({ onBack }: { onBack: () => void }) {
         movements: await db.cashMovements.toArray(),
       }),
     ),
-  );
+  )??prepared;
   const [opening, setOpening] = useState("");
   const [actual, setActual] = useState("");
   const [operator, setOperator] = useState("");

@@ -23,6 +23,7 @@ export function ErrorRecovery({error,reset}:{error:Error;reset:()=>void}) {
       <h1>画面を表示できませんでした</h1>
       <p>もう一度お試しください。保存済みのデータは削除しません。</p>
       <Button type="button" onClick={reset}>もう一度試す</Button>
+      <Button type="button" variant="outline" onClick={()=>{if(history.length>1)history.back();else reset();}}>戻る</Button>
     </section>
   </main>;
 }

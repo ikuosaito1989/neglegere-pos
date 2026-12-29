@@ -1,3 +1,5 @@
+import {prepareNavigation} from "../lib/navigation-preparation";
+import {fail} from "../lib/store";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { PenLine, X } from "lucide-react";
@@ -18,28 +20,23 @@ export function RefundSignPreview({saleId,refundId}:{saleId:string;refundId:stri
     if(!scope) return;
     const modal = dialog.current;
     modal?.showModal();
-    let live = true;
     const authorized = () => refundScopeCurrent(scope);
     const check = ()=>{if(!authorized()) close();};
     const watch=window.setInterval(check,250);
     window.addEventListener("storage",check);
-    void (async()=>{
-      if(!authorized()) throw Error("店舗を確認してください");
-      const signature = scope.store
-        ? (await api<{signature:string|null}>("refundSignature",{saleId,refundId},scope.store,20000,scope)).signature
-        : (await db.refundSignatures.get([saleId,refundId]))?.signature;
-      if(!live || !authorized()) return;
-      if(!signature){setError("受領サインが見つかりません（V01）。");return;}
-      const parsed=signatureData.safeParse(signature);
-      if(!parsed.success){setError("保存済みの受領サインの形式を確認できません（V02）。");return;}
-      setImage(parsed.data);
-    })().catch(()=>{if(live){if(!authorized()) close(); else setError("受領サインを取得できませんでした（V01）。");}});
-    return()=>{live=false;window.clearInterval(watch);window.removeEventListener("storage",check);modal?.close();};
+    return()=>{window.clearInterval(watch);window.removeEventListener("storage",check);modal?.close();};
   },[scope,saleId,refundId]);
   return <>
     <Button type="button" variant="outline" onClick={()=>{
-      try { const current=captureRefundScope(); setScope(current); }
-      catch {return;}
+      try {
+        const current=captureRefundScope();
+        void prepareNavigation("refund-sign:"+saleId+":"+refundId,async()=>{
+          const signature=current.store?(await api<{signature:string|null}>("refundSignature",{saleId,refundId},current.store,20000,current)).signature:(await db.refundSignatures.get([saleId,refundId]))?.signature;
+          if(!signature)return {error:"受領サインが見つかりません（V01）。"};
+          const parsed=signatureData.safeParse(signature);
+          return parsed.success?{image:parsed.data}:{error:"保存済みの受領サインの形式を確認できません（V02）。"};
+        },value=>{setImage(value.image);setError(value.error??"");setScope(current);},()=>refundScopeCurrent(current),false).catch(()=>fail(Error("受領サインを取得できませんでした（V01）。")));
+      }catch(error){fail(error);}
     }}><PenLine aria-hidden="true" size={16}/>署名済み・受領サインを見る</Button>
     {scope && createPortal(<dialog className="refund-sign-view" aria-label="受領サイン" ref={dialog} onCancel={e=>{e.preventDefault();close();}}>
       <div className="between"><h2>受領サイン</h2><Button size="icon" variant="ghost" aria-label="閉じる" onClick={close}><X aria-hidden="true"/></Button></div>

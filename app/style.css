@@ -2263,7 +2263,8 @@ body[data-swiping="settle"] .back-preview {
 
 /* Receipt issuance never adds a screen to the normal checkout path. */
 .receipt-editor { width:min(460px,94vw); padding:16px; }
-.receipt-editor > .between { margin-bottom:12px; }
+.receipt-editor > .between, .receipt-issuance-content > .between { margin-bottom:12px; }
+.receipt-issuance-content { display:contents; }
 .ad-hoc-editor {
   position: fixed;
   inset: 0;
@@ -2675,3 +2676,15 @@ section[aria-label="カート"] > .between h2 .quantity,
 .contact-settings-rows > .setting-row { min-height:54px; padding:9px 4px; }
 .contact-setting-icon { width:36px; height:36px; flex:none; display:grid; place-items:center; color:var(--brand-ink); background:var(--brand-muted); border-radius:10px; }
 .contact-settings-rows .setting-row-chevron { color:var(--brand-ink); opacity:1; }
+
+/* Read-only transition preparation, never the initial sync or save overlay. */
+.navigation-preparation-overlay{position:fixed;inset:0 0 calc(78px + env(safe-area-inset-bottom)) 0;z-index:35;display:grid;place-items:center;padding:16px;background:color-mix(in srgb,var(--bg) 62%,transparent);}
+.navigation-preparation-card{display:flex;align-items:center;gap:12px;padding:16px 18px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+.navigation-preparation-card svg{color:var(--brand-ink)}
+.navigation-preparation-card button{min-height:44px;background:transparent;color:var(--brand-ink);border:0;padding:8px 12px;}
+@media(prefers-reduced-motion:no-preference){.navigation-preparation-card svg{animation:spin .8s linear infinite}}
+
+.operation-recovery-dialog{position:fixed;max-width:min(100vw,510px);width:100%;height:100%;max-height:100%;border:0;background:var(--bg);color:var(--ink);margin:auto;padding:calc(20px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom));overflow:auto;}
+.operation-recovery-dialog[open]{display:grid;place-items:center;}
+.operation-recovery-dialog section{width:100%;max-width:440px;text-align:center;background:var(--paper);border:1px solid var(--line);border-radius:21px;padding:24px 16px;}
+.operation-recovery-dialog section>svg{margin:auto;color:var(--warning)}

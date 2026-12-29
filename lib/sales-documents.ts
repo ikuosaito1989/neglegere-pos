@@ -1,3 +1,4 @@
+import {csvDownloadBlob} from "./csv-download";
 import { csvFormulaPrefix } from "./csv-safety";
 import { refundMovements } from "./refunds";
 import { day } from "./sales";
@@ -180,3 +181,5 @@ export function reportCsv(table: ReportTable) {
     { type: "text/csv;charset=utf-8" },
   );
 }
+
+export function reportCsvAsync(table:ReportTable){return csvDownloadBlob(table.headings,table.rows);}

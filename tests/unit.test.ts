@@ -127,6 +127,14 @@ it("CSV round trip, malformed batch rollback", async () => {
   await expect(importRows("商品名,価格\n芋,30\n茶,-1")).rejects.toThrow();
   expect(await db.products.count()).toBe(1);
 });
+it("backups never expose account-bound pending save records and restore never clears them", async()=>{
+  await db.pendingProductSaves.put({id:p.id,store:"synthetic",tokenHash:"synthetic-hash",role:"owner",item:p,edit:false,createdAt:1});
+  await db.pendingSettingsSaves.put({id:"payment:PayPay",store:"synthetic",tokenHash:"synthetic-hash",role:"owner",operationId:"synthetic-op",createdAt:1,kind:"payment",initial:null,value:null});
+  const file=await backup();
+  expect(file).not.toContain("pendingProductSaves");expect(file).not.toContain("pendingSettingsSaves");expect(file).not.toContain("synthetic-hash");
+  expect(await restore(file,()=>true)).toBe(true);
+  expect(await db.pendingProductSaves.count()).toBe(1);expect(await db.pendingSettingsSaves.count()).toBe(1);
+});
 it("backup validation, consent, photos and atomic restore", async () => {
   await save((await lookup(p.id))!, true, "data:image/jpeg;base64,/9j/");
   await buy();
@@ -1508,4 +1516,22 @@ it("印刷対象の登録日は端末タイムゾーンによらず日本時間�
     Date.parse("2026-12-30T00:00:00+09:00"),
   ]);
   expect(printRegistrationRange(now, "all")).toEqual([-Infinity, Infinity]);
+});
+
+it("operation overlay delay is tied to its stable start and timed short operations leave no stale display",async()=>{
+  const {startLoading,startTrackedLoading,useLoading,visibleLoadingOperation}=await import("../lib/loading");
+  useLoading.setState({operations:[]});
+  const short=startLoading("短い処理");const initial=useLoading.getState().operations[0];
+  expect(visibleLoadingOperation(initial.startedAt+299)).toBeUndefined();short();expect(visibleLoadingOperation(initial.startedAt+500)).toBeUndefined();
+  let cancelled=false;const tracked=startTrackedLoading("印刷",()=>{cancelled=true});const original=useLoading.getState().operations[0];
+  tracked.progress(1,9);const visible=visibleLoadingOperation(original.startedAt+300)!;
+  expect(visible.id).toBe(original.id);expect(visible.startedAt).toBe(original.startedAt);expect(visible.progress).toEqual({loaded:1,total:9});visible.cancel?.();expect(cancelled).toBe(true);
+  tracked.stop();tracked.progress(2,9);expect(useLoading.getState().operations).toEqual([]);
+});
+it("chunked CSV download preserves all bytes including BOM, CRLF and formula escaping", async()=>{
+  const {csvDownloadBlob}=await import("../lib/csv-download");
+  const rows=Array.from({length:1031},(_,i)=>({商品名:i%2?'緑,茶\n改行':'=1+1',価格:i,メモ:'"絵文字😀"'}));
+  const actual=new Uint8Array(await (await csvDownloadBlob(Object.keys(rows[0]),rows)).arrayBuffer());
+  const expected=new Uint8Array(await new Blob(["\ufeff",csv(rows)]).arrayBuffer());
+  expect(actual).toEqual(expected);
 });

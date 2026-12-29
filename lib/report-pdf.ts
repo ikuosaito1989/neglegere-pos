@@ -1,3 +1,5 @@
+import {canvasPngBytes} from "./pdf-canvas";
+import { browserWorkBudget,yieldToBrowser } from "./loading";
 import { PDFDocument } from "pdf-lib";
 import type { Period, ReportName, ReportTable } from "./sales-documents";
 
@@ -12,6 +14,7 @@ export async function reportPdf(
   period: Period,
   table: ReportTable,
 ) {
+  const checkpoint=browserWorkBudget();
   const landscape = name === "売上明細表";
   const [width, height] = landscape ? [1122, 794] : [794, 1122];
   const margin = 32;
@@ -50,7 +53,8 @@ export async function reportPdf(
     ctx!.font = "12px sans-serif";
     ctx!.fillStyle = "#475569";
     ctx!.fillText(String(++pageNumber), width - margin - 18, height - 26);
-    const image = await doc.embedPng(canvas.toDataURL("image/png"));
+    await checkpoint();
+    const image = await doc.embedPng(await canvasPngBytes(canvas));
     doc
       .addPage(pageSize)
       .drawImage(image, { width: pageSize[0], height: pageSize[1] });
@@ -119,13 +123,16 @@ export async function reportPdf(
   }
   startPage();
   await drawRow(table.headings, true);
-  for (const row of table.rows) await drawRow(row);
+  for (const row of table.rows) {await drawRow(row);await checkpoint();}
   if (!table.rows.length) {
     ctx.fillStyle = "#475569";
     ctx.fillText("対象期間の取引はありません", margin + 6, y + 10);
   }
   await finishPage();
-  return new Blob([new Uint8Array(await doc.save())], {
+  await yieldToBrowser();
+  const result=await doc.save();
+  canvas.width=canvas.height=0;
+  return new Blob([new Uint8Array(result)], {
     type: "application/pdf",
   });
 }

@@ -1,3 +1,4 @@
+import { assertSharedAvailable } from "./logout-state";
 import { create } from "zustand";
 import { isStorageQuotaError, noteStorageFailure } from "./device-storage";
 import { db, type Product } from "./db";
@@ -58,6 +59,8 @@ let serial: Promise<unknown> = Promise.resolve();
 let queued = 0;
 
 export async function withCartWriteLock<T>(databaseName: string, operation: () => Promise<T>): Promise<T> {
+  const shared=databaseName.startsWith("neglegere-pos-remote-");
+  if(shared)assertSharedAvailable();
   if (typeof navigator !== "undefined" && navigator.locks) {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -69,6 +72,7 @@ export async function withCartWriteLock<T>(databaseName: string, operation: () =
       const locked = navigator.locks.request("pos-cart-write:" + databaseName, { signal: controller.signal }, async lock => {
         clearTimeout(timer);
         if (!lock || controller.signal.aborted) throw Error(message);
+        if(shared)assertSharedAvailable();
         return await operation();
       });
       return await Promise.race([locked, acquisitionTimeout]);
@@ -98,6 +102,7 @@ function verifyScope(scope: Scope) {
     if (remoteId || sharedDestination(currentShopId) || scope.key !== "local:" + db.name || scope.selectionStamp !== localSelection()) throw Error("店舗を確認してください");
     return;
   }
+  assertSharedAvailable();
   const state = useShared.getState();
   if (remoteId !== scope.store || (localStorage.getItem("pos.remote") ?? sessionStorage.getItem("pos.remote")) !== scope.store ||
       localStorage.getItem("pos.session") !== scope.token ||
@@ -111,6 +116,7 @@ async function resolveScope(): Promise<Scope> {
     verifyScope(scope);
     return scope;
   }
+  assertSharedAvailable();
   const state = useShared.getState();
   const token = localStorage.getItem("pos.session"), shop = state.active;
   if (!token) throw Error("再ログインしてください");

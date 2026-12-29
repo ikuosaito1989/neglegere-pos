@@ -1,16 +1,18 @@
-import { useState } from "react";
+import { useRef,useState } from "react";
 import type { Item, Sale } from "../lib/db";
 import { day } from "../lib/sales";
 import {
-  reportCsv,
+  reportCsvAsync,
   reportNames,
   salesDocuments,
   salesDetailCsvTable,
   type ReportName,
 } from "../lib/sales-documents";
+import { withLoading,yieldToBrowser } from "../lib/loading";
 import { reportPdf } from "../lib/report-pdf";
 import { download, fail } from "../lib/store";
 import { Button } from "./button";
+import { localShopSelectionStamp } from "../lib/shops";
 import { remoteId, useShared } from "../lib/shared";
 
 export function SalesExport({
@@ -29,6 +31,7 @@ export function SalesExport({
   const [start, setStart] = useState(today);
   const [end, setEnd] = useState(today);
   const [busy, setBusy] = useState(false);
+  const saving=useRef(false);
   const validDate = (value: string) => {
     const parsed = new Date(value + "T00:00:00");
     return (
@@ -55,24 +58,31 @@ export function SalesExport({
     period.start <= period.end;
 
   async function save(format: "pdf" | "csv") {
-    if (!valid || busy) return;
-    setBusy(true);
+    if (!valid || saving.current) return;
+    saving.current=true;setBusy(true);
     try {
+      await withLoading("帳票を作成中…",async()=>{
       const state = useShared.getState();
+      const token=remoteId?localStorage.getItem("pos.session"):undefined,selection=localShopSelectionStamp(),confirmed=remoteId?localStorage.getItem("pos.sharedConfirmedRole:"+remoteId):null,blocked=remoteId?localStorage.getItem("pos.sharedScopeBlocked:"+remoteId):null;
+      const scopeCurrent=()=>selection===localShopSelectionStamp()&&(!remoteId||(localStorage.getItem("pos.remote")??sessionStorage.getItem("pos.remote"))===remoteId&&localStorage.getItem("pos.session")===token&&localStorage.getItem("pos.sharedConfirmedRole:"+remoteId)===confirmed&&!blocked&&localStorage.getItem("pos.sharedScopeBlocked:"+remoteId)===blocked&&useShared.getState().active?.id===remoteId&&useShared.getState().active?.role===state.active?.role&&useShared.getState().active?.role!=="cashier");
+      await yieldToBrowser();
+      if(!scopeCurrent())throw Error("店舗または権限を確認し、もう一度お試しください");
       const includeNotes = !remoteId || Boolean(state.active && state.active.role !== "cashier" && !state.offline && !state.error && state.account?.stores.some(store => store.id === remoteId && store.role === state.active?.role));
       const table = salesDocuments(sales, items, period)[name];
       const blob =
         format === "pdf"
           ? await reportPdf(name, period, table)
-          : reportCsv(name === "売上明細表" && includeNotes ? salesDetailCsvTable(table, sales) : table);
+          : await reportCsvAsync(name === "売上明細表" && includeNotes ? salesDetailCsvTable(table, sales) : table);
+      if(!scopeCurrent()||includeNotes&&remoteId&&(useShared.getState().offline||useShared.getState().error||!useShared.getState().account?.stores.some(store=>store.id===remoteId&&store.role===state.active?.role)))throw Error("店舗または権限を確認し、もう一度お試しください");
       download(
         blob,
         name + "_" + period.start + "_" + period.end + "." + format,
       );
+      });
     } catch (error) {
       fail(error);
     } finally {
-      setBusy(false);
+      saving.current=false;setBusy(false);
     }
   }
 

@@ -99,7 +99,7 @@ export function RoleGuide({text=false}: {text?:boolean} = {}) {
               </tbody>
             </table>
             <p className="role-guide-note">※管理者は表のすべての操作が可能です。共有店舗の管理・編集には通信が必要です。</p>
-            <p className="role-guide-note"><b>対象外：</b>招待しません。権限編集で保存すると、この店舗から退出となります。</p>
+            <p className="role-guide-note"><b>権限なし：</b>割り当てない店舗には招待しません。参加済みスタッフは「この店舗から外す」で解除します。</p>
           </div>
           <div className="role-guide-footer"><Button type="button" onClick={close}>閉じる</Button></div>
         </div>

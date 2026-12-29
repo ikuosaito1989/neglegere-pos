@@ -1,5 +1,6 @@
 import { shareCancelled } from "../lib/invite";
 import { PrintPreviewImage } from "./print-preview-image";
+import {flushSync} from "react-dom";
 import {detailTransition} from "../lib/detail-transition";
 import { PrintProductPicker } from "./print-product-picker";
 import QR from "qrcode";
@@ -179,7 +180,7 @@ export function Print({ products }: { products: Product[] }) {
       void run("プレビューを作成中…", async (signal) => {
         const page = await renderPrintPage(snapshot, next, signal);
         signal.throwIfAborted();
-        setPage(snapshot, next, page);
+        flushSync(()=>setPage(snapshot, next, page));
         scrollToPageTop();
       });
     }

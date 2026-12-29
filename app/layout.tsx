@@ -1,3 +1,4 @@
+import { LogoutGate } from "../components/logout-gate";
 import { RetiredAiCleanup } from "../components/retired-ai-cleanup";
 import { ConfirmationDialog } from "../components/confirmation-dialog";
 import "./style.css";
@@ -160,7 +161,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           }}
         />
       </head>
-      <body>{children}<ConfirmationDialog /><RetiredAiCleanup /></body>
+      <body><LogoutGate>{children}<ConfirmationDialog /></LogoutGate><RetiredAiCleanup /></body>
     </html>
   );
 }

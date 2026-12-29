@@ -1,3 +1,4 @@
+import { logoutBlocked, logoutApiLock, logoutMessage } from "./logout-state";
 import {isTransientIdbError, retryIdbRead, sharedStorageMessage, syncReason} from "./shared-recovery";
 import { publicErrorMessage, reportPublicError } from "./public-error";
 import {capturePageLifecycle,pageLifecycleEnded,isNavigationInterruption,isInterruptedNetworkRead} from "./page-lifecycle";
@@ -54,13 +55,14 @@ export type Account = {
   refundSignatures?: boolean;
   receipts?: boolean;
   storeProfiles?: boolean;
+  staffDisplayNames?: boolean;
   storageUsage?: boolean;
   accountStorageUsage?: boolean;
   accountHelpUsage?: boolean;
   owner: boolean;
   name: string;
   stores: SharedShop[];
-  members: { staff: string; role: Role; name: string; store: string }[];
+  members: { staff: string; role: Role; name: string; store: string; nameRevision?: number }[];
   invitations: {
     id: string;
     targets: string;
@@ -70,7 +72,7 @@ export type Account = {
   }[];
 };
 function readSharedSelection() {
-  if (typeof window === "undefined") return null;
+  if (typeof window === "undefined" || logoutBlocked()) return null;
   const saved = localStorage.getItem("pos.remote");
   if (saved !== null) return saved || null;
   const previous = sessionStorage.getItem("pos.remote");
@@ -108,6 +110,7 @@ export async function canSwitchShared(recovery = false) {
   return true;
 }
 export async function selectShared(id?: string, recovery = false) {
+  if(logoutBlocked())return;
   if (usePOS.getState().cart.length)
     return notify("会計を完了するか、カートを空にしてください");
   const approval=await confirmDiscardApproval();
@@ -116,7 +119,7 @@ export async function selectShared(id?: string, recovery = false) {
     try { const { assertNoActiveCart } = await import("./cart-drafts"); await assertNoActiveCart(); }
     catch (error) { if(!isNavigationInterruption(error)){reportPublicError(error);notify(publicErrorMessage(error,"カートを確認してください"));} return; }
   }
-  if (!approval()) return;
+  if (!approval()||logoutBlocked()) return;
   if (id) {
     localStorage.removeItem("pos.pick");
     localStorage.setItem("pos.remote", id);
@@ -124,7 +127,7 @@ export async function selectShared(id?: string, recovery = false) {
     localStorage.setItem("pos.pick", "1");
     clearSharedSelection();
   }
-  authorizedReload();
+  authorizedReload(true);
 }
 export class SharedNetworkError extends Error {}
 class SharedScopeError extends SharedNetworkError {}
@@ -133,7 +136,7 @@ export const scopeBlockedKey=()=> "pos.sharedScopeBlocked:"+remoteId;
 export const confirmedRoleKey=()=> "pos.sharedConfirmedRole:"+remoteId;
 function roleMatches(role:Role){const confirmed=localStorage.getItem(confirmedRoleKey());return !confirmed||confirmed===role;}
 function selectedScope(){return localStorage.getItem("pos.remote")??sessionStorage.getItem("pos.remote");}
-function currentScope(token:string){return localStorage.getItem("pos.session")===token&&(!remoteId||selectedScope()===remoteId);}
+function currentScope(token:string){return !logoutBlocked()&&localStorage.getItem("pos.session")===token&&(!remoteId||selectedScope()===remoteId);}
 function assertRefreshScope(token:string,lifecycle:number){
   if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
   if(!currentScope(token))throw new SharedScopeError("店舗またはログイン状態が変更されました");
@@ -161,6 +164,7 @@ function notifyReconnect(error:unknown){
   if(!isNavigationInterruption(error))notify("再接続してください");
 }
 async function assertOnlineMutation() {
+  if(logoutBlocked())throw new SharedScopeError(logoutMessage);
   if (!remoteId) return;
   const { db } = await import("./db");
   if (!navigator.onLine || useShared.getState().offline)
@@ -177,10 +181,21 @@ export async function api<T = void>(
   authorization?: CheckoutAuthorization,
   expectedToken?: string,
 ): Promise<T> {
+  if(logoutBlocked())throw new SharedScopeError(logoutMessage);
+  const run=()=>apiRequest<T>(action,payload,store,timeout,authorization,expectedToken);
+  return typeof navigator!=="undefined"&&navigator.locks?
+    navigator.locks.request(logoutApiLock,{mode:"shared"},run):run();
+}
+async function apiRequest<T>(
+  action:string,payload:unknown,store:string|null,timeout:number,
+  authorization?:CheckoutAuthorization,expectedToken?:string,
+):Promise<T>{
+  if(logoutBlocked())throw new SharedScopeError(logoutMessage);
   const lifecycle=capturePageLifecycle();
   if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
-  if (["logout", "leave", "deleteStore", "renameStore", "access", "invite", "revoke", "share", "product", "importProductsCsv", "payment", "cashClosing", "cancel", "returnProducts", "cancelRefund"].includes(action)||(action==="storeProfile"&&typeof payload==="object"&&payload!==null&&"op" in payload&&payload.op==="set"))
+  if (["logout", "leave", "deleteStore", "renameStore", "access", "staffDisplayName", "invite", "revoke", "share", "product", "importProductsCsv", "payment", "cashClosing", "cancel", "returnProducts", "cancelRefund"].includes(action)||(action==="storeProfile"&&typeof payload==="object"&&payload!==null&&"op" in payload&&payload.op==="set"))
     await assertOnlineMutation();
+  if(logoutBlocked())throw new SharedScopeError(logoutMessage);
   if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
   if (!navigator.onLine) throw new SharedNetworkError("共有店舗に接続できませんでした");
   if(expectedToken !== undefined && !currentScope(expectedToken)) throw new SharedScopeError("ログイン状態が変更されました");
@@ -203,6 +218,7 @@ export async function api<T = void>(
   if (res.status >= 500 || res.status === 408 || res.status === 429) throw new SharedNetworkError("共有店舗に接続できませんでした。");
   const denied=(action==="account"||action==="read")&&(res.status===401||res.status===403);
   const assertResponseScope=()=>{
+    if(logoutBlocked())throw new SharedScopeError(logoutMessage);
     if(localStorage.getItem("pos.session") !== token||(expectedToken!==undefined&&!currentScope(expectedToken)))
       throw new SharedScopeError("ログイン状態が変更されました");
     if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
@@ -252,7 +268,7 @@ function sameImage(photo: ProductImageRef | undefined, reference: ProductImageRe
 }
 
 const dataTables = (db: typeof shopDatabase) => db.tables.filter((table) =>
-  !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports", "cartDrafts", "refundSignatures", "receiptRecords"].includes(table.name),
+  !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports", "pendingProductSaves", "pendingSettingsSaves", "cartDrafts", "refundSignatures", "receiptRecords"].includes(table.name),
 );
 
 async function forgetSnapshot(db: typeof shopDatabase, guard:()=>void=()=>{}) {
@@ -318,6 +334,7 @@ export function withSharedOperation<T>(operation: () => Promise<T>) {
   const lifecycle=capturePageLifecycle();
   const task = serial.then(async () => {
     const run=async()=>{
+      if(logoutBlocked())throw new SharedScopeError(logoutMessage);
       if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
       return operation();
     };
@@ -335,6 +352,7 @@ export function withSharedOperation<T>(operation: () => Promise<T>) {
 }
 
 async function offlineCache(error: unknown, expectedToken?:string|null, lifecycle=capturePageLifecycle()) {
+  if(logoutBlocked())return;
   if(pageLifecycleEnded(lifecycle)||isNavigationInterruption(error))return;
   const { db } = await import("./db");
   const token = expectedToken===undefined?localStorage.getItem("pos.session"):expectedToken;
@@ -616,6 +634,7 @@ async function collectSnapshot(
 
 let inFlight:{token:string|null;lifecycle:number;promise:Promise<void>}|undefined;
 export function refresh(coalesce=false) {
+  if(logoutBlocked())return Promise.resolve();
   const lifecycle=capturePageLifecycle();
   const requestedToken=localStorage.getItem("pos.session");
   // Only automatic wake requests coalesce. Explicit refreshes after a
@@ -928,6 +947,7 @@ export function refresh(coalesce=false) {
 
 export type CheckoutAuthorization = { store: string; token: string; role: string; actor?: string };
 function assertCheckoutAuthorization(expected: CheckoutAuthorization) {
+  if(logoutBlocked())throw new SharedScopeError(logoutMessage);
   const active = useShared.getState().active;
   if (remoteId !== expected.store ||
       (localStorage.getItem("pos.remote") ?? sessionStorage.getItem("pos.remote")) !== expected.store ||

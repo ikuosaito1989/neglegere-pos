@@ -1,3 +1,6 @@
+import { LoadingOverlay } from "./loading-overlay";
+import { startLoading,useVisibleLoading,yieldToBrowser } from "../lib/loading";
+import {prepareNavigation} from "../lib/navigation-preparation";
 import { shareCancelled } from "../lib/invite";
 import { publicErrorMessage, reportPublicError } from "../lib/public-error";
 import { isNavigationInterruption } from "../lib/page-lifecycle";
@@ -13,7 +16,10 @@ import { defaultReceiptFields,receiptBreakdown,receiptDate,receiptFields,type Re
 import { captureReceiptScope,issueReceipt,readReceipt,receiptScopeCurrent,receiptStoreName,receiptDefault,saveReceiptIssuer,forgetReceiptIssuer,type ReceiptScope } from "../lib/receipts";
 import { receiptPdf } from "../lib/receipt-pdf";
 export type ReceiptChoice={checkoutId:string;fields:ReceiptFields;scope:ReceiptScope};
-export type ReceiptRequest={saleId:string;fields?:ReceiptFields;scope:ReceiptScope};
+export type ReceiptRequest={saleId:string;fields?:ReceiptFields;scope:ReceiptScope;prepared?:{snapshot:ReceiptSnapshot;fields:ReceiptFields}};
+export function prepareReceipt(request:ReceiptRequest,open:(r:ReceiptRequest)=>void){
+ return prepareNavigation("receipt:"+request.saleId,async()=>{const snapshot=await readReceipt(request.scope,request.saleId);const fields=snapshot.fields??request.fields??await receiptDefault(request.scope,snapshot.storeName);return {snapshot,fields};},prepared=>open({...request,prepared}),()=>receiptScopeCurrent(request.scope),false);
+}
 function Fields({value,change,scope,locked=false}:{value:ReceiptFields;change:(v:ReceiptFields)=>void;scope?:ReceiptScope;locked?:boolean}){
  const [presetStatus,setPresetStatus]=useState("");
  async function saveIssuer(){if(!scope)return;try{await saveReceiptIssuer(scope,value);setPresetStatus("発行者情報をこの端末に保存しました");}catch{setPresetStatus("発行者名・登録番号・店舗を確認してください");}}
@@ -102,32 +108,37 @@ function ReceiptDocument({snapshot,fields}:{snapshot:ReceiptSnapshot;fields:Rece
 }
 export function ReceiptIssuance({request,onClose}:{request:ReceiptRequest;onClose:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null),id=useRef<string>(crypto.randomUUID()),alive=useRef(true);
- const [snapshot,setSnapshot]=useState<ReceiptSnapshot>(),[fields,setFields]=useState<ReceiptFields>(),[file,setFile]=useState<File>();
- const [editing,setEditing]=useState(!request.fields),[error,setError]=useState(""),[busy,setBusy]=useState(false),[issued,setIssued]=useState(false);
- const baseline=useRef("");
+ const [snapshot,setSnapshot]=useState<ReceiptSnapshot|undefined>(request.prepared?.snapshot),[fields,setFields]=useState<ReceiptFields|undefined>(request.prepared?.fields),[file,setFile]=useState<File>();
+ const [editing,setEditing]=useState(!request.fields&&!request.prepared?.snapshot.fields),[error,setError]=useState(""),[busy,setBusy]=useState(false),[issued,setIssued]=useState(false);
+ const baseline=useRef(request.prepared?JSON.stringify(request.prepared.fields):"");
  const guard=useUnsavedGuard(()=>fields&&!issued&&!snapshot?.fields&&JSON.stringify(fields)!==baseline.current?JSON.stringify(fields):undefined);
  useEffect(()=>{
   alive.current=true;dialog.current?.showModal();
-  void readReceipt(request.scope,request.saleId).then(async v=>{const initial=v.fields??request.fields??await receiptDefault(request.scope,v.storeName);if(!alive.current||!receiptScopeCurrent(request.scope))return;setSnapshot(v);baseline.current=JSON.stringify(initial);setFields(initial);if(v.fields)setEditing(false);}).catch(e=>{if(isNavigationInterruption(e))return;reportPublicError(e);if(alive.current)setError(publicErrorMessage(e,"確定済み会計を確認できませんでした"));});
+  if(!request.prepared)void readReceipt(request.scope,request.saleId).then(async v=>{const initial=v.fields??request.fields??await receiptDefault(request.scope,v.storeName);if(!alive.current||!receiptScopeCurrent(request.scope))return;setSnapshot(v);baseline.current=JSON.stringify(initial);setFields(initial);if(v.fields)setEditing(false);}).catch(e=>{if(isNavigationInterruption(e))return;reportPublicError(e);if(alive.current)setError(publicErrorMessage(e,"確定済み会計を確認できませんでした"));});
   const timer=setInterval(()=>{if(!receiptScopeCurrent(request.scope)){setSnapshot(undefined);setFields(undefined);setFile(undefined);setError("店舗または接続状態が変更されました");}},500);
   return()=>{alive.current=false;clearInterval(timer);};
  },[request]);
  const valid=fields&&receiptFields.safeParse(fields).success;
+ const preparing=useRef(false),sharing=useRef(false);
+ const visibleLoading=useVisibleLoading();
  async function prepare(){
-  if(!fields||busy||!valid)return;
-  setBusy(true);setError("");
+  if(!fields||preparing.current||!valid)return;
+  preparing.current=true;setBusy(true);setError("");
+  const stop=startLoading("領収書PDFを作成中…","dialog");
   try{
    const result=await issueReceipt(request.scope,request.saleId,fields,id.current);
    if(!alive.current||!receiptScopeCurrent(request.scope))return;
    setSnapshot(result);setIssued(true);setEditing(false);
+   await yieldToBrowser();
    const pdf=await receiptPdf(result,fields);if(alive.current&&receiptScopeCurrent(request.scope))setFile(pdf);
   }catch(e){if(isNavigationInterruption(e))return;reportPublicError(e);if(alive.current)setError(publicErrorMessage(e,"領収書を作成できませんでした"));}
-  finally{if(alive.current)setBusy(false);}
+  finally{stop();preparing.current=false;if(alive.current)setBusy(false);}
  }
  function ensure(){if(!receiptScopeCurrent(request.scope)){setError("店舗を確認してください");return false;}return true;}
  async function share(){
-  if(!file||!ensure())return;
-  try{if(navigator.share&&navigator.canShare?.({files:[file]})){await navigator.share({files:[file]});return;}download(file,file.name);}catch(e){if(!shareCancelled(e))setError("PDFを共有できませんでした。保存して共有してください");}
+  if(!file||sharing.current||!ensure())return;
+  sharing.current=true;
+  try{if(navigator.share&&navigator.canShare?.({files:[file]})){await navigator.share({files:[file]});return;}download(file,file.name);}catch(e){if(!shareCancelled(e))setError("PDFを共有できませんでした。保存して共有してください");}finally{sharing.current=false;}
  }
  function print(){
   if(!file||!ensure())return;
@@ -138,11 +149,12 @@ export function ReceiptIssuance({request,onClose}:{request:ReceiptRequest;onClos
   setTimeout(()=>URL.revokeObjectURL(url),10*60_000);
  }
  return <dialog ref={dialog} className="receipt-preview receipt-editor" aria-label="領収書の発行" onClose={onClose} onCancel={e=>{e.preventDefault();if(!busy)guard(()=>dialog.current?.close());}}>
-  <div className="between"><h2>領収書の発行</h2><Button size="icon" variant="ghost" aria-label="閉じる" disabled={busy} onClick={()=>guard(()=>dialog.current?.close())}><X/></Button></div>
+  <div inert={busy} className="receipt-issuance-content"><div className="between"><h2>領収書の発行</h2><Button size="icon" variant="ghost" aria-label="閉じる" disabled={busy} onClick={()=>guard(()=>dialog.current?.close())}><X/></Button></div>
   {snapshot&&fields?<>{editing?<><div className="receipt-summary"><small>会計済み</small><strong>{yen(snapshot.sale.total)}</strong></div>{snapshot.issuedAt!==undefined&&!snapshot.fields&&<p>発行済みです。別の端末などで入力した場合は初回と同じ内容を入力してください。宛名等は端末内にのみ保存します。</p>}<Fields value={fields} change={setFields} locked={issued} scope={request.scope}/><div className="receipt-actions"><Button className="w-full" disabled={!valid} onClick={()=>setEditing(false)}>プレビューへ</Button></div></>:<>
    <small>会計済み　実際の領収書を発行できます。</small><ReceiptDocument snapshot={snapshot} fields={fields}/>
    {!issued&&!snapshot.fields&&<Button variant="ghost" onClick={()=>setEditing(true)}>発行内容を編集する</Button>}{snapshot.issuedAt!==undefined&&!issued&&<p>再発行する場合は初回と同じ内容で発行します。</p>}
    <div className="receipt-actions">{file?<><div className="row"><Button variant="outline" onClick={print}><Printer size={17}/>印刷</Button><Button onClick={()=>void share()}><Share size={17}/>PDF保存・共有</Button></div><small>閉じれば元の画面に戻ります。</small></>:<Button disabled={busy||!valid} onClick={()=>void prepare()}>{busy?"作成中…":issued?"PDFを作成し直す":snapshot.issuedAt!==undefined?"再発行してPDFを作成":"発行してPDFを作成"}</Button>}</div>
   </>}</>:!error?<p role="status">会計内容を確認中…</p>:null}{error&&<p role="alert">{error}</p>}
+  </div>{busy&&visibleLoading?.presentation==="dialog"&&<LoadingOverlay label={visibleLoading.label}/>}
  </dialog>;
 }

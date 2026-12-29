@@ -33,8 +33,11 @@ const schema = z.object({
   refundSignatures: refundSignatureRecord.array().default([]),
   receiptRecords: receiptRecord.array().default([]),
 });
+// Only the public backup format's business tables are exported/restored.
+// Newly added internal, account-bound or unresolved-write tables must not be
+// serialized into guest backups or cleared during restore.
 const backupTables = (database: typeof db) => database.tables.filter(
-  (table) => !["sharedCache", "pendingSales", "sharedSync", "sharedImports", "cartDrafts"].includes(table.name),
+  table => table.name!=="format"&&table.name!=="version"&&Object.hasOwn(schema.shape,table.name),
 );
 export function backup(database = db) {
   const tables = backupTables(database);

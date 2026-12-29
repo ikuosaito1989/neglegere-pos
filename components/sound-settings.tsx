@@ -10,16 +10,16 @@ import { fail, notify } from "../lib/store";
 import { Button } from "./button";
 import { BackHeading } from "./back-heading";
 
-export function SoundSettings({ onBack }: {onBack?: () => void} = {}) {
-  const [sound, setSound] = useState<ScanSound>();
+export function SoundSettings({ onBack, prepared }: {onBack?: () => void;prepared?:ScanSound} = {}) {
+  const [sound, setSound] = useState<ScanSound|undefined>(prepared);
   const [pending, setPending] = useState(0);
   const audio = useRef<AudioContext | null>(null);
   useEffect(() => {
-    void readSound().then(setSound).catch(fail);
+    if(!prepared)void readSound().then(setSound).catch(fail);
     return () => {
       void audio.current?.close();
     };
-  }, []);
+  }, [prepared]);
   if (!sound) return onBack ? <section><BackHeading title="スキャン音" onBack={onBack} /><p role="status">読み込み中…</p></section> : null;
   function change(next: ScanSound) {
     setSound(next);

@@ -21,9 +21,11 @@ test("商品保存の端末エラーは安全な日本語を表示し、商品�
   await page.getByLabel("価格（円）").fill("150");
   await page.evaluate(()=>{(window as unknown as {testStorageError:boolean}).testStorageError=true;});
   await page.getByRole("button",{name:"保存する",exact:true}).click();
-  await expect(page.locator(".notification-toast")).toContainText("端末データの処理を完了できませんでした");
-  await expect(page.locator(".notification-toast")).not.toContainText(rawSecret);
-  await expect(page.locator(".notification-toast")).not.toContainText("UnknownError");
+  const recovery=page.getByRole("dialog",{name:"操作の確認と回復"});
+  await expect(recovery).toContainText("端末データの処理を完了できませんでした");
+  await expect(recovery).not.toContainText(rawSecret);
+  await expect(recovery).not.toContainText("UnknownError");
+  await recovery.getByRole("button",{name:"戻る"}).click();
   await expect(page.getByLabel("商品名")).toHaveValue("合成テスト商品");
   await page.evaluate(()=>{(window as unknown as {testStorageError:boolean}).testStorageError=false;});
   await page.getByRole("button",{name:"保存する",exact:true}).click();

@@ -6,9 +6,14 @@ import { DeviceStorageWarning, DeviceStorageDialog, useStorageMonitoring } from 
 import { guardUnsaved } from "../lib/unsaved-drafts";
 import { confirmAction } from "../components/confirmation-dialog";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {flushSync} from "react-dom";
 import { InstallGuide } from "../components/install-guide";
 import { LoadingOverlay } from "../components/loading-overlay";
-import { useLoading, withLoading } from "../lib/loading";
+import { NavigationOverlay } from "../components/navigation-overlay";
+import { OperationRecovery } from "../components/operation-recovery";
+import {closeOperationRecovery} from "../lib/operation-recovery";
+import { useNavigationPreparation,cancelNavigationPreparation,prepareNavigation } from "../lib/navigation-preparation";
+import { useLoading, useVisibleLoading, withLoading } from "../lib/loading";
 import { useShared, remoteId, refresh, selectShared,sharedStorageReadFailed,sharedStorageReadInterrupted } from "../lib/shared";
 import {retryIdbRead} from "../lib/shared-recovery";
 import { useSharing, ExternalInvite, Sharing } from "../components/sharing";
@@ -34,7 +39,7 @@ import { Print } from "../components/print";
 import { Register } from "../components/register";
 import { useQuickPreparation } from "../components/use-quick-preparation";
 import { Scanner } from "../components/scanner";
-import { Reports, Preferences } from "../components/reports";
+import { Reports, Preferences,prepareReports,type PreparedReports } from "../components/reports";
 import { usePOS, fail } from "../lib/store";
 import { initializeCartDrafts, invalidateCartDrafts, useCartDrafts } from "../lib/cart-drafts";
 import { canRegisterScannedProduct, currentRegistrationHandoff, type ProductRegistrationHandoff } from "../lib/product-registration";
@@ -73,9 +78,11 @@ export default function App() {
   }, []);
   function openHelp() {
     if (helpClosing.current || history.state?.posAiHelp || history.state?.posManual) return;
-    history.pushState({ ...history.state, posAiHelp: true }, "", location.href);
-    setHelpMounted(true);
-    setHelpOpen(true);
+    const scope=tabScope();
+    void prepareNavigation("ai-chat",()=>import("../components/help-overlay"),()=>{
+      history.pushState({ ...history.state, posAiHelp: true }, "", location.href);
+      setHelpMounted(true);setHelpOpen(true);
+    },()=>tabScope()===scope&&!history.state?.posAiHelp&&!history.state?.posManual,false).catch(fail);
   }
   function closeHelp() {
     setHelpOpen(false);
@@ -86,10 +93,12 @@ export default function App() {
   }
   function openManual(){
     if(manualClosing.current||history.state?.posManual||history.state?.posAiHelp)return;
-    // Same URL: opening documentation never tears down the mounted POS,
-    // its cart, store scope, form state or the active sync.
-    history.pushState({...history.state,posManual:true,guideDepth:0,guideY:0,guideView:{q:""}},"",location.href);
-    setManualMounted(true);setManualOpen(true);
+    const scope=tabScope();
+    // Same URL: opening documentation never tears down a mounted cart/form.
+    void prepareNavigation("manual",()=>import("../components/manual-overlay"),()=>{
+      history.pushState({...history.state,posManual:true,guideDepth:0,guideY:0,guideView:{q:""}},"",location.href);
+      setManualMounted(true);setManualOpen(true);
+    },()=>tabScope()===scope&&!history.state?.posAiHelp&&!history.state?.posManual,false).catch(fail);
   }
   function closeManual(){
     if(manualClosing.current||!history.state?.posManual)return;
@@ -102,10 +111,18 @@ export default function App() {
   const { active, error, archived, offline, syncError, syncingInitial, syncProgress } = useShared();
   const disabledTabs = offline && active ? offlineDisabledTabs :
     active?.role === "cashier" ? cashierDisabledTabs : allTabsEnabled;
+  const [preparedReports,setPreparedReports]=useState<{data:PreparedReports;scope:string}>();
+  const tabScope=()=>db.name+":"+(localStorage.getItem("pos.session")??"")+":"+(useShared.getState().active?.role??"local");
+  function prepareTab(next:number,commit:()=>void){
+    if(next!==3){setPreparedReports(undefined);commit();return;}
+    const scope=tabScope();
+    void prepareNavigation("tab:reports",()=>prepareReports(),data=>{setPreparedReports({data,scope});commit();},()=>tabScope()===scope&&!useShared.getState().offline,false).catch(fail);
+  }
   const { tab, restored, visit, gestures, preview, menu } = useTabNavigation(
     2,
     tabs.length,
     disabledTabs,
+    prepareTab,
   );
   const external = useSharing(restored ? tab : undefined);
   const sharedId = useSyncExternalStore(
@@ -154,13 +171,17 @@ export default function App() {
   },[canReadCatalog,sharedId,active?.role]) ?? cachedPendingCount;
   const message = usePOS((s) => s.message);
   const operation = useLoading((s) => s.operations.at(-1));
+  const visibleOperation=useVisibleLoading();
+  const navigationPending=useNavigationPreparation(s=>s.visible);
+  useEffect(()=>{cancelNavigationPreparation();if(!active?.id&&sharedId)closeOperationRecovery();},[sharedId,active?.id,active?.role]);
   const blocked = shopLoading || Boolean(operation);
   const initialSync = shopLoading && syncingInitial;
   if (external)
     return (
-      <main>
-        <ExternalInvite code={external} />
-      </main>
+      <>
+        <main inert={Boolean(operation)}><ExternalInvite code={external} /></main>
+        {visibleOperation&&<LoadingOverlay label={visibleOperation.label} progress={visibleOperation.progress} progressUnit="ページ" cancel={visibleOperation.cancel}/>}
+      </>
     );
   function screen(index: number, isPreview = false) {
     if (!sharedId && archived)
@@ -260,7 +281,7 @@ export default function App() {
             } : undefined}
           />
         ) : index === 3 ? (
-          <Reports />
+          <Reports prepared={!isPreview&&preparedReports&&preparedReports.scope===tabScope()?preparedReports.data:undefined}/>
         ) : (
           <Preferences key={db.name + ":" + (active?.role ?? "local") + ":" + settingsMenuVisit + ":" + (isPreview ? "preview" : "live")} preview={isPreview} onHelp={isPreview ? undefined : openHelp} onManual={isPreview ? undefined : openManual} />
         )}
@@ -282,12 +303,12 @@ export default function App() {
           </a>
         </div>
       </header>
-      {!blocked && <InstallGuide />}
+      {!shopLoading && <InstallGuide inert={Boolean(operation)} /> }
       <main
         {...gestures}
         key={tab}
         aria-label={tabs[tab]}
-        inert={Boolean(operation)}
+        inert={Boolean(operation)||navigationPending}
         data-shop-initial={sharedId === undefined ? "" : undefined}
       >
         {/* Keep the pre-hydration fallback inside main for the SSR rule. */}
@@ -301,12 +322,13 @@ export default function App() {
         )}
         {screen(tab)}
       </main>
-      {blocked && (
+      {!blocked&&<NavigationOverlay/>}
+      {(shopLoading || visibleOperation && visibleOperation.presentation!=="dialog") && (
         <LoadingOverlay
-          label={initialSync ? "店舗データを同期中" : operation?.label ?? "店舗を確認中…"}
-          progress={initialSync ? syncProgress : operation?.progress}
+          label={initialSync ? "店舗データを同期中" : visibleOperation?.label ?? "店舗を確認中…"}
+          progress={initialSync ? syncProgress : visibleOperation?.progress}
           progressUnit={initialSync ? "件" : "ページ"}
-          cancel={initialSync ? undefined : operation?.cancel}
+          cancel={initialSync ? undefined : visibleOperation?.cancel}
         />
       )}
       {preview !== null && !disabledTabs.includes(preview.tab) && (
@@ -342,7 +364,7 @@ export default function App() {
                 aria-current={i === tab}
                 disabled={disabledTabs.includes(i)}
                 onClick={() => {
-                  if (i === 4 && tab === 4) guardUnsaved(() => {setSettingsMenuVisit(n => n + 1);visit(i);});
+                  if (i === 4 && tab === 4) guardUnsaved(() => {flushSync(()=>setSettingsMenuVisit(n => n + 1));visit(i);});
                   else visit(i);
                 }}
               >
@@ -354,6 +376,7 @@ export default function App() {
         </div>
       </nav>
       <DeviceStorageDialog/>
+      <OperationRecovery/>
       {helpMounted && <HelpOverlay open={helpOpen} close={closeHelp} />}
       {manualMounted && <ManualOverlay open={manualOpen} close={closeManual} />}
     </>

@@ -1,3 +1,4 @@
+import { assertSharedAvailable } from "./logout-state";
 import { lookup, type Lookup, type DetailTarget } from "./store-questions";
 import { executeStoreQuery, QUERY_MAX_ROWS } from "./query-runtime";
 import type { StoreQuery } from "./store-query";
@@ -166,6 +167,7 @@ export function analyze(
   );
 }
 export function identity() {
+  assertSharedAvailable();
   const { active, account, offline, error, pendingCount } =
     useShared.getState();
   const token = localStorage.getItem("pos.session");

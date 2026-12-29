@@ -1,3 +1,4 @@
+import {prepareFreshScrollReload} from "./scroll";
 /** Read-only registry; only committed, mounted UIs register a draft. */
 export type DraftReader = () => string | undefined;
 const entries = new Set<DraftReader>();
@@ -52,7 +53,8 @@ export function guardUnsaved(action: () => void, readers = entries) {
   void confirmDiscard(readers).then(ok => { if (ok) action(); });
 }
 /** Call only immediately before an already authorized native navigation. */
-export function authorizedReload() {
+export function authorizedReload(resetScroll=false) {
+  if(resetScroll)prepareFreshScrollReload();
   nativeExit = true;
   try { window.location.reload(); }
   finally { window.setTimeout(() => { nativeExit = false; }, 0); }

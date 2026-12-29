@@ -1,6 +1,6 @@
 import {useUnsavedGuard} from "./unsaved-guard";
 import { Paginated } from "./paginated";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Item, Refund, Sale } from "../lib/db";
 import { withLoading } from "../lib/loading";
 import {
@@ -17,6 +17,7 @@ import { canUseRefundSignature, captureRefundScope, assertRefundScope, refundSco
 import { SharedNetworkError, useShared } from "../lib/shared";
 import { PenLine } from "lucide-react";
 import { Button } from "./button";
+import {rememberPageScrollPosition,scrollToListStart} from "../lib/scroll";
 
 export function SaleReturn({
   sale,
@@ -29,6 +30,20 @@ export function SaleReturn({
 }) {
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [request, setRequest] = useState<Refund>();
+  const [selectionPage,setSelectionPage]=useState(0);
+  const stepRoot=useRef<HTMLDivElement>(null);
+  const selectionReturn=useRef<(()=>boolean)|undefined>(undefined);
+  const confirming=Boolean(request);
+  useLayoutEffect(()=>{
+    const node=stepRoot.current;
+    if(!node)return;
+    if(!confirming){
+      const restore=selectionReturn.current;
+      selectionReturn.current=undefined;
+      if(restore?.())return;
+    }
+    scrollToListStart(node);
+  },[confirming]);
   const [restock, setRestock] = useState(true);
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState<{refund:Refund;signature?:string}>();
@@ -97,9 +112,9 @@ export function SaleReturn({
 
   if (request)
     return (
-      <div className="sale-return" aria-label="返品の確認">
+      <div ref={stepRoot} className="sale-return scroll-mt-4" aria-label="返品の確認">
         <h3>返品の確認</h3>
-        <Paginated items={request.lines} label="返品確認の明細" render={(page) => page.map((line) => (
+        <Paginated key="confirmation" items={request.lines} label="返品確認の明細" render={(page) => page.map((line) => (
           <div className="line" key={line.itemId}>
             <span>
               {items.find((item) => item.id === line.itemId)?.name} ×{" "}
@@ -184,9 +199,9 @@ export function SaleReturn({
     );
 
   return (
-    <div className="sale-return" aria-label="返品する商品">
+    <div ref={stepRoot} className="sale-return scroll-mt-4" aria-label="返品する商品">
       <h3>返品する商品を選ぶ</h3>
-      <Paginated items={items} label="返品する商品" render={(page) => page.map((item) => {
+      <Paginated key="selection" items={items} label="返品する商品" page={selectionPage} onPageChange={setSelectionPage} render={(page) => page.map((item) => {
         const returned = returnedQuantity(sale, item.id);
         const available = item.quantity - returned;
         const quantity = Math.min(quantities[item.id] ?? 0, available);
@@ -237,6 +252,7 @@ export function SaleReturn({
         disabled={!selected.length}
         onClick={() => {
           try {setScope(captureRefundScope());setBaseSaleVersion(sale.updatedAt);} catch(error){fail(error);return;}
+          selectionReturn.current=rememberPageScrollPosition();
           clearSign();
           setRequest({
             id: crypto.randomUUID(),

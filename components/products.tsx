@@ -3,17 +3,17 @@ import { RequiredMark, RequiredLegend } from "./required-field";
 import { formatProductNumber } from "../lib/product-number";
 import { ProductPriceFields, ProductMemoField } from "./product-details-fields";
 import { parseProductCost } from "../lib/product-details";
-import {detailTransition} from "../lib/detail-transition";
+import {prepareNavigation} from "../lib/navigation-preparation";
 import { ProductSwipeRows } from "./product-swipe-rows";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { rateOnePeriod } from "../lib/tax-rate";
 import { useRateOneActive } from "./use-rate-one-active";
-import { startLoading } from "../lib/loading";
+import { startLoading,withLoading,yieldToBrowser,useLoading } from "../lib/loading";
 import { remoteId, useShared, canExportSharedProducts } from "../lib/shared";
 import { BackHeading } from "./back-heading";
 import { ClearableInput } from "./clearable-input";
-import { getPageScrollPosition, scrollToPagePosition, scrollToPageTop } from "../lib/scroll";
+import { getPageScrollPosition, scrollToPagePosition, scrollToPageTop, discardDetailScroll } from "../lib/scroll";
 import { emojiPhoto, resizePhoto } from "../lib/photo";
 import { draftImageBlob, type BackgroundEditorSession } from "../lib/background-editor";
 import { ProductBackgroundEditor } from "./product-background-editor";
@@ -32,6 +32,8 @@ import {
 } from "../lib/db";
 import { localShopSelectionStamp } from "../lib/shops";
 import { notify, fail, productPrice } from "../lib/store";
+import {pendingProductSaves,confirmPendingProductSave,discardUncertainProductInput,ProductSaveUncertain} from "../lib/pending-product-save";
+import {recoverOperation} from "../lib/operation-recovery";
 import { importRows, productRows, exportRows, exportSharedProductCsv, previewImport, maxSharedCsvBytes } from "../lib/csv";
 import { Button } from "./button";
 import { Scanner } from "./scanner";
@@ -178,7 +180,7 @@ function backgroundWriteAllowed(state: ReturnType<typeof useShared.getState>) {
 
 function listScope() {
   const selected = localStorage.getItem("pos.remote") ?? sessionStorage.getItem("pos.remote");
-  return JSON.stringify([remoteId, selected, remoteId ? localStorage.getItem("pos.session") : localShopSelectionStamp()]);
+  return JSON.stringify([remoteId, selected, remoteId ? localStorage.getItem("pos.session") : localShopSelectionStamp(), remoteId?localStorage.getItem("pos.sharedConfirmedRole:"+remoteId):null,remoteId?localStorage.getItem("pos.sharedScopeBlocked:"+remoteId):null]);
 }
 
 export function Products({
@@ -209,6 +211,8 @@ export function Products({
   const canSharedExport = useShared(canExportSharedProducts);
   const sharedExportReady = useShared(state => !state.pendingCount && !state.syncError);
   const sharedSnapshot = useLiveQuery(() => remoteId ? db.sharedSync.get("snapshot") : undefined);
+  const [pendingSaveRevision,setPendingSaveRevision]=useState(0);
+  const pendingSaves=useLiveQuery(()=>remoteId?pendingProductSaves().catch(()=>[]):Promise.resolve([]),[remoteId,pendingSaveRevision])??[];
   const canScanProducts = useShared((state) => !remoteId || state.account?.productScanCodes === true);
   const [draft, set] = useState<Product>(),
     [edit, editing] = useState(false),
@@ -222,6 +226,7 @@ export function Products({
   const listSection = useRef<HTMLElement>(null);
   const returnView = useRef<{ view: ProductListView; scope: string; database: typeof db } | undefined>(undefined);
   const draftId = draft?.id;
+  const wasDraft=useRef(false);
   const {attach:attachProductForm,guard:guardProductForm}=useFormGuard(draftId,[src,draft?.scanCode ?? null]);
 
   // Both the back button and the existing swipe invoke the same detail close.
@@ -232,9 +237,11 @@ export function Products({
       return;
     }
     if (draftId) {
+      wasDraft.current=true;
       scrollToPageTop();
       return;
     }
+    if(wasDraft.current){discardDetailScroll();wasDraft.current=false;}
     const saved = returnView.current;
     if (!saved) return;
     returnView.current = undefined;
@@ -306,12 +313,11 @@ export function Products({
     setMasterStatus("");
     setMasterName("");
     setMasterSource(undefined);
-    const productImage = existing ? ((await db.productImages.get(p.id))?.src ?? "") : photo;
-    const qrImage = await QR.toDataURL(p.id, { margin: 4, scale: 6 });
-    if (scope !== listScope() || (guard && !guard())) return false;
-    let opened = false;
-    await detailTransition("forward",()=>{
-      if(scope!==listScope()||(guard&&!guard()))return;
+    const current=()=>scope===listScope()&&(!guard||guard());
+    return prepareNavigation("product:"+p.id,async()=>{
+      const [productImage,qrImage]=await Promise.all([existing?db.productImages.get(p.id).then(v=>v?.src??""):Promise.resolve(photo),QR.toDataURL(p.id,{margin:4,scale:6})]);
+      return {productImage,qrImage};
+    },({productImage,qrImage})=>{
       draftScope.current = scope;
       image(productImage);
       setPhotoKind("photo");
@@ -321,9 +327,7 @@ export function Products({
       editing(existing);
       setImagePicker(false);
       setAddingCategory(false);
-      opened = true;
-    });
-    return opened;
+    },current);
   }, [setPhotoKind, setBackground]);
   function openFromList(product: Product, existing = false) {
     const scrollTop = getPageScrollPosition();
@@ -430,7 +434,7 @@ export function Products({
       if (selectedRemote && (localStorage.getItem("pos.session") !== session || !navigator.onLine ||
         state.active?.id !== remoteId || state.active.role === "cashier" || state.offline || state.pendingCount))
         throw Error("店舗または権限を確認し、開き直してください");
-      await remove(product.id, product.updatedAt);
+      await withLoading("商品を削除中…",()=>remove(product.id, product.updatedAt));
       set(current => current?.id === product.id ? undefined : current);
       notify("商品を削除しました");
     } catch (error) {
@@ -446,6 +450,7 @@ export function Products({
           <Plus />
           商品を登録
         </Button>
+        {!!pendingSaves.length&&<section className="stack" role="status"><h2>商品保存結果の確認が必要です</h2><p>保存結果が未確定の商品が {pendingSaves.length} 件あります。同じ商品番号・入力内容で結果を確認します。新規登録を繰り返さないでください。</p>{pendingSaves.map(entry=><div className="stack" key={entry.id}><strong>{entry.item.name}</strong><Button disabled={busy} onClick={()=>{wait(true);const stop=startLoading("商品保存結果を確認中…");void confirmPendingProductSave(entry).then(()=>{setPendingSaveRevision(n=>n+1);notify("商品保存結果を確認しました")}).catch(fail).finally(()=>{stop();wait(false)})}}>商品保存結果を確認</Button><Button variant="outline" disabled={busy} onClick={()=>{wait(true);void discardUncertainProductInput(entry,current=>confirmAction((current?`共有店舗の現在の商品：${current.name} ・ ${productPrice(current.price,current.taxRate)}`:"共有店舗にこの商品IDは見つかりません。")+"\n保留中の入力だけを破棄しますか？ 共有店舗の商品は変更しません。通信遅延で後から反映される可能性があるため、再度商品一覧をご確認ください。")).then(discarded=>{if(discarded){setPendingSaveRevision(n=>n+1);notify("保留入力を破棄しました")}}).catch(fail).finally(()=>wait(false))}}>現在の商品を確認して保留入力を破棄</Button></div>)}</section>}
         <section ref={listSection} className="product-list-card">
         <label>
           カテゴリーで絞り込む
@@ -513,8 +518,9 @@ export function Products({
                 wait(true);
                 try {
                   if (remoteId && f.size > maxSharedCsvBytes) throw Error("CSVは4MB以内にしてください");
-                  const data = await f.text();
-                  const preview = await previewImport(data);
+                  const {data,preview}=await withLoading("商品CSVを確認中…",async()=>{
+                    const data=await f.text();return {data,preview:await previewImport(data)};
+                  });
                   const message = preview.retry
                     ? `前回のCSV取込結果が未確定です。同じ${preview.rows}件の結果を確認しますか？`
                     : `${preview.rows}件（新規${preview.inserted}件・更新${preview.updated}件）を取り込みますか？ 同じIDの商品は上書きします。`;
@@ -539,11 +545,14 @@ export function Products({
                 disabled={busy || !products.length || Boolean(remoteId && (!sharedExportReady || !sharedSnapshot ||
                   sharedSnapshot.shop.id !== remoteId || sharedSnapshot.dirtyProductIds?.length))}
                 onClick={async () => {
-                  if (!remoteId) return exportRows(productRows(products), "商品");
-                  if (busy) return;
+                  if (busy || useLoading.getState().operations.length) return;
                   wait(true);
                   try {
-                    await exportSharedProductCsv();
+                    const scope=listScope();
+                    const assertCurrent=()=>{if(scope!==listScope())throw Error("店舗または権限を確認し、もう一度お試しください");};
+                    await withLoading("商品CSVを作成中…",async()=>{await yieldToBrowser();assertCurrent();
+                      if(remoteId)await exportSharedProductCsv();else await exportRows(productRows(products), "商品",assertCurrent);
+                    });
                   } catch (error) {
                     fail(error);
                   } finally {
@@ -593,7 +602,11 @@ export function Products({
           set(undefined);
           notify("商品を保存しました");
         } catch (e) {
-          fail(e);
+          if(e instanceof ProductSaveUncertain){
+            const entry=await db.pendingProductSaves.get(p.id).catch(()=>undefined);
+            if(entry)recoverOperation(e,async()=>{await confirmPendingProductSave(entry);set(undefined);notify("商品保存結果を確認しました");});
+            else fail(e);
+          }else fail(e);
         } finally {
           stop();
           wait(false);
