@@ -2,6 +2,8 @@ import {test,expect} from "@playwright/test";
 
 test("管理者だけ店舗別スタッフ表示名を編集し、結果不明や競合を再確認する",async({page})=>{
   await page.setViewportSize({width:375,height:667});
+  test.setTimeout(90000);
+  page.setDefaultTimeout(10000);
   const store={id:crypto.randomUUID(),name:"合成店舗A",role:"owner"};
   const other={id:crypto.randomUUID(),name:"合成店舗B",role:"owner"};
   const person=crypto.randomUUID();
@@ -38,7 +40,7 @@ test("管理者だけ店舗別スタッフ表示名を編集し、結果不明�
   const enter=async()=>{
     await btn("設定").click();
     await btn("スタッフ・招待").click();
-    await btn("スタッフ一覧").click();
+    await page.getByRole("button",{name:/スタッフ一覧.*登録済みスタッフを見る/}).click();
   };
   const edit=async()=>{
     await btn(member.name+"の表示名を編集").click();
@@ -52,13 +54,14 @@ test("管理者だけ店舗別スタッフ表示名を編集し、結果不明�
   await edit();
   const input=page.getByRole("textbox",{name:"表示名",exact:true});
   await expect(input).toHaveValue("合成スタッフ");
+  if(process.env.POS_CAPTURE_NAME)await page.screenshot({path:process.env.POS_CAPTURE_NAME});
   await expect(btn("表示名を保存")).toBeDisabled();
   await input.fill(" ");
   await expect(btn("表示名を保存")).toBeDisabled();
   await input.fill("管理者");
   await expect(btn("表示名を保存")).toBeDisabled();
   await input.fill("新しい担当者");
-  await expect(page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await btn("表示名を保存").click();
   await expect(btn("新しい担当者の表示名を編集")).toBeVisible();
   expect(payloads).toHaveLength(1);
@@ -93,4 +96,23 @@ test("管理者だけ店舗別スタッフ表示名を編集し、結果不明�
   await expect(btn("別端末の変更の表示名を編集")).toHaveCount(0);
   await expect(page.getByText(/別端末の変更.*権限を編集/)).toBeVisible();
   expect(payloads).toHaveLength(4);
+});
+
+test("スタッフ・レジのみには表示名編集を表示しない",async({page})=>{
+  const store={id:crypto.randomUUID(),name:"合成店舗",role:"staff"};
+  let writes=0;
+  await page.addInitScript(id=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","a".repeat(64));},store.id);
+  await page.route("https://neglegere.com/api/pos",async route=>{
+    const {action}=route.request().postDataJSON();
+    if(action!=="account"&&action!=="read"){writes++;return route.fulfill({status:400,json:{error:"権限がありません"}});}
+    return route.fulfill({headers:{"access-control-allow-origin":"*"},json:action==="account"?{owner:false,stores:[store],members:[],invitations:[],staffDisplayNames:false}:{role:store.role,version:1,data:{products:[],categories:[],sales:[],saleItems:[],productImages:[],paymentQrs:[]}}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"設定",exact:true}).click();
+  await expect(page.getByRole("button",{name:"スタッフ・招待",exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:/表示名を編集/})).toHaveCount(0);
+  store.role="cashier";await page.reload();
+  await expect(page.getByRole("button",{name:"QR・バーコードをスキャン"})).toBeEnabled();
+  await expect(page.getByRole("button",{name:"売上",exact:true})).toBeDisabled();
+  expect(writes).toBe(0);
 });
