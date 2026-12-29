@@ -1,17 +1,94 @@
+function pagePane() {
+  return document.querySelector<HTMLElement>("body > main");
+}
+function installed() {
+  return document.documentElement.hasAttribute("data-ios-standalone");
+}
 export function getPageScrollPosition() {
-  return document.documentElement.hasAttribute("data-ios-standalone")
-    ? document.querySelector("body > main")?.scrollTop ?? 0
-    : window.scrollY;
+  return installed() ? pagePane()?.scrollTop ?? 0 : window.scrollY;
 }
 
 export function scrollToPagePosition(top: number) {
-  if (document.documentElement.hasAttribute("data-ios-standalone")) {
-    document.querySelector("body > main")?.scrollTo(0, top);
-  } else {
-    window.scrollTo(0, top);
-  }
+  if (installed()) pagePane()?.scrollTo({top,behavior:"instant"});
+  else window.scrollTo({top,behavior:"instant"});
 }
 
 export function scrollToPageTop() {
   scrollToPagePosition(0);
+}
+
+/** Scroll just the nearest scrolling region; scrollIntoView can move both
+ * the print picker and the underlying page (or a parent dialog). */
+export function scrollToListStart(anchor: HTMLElement) {
+  const margin=parseFloat(getComputedStyle(anchor).scrollMarginTop)||0;
+  const rect=anchor.getBoundingClientRect();
+  for(let node=anchor.parentElement;node&&node!==document.body;node=node.parentElement){
+    if(!/^(auto|scroll|overlay)$/.test(getComputedStyle(node).overflowY))continue;
+    if(node===pagePane()&&!installed()&&node.scrollHeight<=node.clientHeight)continue;
+    const box=node.getBoundingClientRect();
+    node.scrollTo({top:Math.max(0,node.scrollTop+rect.top-box.top-node.clientTop-margin),behavior:"instant"});
+    return;
+  }
+  scrollToPagePosition(Math.max(0,getPageScrollPosition()+rect.top-margin));
+}
+
+type Scope = string;
+type Frame = {top:number};
+type ScrollHistory={scope:Scope;frames:Frame[]};
+const histories=new WeakMap<HTMLElement,ScrollHistory>();
+let applying=0;
+function scope():Scope {
+  // This is an in-memory equality witness only. Never write it to the URL,
+  // DOM, persisted state, telemetry, or logs.
+  try {
+    const remote=localStorage.getItem("pos.remote")??sessionStorage.getItem("pos.remote");
+    const registry=localStorage.getItem("neglegere-pos:registry");
+    let generation="";
+    try {generation=JSON.parse(registry??"null")?.generation??"";}catch{}
+    const selected=localStorage.getItem(generation?"neglegere-pos:active:"+generation:"neglegere-pos:active");
+    return JSON.stringify([location.pathname,remote,remote?localStorage.getItem("pos.session"):null,remote?localStorage.getItem("pos.sharedConfirmedRole:"+remote):null,remote?localStorage.getItem("pos.sharedScopeBlocked:"+remote):null,registry,selected]);
+  } catch {return location.pathname;}
+}
+function history(pane:HTMLElement,stamp:Scope){
+  const prior=histories.get(pane);
+  if(prior?.scope===stamp)return prior;
+  const next={scope:stamp,frames:[] as Frame[]};
+  histories.set(pane,next);
+  return next;
+}
+export function clearDetailScroll() {
+  const pane=pagePane();
+  if(pane)histories.delete(pane);
+}
+/** For an existing non-animated successful exit that restores its own view,
+ * drop the old frame so a later unrelated Back cannot restore it. */
+export function discardDetailScroll() {
+  if(applying)return;
+  const pane=pagePane();
+  if(pane)history(pane,scope()).frames.pop();
+}
+export function captureDetailScroll(direction:"forward"|"back",steps=1) {
+  const pane=pagePane();
+  if(!pane||pane.classList.contains("op-guide"))return undefined;
+  const stamp=scope(),stack=history(pane,stamp);
+  const from=getPageScrollPosition();
+  return (commit:()=>void)=>{
+    applying++;
+    try {commit();} finally {applying--;}
+    if(!pane.isConnected||pagePane()!==pane||stamp!==scope()){
+      // An account/shop/role change cannot restore the former scope's view.
+      histories.delete(pane);
+      scrollToPageTop();
+      return;
+    }
+    if(direction==="forward"){
+      stack.frames.push({top:from});
+      if(stack.frames.length>32)stack.frames.shift();
+      scrollToPageTop();
+    }else{
+      let restored:Frame|undefined;
+      for(let i=0;i<steps;i++)restored=stack.frames.pop();
+      scrollToPagePosition(restored?.top??0);
+    }
+  };
 }

@@ -1,10 +1,14 @@
 import { flushSync } from "react-dom";
+import {captureDetailScroll} from "./scroll";
 
 type Direction = "forward" | "back";
 const duration=260;
 const easing="cubic-bezier(.22,.76,.23,1)";
 let suppressed=0;
 let active:{apply:()=>void;transition:ViewTransition}|undefined;
+let cancelPreparation=()=>{};
+export function setNavigationCancellation(handler:()=>void){cancelPreparation=handler;}
+export function cancelPendingNavigation(){cancelPreparation();}
 
 function reduced(){
   return document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -30,10 +34,13 @@ export function withoutDetailTransition(action:()=>void){
 
 /** Presentation only: never put persistence, camera permission, or network
  * requests inside the callback. The callback is guaranteed to run once. */
-export async function detailTransition(direction:Direction,update:()=>void){
+export async function detailTransition(direction:Direction,update:()=>void,options:{scroll?:boolean;backSteps?:number}={}){
   if(typeof document==="undefined"){update();return;}
+  if(direction==="back")cancelPendingNavigation();
   const root=document.documentElement;
   interruptDetail(root);
+  const scroll=options.scroll===false?undefined:captureDetailScroll(direction,options.backSteps);
+  const commit=()=>scroll?scroll(()=>flushSync(update)):flushSync(update);
   if(suppressed||reduced()||document.body.hasAttribute("data-swiping")||
     document.querySelector(".scanner.active")||!document.querySelector("body > main")||
     typeof document.startViewTransition!=="function"){
@@ -41,10 +48,10 @@ export async function detailTransition(direction:Direction,update:()=>void){
     // on back and cannot reproduce a complete, opaque outgoing screen.
     // Prefer a correct immediate navigation if viewport snapshots are absent.
     clearDetail(root);
-    update();return;
+    if(scroll)commit();else update();return;
   }
   let applied=false;
-  const apply=()=>{if(!applied){applied=true;flushSync(update);root.setAttribute("data-pos-detail-ready","");}};
+  const apply=()=>{if(!applied){applied=true;commit();root.setAttribute("data-pos-detail-ready","");}};
   root.removeAttribute("data-pos-detail-ready");
   root.dataset.posDetailSlide=direction;
   let transition:ViewTransition;
