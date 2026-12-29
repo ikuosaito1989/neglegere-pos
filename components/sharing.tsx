@@ -155,8 +155,9 @@ export function useSharing(tab: number | undefined) {
         useShared.setState({ archived: sharedDestination(currentShopId) });
         void resume();
       }
-      if(e.key===scopeBlockedKey()&&remoteId&&e.newValue){
-        useShared.setState({active:null,account:null,offline:false,error:"店舗の権限を確認できません。再接続してください"});
+      if(e.key===scopeBlockedKey()&&remoteId){
+        if(e.newValue)useShared.setState({active:null,account:null,offline:false,error:"店舗の権限を確認できません。再接続してください"});
+        else if(localStorage.getItem("pos.session")){wakeEpoch++;scheduleResume();}
       }
       if(e.key===confirmedRoleKey()&&remoteId&&useShared.getState().active&&useShared.getState().active?.role!==e.newValue){
         useShared.setState({active:null,account:null,offline:false});void resume();

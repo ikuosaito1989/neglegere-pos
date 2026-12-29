@@ -140,6 +140,7 @@ function assertRefreshScope(token:string,lifecycle:number){
 function blockSharedStorage(error=""){
   useShared.setState({active:null,account:null,offline:false,error,syncingInitial:false,syncProgress:null,cachedCheckoutDiscounts:false,cachedCheckoutNotes:false});
 }
+export function sharedStorageReadInterrupted(){if(remoteId)blockSharedStorage();}
 export function sharedStorageReadFailed(error:unknown){
   if(!remoteId||isNavigationInterruption(error))return;
   if(isStorageQuotaError(error))noteStorageFailure(error);
@@ -150,6 +151,7 @@ function denyScope(){
   blockSharedStorage();
 }
 class SharedConcurrentCommit extends Error {}
+class SharedProtocolError extends Error {}
 
 class SharedNavigationInterrupted extends SharedNetworkError {
   constructor(){super("画面の移動に伴い同期を中断しました");this.name="SharedNavigationInterrupted";}
@@ -512,12 +514,12 @@ async function collectSnapshot(
   const plan = initial.snapshotPlan!;
   const tasks: { collection: string; offset: number; count: number }[] = [];
   if (!plan.token || (!plan.delta && !Object.hasOwn(plan.collections, "products")) || !Number.isSafeInteger(plan.pageSize) || plan.pageSize < 1 || plan.pageSize > 500)
-    throw new SharedNetworkError("同期計画を確認できませんでした");
+    throw new SharedProtocolError("同期計画を確認できませんでした");
   for (const [collection, count] of Object.entries(plan.collections)) {
     const size = plan.pageSizes?.[collection] ?? plan.pageSize;
     if (!snapshotCollections.has(collection) || !Number.isSafeInteger(count) || count < 0 ||
         !Number.isSafeInteger(size) || size < 1 || size > 500)
-      throw new SharedNetworkError("同期計画を確認できませんでした");
+      throw new SharedProtocolError("同期計画を確認できませんでした");
     for (let offset = 0; offset < count; offset += size)
       tasks.push({ collection, offset, count: Math.min(size, count - offset) });
   }
@@ -538,10 +540,10 @@ async function collectSnapshot(
     if (response.role !== initial.role)
       throw Error("店舗の権限が変更されました");
     if (response.version !== initial.version || Boolean(response.delta) !== Boolean(plan.delta) || response.snapshotPlan)
-      throw new SharedNetworkError("同期中に店舗データが変更されました");
+      throw new SharedProtocolError("同期中に店舗データが変更されました");
     if (grant && (!response.offlineGrant || response.offlineGrant.actor !== grant.actor ||
         response.offlineGrant.issuedAt !== grant.issuedAt || response.offlineGrant.expiresAt !== grant.expiresAt))
-      throw new SharedNetworkError("同期中にオフライン情報が変更されました");
+      throw new SharedProtocolError("同期中にオフライン情報が変更されました");
   }
   for (let start = 0; start < tasks.length; start += 4) {
     const batch = tasks.slice(start, start + 4);
@@ -556,17 +558,17 @@ async function collectSnapshot(
       const task = batch[index];
       const rows = (task.collection === "productImages" ? result.productImageRefs : result.data[task.collection]) ?? [];
       const removed = plan.delta ? result.deleted?.[task.collection] ?? [] : [];
-      if (rows.length + removed.length !== task.count) throw new SharedNetworkError("同期データが不足しています");
+      if (rows.length + removed.length !== task.count) throw new SharedProtocolError("同期データが不足しています");
       let seen = ids.get(task.collection);
       if (!seen) { seen = new Set(); ids.set(task.collection, seen); }
       for (const row of rows as { id: string }[]) {
         if (typeof row.id !== "string" || seen.has(row.id))
-          throw new SharedNetworkError("同期データに重複があります");
+          throw new SharedProtocolError("同期データに重複があります");
         seen.add(row.id);
       }
       for (const id of removed) {
         if (typeof id !== "string" || seen.has(id))
-          throw new SharedNetworkError("同期データに重複があります");
+          throw new SharedProtocolError("同期データに重複があります");
         seen.add(id);
       }
       if (removed.length) (deleted[task.collection] ??= []).push(...removed);
@@ -580,7 +582,7 @@ async function collectSnapshot(
   const completed = await read({ token: plan.token, complete: true });
   verify(completed.result);
   if (!completed.result.cursor || !Number.isFinite(completed.result.serverTime))
-    throw new SharedNetworkError("同期完了を確認できませんでした");
+    throw new SharedProtocolError("同期完了を確認できませんでした");
   return {
     ...completed,
     base: plan.delta ? initialRequest.base : undefined,
@@ -611,6 +613,7 @@ export function refresh() {
         return;
       }
       let scopeStamp=localStorage.getItem(scopeBlockedKey());
+      const firstRoleWitness=localStorage.getItem(confirmedRoleKey());
       const assertScope=()=>{
         assertRefreshScope(token,lifecycle);
         if(remoteId&&localStorage.getItem(scopeBlockedKey())!==scopeStamp)
@@ -643,6 +646,9 @@ export function refresh() {
       if (!remoteId) return;
       let active = account.stores.find((s) => s.id === remoteId);
       if (!active) {denyCurrentScope();throw new SharedPermissionError("店舗の権限がありません");}
+      const previousWitness=localStorage.getItem(confirmedRoleKey());
+      if(previousWitness!==firstRoleWitness&&previousWitness!==active.role)throw new SharedConcurrentCommit();
+      if(previousWitness&&previousWitness!==active.role)denyCurrentScope();
       localStorage.setItem(confirmedRoleKey(),active.role);
       const displayed=useShared.getState().active;
       if(displayed&&displayed.role!==active.role)denyCurrentScope();
@@ -685,14 +691,15 @@ export function refresh() {
       }
       assertScope();
       if (!roleMatches(active.role))throw new SharedScopeError("店舗の権限が変更されました");
-      if ((expected && sameScope(expected, active, tokenHash)) || validCachedCatalog) {
+      const verifiedCached=(expected&&sameScope(expected,active,tokenHash))||validCachedCatalog;
+      if (verifiedCached&&recoveryAttempt===0) {
         useShared.setState({
           catalogVersion: useShared.getState().catalogVersion + 1,
           active, account, offline: false, error: "", syncingInitial: false, syncProgress: null,
           pendingCount: queued.length,
         });
       } else {
-        useShared.setState({ active: null, syncingInitial: true, syncProgress: null, error: "" });
+        useShared.setState({ active: null, syncingInitial: !verifiedCached, syncProgress: null, error: "" });
       }
       const fetchRead = async (base?: SharedSync, snapshot?: { token: string; collection?: string; offset?: number; complete?: true }, pageForced?: string[]): Promise<ReadRequest> => {
         const startedAt = Date.now();
@@ -747,7 +754,7 @@ export function refresh() {
             syncReason("server-conflict");
             if(error.message.includes("店舗の権限が変更"))denyCurrentScope();
             await confirmPermission();
-            if (attempt >= 2) throw new SharedNetworkError("共有店舗のデータ更新が続いています。再同期してください");
+            if (attempt >= 2) throw new SharedProtocolError("共有店舗のデータ更新が続いています。再同期してください");
           }
         }
       };
@@ -760,7 +767,7 @@ export function refresh() {
       if (!active) throw new SharedPermissionError("店舗の権限がありません");
       if (!canApplyDelta(request, active, tokenHash, cache)) {syncReason("invalid-delta");request = await read();}
       if (!canApplyDelta(request, active, tokenHash, cache))
-        throw new SharedNetworkError("共有店舗の更新を確認できませんでした");
+        throw new SharedProtocolError("共有店舗の更新を確認できませんでした");
       let result = request.result;
       assertScope();
       let syncError = "";
@@ -789,7 +796,7 @@ export function refresh() {
         }
         if (!await db.pendingSales.count()) {
           request = await read();
-          if (request.result.delta) throw new SharedNetworkError("共有店舗の全件を確認できませんでした");
+          if (request.result.delta) throw new SharedProtocolError("共有店舗の全件を確認できませんでした");
           result = request.result;
         }
       }

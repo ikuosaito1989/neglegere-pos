@@ -1,7 +1,7 @@
 import {test,expect,type Page} from "@playwright/test";
 
 type Row={id:string;name:string;productNumber:number;price:number;stock:number;taxRate:number;category:string;createdAt:number;updatedAt:number};
-type State={count:number;cursor?:string;role?:string;sales:number};
+type State={count:number;cursor?:string;revision?:string;role?:string;sales:number};
 const total=10_221;
 function localState(page:Page,id:string):Promise<State>{
   return page.evaluate(store=>new Promise<State>((resolve,reject)=>{
@@ -13,7 +13,7 @@ function localState(page:Page,id:string):Promise<State>{
       const db=req.result,tx=db.transaction(["products","sharedSync","sales"]);
       const products=tx.objectStore("products").count(),snapshot=tx.objectStore("sharedSync").get("snapshot"),sales=tx.objectStore("sales").count();
       tx.onerror=()=>{reject(tx.error);db.close();};
-      tx.oncomplete=()=>{resolve({count:products.result,cursor:snapshot.result?.cursor,role:snapshot.result?.shop.role,sales:sales.result});db.close();};
+      tx.oncomplete=()=>{resolve({count:products.result,cursor:snapshot.result?.cursor,revision:snapshot.result?.revision,role:snapshot.result?.shop.role,sales:sales.result});db.close();};
     };
   }),id);
 }
@@ -96,12 +96,13 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
   expect(completionReads).toBe(1);
   expect(returnedProducts).toBe(total);
   for(let i=0;i<3;i++){
-    const before=delta,accounts=accountReads;
+    const before=delta,accounts=accountReads,revision=(await state()).revision;
     await wake();
     await expect.poll(()=>delta).toBe(before+1);
+    await expect.poll(async()=>(await state()).revision).not.toBe(revision);
     // A completed delta has replaced the revision. Let both lifecycle
     // event handlers finish; neither should initiate a second request.
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(200);
     expect(delta).toBe(before+1);expect(accountReads).toBe(accounts+1);
     expect(full).toBe(1);expect(returnedProducts).toBe(total);
     await expect(page.getByText("店舗データを同期中",{exact:true})).toHaveCount(0);
@@ -112,15 +113,17 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
   await expect.poll(async()=>(await state()).cursor).toBe("v2");
   expect(delta).toBe(beforeChange+1);expect(returnedProducts).toBe(total+3);
   changed=false;
-  const beforeCold=delta;
+  const beforeCold=delta,oldRevision=(await state()).revision;
   await page.reload();
   await expect.poll(()=>delta).toBeGreaterThan(beforeCold);
+  await expect.poll(async()=>(await state()).revision).not.toBe(oldRevision);
   await expect(button("QR・バーコードをスキャン")).toBeEnabled();
   expect(full).toBe(1);
   for(const name of ["UnknownError","AbortError"] as const){
-    const before=delta;inject=name;
+    const before=delta,revision=(await state()).revision;inject=name;
     await wake();
     await expect.poll(()=>delta,{timeout:20000}).toBeGreaterThanOrEqual(before+2);
+    await expect.poll(async()=>(await state()).revision,{timeout:20000}).not.toBe(revision);
     await expect(button("QR・バーコードをスキャン")).toBeEnabled();
     await expect(page.getByText(/Attempt to get count|UnknownError|AbortError/)).toHaveCount(0);
     await expect(page.getByText("オフライン（会計のみ）",{exact:true})).toHaveCount(0);
