@@ -1,7 +1,7 @@
 import {useUnsavedGuard} from "./unsaved-guard";
 import { useMemo, useState, useRef, useLayoutEffect, type RefObject } from "react";
 import "./quick-products.css";
-import { ArrowDown, ArrowUp, ChevronRight, LayoutGrid, Plus, Search, Pin, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, LayoutGrid, Plus, Search, Pin, X, Package } from "lucide-react";
 import { Button } from "./button";
 import { Paginated } from "./paginated";
 import { db, type Product } from "../lib/db";
@@ -10,6 +10,14 @@ import type { Line } from "../lib/store";
 import { yen } from "../lib/store";
 import { QUICK_PRODUCT_LIMIT } from "../lib/quick-product-ranking";
 import { quickSelectionMayDisplay, type QuickSelection } from "../lib/quick-products";
+
+// Emoji choices are stored as the same JPEG as ordinary product photos.
+function QuickProductThumb({src}:{src?:string}) {
+  const [failed,setFailed]=useState(false);
+  return <span className="quick-tile-thumb" aria-hidden="true">
+    {src&&!failed?<img src={src} alt="" decoding="async" onError={()=>setFailed(true)}/>:<Package size={16}/>}
+  </span>;
+}
 
 export function QuickProductCard({products,selection,loading,loadingFailed,cart,disabled,open,add}:{
   products:Product[];selection?:QuickSelection;loading?:boolean;loadingFailed?:boolean;cart:Line[];disabled:boolean;
@@ -43,7 +51,7 @@ export function QuickProductCard({products,selection,loading,loadingFailed,cart,
           const unavailable=!p||p.stock!==null&&(cart.find(line=>line.p.id===id)?.q??0)>=p.stock;
           return <Button key={id} variant="outline" className="quick-product-tile" disabled={disabled||unavailable}
             aria-label={p?p.name+" "+yen(p.price)+" カートに追加"+(unavailable?"（在庫不足）":""):"販売不可"} onClick={()=>p&&add(p)}>
-            <span className="quick-tile-icons"><span className="quick-tile-thumb" aria-hidden="true">{p&&images?.[id]&&<img key={images[id]} src={images[id]} alt="" decoding="async" onError={event=>{event.currentTarget.style.visibility="hidden"}}/>}</span>{selection.pins.includes(id)&&<Pin size={13} aria-label="固定商品"/>}<span className="quick-tile-plus"><Plus size={16}/></span></span>
+            <span className="quick-tile-icons"><QuickProductThumb key={p?images?.[id]:undefined} src={p?images?.[id]:undefined}/>{selection.pins.includes(id)&&<Pin size={13} aria-label="固定商品"/>}<span className="quick-tile-plus"><Plus size={16}/></span></span>
             <b>{p?.name??"販売不可"}</b>
             <span className="quick-tile-price">{p?yen(p.price):"―"}</span>
           </Button>;
