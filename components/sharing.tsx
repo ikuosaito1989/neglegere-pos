@@ -32,7 +32,7 @@ import {
   api,
   confirmedRoleKey,scopeBlockedKey,
   labels,
-  refresh,interruptStoreConfirmation,
+  refresh,refreshOwnerManagement,interruptStoreConfirmation,
   remoteId,
   selectShared,
   sharedDisconnected,
@@ -462,7 +462,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
   const targetsFor=(r:Roles)=>stores.filter(s=>r[s.id]).map(s=>({...s,role:r[s.id] as SharedShop["role"]}));
   function currentOwner(token:string|null) {
     const current=useShared.getState();
-    return Boolean(token&&localStorage.getItem("pos.session")===token&&remoteId===store.id&&current.active?.id===store.id&&current.active.role==="owner"&&current.account?.owner&&(localStorage.getItem("pos.remote")??sessionStorage.getItem("pos.remote"))===store.id&&current.account.stores.some(s=>s.id===store.id&&s.role==="owner"));
+    return Boolean(token&&navigator.onLine&&!logoutBlocked()&&!localStorage.getItem(scopeBlockedKey())&&(!localStorage.getItem(confirmedRoleKey())||localStorage.getItem(confirmedRoleKey())==="owner")&&!current.offline&&!current.error&&localStorage.getItem("pos.session")===token&&remoteId===store.id&&current.active?.id===store.id&&current.active.role==="owner"&&current.account?.owner&&(localStorage.getItem("pos.remote")??sessionStorage.getItem("pos.remote"))===store.id&&current.account.stores.some(s=>s.id===store.id&&s.role==="owner"));
   }
   async function issue(targets:Roles,previous?:string) {
     const token=localStorage.getItem("pos.session");
@@ -471,6 +471,11 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     if(!currentOwner(token))return;
     const parsed=invitationCode(result.code);
     if(!parsed||parsed!==result.code||!Number.isFinite(result.expires))throw Error("招待の発行結果を確認できませんでした");
+    try{await refreshOwnerManagement(store.id,token)}catch(error){
+      if(!isNavigationInterruption(error))notify("招待を発行しましたが、現在の権限を確認できませんでした。招待履歴から確認してください");
+      return;
+    }
+    if(!currentOwner(token))return;
     const targetsStores=targetsFor(targets);
     let qr:string|undefined;
     try{qr=await QR.toDataURL(parsed,{type:"image/png",width:360,margin:4,errorCorrectionLevel:"M"})}
@@ -483,7 +488,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
       show({...result,code:parsed,qr,message:invitationMessage(targetsStores.map(s=>s.name),parsed),stores:targetsStores});
       set({});
     });
-    try{await refresh()}catch{notify("招待を発行しました。招待履歴の更新を確認してください")}
+
   }
   async function issueOnce(targets:Roles,previous?:string) {
     if(mutationLock.current)return;
@@ -506,7 +511,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
       if(!currentOwner(token))return;
       if(managementAlive.current)await detailTransition("back",()=>{edit("");change({});setRoleError("");});
       notify(remove?"この店舗から外しました":"権限を保存しました");
-      try{await refresh()}catch(error){if(!isNavigationInterruption(error)&&currentOwner(token))notify("変更は受け付けられました。スタッフ一覧を再読み込みしてください");}
+
     };
     const errorText="変更結果を確認できませんでした。通信状況とスタッフ一覧を確認してください。";
     try{
@@ -527,15 +532,21 @@ function Management({ account, store, onBack }: { account: Account; store: Share
         }
         const row:PendingMemberAccess=durable??{...pendingRecordBase(memberPendingId(scope,staff,"memberAccess"),scope),kind:"memberAccess",staff,initialRole:expectedRole,nextRole:role};
         await stageSettingsSave(row,scope);durable=row;
+        let acknowledged=false;
         try{
           await api("access",{staff,role,expectedRole},store.id,20000,undefined,scope.token);
-          await clearPendingSettings(row,scope);await done();
+          acknowledged=true;
+          const verified=await verifyAndResolveMember(row,scope);
+          if(verified==="conflict")throw new SettingsSaveConflict();
+          if(verified!=="applied")throw new SettingsSaveUncertain();
+          await done();
         }catch(error){
           if(!scope.current()||isNavigationInterruption(error))return;
           if(error instanceof Error&&error.message==="未同期の会計を同期してから操作してください"){
             // assertOnlineMutation stopped before the request; definitively not sent.
             await clearPendingSettings(row,scope);setRoleError(error.message);return;
           }
+          if(acknowledged)throw error instanceof SettingsSaveConflict?error:new SettingsSaveUncertain();
           try{
             const result=await verifyAndResolveMember(row,scope);
             if(result==="applied"){await done();return;}
@@ -551,7 +562,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
         recoverOperation(error,current?async()=>{
           const scope=await captureSettingsOwner();
           const result=await verifyAndResolveMember(current,scope);
-          if(result==="applied"){notify("変更結果を確認しました");void refresh().catch(()=>undefined);}
+          if(result==="applied"){notify("変更結果を確認しました");}
           else if(result==="conflict")throw new SettingsSaveConflict();
         }:undefined);
       }
@@ -571,7 +582,10 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     try{
       if(!await confirmHistory(invitation)||!currentOwner(token)||!token)return;
       await withLoading("招待を取り消し中…",async()=>{
-        await api("revoke",invitation.id,store.id,20000,undefined,token);await refresh();
+        await api("revoke",invitation.id,store.id,20000,undefined,token);
+        const latest=await refreshOwnerManagement(store.id,token);
+        const actual=latest.invitations.find(item=>item.id===invitation.id);
+        if(!actual?.revoked||!currentOwner(token))throw new SettingsSaveUncertain();
       });
       notify("招待を取り消しました");
     }catch{notify("招待を取り消せませんでした。招待履歴と通信状況を確認してください");}

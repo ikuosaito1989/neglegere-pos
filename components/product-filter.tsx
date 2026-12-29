@@ -6,13 +6,14 @@ import { ClearableInput } from "./clearable-input";
 import {readingAliases,useProductReadings} from "./product-reading-context";
 import {SearchFilterButton,SearchFilterSheet,SearchFocusHeader,useSearchFocus} from "./search-focus";
 
-export function useProductFilter(products: Product[],onFilterChange?:()=>void,enabled=true) {
+export function useProductFilter(products: Product[],onFilterChange?:()=>void,enabled=true,localReadings?:ReturnType<typeof useProductReadings>) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [draft,setDraft]=useState<string>();
   const {effectiveQuery,pending,compositionEvents}=useProductSearchQuery(query);
   const {attach,finish:finishSearch,onFocus:focusSearch,onBlur:blurSearch,attribute:searchAttribute}=useSearchFocus(enabled);
-  const readings=useProductReadings();
+  const sharedReadings=useProductReadings();
+  const readings=localReadings??sharedReadings;
   const categories=useMemo(()=>[...new Set(products.map(p=>p.category).filter(Boolean))]
     .sort((a,b)=>a.localeCompare(b,"ja")),[products]);
   const search=useMemo(()=>enabled?createProductSearch(products,readingAliases(readings)):undefined,[enabled,products,readings]);

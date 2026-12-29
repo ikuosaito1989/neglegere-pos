@@ -122,6 +122,10 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
   await expect(page.getByText("該当する商品はありません。",{exact:true})).toBeVisible();
   await search.fill("期間限定抹茶らて");
   await expect(page.getByText("期間限定抹茶ラテ",{exact:true})).toBeVisible();
+  // Mobile search intentionally covers the bottom navigation while input
+  // has focus. Complete the search like a real user before switching tabs.
+  await button("検索を閉じる").click();
+  await expect(button("レジ")).toBeVisible();
   await button("レジ").click();
   await expect(button("QR・バーコードをスキャン")).toBeEnabled();
   const beforeCold=delta,oldRevision=(await state()).revision;
@@ -178,7 +182,7 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
   console.log(JSON.stringify({firstMs,requests:{full,delta,pageReads,completionReads,accountReads},returnedProducts}));
 });
 
-test("自動同期の応答待ちでもスタッフ権限保存後の明示同期は新しく取得する",async({page})=>{
+test("自動同期の応答待ちでもスタッフ権限保存後は新しいアカウントだけを確認する",async({page})=>{
   test.setTimeout(60000);
   const store={id:crypto.randomUUID(),name:"架空スタッフ店舗",role:"owner"};
   const member={staff:crypto.randomUUID(),store:store.id,name:"架空スタッフ",role:"staff"};
@@ -212,17 +216,19 @@ test("自動同期の応答待ちでもスタッフ権限保存後の明示同�
   holdNext=true;
   await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
   await expect.poll(()=>held).toBe(true);
-  const heldAccounts=accounts;
+  const heldAccounts=accounts,heldReads=reads;
   try{
     await button("変更を保存").click();
     await expect.poll(()=>writes).toBe(1);
-    await page.locator("h2").filter({hasText:"スタッフ一覧"}).waitFor({state:"attached"});
-    // The original account response predates the mutation. A second account
-    // read must run after the held response, not just reuse that promise.
+    // The original account response predates the mutation. Do not navigate
+    // to a seemingly-confirmed roster from that response. A fresh account
+    // read must follow the held read after it releases the store lock.
+    expect(accounts).toBe(heldAccounts);
+    expect(reads).toBe(heldReads);
   }finally{gate.resolve();}
   await expect(page.getByRole("button",{name:/架空スタッフ.*レジのみ.*権限を編集/})).toBeVisible({timeout:20000});
   expect(accounts).toBeGreaterThan(heldAccounts);
-  expect(reads).toBeGreaterThanOrEqual(3);
+  expect(reads).toBe(heldReads);
   expect(writes).toBe(1);
 });
 

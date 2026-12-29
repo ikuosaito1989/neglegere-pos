@@ -112,11 +112,15 @@ test("店舗切替で旧店舗の検索索引を再利用しない",async({page}
   await Promise.all([page.waitForNavigation(),b(page,"追加して切り替え").click()]);
   await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
   await expect(page.locator(".shop-select span")).toHaveText("合成支店");
+  expect(await page.evaluate(()=>localStorage.getItem("pos.remote"))).toBe("");
   await b(page,"商品").click();
   await add("合成カフェラッテ支店");
+  await add("靴下");
   await search.fill("合成カフェラテ");
   await expect(page.getByText("合成カフェラテ",{exact:true})).toHaveCount(0);
   await expect(page.getByText("合成カフェラッテ支店",{exact:true})).toBeVisible();
+  await search.fill("くつした");
+  await expect(page.getByText("靴下",{exact:true})).toBeVisible({timeout:30000});
   await finish(page);
   await page.locator(".shop-select").click();
   await Promise.all([page.waitForNavigation(),b(page,"店舗1").click()]);
@@ -125,6 +129,8 @@ test("店舗切替で旧店舗の検索索引を再利用しない",async({page}
   await search.fill("合成カフェラテ");
   await expect(page.getByText("合成カフェラテ",{exact:true})).toBeVisible();
   await expect(page.getByText("合成カフェラッテ支店",{exact:true})).toHaveCount(0);
+  await search.fill("くつした");
+  await expect(page.getByText("靴下",{exact:true})).toHaveCount(0);
 });
 
 test("日本語の読み／在庫フィルタ／縮小した検索画面／印刷検索を共通操作", async({page},info)=>{

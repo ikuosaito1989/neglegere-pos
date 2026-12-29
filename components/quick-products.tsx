@@ -19,15 +19,28 @@ function QuickProductThumb({src}:{src?:string}) {
   </span>;
 }
 
-export function QuickProductCard({products,selection,loading,loadingFailed,cart,disabled,open,add}:{
-  products:Product[];selection?:QuickSelection;loading?:boolean;loadingFailed?:boolean;cart:Line[];disabled:boolean;
+export function QuickProductCard({selection,loading,loadingFailed,cart,disabled,open,add}:{
+  selection?:QuickSelection;loading?:boolean;loadingFailed?:boolean;cart:Line[];disabled:boolean;
   open:()=>void;add:(p:Product)=>void;
 }) {
-  const catalog = useMemo(()=>new Map(products.filter(p=>!p.deleted).map(p=>[p.id,p])),[products]);
+
   const imageKey=selection?JSON.stringify([selection.scope.store,selection.scope.key,selection.scope.role,selection.scope.epoch,selection.ids]):"";
   // Shared binary images may finish their asynchronous download after the
   // catalog is usable. Refresh only these three thumbnails, never the frozen
   // ordering or the reserved 24px geometry.
+  const productKey=JSON.stringify([imageKey,selection?.catalogVersion,selection?.products.map(p=>[p.id,p.updatedAt])]);
+  const latestProducts=useLiveQuery(async()=>{
+    if(!selection||!quickSelectionMayDisplay(selection))return undefined;
+    try{
+      const products=(await db.products.bulkGet(selection.ids)).filter((p):p is Product=>Boolean(p&&!p.deleted));
+      if(!quickSelectionMayDisplay(selection))return undefined;
+      return {key:productKey,products};
+    }catch{return undefined;}
+  },[productKey,selection]);
+  const catalog=useMemo(()=>{
+    const products=latestProducts?.key===productKey?latestProducts.products:selection?.products??[];
+    return new Map(products.filter(p=>!p.deleted).map(p=>[p.id,p]));
+  },[latestProducts,productKey,selection]);
   const latestImages=useLiveQuery(async()=>{
     if(!selection||!quickSelectionMayDisplay(selection))return undefined;
     try{

@@ -1,15 +1,10 @@
-import {api,useShared,scopeBlockedKey,type Account} from "./shared";
+import {refreshOwnerManagement} from "./shared";
 import {clearPendingSettings,SettingsSaveUncertain,type PendingMemberSettings,type SettingsOwner} from "./pending-settings-save";
 export type MemberVerification="applied"|"unchanged"|"conflict";
 export async function verifyMemberSettings(row:PendingMemberSettings,scope:SettingsOwner):Promise<MemberVerification>{
   if(!scope.current()||row.store!==scope.store||row.role!=="owner"||(row.tokenHash!==scope.tokenHash&&!(row.actor&&row.actor===scope.actor)))throw new SettingsSaveUncertain();
-  const account=await api<Account>("account",undefined,scope.store,10000,undefined,scope.token);
+  const account=await refreshOwnerManagement(scope.store,scope.token);
   if(!scope.current())throw new SettingsSaveUncertain();
-  if(!account.owner||!account.stores.some(store=>store.id===scope.store&&store.role==="owner")){
-    localStorage.setItem(scopeBlockedKey(),crypto.randomUUID());
-    useShared.setState({active:null,account:null,offline:false,error:"店舗の権限を確認してください"});
-    throw new SettingsSaveUncertain();
-  }
   const current=account.members.find(member=>member.store===scope.store&&member.staff===row.staff);
   if(row.kind==="memberName"){
     if(current?.name===row.name&&current.nameRevision===row.initial.revision+1)return "applied";

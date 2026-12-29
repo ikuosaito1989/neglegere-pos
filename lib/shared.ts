@@ -188,6 +188,50 @@ async function assertOnlineMutation() {
     throw Error("未同期の会計を同期してから操作してください");
 }
 
+// Owner roster/invitation mutations do not change the store's catalog or
+// sales. Confirm the authoritative account only; never advance the sync cursor
+// or clear/replace data merely to refresh a management list.
+let managementAccountRevision=0;
+export async function refreshOwnerManagement(store:string,token:string):Promise<Account>{
+  const lifecycle=capturePageLifecycle();
+  const guard=()=>{
+    assertRefreshScope(token,lifecycle);
+    const state=useShared.getState();
+    if(store!==remoteId||state.active?.id!==store||state.active.role!=="owner"||
+      !state.account?.owner||!state.account.stores.some(item=>item.id===store&&item.role==="owner")||
+      !roleMatches("owner")||localStorage.getItem(scopeBlockedKey())||state.offline||state.error)
+      throw new SharedScopeError("店舗の権限が変更されました");
+  };
+  try{
+    return await withSharedOperation(async()=>{
+      guard();
+      const account=await api<Account>("account",undefined,store,10000,undefined,token);
+      assertRefreshScope(token,lifecycle);
+      if(!Array.isArray(account.stores)||!Array.isArray(account.members)||!Array.isArray(account.invitations))
+        throw new SharedProtocolError("スタッフ・招待の状態を確認できませんでした");
+      const active=account.stores.find(item=>item.id===store&&item.role==="owner");
+      if(!account.owner||!active){
+        denyScope();
+        throw new SharedPermissionError("店舗の権限がありません");
+      }
+      guard();
+      managementAccountRevision++;
+      useShared.setState({account,active});
+      return account;
+    });
+  }catch(error){
+    // An actual authorization denial invalidates the old owner's display now.
+    // Reuse the ordinary guarded sync only for scope recovery/cleanup, not
+    // after a successful roster-only change.
+    if(currentScope(token)&&!pageLifecycleEnded(lifecycle)&&
+       (error instanceof SharedPermissionError||localStorage.getItem(scopeBlockedKey()))){
+      denyScope();
+      void refresh(true).catch(()=>undefined);
+    }
+    throw error;
+  }
+}
+
 export async function api<T = void>(
   action: string,
   payload?: unknown,
@@ -1164,6 +1208,7 @@ async function fastMutationDelta():Promise<"done"|"retry"|"retry-network"|"fallb
     if(!base?.cursor||!sameScope(base,shop,tokenHash)||pending||
        (base.dirtyProductIds?.length??0)>200||(initialAccount.offlineCheckout&&!cache))return "fallback";
     // Fresh account/role check before the delta, exactly as in the full flow.
+    const rosterRevision=managementAccountRevision;
     const account=await api<Account>("account",undefined,remoteId,5000,undefined,token);
     guard();const active=account.stores.find(store=>store.id===remoteId);
     if(!active||active.role!==shop.role){denyScope();return "fallback";}
@@ -1181,11 +1226,11 @@ async function fastMutationDelta():Promise<"done"|"retry"|"retry-network"|"fallb
     if(!result.delta||result.snapshotPlan||!canApplyDelta(request,shop,tokenHash,cache))return "fallback";
     const applied=await withSharedOperation(async()=>{
       guard();
-      if(inFlight)return false;
+      if(inFlight||rosterRevision!==managementAccountRevision)return false;
       return applyRead(db,request,active,tokenHash,token,base,account.checkoutNotes===true,
         account.checkoutDiscounts===true,guard);
     });
-    if(!applied)return "retry";
+    if(!applied||rosterRevision!==managementAccountRevision)return "retry";
     guard();
     useShared.setState({active,account,catalogVersion:useShared.getState().catalogVersion+1,syncError:""});
     if(applied.indexedImages)queueProductImages(db,active,tokenHash,token,lifecycle,Boolean(account.batchProductImages));

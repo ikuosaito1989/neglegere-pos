@@ -14,7 +14,9 @@ export function useProductReadings(){return useContext(ProductReadingContext);}
 function scope(){
   if(typeof window==="undefined"||logoutBlocked())return undefined;
   const shared=useShared.getState();
-  if((localStorage.getItem("pos.remote")??sessionStorage.getItem("pos.remote")??null)!==(remoteId??null))return undefined;
+  // clearSharedSelection deliberately stores ""; it is a local-shop marker,
+  // not permission to fall through to a stale shared session.
+  if(((localStorage.getItem("pos.remote")??sessionStorage.getItem("pos.remote"))||null)!==(remoteId??null))return undefined;
   if(remoteId){
     if(shared.active?.id!==remoteId || shared.error || localStorage.getItem("pos.sharedScopeBlocked:"+remoteId) || !(localStorage.getItem("pos.session")))return undefined;
     return JSON.stringify([db.name,remoteId,shared.active.role,localStorage.getItem("pos.session"),
@@ -60,7 +62,9 @@ export function useProductReadingPreparation(products:Product[]|undefined,allowe
   useEffect(()=>{
     if(!currentScope){
       stopWorker(runtime.current);runtime.current=undefined;memory.current=undefined;
-      return;
+      let stopped=false;
+      queueMicrotask(()=>{if(!stopped)setPublished(undefined);});
+      return()=>{stopped=true;};
     }
     if(memory.current?.scope!==currentScope){
       stopWorker(runtime.current);runtime.current=undefined;

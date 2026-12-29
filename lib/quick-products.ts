@@ -38,6 +38,7 @@ export async function readQuickSelection(): Promise<{
   ranked: boolean;
   // Keep the 3 image payloads in the prepared snapshot (no extra image read on mount).
   images: Record<string, string>;
+  products:Product[];
   day: string;
   catalogVersion: number;
   salesReadable: boolean;
@@ -93,7 +94,7 @@ export async function readQuickSelection(): Promise<{
     }
     const ranking = rankQuickProducts([...candidates.values()],pins,sales,items,now);
     const photos = await db.productImages.bulkGet(ranking.ids);
-    return { pins, ...ranking, images: Object.fromEntries(photos.filter(photo => photo !== undefined).map(photo => [photo.id, photo.src])) };
+    return { pins, ...ranking, products:ranking.ids.map(id=>candidates.get(id)).filter((p):p is Product=>Boolean(p)), images: Object.fromEntries(photos.filter(photo => photo !== undefined).map(photo => [photo.id, photo.src])) };
   });
   scope.verify();
   if (readSales !== salesAllowed(scope) || window.lastDay !== quickProductWindow(Date.now()).lastDay) throw Error("店舗データを読み直してください");

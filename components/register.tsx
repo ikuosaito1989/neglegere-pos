@@ -12,6 +12,8 @@ import { PaymentAmountEditor } from "./payment-amount-editor";
 import { CheckoutNotesEditor } from "./checkout-notes";
 import {prepareNavigation} from "../lib/navigation-preparation";
 import { startLoading } from "../lib/loading";
+import {useProductCatalog} from "./use-product-catalog";
+import {useProductReadingPreparation} from "./product-reading-context";
 import { useProductFilter } from "./product-filter";
 import { BackHeading } from "./back-heading";
 import { useRegisterWakeLock } from "./use-register-wake-lock";
@@ -45,18 +47,17 @@ import type { Line } from "../lib/store";
 import { db, type Product,type PaymentQr } from "../lib/db";
 import { checkout } from "../lib/sales";
 import { remoteId, useShared } from "../lib/shared";
+const EMPTY_PRODUCTS:Product[]=[];
 export function Register({
-  products,
+  catalogAllowed,
   preview,
   preparedQuick,
-  catalogReady,
   editOutOfStock,
   onCreateProduct,
 }: {
-  products: Product[];
+  catalogAllowed:boolean;
   preview: boolean;
   preparedQuick: QuickSelection | null | undefined;
-  catalogReady: boolean;
   editOutOfStock?: (p: Product) => void;
   onCreateProduct?: (handoff: ProductRegistrationHandoff) => void;
 }) {
@@ -74,7 +75,10 @@ export function Register({
     [method, choose] = useState("現金"),
     [busy, lock] = useState(false),
     [manual, toggle] = useState(false), [editPins,setEditPins]=useState(false);
-  const { filtered, controls, filterKey,searchPending,searchAttach,searchAttribute,finishSearch } = useProductFilter(products,()=>setManualList(undefined),manual&&!preview);
+  const loadedProducts=useProductCatalog(catalogAllowed&&manual&&!preview);
+  const products=loadedProducts??EMPTY_PRODUCTS;
+  const readings=useProductReadingPreparation(loadedProducts,catalogAllowed&&manual&&!preview);
+  const { filtered, controls, filterKey,searchPending,searchAttach,searchAttribute,finishSearch } = useProductFilter(products,()=>setManualList(undefined),manual&&!preview,readings);
   // The ranking is frozen for this register visit; the app prepares a fresh
   // snapshot before the next visit. Only an explicit save or completed checkout
   // refreshes the current ordering (security changes take precedence).
@@ -234,7 +238,7 @@ export function Register({
   // Never expose an empty quick section and grow it after first paint. While
   // the initial catalog/ranking is pending, the whole register waits; the
   // main menu remains usable. Once mounted, checkout state is never remounted.
-  if(!catalogReady||preparing||(preview&&quick===undefined)) return <section className="register-preparation" role="status" aria-label="レジ準備中">
+  if(preparing||(preview&&quick===undefined)) return <section className="register-preparation" role="status" aria-label="レジ準備中">
     <p>レジを準備中…</p>
     {!draftReady&&!preview&&<Button variant="outline" disabled={draftBusy} onClick={()=>void initializeCartDrafts().catch(fail)}>読み込み直す</Button>}
   </section>;
@@ -352,14 +356,14 @@ export function Register({
             checkout={!cartLocked && !adHocBlocked && valid && cart.length ? beginPayment : undefined}
           />
           {!manual ? (
-            <QuickProductCard products={products} selection={visibleQuick} loading={!visibleQuick&&(unsafeFrozen||quick===null)&&products.some(p=>!p.deleted&&(p.stock===null||p.stock>0))} loadingFailed={preparedQuick===null} cart={cart} disabled={cartLocked}
+            <QuickProductCard selection={visibleQuick} loading={!visibleQuick&&(unsafeFrozen||quick===null)} loadingFailed={preparedQuick===null} cart={cart} disabled={cartLocked}
               open={()=>void detailTransition("forward",()=>{setManualList(undefined);setEditPins(false);toggle(true)})} add={p=>void quickAdd(p)}/>
           ) : (
             <section ref={searchAttach} className="search-focus-surface" data-search-focus={searchAttribute}>
               <div className="search-focus-hide"><BackHeading title={editPins?"固定商品を編集":"商品一覧"} protect={action=>editPins?pinProtection.current(action):action()} onBack={() => editPins?setEditPins(false):toggle(false)} /></div>
-              {products.length>0&&controls}
+              {loadedProducts===undefined?<p role="status">商品を読み込み中…</p>:products.length>0&&controls}
               <div className="search-focus-results">
-              {editPins&&visibleQuick ? <QuickPinEditor products={products} filtered={filtered} initial={visibleQuick.pins} filterKey={filterKey}
+              {loadedProducts===undefined?null:editPins&&visibleQuick ? <QuickPinEditor products={products} filtered={filtered} initial={visibleQuick.pins} filterKey={filterKey}
                 disabled={cartLocked||searchPending||!quickPinsEditable(visibleQuick.scope)} save={savePins} cancel={()=>void detailTransition("back",()=>setEditPins(false))} guardBridgeRef={pinProtection}/> : <>
               {visibleQuick&&<Button variant="outline" className="quick-pin-open search-focus-hide" disabled={cartLocked||!quickPinsEditable(visibleQuick.scope)}
                 onClick={()=>void detailTransition("forward",()=>setEditPins(true))}><Pin size={18}/>固定商品を編集 <small>{visibleQuick.pins.length} / 3</small></Button>}
