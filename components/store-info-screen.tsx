@@ -15,6 +15,7 @@ import { fail,notify } from "../lib/store";
 import {recoverOperation,requiresOperationRecovery} from "../lib/operation-recovery";
 import {SettingsSaveUncertain,SettingsSaveConflict} from "../lib/pending-settings-save";
 import { startLoading } from "../lib/loading";
+import {detailTransition} from "../lib/detail-transition";
 
 export type PreparedStoreInfo={scope:StoreInfoScope;record:StoreProfileRecord;pending:Awaited<ReturnType<typeof pendingStoreInfo>>};
 export async function prepareStoreInfo():Promise<PreparedStoreInfo>{
@@ -97,8 +98,8 @@ export function StoreInfoScreen({onBack,prepared}:{onBack:()=>void;prepared?:Pre
   async function checkResult(selected:StoreInfoScope){
     const result=await confirmStoreInfo(selected);
     if(!alive.current)return;
-    if(result.saved){setInitial(result.saved);setName(result.saved.name);setFields(result.saved.profile);setUncertain(false);setPendingLocked(false);setError("");notify("店舗情報を保存しました");}
-    else{setUncertain(false);setError("現在の店舗情報に変更は確認できません。入力内容を確認してから、同じ内容を保存できます。");}
+    if(result.saved){setConflict(undefined);setInitial(result.saved);setName(result.saved.name);setFields(result.saved.profile);setUncertain(false);setPendingLocked(false);setError("");notify("店舗情報を保存しました");}
+    else{setConflict(undefined);setUncertain(false);setError("現在の店舗情報に変更は確認できません。入力内容を確認してから、同じ内容を保存できます。");}
   }
   function showPending(error:unknown,selected:StoreInfoScope){
     setUncertain(true);setPendingLocked(true);
@@ -121,7 +122,7 @@ export function StoreInfoScreen({onBack,prepared}:{onBack:()=>void;prepared?:Pre
     const stop=startLoading("店舗情報を保存中…");
     try{
       await saveStoreInfo(scope,initial,name,{...fields,postalCode:normalizePostalCode(fields.postalCode),registration:fields.registration.normalize("NFKC").toUpperCase()});
-      if(alive.current){setPendingLocked(false);notify("店舗情報を保存しました");onBack();}
+      if(alive.current){setPendingLocked(false);notify("店舗情報を保存しました");await detailTransition("back",onBack);}
     }catch(e){
       if(alive.current){
         if(e instanceof SettingsSaveUncertain||e instanceof SettingsSaveConflict){showPending(e,scope);}

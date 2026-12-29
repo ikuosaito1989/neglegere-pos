@@ -37,7 +37,7 @@ async function fixture(page:Page){
   await page.goto("/");
   const b=(name:string)=>page.getByRole("button",{name,exact:true});
   await expect(b("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});
-  const open=async(method:string)=>{await b("設定").click();await b(method).click();};
+  const open=async(method:string)=>{if(!await b(method).isVisible())await b("設定").click();await b(method).click();};
   const pending=()=>page.evaluate(id=>new Promise<number>((resolve,reject)=>{const req=indexedDB.open("neglegere-pos-remote-"+id);req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result,tx=db.transaction("pendingSettingsSaves"),r=tx.objectStore("pendingSettingsSaves").count();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);tx.oncomplete=()=>db.close();};}),store.id);
   return {b,open,pending,get profile(){return profile},get payment(){return payment},get profileWrites(){return profileWrites},get paymentWrites(){return paymentWrites},lose(m:"before"|"after"){lost=m},changeOther(){profile={...profile,name:"別端末更新",revision:profile.revision+1};},changeOtherPayment(value:PaymentQr){payment=value;version++;}};
 }
@@ -51,7 +51,7 @@ for(const loss of ["before","after"] as const)test("店舗情報の応答欠落 
   expect(f.profileWrites).toBe(1);expect(await f.pending()).toBe(1);
   await dialog(page).getByRole("button",{name:"戻る",exact:true}).click();
   await expect(name).toHaveValue("保存確認テスト");
-  await page.reload();await expect(f.b("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});await f.open("店舗情報");
+  await page.reload();await expect(page.locator(".shop-select")).toContainText("管理者",{timeout:25000});await f.open("店舗情報");
   await expect(name).toHaveValue("保存確認テスト");await expect(phone).toHaveValue("0450000000");
   await f.b("保存結果を確認する").click();
   if(loss==="before"){
@@ -73,7 +73,7 @@ for(const loss of ["before","after"] as const)test("決済QRの応答欠落 "+lo
   await expect(dialog(page)).toContainText("保存結果を確認できませんでした",{timeout:25000});
   expect(f.paymentWrites).toBe(1);expect(await f.pending()).toBe(1);
   await dialog(page).getByRole("button",{name:"戻る",exact:true}).click();
-  await page.reload();await expect(f.b("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});await f.open("決済方法");
+  await page.reload();await expect(page.locator(".shop-select")).toContainText("管理者",{timeout:25000});await f.open("決済方法");
   await expect(name).toHaveValue("合成決済");await expect(page.getByRole("img",{name:"合成決済の決済QRコード"})).toHaveAttribute("src",src!);
   await f.b("保存結果を確認する").click();
   if(loss==="before"){
@@ -102,7 +102,25 @@ test("別アカウントへ未確定店舗情報を表示しない",async({page}
   const f=await fixture(page);await f.open("店舗情報");await page.getByLabel("店舗名",{exact:true}).fill("旧アカウントのみ");
   f.lose("before");await f.b("保存する").click();await expect(dialog(page)).toBeVisible();await dialog(page).getByRole("button",{name:"戻る",exact:true}).click();
   await page.evaluate(()=>localStorage.setItem("pos.session","b".repeat(64)));await page.reload();
-  await expect(f.b("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});await f.open("店舗情報");
+  await expect(page.locator(".shop-select")).toContainText("管理者",{timeout:25000});await f.open("店舗情報");
   await expect(page.getByLabel("店舗名",{exact:true})).toHaveValue("架空店舗");await expect(f.b("保存結果を確認する")).toHaveCount(0);
   expect(await f.pending()).toBe(1);expect(f.profileWrites).toBe(1);
+});
+test("決済QRの第三者変更を保護し明示確認で保留入力だけを破棄する",async({page})=>{
+  const f=await fixture(page);await f.open("決済方法");
+  await page.getByLabel("表示名",{exact:true}).fill("保留の決済");
+  await page.locator('input[type=file]').setInputFiles({name:"qr-synthetic.png",mimeType:"image/png",buffer:await QR.toBuffer("synthetic only")});
+  const img=page.getByRole("img",{name:"保留の決済の決済QRコード"});await expect(img).toBeVisible();
+  const src=(await img.getAttribute("src"))!;
+  f.lose("before");await f.b("決済方法を保存").click();await expect(dialog(page)).toBeVisible();
+  f.changeOtherPayment({id:"PayPay",name:"別端末の決済",src,createdAt:Date.now(),updatedAt:Date.now()});
+  await dialog(page).getByRole("button",{name:"もう一度確認する"}).click();
+  await expect(dialog(page)).toContainText("別の端末で設定が変更されたため");
+  expect(f.paymentWrites).toBe(1);expect(await f.pending()).toBe(1);
+  await dialog(page).getByRole("button",{name:"戻る",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"現在の決済設定（サーバー）"})).toBeVisible();
+  await expect(page.getByRole("img",{name:"別端末の決済の決済QRコード"})).toBeVisible();
+  await f.b("現在の設定を残し保留入力を破棄").click();
+  await page.getByRole("dialog",{name:"確認",exact:true}).getByRole("button",{name:"続ける"}).click();
+  await expect.poll(f.pending).toBe(0);expect(f.paymentWrites).toBe(1);expect(f.payment?.name).toBe("別端末の決済");
 });
