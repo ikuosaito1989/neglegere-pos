@@ -54,3 +54,12 @@ test("クラウドAIの技術エラー・秘密情報を表示せず、業務上
   await expect(log.getByRole("alert").last()).toContainText("本日の10問に達しました");
   expect(count).toBe(2);
 });
+
+test("不明なページも日本語の復旧案内を表示",async({page})=>{
+  await page.route("https://neglegere.com/**",route=>route.abort());
+  const response=await page.goto("/missing-pos-test-page");
+  expect(response?.status()).toBe(404);
+  await expect(page.getByRole("heading",{name:"ページが見つかりません"})).toBeVisible();
+  await expect(page.getByRole("link",{name:"ぽすへ戻る"})).toHaveAttribute("href","/");
+  await expect(page.getByText("This page could not be found")).toHaveCount(0);
+});
