@@ -127,6 +127,14 @@ it("CSV round trip, malformed batch rollback", async () => {
   await expect(importRows("商品名,価格\n芋,30\n茶,-1")).rejects.toThrow();
   expect(await db.products.count()).toBe(1);
 });
+it("backups never expose account-bound pending save records and restore never clears them", async()=>{
+  await db.pendingProductSaves.put({id:p.id,store:"synthetic",tokenHash:"synthetic-hash",role:"owner",item:p,edit:false,createdAt:1});
+  await db.pendingSettingsSaves.put({id:"payment:PayPay",store:"synthetic",tokenHash:"synthetic-hash",role:"owner",operationId:"synthetic-op",createdAt:1,kind:"payment",initial:null,value:null});
+  const file=await backup();
+  expect(file).not.toContain("pendingProductSaves");expect(file).not.toContain("pendingSettingsSaves");expect(file).not.toContain("synthetic-hash");
+  expect(await restore(file,()=>true)).toBe(true);
+  expect(await db.pendingProductSaves.count()).toBe(1);expect(await db.pendingSettingsSaves.count()).toBe(1);
+});
 it("backup validation, consent, photos and atomic restore", async () => {
   await save((await lookup(p.id))!, true, "data:image/jpeg;base64,/9j/");
   await buy();
