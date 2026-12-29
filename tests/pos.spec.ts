@@ -665,14 +665,17 @@ test("Apple standalone layout keeps all tabs below the status area", async ({
   });
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("data-ios-standalone", "");
-  const pane = page.locator("main");
   for (const tab of ["商品", "バーコード", "レジ", "売上", "設定"]) {
     await page.getByRole("button", { name: tab, exact: true }).click();
+    // A tab switch replaces the keyed main after preparing its data. Matching
+    // only the old main's overflow can pass before that node is detached.
+    const pane = page.locator(`body > main[aria-label="${tab}"]`);
+    await expect(pane).toBeVisible();
     await expect(pane).toHaveCSS("overflow-y", "auto");
-    const bounds = await pane.boundingBox();
-    const nav = await page.locator("nav").boundingBox();
-    expect(bounds!.y).toBeGreaterThanOrEqual(16);
-    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(nav!.y + 1);
+    await expect.poll(async () => {
+      const [bounds, nav] = await Promise.all([pane.boundingBox(), page.locator("body > nav").boundingBox()]);
+      return bounds && nav ? {belowStatus:bounds.y >= 16, aboveNav:bounds.y + bounds.height <= nav.y + 1} : null;
+    }).toEqual({belowStatus:true,aboveNav:true});
   }
   await expect(page.locator("html")).toHaveCSS("overflow", "hidden");
 });
