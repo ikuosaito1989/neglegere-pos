@@ -56,7 +56,7 @@ export function ConfirmationDialog() {
       onCancel={event=>{event.preventDefault();settle(false);}}
       onClose={()=>{if(expectedClose.current>0){expectedClose.current--;return;}settle(false);}}
     >
-      <h2 id="confirmation-title">{request?.discard ? "変更を破棄しますか？" : "確認"}</h2>
+      <h2 id="confirmation-title" style={request?.discard?{justifyContent:"center",textAlign:"center"}:undefined}>{request?.discard ? "変更を破棄しますか？" : "確認"}</h2>
       <p id="confirmation-message">{request?.message}</p>
       {request?.discard ? <>
         <Button key="continue-edit" autoFocus onClick={() => settle(false)}>編集を続ける</Button>
