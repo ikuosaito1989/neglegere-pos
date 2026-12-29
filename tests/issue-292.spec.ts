@@ -1,0 +1,50 @@
+import {test,expect} from "@playwright/test";
+test.use({serviceWorkers:"block",viewport:{width:375,height:667}});
+test.beforeEach(async({page})=>{
+ await page.route("**/*",async route=>{
+  const u=new URL(route.request().url());
+  if(u.hostname==="localhost"||u.hostname==="127.0.0.1")return route.continue();
+  if(u.pathname==="/api/pos/help")return route.fulfill({headers:{"Access-Control-Allow-Origin":new URL(page.url()).origin,"Access-Control-Allow-Credentials":"true"},json:{limit:10,remaining:10}});
+  return route.abort();
+ });
+});
+test("SE幅：必須マークが在庫管理の有効状態に追従",async({page})=>{
+ await page.goto("/");
+ await page.getByRole("button",{name:"商品",exact:true}).click();
+ await page.getByRole("button",{name:"商品を登録",exact:true}).click();
+ await expect(page.locator(".required-legend").first()).toBeVisible();
+ const stock=page.locator('label').filter({has:page.locator('input[name=stock]')});
+ await expect(stock.locator(".required-mark")).toBeVisible();
+ await page.getByText("在庫を管理しない",{exact:true}).click();
+ await expect(stock.locator(".required-mark")).toHaveCount(0);
+});
+test("SE幅：起動時の明示ライト、画面復帰、OSテーマ切替",async({page})=>{
+ await page.emulateMedia({colorScheme:"dark"});
+ await page.addInitScript(()=>localStorage.setItem("pos.theme","light"));
+ await page.goto("/");
+ const root=page.locator("html");
+ await expect(root).toHaveAttribute("data-theme","light");
+ await expect(root).toHaveCSS("background-color","rgb(250, 248, 243)");
+ await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content","#faf8f3");
+ await page.evaluate(()=>{localStorage.setItem("pos.theme","dark");window.dispatchEvent(new Event("pageshow"));});
+ await expect(root).toHaveAttribute("data-theme","dark");
+ await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content","#1d211c");
+ await page.evaluate(()=>{localStorage.setItem("pos.theme","system");document.dispatchEvent(new Event("visibilitychange"));});
+ await page.emulateMedia({colorScheme:"light"});
+ await expect(root).toHaveAttribute("data-theme","light");
+});
+test("SE幅：クラウドAIとオフラインAIを色・アイコン・範囲で区別",async({page})=>{
+ await page.goto("/");
+ await page.getByRole("link",{name:/AIチャット/}).click();
+ const picker=page.getByLabel("チャットのモデル");
+ await expect(picker).toHaveValue("luna");
+ await expect(page.locator(".chat-model-picker .lucide-cloud")).toBeVisible();
+ await expect(page.locator(".chat-mode-scope")).toContainText("使い方・売上・在庫");
+ const cloud=await picker.evaluate(e=>getComputedStyle(e).color);
+ await picker.selectOption("local");
+ await expect(picker).toHaveValue("local");
+ await expect(page.locator(".chat-model-picker .lucide-smartphone")).toBeVisible();
+ await expect(page.locator(".thread-context")).toContainText("操作案内のみ");
+ await expect(page.locator(".chat-mode-scope")).toContainText("通信不要");
+ expect(await picker.evaluate(e=>getComputedStyle(e).color)).not.toBe(cloud);
+});
