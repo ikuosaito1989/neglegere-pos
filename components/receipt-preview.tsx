@@ -1,3 +1,4 @@
+import { shareCancelled } from "../lib/invite";
 import { publicErrorMessage, reportPublicError } from "../lib/public-error";
 import { isNavigationInterruption } from "../lib/page-lifecycle";
 import {useUnsavedGuard} from "./unsaved-guard";
@@ -107,7 +108,7 @@ export function ReceiptIssuance({request,onClose}:{request:ReceiptRequest;onClos
  const guard=useUnsavedGuard(()=>fields&&!issued&&!snapshot?.fields&&JSON.stringify(fields)!==baseline.current?JSON.stringify(fields):undefined);
  useEffect(()=>{
   alive.current=true;dialog.current?.showModal();
-  void readReceipt(request.scope,request.saleId).then(async v=>{const initial=v.fields??request.fields??await receiptDefault(request.scope,v.storeName);if(!alive.current||!receiptScopeCurrent(request.scope))return;setSnapshot(v);baseline.current=JSON.stringify(initial);setFields(initial);if(v.fields)setEditing(false);},e=>{if(isNavigationInterruption(e))return;reportPublicError(e);if(alive.current)setError(publicErrorMessage(e,"確定済み会計を確認できませんでした"));});
+  void readReceipt(request.scope,request.saleId).then(async v=>{const initial=v.fields??request.fields??await receiptDefault(request.scope,v.storeName);if(!alive.current||!receiptScopeCurrent(request.scope))return;setSnapshot(v);baseline.current=JSON.stringify(initial);setFields(initial);if(v.fields)setEditing(false);}).catch(e=>{if(isNavigationInterruption(e))return;reportPublicError(e);if(alive.current)setError(publicErrorMessage(e,"確定済み会計を確認できませんでした"));});
   const timer=setInterval(()=>{if(!receiptScopeCurrent(request.scope)){setSnapshot(undefined);setFields(undefined);setFile(undefined);setError("店舗または接続状態が変更されました");}},500);
   return()=>{alive.current=false;clearInterval(timer);};
  },[request]);
@@ -126,7 +127,7 @@ export function ReceiptIssuance({request,onClose}:{request:ReceiptRequest;onClos
  function ensure(){if(!receiptScopeCurrent(request.scope)){setError("店舗を確認してください");return false;}return true;}
  async function share(){
   if(!file||!ensure())return;
-  try{if(navigator.share&&navigator.canShare?.({files:[file]})){await navigator.share({files:[file]});return;}download(file,file.name);}catch(e){if(!(e instanceof DOMException&&e.name==="AbortError"))setError("PDFを共有できませんでした。保存して共有してください");}
+  try{if(navigator.share&&navigator.canShare?.({files:[file]})){await navigator.share({files:[file]});return;}download(file,file.name);}catch(e){if(!shareCancelled(e))setError("PDFを共有できませんでした。保存して共有してください");}
  }
  function print(){
   if(!file||!ensure())return;

@@ -1,3 +1,4 @@
+import { shareCancelled } from "../lib/invite";
 import { PrintPreviewImage } from "./print-preview-image";
 import {detailTransition} from "../lib/detail-transition";
 import { PrintProductPicker } from "./print-product-picker";
@@ -104,7 +105,7 @@ export function Print({ products }: { products: Product[] }) {
           await navigator.share(data);
           return;
         } catch (error) {
-          if (error instanceof DOMException && error.name === "AbortError")
+          if (shareCancelled(error))
             return;
         }
       }
