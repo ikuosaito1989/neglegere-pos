@@ -54,3 +54,8 @@
 .invite-screen .invite-history-actions button{flex:1;min-width:108px;font-size:13px;min-height:44px;white-space:nowrap;padding:8px}
 .invite-screen .invite-danger{color:var(--red);border-color:var(--red)}
 @media(max-width:350px){.invite-screen .invite-staff-link{gap:4px;padding:7px}.invite-screen .invite-staff-link small{font-size:10px}.invite-screen .invite-staff-link>svg:first-child{width:19px}.invite-screen .invite-role-card{gap:9px;padding:9px}.invite-screen .invite-role-card>svg{width:24px}.invite-screen .invite-method{gap:8px;padding:12px}}
+
+.invite-screen .invite-member-row{display:grid;gap:4px;min-width:0;border:1px solid var(--line);border-radius:15px;padding:8px;background:var(--paper)}
+.invite-screen .invite-member-row button{white-space:normal;overflow-wrap:anywhere;min-height:44px}
+.invite-screen .invite-member-name-form{display:flex;flex-direction:column;gap:12px}
+.invite-screen .invite-member-name-form input{min-height:46px;font-size:16px}

@@ -1,0 +1,96 @@
+import {test,expect} from "@playwright/test";
+
+test("管理者だけ店舗別スタッフ表示名を編集し、結果不明や競合を再確認する",async({page})=>{
+  await page.setViewportSize({width:375,height:667});
+  const store={id:crypto.randomUUID(),name:"合成店舗A",role:"owner"};
+  const other={id:crypto.randomUUID(),name:"合成店舗B",role:"owner"};
+  const person=crypto.randomUUID();
+  const member={store:store.id,staff:person,name:"合成スタッフ",role:"staff",nameRevision:0};
+  const otherMember={...member,store:other.id,name:"別店舗の名前"};
+  const payloads:unknown[]=[];
+  let next:"normal"|"lost"|"conflict"|"denied"="normal";
+  let capability=true;
+  let accountAvailable=true;
+  const cors={"access-control-allow-origin":"*"};
+  await page.addInitScript(id=>{
+    localStorage.setItem("pos.remote",id);
+    localStorage.setItem("pos.session","a".repeat(64));
+  },store.id);
+  await page.route("https://neglegere.com/api/pos",async route=>{
+    const {action,store:target,payload}=route.request().postDataJSON();
+    if(action==="account"){
+      if(!accountAvailable)return route.abort("failed");
+      return route.fulfill({json:{owner:true,stores:[store,other],members:[member,otherMember],invitations:[],staffDisplayNames:capability},headers:cors});
+    }
+    if(action==="read")return route.fulfill({json:{role:store.role,version:1,data:{products:[],categories:[],sales:[],saleItems:[],productImages:[],paymentQrs:[]}},headers:cors});
+    expect(action).toBe("staffDisplayName");expect(target).toBe(store.id);
+    expect(route.request().headers()["authorization"]).toBe("Bearer "+"a".repeat(64));
+    expect(Object.keys(payload).sort()).toEqual(["name","revision","staff"]);
+    expect(payload.staff).toBe(person);payloads.push(payload);
+    expect(payload.revision).toBe(member.nameRevision);
+    if(next==="conflict"){member.name="別端末の変更";member.nameRevision++;return route.fulfill({status:400,json:{error:"表示名またはスタッフ一覧が更新されました。開き直して確認してください"},headers:cors});}
+    if(next==="denied")return route.fulfill({status:400,json:{error:"この店舗では同じ表示名を使用できません。別の名前を指定してください"},headers:cors});
+    member.name=payload.name;member.nameRevision++;
+    if(next==="lost"){accountAvailable=false;return route.abort("failed");}
+    return route.fulfill({json:{name:member.name,revision:member.nameRevision},headers:cors});
+  });
+  const btn=(name:string)=>page.getByRole("button",{name,exact:true});
+  const enter=async()=>{
+    await btn("設定").click();
+    await btn("スタッフ・招待").click();
+    await btn("スタッフ一覧").click();
+  };
+  const edit=async()=>{
+    await btn(member.name+"の表示名を編集").click();
+    await expect(page.getByRole("heading",{name:"スタッフの表示名編集"})).toBeVisible();
+  };
+  await page.goto("/");
+  await expect(btn("設定")).toBeEnabled();
+  await enter();
+  await expect(page.getByText(otherMember.name,{exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:/合成スタッフ.*権限を編集/})).toBeVisible();
+  await edit();
+  const input=page.getByRole("textbox",{name:"表示名",exact:true});
+  await expect(input).toHaveValue("合成スタッフ");
+  await expect(btn("表示名を保存")).toBeDisabled();
+  await input.fill(" ");
+  await expect(btn("表示名を保存")).toBeDisabled();
+  await input.fill("管理者");
+  await expect(btn("表示名を保存")).toBeDisabled();
+  await input.fill("新しい担当者");
+  await expect(page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await btn("表示名を保存").click();
+  await expect(btn("新しい担当者の表示名を編集")).toBeVisible();
+  expect(payloads).toHaveLength(1);
+  expect(otherMember.name).toBe("別店舗の名前");
+  await edit();
+  await input.fill("入力を取消");
+  await btn("キャンセル").click();
+  await expect(page.getByText("変更を破棄しますか？",{exact:true})).toBeVisible();
+  await btn("編集を続ける").click();
+  await expect(input).toHaveValue("入力を取消");
+  await btn("キャンセル").click();await btn("破棄して戻る").click();
+  await expect(btn("新しい担当者の表示名を編集")).toBeVisible();
+  expect(payloads).toHaveLength(1);
+  await edit();
+  next="denied";await input.fill("重複名");await btn("表示名を保存").click();
+  await expect(page.getByRole("alert").filter({hasText:"同じ表示名"})).toBeVisible();
+  await expect(input).toHaveValue("重複名");
+  next="lost";await input.fill("応答不明の名前");await btn("表示名を保存").click();
+  await expect(btn("保存結果を確認")).toBeVisible();
+  await expect(input).toHaveValue("応答不明の名前");
+  accountAvailable=true;await btn("保存結果を確認").click();
+  await expect(btn("応答不明の名前の表示名を編集")).toBeVisible();
+  expect(payloads).toHaveLength(3);
+  await edit();next="conflict";await input.fill("古い画面から変更");
+  await btn("表示名を保存").click();
+  await expect(page.getByRole("alert").filter({hasText:"開き直して確認"})).toBeVisible();
+  await expect(btn("表示名を保存")).toBeDisabled();
+  await btn("キャンセル").click();await btn("破棄して戻る").click();
+  await expect(btn("別端末の変更の表示名を編集")).toBeVisible();
+  capability=false;
+  await page.reload();await enter();
+  await expect(btn("別端末の変更の表示名を編集")).toHaveCount(0);
+  await expect(page.getByText(/別端末の変更.*権限を編集/)).toBeVisible();
+  expect(payloads).toHaveLength(4);
+});

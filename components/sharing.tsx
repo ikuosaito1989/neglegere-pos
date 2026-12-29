@@ -1,5 +1,6 @@
 import {capturePageLifecycle,isNavigationInterruption,pageLifecycleEnded} from "../lib/page-lifecycle";
 import {useUnsavedGuard} from "./unsaved-guard";
+import {StaffDisplayName,staffNameOwner,type NameEdit} from "./staff-display-name";
 import { receiptContentHash, type ReceiptRecord } from "../lib/receipt-model";
 import {permission} from "../lib/insights"
 import { assertNoCartDrafts, withCartWriteLock } from "../lib/cart-drafts";
@@ -432,6 +433,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
   const invitations=account.invitations.map(invitation=>({...invitation,roles:inviteRoles(invitation.targets)})).filter(invitation=>invitation.roles[store.id]).sort((a,b)=>b.expires-a.expires);
   const [roles,set]=useState<Roles>({}),[person,edit]=useState(""),[assign,change]=useState<Roles>({});
   const [panel,setPanel]=useState<"overview"|"members"|"history">("overview");
+  const [nameEdit,setNameEdit]=useState<NameEdit>();
   const [issued,show]=useState<IssuedInvite>(),[sharing,setSharing]=useState(false);
   const initialRole=useRef(""),shareLock=useRef(false),mutationLock=useRef(false),issuedScope=useRef<()=>boolean>(()=>false);
   const now=useInviteClock(),roleChoiceId=useId();
@@ -537,6 +539,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
   const back=()=>person?edit(""):issued?finishIssued():panel!=="overview"?setPanel("overview"):onBack?.();
   const protect=person?memberGuard:internal?(action:()=>void)=>action():inviteGuard;
   const expired=Boolean(issued&&issued.expires<=now);
+  if(nameEdit) return <StaffDisplayName edit={nameEdit} store={store} onBack={()=>setNameEdit(undefined)}/>;
   return <section className="invite-screen">
     {onBack||internal?<BackHeading title={screenTitle} disabled={sharing} protect={protect} onBack={back}/>:<h2>{screenTitle}</h2>}
     {issued?<>
@@ -575,7 +578,14 @@ function Management({ account, store, onBack }: { account: Account; store: Share
       <Button onClick={()=>withLoading("権限を保存中…",save).catch(fail)}>権限を保存</Button>
     </>:panel==="members"?<>
       {!members.length&&<p className="muted">登録済みスタッフはありません。</p>}
-      <Paginated items={members} label="店舗メンバー" render={page=>page.map(member=><Button key={member.staff} variant="outline" onClick={()=>void detailTransition("forward",()=>{edit(member.staff);initialRole.current=member.role;change({[store.id]:member.role})})}>{member.name} ・ {labels[member.role]}　権限を編集</Button>)}/>
+      <Paginated items={members} label="店舗メンバー" render={page=>page.map(member=><div key={member.staff} className="invite-member-row">
+        <Button variant="outline" onClick={()=>void detailTransition("forward",()=>{edit(member.staff);initialRole.current=member.role;change({[store.id]:member.role})})}>{member.name} ・ {labels[member.role]}　権限を編集</Button>
+        {account.staffDisplayNames&&Number.isSafeInteger(member.nameRevision)&&<Button variant="ghost" aria-label={member.name+"の表示名を編集"} onClick={()=>{
+          const token=localStorage.getItem("pos.session");
+          if(!token||!staffNameOwner(store.id,token)||!navigator.onLine||useShared.getState().offline||useShared.getState().pendingCount){notify("店舗・通信状況を確認してください");return;}
+          void detailTransition("forward",()=>setNameEdit({member:{...member,nameRevision:member.nameRevision!},token}));
+        }}>表示名を編集</Button>}
+      </div>)}/>
     </>:panel==="history"?<>
       {!invitations.length&&<p className="muted">招待履歴はありません。</p>}
       <Paginated items={invitations} label="招待履歴" render={page=>page.map(historyRow)}/>
