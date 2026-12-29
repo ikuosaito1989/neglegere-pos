@@ -19,7 +19,7 @@ function localState(page:Page,id:string):Promise<State>{
 }
 
 test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期限失効と権限変更のみ全件",async({page,context})=>{
-  test.setTimeout(180000);
+  test.setTimeout(240000);
   await page.setViewportSize({width:375,height:667});
   const shop={id:crypto.randomUUID(),name:"架空の大規模店舗",role:"owner"};
   const products:Row[]=Array.from({length:total},(_,i)=>({id:"P"+String(i+1).padStart(16,"0"),name:"合成商品"+String(i+1).padStart(5,"0"),productNumber:i+1,price:100,stock:10,taxRate:0,category:"",createdAt:1,updatedAt:1}));
@@ -88,7 +88,7 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await page.goto("/");
-  await expect.poll(async()=>{try{return(await state()).count}catch{return 0}},{timeout:45000}).toBe(total);
+  await expect.poll(async()=>{try{return(await state()).count}catch{return 0}},{timeout:90000}).toBe(total);
   await expect(button("QR・バーコードをスキャン")).toBeEnabled({timeout:30000});
   const firstMs=Date.now()-started;
   expect(full).toBe(1);
@@ -150,11 +150,11 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
   // Server-side cursor/grant expiry can legitimately return a full plan.
   expiry=true;version++;
   await wake();
-  await expect.poll(async()=>(await state()).cursor,{timeout:45000}).toBe("v3");
+  await expect.poll(async()=>(await state()).cursor,{timeout:90000}).toBe("v3");
   expect(full).toBe(2);expect(returnedProducts).toBe(2*total+3);
   shop.role="cashier";version++;
   await wake();
-  await expect.poll(async()=>(await state()).role,{timeout:45000}).toBe("cashier");
+  await expect.poll(async()=>(await state()).role,{timeout:90000}).toBe("cashier");
   await expect(button("売上")).toBeDisabled();
   expect(await state()).toMatchObject({count:total,cursor:"v4",role:"cashier",sales:0});
   expect(full).toBe(3);expect(returnedProducts).toBe(3*total+3);

@@ -982,6 +982,13 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
         cache.shop.id !== active.id || cache.tokenHash !== await sessionHash(token) ||
         (authorization && (cache.shop.role !== authorization.role || cache.grant.actor !== authorization.actor)))
       throw Error("再接続して商品マスタを取得してください");
+    const checkoutLifecycle=capturePageLifecycle(),checkoutScopeStamp=localStorage.getItem(scopeBlockedKey());
+    const checkoutGuard=()=>{
+      assertRefreshScope(token,checkoutLifecycle);
+      if(!roleMatches(active.role)||localStorage.getItem(scopeBlockedKey())!==checkoutScopeStamp)
+        throw new SharedScopeError("店舗の権限が変更されました");
+      if(authorization)assertCheckoutAuthorization(authorization);
+    };
     const deferred = !navigator.onLine || useShared.getState().offline;
     const account=useShared.getState().account;
     if((payload.cartDiscount||payload.lines.some(line=>line.discount))&&!(deferred?cache.checkoutDiscounts:account?.checkoutDiscounts))
@@ -996,9 +1003,11 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
     try {
       // First request is strict, preserving the original online behavior.
       // The exact same UUID/payload is retained across a missing response.
-      await api("checkout", payload, remoteId, 5000, authorization);
+      checkoutGuard();
+      await api("checkout", payload, remoteId, 5000, authorization,token);
       serverConfirmed=true;
-      await settleCheckout(db, entry.id);
+      checkoutGuard();
+      await settleCheckout(db, entry.id,checkoutGuard);
     } catch (error) {
       if(serverConfirmed){
         // The server acknowledged; never reject or delete the durable outbox
@@ -1007,13 +1016,24 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
         throw new SharedNetworkError("会計結果を確認してください",{cause:error});
       }
       if (error instanceof SharedNetworkError) {
-        await db.transaction("rw", db.pendingSales, db.sharedSync, async () => {
-          await db.pendingSales.update(entry.id, { deferred: true });
-          await db.sharedSync.delete("snapshot");
-        });
+        // Always retain the exact staged UUID. A later authorized refresh
+        // invalidates its cursor before replay, even if this page is stale.
+        const retained=await db.pendingSales.update(entry.id, { deferred: true });
+        const scopeStillCurrent=()=>{
+          try{checkoutGuard();return true;}catch{return false;}
+        };
+        if(retained&&scopeStillCurrent()){
+          // Do not erase a snapshot committed by a different authorization
+          // while the response was uncertain. Guard both ends of the txn.
+          try{await db.transaction("rw", db.sharedSync,async()=>{
+            checkoutGuard();
+            await db.sharedSync.delete("snapshot");
+            checkoutGuard();
+          });}catch(e){if(!(e instanceof SharedScopeError)&&!isNavigationInterruption(e))throw e;}
+        }
         // A suspended page can lose the response after the server committed.
         // Keep the durable same-ID outbox, but do not claim a network outage.
-        if(!isNavigationInterruption(error))await offlineCache(error);
+        if(!isNavigationInterruption(error)&&scopeStillCurrent())await offlineCache(error,token,checkoutLifecycle);
       } else {
         await rejectCheckout(db, entry);
         throw error;
