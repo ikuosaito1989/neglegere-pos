@@ -90,15 +90,19 @@ test("1万商品の印刷選択、登録日/番号/カテゴリ/バーコード�
   for(const width of [320,375,1280]){
     await page.setViewportSize({width,height:667});
     expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    if(width===375) expect(await dialog.locator(".print-picker-compact").evaluate(el=>el.scrollHeight<=el.clientHeight+1)).toBe(true);
     const decision=await dialog.getByRole("button",{name:"決定"}).boundingBox();
     expect(decision!.height).toBeGreaterThanOrEqual(44);
     expect(decision!.y+decision!.height).toBeLessThanOrEqual(667);
   }
   await page.setViewportSize({width:375,height:667});
+  await expect(page.locator("html")).toHaveAttribute("data-theme","light");
   await page.screenshot({path:testInfo.outputPath("picker-se-light.png"),animations:"disabled"});
   await page.emulateMedia({colorScheme:"dark"});
+  await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
   await page.screenshot({path:testInfo.outputPath("picker-se-dark.png"),animations:"disabled"});
   await page.emulateMedia({colorScheme:"light"});
+  await expect(page.locator("html")).toHaveAttribute("data-theme","light");
   await dialog.getByRole("button",{name:"決定",exact:true}).click();
   await expect(page.getByText("3商品を選択中・5枚",{exact:true})).toBeVisible();
   await page.screenshot({path:testInfo.outputPath("picker-main-se.png"),animations:"disabled",fullPage:true});
