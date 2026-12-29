@@ -3,7 +3,7 @@ test.use({serviceWorkers:"block",viewport:{width:375,height:667}});
 const tokenA="a".repeat(64),tokenB="b".repeat(64);
 const storeA="11111111-1111-4111-8111-111111111111",storeB="22222222-2222-4222-8222-222222222222";
 const remotePrefix="neglegere-pos-remote-";
-const protection=["pendingSales","cartDrafts","sharedImports","pendingProductSaves"];
+const protection=["pendingSales","cartDrafts","sharedImports","pendingProductSaves","pendingSettingsSaves"];
 const marker="pos.sharedLogout";
 function btn(page:Page,name:string){return page.getByRole("button",{name,exact:true});}
 async function mock(context:BrowserContext,state:{logouts:number;failFirst?:boolean}){
