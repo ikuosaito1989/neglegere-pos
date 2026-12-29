@@ -49,3 +49,21 @@
 .print-picker-entry {display:grid;gap:12px;justify-items:center}
 .print-picker-entry p {padding:6px 12px;background:var(--neutral-muted);border-radius:10px;font-weight:750}
 .print-picker-entry button {width:100%;min-height:48px}
+/* The global checkbox control is styled as a toggle. Here the approved
+   product selection uses a compact square checkmark, not a sliding knob. */
+.print-picker-product input[type="checkbox"] {
+  appearance:none;display:grid;place-items:center;flex:none;
+  width:20px;height:20px;min-width:20px;margin:0;padding:0;
+  border:1.5px solid var(--sub);border-radius:5px;background:var(--paper);
+}
+.print-picker-product input[type="checkbox"]::before {
+  content:"";width:7px;height:11px;border-right:2px solid var(--primary-text);
+  border-bottom:2px solid var(--primary-text);border-radius:0;background:transparent;
+  transform:rotate(45deg) scale(0);transition:none;
+}
+.print-picker-product input[type="checkbox"]:checked {
+  background:var(--primary);border-color:var(--primary);
+}
+.print-picker-product input[type="checkbox"]:checked::before {
+  transform:translateY(-1px) rotate(45deg) scale(1);
+}
