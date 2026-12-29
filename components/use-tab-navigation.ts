@@ -12,6 +12,7 @@ type Gesture = {
   back?: HTMLButtonElement;
   destination: number;
   moving: boolean;
+  protectDraft: boolean;
 };
 
 function reduced() {
@@ -125,6 +126,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       back,
       destination,
       moving: false,
+      protectDraft: hasUnsavedDrafts(),
     };
   }
 
@@ -142,7 +144,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       // Native fullscreen and confirmation sheets stay in their own layer.
       if (
         reduced() ||
-        hasUnsavedDrafts() ||
+        g.protectDraft ||
         document.fullscreenElement ||
         (g.back && g.back.dataset.back !== "screen")
       )

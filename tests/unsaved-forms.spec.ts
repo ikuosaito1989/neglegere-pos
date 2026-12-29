@@ -42,7 +42,7 @@ test("決済QRの変更を保持または破棄し、保存後と方法変更時
  const b=(name:string)=>page.getByRole("button",{name,exact:true});
  const confirm=page.getByRole("dialog",{name:"変更を破棄しますか？"});
  await b("設定").click();await b("決済方法").click();
- const method=page.getByLabel("決済方法",{exact:true}),name=page.getByLabel("表示名");
+ const method=page.getByRole("combobox").filter({visible:true}),name=page.getByLabel("表示名");
  await name.fill("試験決済");
  await method.selectOption("楽天ペイ");await expect(confirm).toBeVisible();await b("編集を続ける").click();
  await expect(method).toHaveValue("PayPay");await expect(name).toHaveValue("試験決済");
