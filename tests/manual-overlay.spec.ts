@@ -67,7 +67,7 @@ for(const mode of [
   await guide(page).getByRole("link",{name:"戻る",exact:true}).click();
   await expect(guide(page)).not.toBeVisible();
   await expect(button(page,"設定")).toHaveAttribute("aria-current","true");
-  expect(Math.abs((await scroll(page))-before)).toBeLessThan(8);
+  await expect.poll(async()=>Math.abs((await scroll(page))-before)).toBeLessThan(8);
   for(let i=0;i<2;i++){
     await manualLink(page).click();await atRoot(page);await page.goBack();await expect(guide(page)).not.toBeVisible();
     await expect(button(page,"設定")).toHaveAttribute("aria-current","true");

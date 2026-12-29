@@ -310,9 +310,10 @@ async function offlineCache(error: unknown) {
 }
 
 export function sharedDisconnected() {
+  const lifecycle=capturePageLifecycle();
   if (remoteId)
     void offlineCache(new SharedNetworkError("再接続してください"))
-      .catch(error => {if(!isNavigationInterruption(error)&&!pageLifecycleEnded())useShared.setState({ active: null, account: null, offline: true, cachedCheckoutNotes: false,cachedCheckoutDiscounts:false, error: "再接続してください" });});
+      .catch(error => {if(!isNavigationInterruption(error,lifecycle)&&!pageLifecycleEnded(lifecycle))useShared.setState({ active: null, account: null, offline: true, cachedCheckoutNotes: false,cachedCheckoutDiscounts:false, error: "再接続してください" });});
 }
 
 type SharedRead = {

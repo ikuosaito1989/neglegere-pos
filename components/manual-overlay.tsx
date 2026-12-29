@@ -8,7 +8,7 @@ export default function ManualOverlay({open, close}: {open:boolean;close:()=>voi
   const dialog = useRef<HTMLDialogElement>(null);
   const closing = useRef(false);
   const desiredOpen = useRef(open);
-  const saved = useRef<{focus:HTMLElement|null;scroll:number;pane:HTMLElement|null;paneScroll:number}|null>(null);
+  const saved = useRef<{focus:HTMLElement|null;scroll:number;pane:HTMLElement|null;paneScroll:number;restoration:ScrollRestoration}|null>(null);
   useLayoutEffect(()=>{
     desiredOpen.current = open;
     const node = dialog.current;
@@ -17,7 +17,8 @@ export default function ManualOverlay({open, close}: {open:boolean;close:()=>voi
       if (!node.open) {
         const pane=document.querySelector<HTMLElement>("body > main");
         saved.current={focus:document.activeElement instanceof HTMLElement?document.activeElement:null,
-          scroll:window.scrollY,pane,paneScroll:pane?.scrollTop??0};
+          scroll:window.scrollY,pane,paneScroll:pane?.scrollTop??0,restoration:history.scrollRestoration};
+        history.scrollRestoration="manual";
         node.showModal();
         slideDetailDialog(node,"forward");
       } else if (closing.current) slideDetailDialog(node,"forward");
@@ -33,8 +34,15 @@ export default function ManualOverlay({open, close}: {open:boolean;close:()=>voi
         const prior=saved.current;saved.current=null;
         if(prior){
           prior.focus?.focus({preventScroll:true});
-          window.scrollTo({top:prior.scroll,behavior:"instant"});
-          if(prior.pane?.isConnected)prior.pane.scrollTop=prior.paneScroll;
+          const restore=()=>{
+            if(desiredOpen.current)return;
+            window.scrollTo({top:prior.scroll,behavior:"instant"});
+            if(prior.pane?.isConnected)prior.pane.scrollTop=prior.paneScroll;
+          };
+          restore();
+          // Browser history restores its viewport after popstate handlers.
+          // Restore the mounted settings viewport after that step as well.
+          requestAnimationFrame(()=>{restore();history.scrollRestoration=prior.restoration;});
         }
       });
     }
