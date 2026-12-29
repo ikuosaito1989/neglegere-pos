@@ -1401,6 +1401,7 @@ test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照
       data = payload.data;
       return route.fulfill({ headers, json: { id: store.id } });
     }
+    if (action === "logout") return route.fulfill({ headers, json: {} });
     if (action === "read")
       return route.fulfill({ headers, json: { role: "owner", version: 1, data } });
     return route.fulfill({ headers, json: {

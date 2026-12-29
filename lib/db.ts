@@ -1,3 +1,4 @@
+import { assertSharedAvailable, logoutEpochChanged, readLogout, subscribeLogout } from "./logout-state";
 import type { ReceiptRecord } from "./receipt-model";
 import { type RefundSignatureRecord } from "./refund-signature";
 import { assertTaxRateAvailable } from "./tax-rate";
@@ -94,6 +95,7 @@ export type Item = z.infer<typeof item>;
 export type Photo = z.infer<typeof photo>;
 type Named = z.infer<typeof named>;
 export function openShopDatabase(id: string, generation = shopGeneration) {
+  if(generation==="remote")assertSharedAvailable();
   const database = new Dexie(
     generation
       ? "neglegere-pos-" + generation + "-" + id
@@ -175,6 +177,12 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
 export const db = remoteId
   ? openShopDatabase(remoteId, "remote")
   : openShopDatabase(currentShopId);
+if(typeof window!=="undefined"&&remoteId){
+  subscribeLogout(()=>{
+    try{if(logoutEpochChanged()||readLogout()?.phase==="cleanup")db.close();}
+    catch{db.close();}
+  });
+}
 export const stamp = (id: string) => ({
   id,
   createdAt: Date.now(),

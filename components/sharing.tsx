@@ -1,3 +1,6 @@
+import { sharedLogout } from "../lib/shared-logout";
+import { logoutBlocked } from "../lib/logout-state";
+import { confirmDiscardApproval } from "../lib/unsaved-drafts";
 import {capturePageLifecycle,isNavigationInterruption,pageLifecycleEnded} from "../lib/page-lifecycle";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { receiptContentHash, type ReceiptRecord } from "../lib/receipt-model";
@@ -35,7 +38,6 @@ import {
   sourceKey,
   archiveKey,
   sharedDestination,
-  clearSharedSelection,
   localShopSelectionStamp,
 } from "../lib/shops";
 import { signatureBytes } from "../lib/refund-signature";
@@ -95,7 +97,7 @@ export function useSharing(tab: number | undefined) {
       useShared.setState({ account: null, active: null, offline: false });
     }
     async function resume() {
-      if (disposed||document.hidden||pageLifecycleEnded()) return;
+      if (disposed||document.hidden||pageLifecycleEnded()||logoutBlocked()) return;
       // A frozen/BFCache document may not have delivered another tab's
       // storage event. Never retain an old account's visible store on resume.
       if(observedToken!==localStorage.getItem("pos.session"))forgetDisplayedSession();
@@ -788,17 +790,11 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
               onClick={async () => {
                 if (usePOS.getState().cart.length)
                   return notify("カートを空にしてください");
-                const { db } = await import("../lib/db");
                 try {
-                  if (remoteId) await assertNoCartDrafts(db);
-                  if (await confirmAction("ログアウトしますか？スタッフの再参加には再招待が必要です。")) {
-                    await withCartWriteLock(db.name, async () => {
-                      if (remoteId) await assertNoCartDrafts(db);
-                      await api("logout");
-                      localStorage.removeItem("pos.session");
-                      clearSharedSelection();
-                      location.reload();
-                    });
+                  const approval=await confirmDiscardApproval();
+                  if(!approval)return;
+                  if (await confirmAction("ログアウトしますか？この端末の全共有店舗の同期済みデータを削除します。端末内店舗やクラウドの原本は削除しません。スタッフの再参加には再招待が必要です。")&&approval()) {
+                    await sharedLogout(true);
                   }
                 } catch (error) { fail(error); }
               }}
