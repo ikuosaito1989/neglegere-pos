@@ -108,7 +108,7 @@ export default function App() {
   const [scanEdit, setScanEdit] = useState<Product>();
   const [scanNew, setScanNew] = useState<ProductRegistrationHandoff>();
   const [productReturnView, setProductReturnView] = useState<ProductListView>();
-  const { active, error, archived, offline, syncError, syncingInitial, syncProgress } = useShared();
+  const { active, error, archived, offline, syncError, syncingInitial, syncProgress, refreshing } = useShared();
   const disabledTabs = offline && active ? offlineDisabledTabs :
     active?.role === "cashier" ? cashierDisabledTabs : allTabsEnabled;
   const [preparedReports,setPreparedReports]=useState<{data:PreparedReports;scope:string}>();
@@ -328,7 +328,7 @@ export default function App() {
           label={initialSync ? "店舗データを同期中" : visibleOperation?.label ?? "店舗を確認中…"}
           progress={initialSync ? syncProgress : visibleOperation?.progress}
           progressUnit={initialSync ? "件" : "ページ"}
-          cancel={shopLoading ? cancelStoreConfirmation : visibleOperation?.cancel}
+          cancel={shopLoading ? (refreshing ? cancelStoreConfirmation : undefined) : visibleOperation?.cancel}
         />
       )}
       {preview !== null && !disabledTabs.includes(preview.tab) && (

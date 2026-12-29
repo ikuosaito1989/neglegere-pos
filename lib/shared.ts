@@ -447,8 +447,7 @@ function validateOfflineAfterStop(error:unknown,epoch:number,token:string|null,l
 export function sharedDisconnected() {
   const lifecycle=capturePageLifecycle();
   if(!remoteId)return;
-  const before=inFlight;
-  if(before)before.check.stop("scope");
+  interruptStoreConfirmation();
   const epoch=++refreshEpoch;
   blockSharedStorage("再接続してください");
   validateOfflineAfterStop(new SharedNetworkError("再接続してください"),epoch,localStorage.getItem("pos.session"),lifecycle);
@@ -705,8 +704,9 @@ async function collectSnapshot(
 }
 
 let inFlight:{token:string|null;lifecycle:number;promise:Promise<void>;check:StoreConfirmation}|undefined;
-export function cancelStoreConfirmation(){inFlight?.check.stop("cancel");}
-export function interruptStoreConfirmation(){inFlight?.check.stop("scope");fallbackCheck?.stop("scope");}
+const activeConfirmations=new Set<StoreConfirmation>();
+export function cancelStoreConfirmation(){fallbackCheck?.stop("cancel");for(const check of activeConfirmations)check.stop("cancel");}
+export function interruptStoreConfirmation(){for(const check of activeConfirmations)check.stop("scope");fallbackCheck?.stop("scope");}
 export function refresh(coalesce=false) {
   if(logoutBlocked())return Promise.resolve();
   const lifecycle=capturePageLifecycle();
@@ -720,7 +720,7 @@ export function refresh(coalesce=false) {
   useShared.setState({confirmationPaused:false,...(remoteId?{refreshing:true,...(!useShared.getState().active?{error:""}:{})}:{})});
   let publicationComplete=false;
   const check=new StoreConfirmation(reason=>{
-    if(epoch!==refreshEpoch||logoutBlocked()||
+    if(logoutBlocked()||
         requestedToken!==localStorage.getItem("pos.session")||
         (remoteId&&selectedScope()!==remoteId))return;
     if(!remoteId)return;
@@ -732,7 +732,7 @@ export function refresh(coalesce=false) {
       try{localStorage.setItem(scopeBlockedKey(),crypto.randomUUID());}
       catch(error){noteStorageFailure(error);}
     }
-    if(pageLifecycleEnded(lifecycle))return;
+    if(epoch!==refreshEpoch||pageLifecycleEnded(lifecycle))return;
     // Post-catalog binary image downloads never invalidate an already
     // authorized snapshot, and are retried on the next explicit refresh.
     if(publicationComplete){
@@ -744,6 +744,7 @@ export function refresh(coalesce=false) {
     useShared.setState({refreshing:false,confirmationPaused:reason!=="scope"});
     if(reason!=="scope"&&!uncertainCommit)validateOfflineAfterStop(new SharedNetworkError(message),epoch,requestedToken,lifecycle);
   });
+  activeConfirmations.add(check);
   function reading<T>(stage:ConfirmationStage,operation:()=>Promise<T>,advance=true){
     check.phase(stage);
     return check.wait(operation()).then(value=>{if(advance)check.touch(stage);return value;});
@@ -1070,7 +1071,7 @@ export function refresh(coalesce=false) {
   });
   const entry={token:requestedToken,lifecycle,promise,check};
   inFlight=entry;
-  void promise.finally(()=>{check.finish();if(inFlight===entry)inFlight=undefined;}).catch(()=>undefined);
+  void promise.finally(()=>{check.finish();activeConfirmations.delete(check);if(inFlight===entry)inFlight=undefined;}).catch(()=>undefined);
   return promise;
 }
 
