@@ -1,6 +1,6 @@
 import {test,expect,type Page} from "@playwright/test";
 
-test.use({timezoneId:"UTC"});
+test.use({timezoneId:"UTC",locale:"ja-JP"});
 const button=(page:Page,name:string)=>page.getByRole("button",{name,exact:true});
 const currentTime="2026-12-28T15:15:00Z"; // 29日 00:15 JST
 async function start(page:Page) {
@@ -15,6 +15,9 @@ async function enterDetails(page:Page){
   await expect(page.getByRole("heading",{name:"売上集計",exact:true})).toBeVisible();
 }
 const mode=(page:Page)=>page.getByLabel("集計方法");
+async function top(page:Page){
+  await page.evaluate(()=>{document.querySelector("body > main")?.scrollTo(0,0);window.scrollTo(0,0);});
+}
 const chart=(page:Page,name:string)=>page.getByRole("region",{name:name+"のグラフ"});
 
 test("五つの集計グラフは一覧と同じJST純売上・返品・取消、期間移動と小画面・ダークを保持",async({page},testInfo)=>{
@@ -52,7 +55,12 @@ test("五つの集計グラフは一覧と同じJST純売上・返品・取消�
   await expect(daily.getByRole("img")).toHaveAttribute("aria-label",/2026-12-27、¥-400、-1点/);
   await expect(daily.getByRole("img")).toHaveAttribute("aria-label",/2026-12-29 今日、¥850、2点/);
   await expect(page.locator("section").filter({has:page.getByRole("heading",{name:"売上集計",exact:true})}).locator(".line").first()).toContainText("¥850");
+  await top(page);
   await page.screenshot({animations:"disabled",path:testInfo.outputPath("summary-daily-SE-light.png")});
+  await page.setViewportSize({width:390,height:844});
+  await top(page);
+  await page.screenshot({animations:"disabled",path:testInfo.outputPath("summary-manual-daily.png")});
+  await page.setViewportSize({width:375,height:667});
   await button(page,"前の7日").click();
   await expect(daily.locator(".summary-chart-range")).toHaveText("2026-12-16 〜 2026-12-22");
   await daily.getByLabel("表示終了日").fill("2025-01-15");
@@ -76,6 +84,7 @@ test("五つの集計グラフは一覧と同じJST純売上・返品・取消�
   await expect(product.getByRole("img")).toHaveAttribute("aria-label",/コーヒー、¥250、1点/);
   await expect(product.getByRole("img")).toHaveAttribute("aria-label",/お菓子、¥400、1点/);
   await expect(product.getByRole("img")).not.toHaveAttribute("aria-label",/取消商品/);
+  await top(page);
   await page.screenshot({animations:"disabled",path:testInfo.outputPath("summary-product-SE-light.png")});
   await mode(page).selectOption("支払い別");
   await expect(chart(page,"支払い別").getByRole("img")).toHaveAttribute("aria-label",/現金、¥4,700、4点/);
@@ -95,12 +104,15 @@ test("五つの集計グラフは一覧と同じJST純売上・返品・取消�
     }
   }
   await mode(page).selectOption("日別");
+  await top(page);
   await page.screenshot({animations:"disabled",path:testInfo.outputPath("summary-PC-light.png")});
   await page.setViewportSize({width:375,height:667});
   await page.evaluate(()=>{localStorage.setItem("pos.theme","dark");window.dispatchEvent(new Event("pageshow"));});
   await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
+  await top(page);
   await page.screenshot({animations:"disabled",path:testInfo.outputPath("summary-daily-SE-dark.png")});
   await mode(page).selectOption("商品別");
+  await top(page);
   await page.screenshot({animations:"disabled",path:testInfo.outputPath("summary-product-SE-dark.png")});
   await expect(page.getByRole("heading",{name:"帳票出力"})).toBeVisible();
   await expect(page.getByRole("heading",{name:"売上履歴",exact:true})).toBeVisible();
@@ -129,13 +141,13 @@ test("10,000商品別集計のグラフは5件だけ描画し、旧一覧ペー�
   await expect(graph.locator(".summary-chart-range")).toHaveText("1〜5 / 10,000 件");
   await expect(graph.locator(".summary-breakdown-row").first()).toContainText("¥10,000");
   await expect(summary.locator(".line")).toHaveCount(20);
-  const firstList=await summary.locator(".line").first().innerText();
+  const firstList=await summary.locator(".line").first().textContent();
   await graph.getByRole("button",{name:"グラフを次の5件へ"}).click();
   await expect(graph.locator(".summary-chart-range")).toHaveText("6〜10 / 10,000 件");
   await expect(graph.locator(".summary-breakdown-row").first()).toContainText("¥9,995");
-  await expect(summary.locator(".line").first()).toHaveText(firstList);
+  await expect.poll(()=>summary.locator(".line").first().textContent()).toBe(firstList);
   await summary.getByRole("group",{name:"売上集計のページ切り替え"}).getByRole("button",{name:"次へ"}).click();
-  await expect(summary.locator(".line").first()).not.toHaveText(firstList);
+  await expect.poll(()=>summary.locator(".line").first().textContent()).not.toBe(firstList);
   await expect(graph.locator(".summary-chart-range")).toHaveText("6〜10 / 10,000 件");
   await mode(page).selectOption("税率別");
   await expect(chart(page,"税率別").getByRole("img")).toHaveAttribute("aria-label",/¥50,005,000、10000点/);

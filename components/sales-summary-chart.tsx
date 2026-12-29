@@ -37,12 +37,14 @@ function CalendarChart({rows,mode,today}:{rows:SummaryRow[];mode:CalendarMode;to
     <div className="summary-chart-period-controls">
       <Button type="button" variant="outline" size="icon" aria-label={"前の"+PERIOD_SIZE+unit} disabled={!previous||!rows.length} onClick={()=>setSelected(previous)}><ChevronLeft aria-hidden="true"/></Button>
       <div className="summary-chart-period-field">
-        <label htmlFor={fieldId}>表示終了{periodName}</label>
+        <label className="sr-only" htmlFor={fieldId}>表示終了{periodName}</label>
         <input key={mode+"-"+end} id={fieldId} type={mode==="日別"?"date":"month"} min={earliest} max={latest} defaultValue={end}
           disabled={!rows.length} onChange={event=>{
             // Native date/month picker commits a complete calendar key. Older
             // browsers may render month as text; let that input finish typing.
-            if(event.currentTarget.type!=="text"&&event.currentTarget.value)selectPeriod(event.currentTarget.value);
+            const value=event.currentTarget.value;
+            const complete=mode==="月別"?/^\d{4}-(?:0[1-9]|1[0-2])$/.test(value):/^\d{4}-\d{2}-\d{2}$/.test(value);
+            if(value&&(event.currentTarget.type!=="text"||complete))selectPeriod(value);
           }} onBlur={event=>{
             const target=calendarSummary(rows,mode,today,event.currentTarget.value).end;
             event.currentTarget.value=target;
