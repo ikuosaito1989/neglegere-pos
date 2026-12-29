@@ -75,5 +75,5 @@ test("レジの検索・IME・番号・明示選択から加算、近似入力�
   await page.getByLabel("カテゴリーで絞り込む").selectOption("all");await input.fill("No.001");await expect(first(page)).toHaveText("ホットコーヒー");
   await expect(cart.getByText("カートは空です")).toBeVisible();await page.screenshot({path:info.outputPath("picker-375.png"),animations:"disabled"});
   await rows(page).first().click();await expect(cart.getByText("ホットコーヒー",{exact:true})).toBeVisible();
-  await expect(cart.locator(".quantity")).toHaveText("1 点");await expect(page.getByLabel("合計金額（円）")).toHaveValue("350");
+  await expect(cart.locator(".quantity.text-sm")).toHaveText("1 点");await expect(page.getByLabel("合計金額（円）")).toHaveValue("350");
 });
