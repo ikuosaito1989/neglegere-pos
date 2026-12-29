@@ -99,6 +99,7 @@ test("店舗切替で旧店舗の検索索引を再利用しない",async({page}
   await b(page,"店舗管理").click();await b(page,"店舗を追加").click();
   await page.getByLabel("店舗名",{exact:true}).fill("合成支店");
   await Promise.all([page.waitForNavigation(),b(page,"追加して切り替え").click()]);
+  await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
   await expect(page.locator(".shop-select span")).toHaveText("合成支店");
   await b(page,"商品").click();
   await add("合成カフェラッテ支店");

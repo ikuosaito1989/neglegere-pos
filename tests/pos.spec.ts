@@ -868,6 +868,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
     page.waitForNavigation(),
     button("追加して切り替え").click(),
   ]);
+  await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
   await expect(page.locator(".shop-select span")).toHaveText("支店");
   await button("商品").click();
   await expect(page.getByText("本店限定", { exact: true })).toHaveCount(0);
@@ -995,7 +996,7 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
   ]);
   await expect(page.locator("main .setting-row-title")).toHaveText([
     "店舗情報", "店舗に参加する", "アカウント管理", "決済方法", "画面テーマ", "スキャン音",
-    "バックアップ", "操作マニュアル", "AIチャット", "お問い合わせ・運営",
+    "バックアップ", "はじめてガイド", "操作マニュアル", "AIチャット", "お問い合わせ・運営",
   ]);
   await expect(page.locator("main section input, main section select")).toHaveCount(0);
   for (const [group, row] of [
@@ -1816,6 +1817,7 @@ test("選択中の店舗を複製して商品と在庫を引き継げる", async
   await page.getByLabel("店舗名", {exact: true}).fill("支店");
   await page.getByLabel("「店舗1」を複製する").check();
   await Promise.all([page.waitForNavigation(), button("追加して切り替え").click()]);
+  await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
   await expect(page.locator(".shop-select span")).toHaveText("支店");
   await button("商品").click();
   await expect(page.getByText("りんご", {exact: true})).toBeVisible();
@@ -2050,6 +2052,7 @@ test("レジ締めの営業開始・現金照合・再起動・店舗切替", as
   await expect(page.getByRole("heading", { name: "店舗を追加", exact: true })).toBeVisible();
   await page.getByLabel("店舗名", { exact: true }).fill("別店舗");
   await Promise.all([page.waitForNavigation(), button("追加して切り替え").click()]);
+  await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
   await button("売上").click();
   await page.getByRole("button", { name: /レジ締め.*未実施/ }).click();
   await expect(page.getByText(/過不足 ¥-10/)).toHaveCount(0);
@@ -4572,6 +4575,7 @@ test("保留中の会計は店舗ごとに分離し、再開前に価格変更�
   await expect(page.getByRole("heading", { name: "店舗を追加", exact: true })).toBeVisible();
   await page.getByLabel("店舗名", { exact: true }).fill("保留のない店舗");
   await Promise.all([page.waitForNavigation(), button("追加して切り替え").click()]);
+  await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
   await expect(opener).toContainText("0");
   await page.locator(".shop-select").click();
   await Promise.all([page.waitForNavigation(), button("店舗1").click()]);
@@ -5872,6 +5876,7 @@ test("スキャンの商品番号を現在の店舗の最大桁に制限し過�
   await btn("店舗を追加").click();
   await page.getByLabel("店舗名",{exact:true}).fill("桁数別店舗");
   await Promise.all([page.waitForNavigation(),btn("追加して切り替え").click()]);
+  await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
   await expect(page.locator(".shop-select span")).toHaveText("桁数別店舗");
   await btn("レジ").click();
   await btn("QR・バーコードをスキャン").click();

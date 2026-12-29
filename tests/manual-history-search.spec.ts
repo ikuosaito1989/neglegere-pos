@@ -125,6 +125,7 @@ test("オフライン履歴のタイトルだけを検索し、スコープと�
   await page.getByRole("button",{name:"店舗を追加",exact:true}).click();
   await page.getByLabel("店舗名",{exact:true}).fill("合成新店舗");
   await Promise.all([page.waitForNavigation(),page.getByRole("button",{name:"追加して切り替え",exact:true}).click()]);
+  await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
   await expect(page.locator(".shop-select span")).toHaveText("合成新店舗");
   await page.getByRole("button",{name:"設定",exact:true}).click();
   await page.getByRole("link",{name:/AIチャット/}).click();
