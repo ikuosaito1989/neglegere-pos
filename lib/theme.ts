@@ -11,8 +11,9 @@ export const themeInitialization = `
     const updateChrome = () => {
       if (isLP()) return;
       const color = root.dataset.theme === "dark" ? "${darkBackground}" : "${launchBackground}";
-      const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta && meta.content !== color) meta.content = color;
+      for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+        if (meta.content !== color) meta.content = color;
+      }
     };
     const apply = () => {
       const mode = root.dataset.themePreference;
