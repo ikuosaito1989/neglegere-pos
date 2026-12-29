@@ -64,6 +64,7 @@ test("1万商品の印刷選択、登録日/番号/カテゴリ/バーコード�
   const names=dialog.locator(".print-picker-product-info b");
   await expect(names.first()).toHaveText("カフェラテ");
   await expect(dialog.getByLabel("カフェラッテの枚数")).toBeVisible();
+  await dialog.getByRole("button",{name:"完了",exact:true}).click();
   await dialog.getByLabel("印刷商品の並び順").selectOption("price-desc");
   await expect(names.first()).toHaveText("カフェラテ");
   // Every literal match precedes a typo even with explicit sorting.
@@ -76,7 +77,7 @@ test("1万商品の印刷選択、登録日/番号/カテゴリ/バーコード�
   await search.fill(""); // IME can briefly produce an empty intermediate value
   await search.fill("み");
   await expect(dialog.locator(".print-picker-results")).toHaveAttribute("inert","");
-  await expect(dialog.locator(".print-picker-product-info b").first()).toHaveText("カフェラテ");
+  await expect.poll(()=>dialog.locator(".print-picker-product-info b").first().textContent()).toContain("トート");
   await expect(dialog.getByRole("button",{name:/表示対象をすべて解除/})).toBeDisabled();
   await search.fill("みにとーと");
   await search.dispatchEvent("compositionend",{data:"みにとーと"});
@@ -86,9 +87,11 @@ test("1万商品の印刷選択、登録日/番号/カテゴリ/バーコード�
   await search.fill("4901234567895"); // one digit wrong: no inferred JAN
   await expect(dialog.getByText("該当する商品はありません。")).toBeVisible();
   await search.fill("手作り"); // category remains searchable
+  await dialog.getByRole("button",{name:"完了",exact:true}).click();
   await expect(dialog.getByText("絞り込み結果 25件",{exact:true})).toBeVisible();
   await page.context().setOffline(false);
   await search.fill("");
+  await dialog.getByRole("button",{name:"完了",exact:true}).click();
   await dialog.getByRole("button",{name:"選択済み（25）",exact:true}).click();
   await expect(dialog.getByText("絞り込み結果 25件",{exact:true})).toBeVisible();
   await dialog.getByRole("button",{name:"一括枚数",exact:true}).click();
@@ -117,6 +120,7 @@ test("1万商品の印刷選択、登録日/番号/カテゴリ/バーコード�
     await dialog.getByRole("checkbox",{name:new RegExp(name+" ¥")}).check();
   }
   await search.fill("");
+  await dialog.getByRole("button",{name:"完了",exact:true}).click();
   await dialog.getByRole("button",{name:"選択済み（3）",exact:true}).click();
   await dialog.getByLabel("手作りポーチの枚数").fill("2");
   await dialog.getByLabel("ミニトートの枚数").fill("2");

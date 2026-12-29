@@ -1,7 +1,8 @@
 import {db,paymentQr,type PaymentQr} from "./db";
-import {api,refresh,remoteId,withSharedOperation,SharedNetworkError,useShared} from "./shared";
+import {api,refresh,remoteId,withSharedOperation,SharedNetworkError,useShared,scheduleMutationRefresh} from "./shared";
 import {captureSettingsOwner,readPendingSettings,paymentPendingId,pendingRecordBase,stageSettingsSave,clearPendingSettings,samePayment,SettingsSaveUncertain,SettingsSaveConflict,type SettingsOwner,type PendingPaymentQr} from "./pending-settings-save";
-import {isNavigationInterruption} from "./page-lifecycle";
+import {publishConfirmedPayment} from "./shared-confirmed-mutation";
+import {capturePageLifecycle,pageLifecycleEnded,isNavigationInterruption} from "./page-lifecycle";
 import {requiresOperationRecovery} from "./operation-recovery";
 
 async function authoritativePayment(method:string,scope:SettingsOwner){
@@ -48,20 +49,30 @@ export async function savePaymentQr(method:string,initial:PaymentQr|undefined,va
     value=pending.value;
   }
   const row=pending??{...pendingRecordBase(paymentPendingId(method),scope),kind:"payment" as const,initial:initial??null,value};
+  let published=false;
   await withSharedOperation(async()=>{
     if(await db.pendingSales.count())throw Error("未同期の会計を同期してから操作してください");
     await stageSettingsSave(row,scope);
     try{
       if(!scope.current())throw new SettingsSaveUncertain();
-      await api("payment",{id:method,value},scope.store,20000,undefined,scope.token);
-      if(!scope.current())throw new SettingsSaveUncertain();
+      const lifecycle=capturePageLifecycle();
+      const current=()=>scope.current()&&!pageLifecycleEnded(lifecycle);
+      // New servers can keep existing authoritative QR bytes on name-only edits.
+      // Never infer this support from a version or send it to an older API.
+      const unchangedImage=value&&initial&&value.src===initial.src&&useShared.getState().account?.targetedPayment===true;
+      const requestValue=unchangedImage?{...value,src:undefined}:value;
+      const result=await api<unknown>("payment",{id:method,value:requestValue},scope.store,20000,undefined,scope.token);
+      if(!current())throw new SettingsSaveUncertain();
+      try{published=await publishConfirmedPayment(db,result,value,method,{...scope,role:"owner",current},()=>clearPendingSettings(row,scope));}
+      catch{throw new SettingsSaveUncertain();}
     }catch(error){
       if(error instanceof SharedNetworkError||error instanceof SettingsSaveUncertain||isNavigationInterruption(error)||requiresOperationRecovery(error))throw new SettingsSaveUncertain();
       if(!pending)await clearPendingSettings(row,scope);
       throw error;
     }
   });
-  // Even a successful HTTP response is not proof the new QR is in the
+  if(published){scheduleMutationRefresh();return;}
+  // Even a successful legacy HTTP response is not proof the new QR is in the
   // same authorized completed snapshot; do not confirm from an old cache.
   const result=await confirmPaymentQr(method).catch(error=>{if(error instanceof SettingsSaveConflict)throw error;throw new SettingsSaveUncertain();});
   if(!result.saved)throw new SettingsSaveUncertain();

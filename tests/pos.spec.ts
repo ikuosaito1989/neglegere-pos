@@ -1024,7 +1024,9 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
         const open = indexedDB.open("neglegere-pos");
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
-          const tx = open.result.transaction("sales", "readwrite");
+          const tx = open.result.transaction(["sales","reportTotals","reportLedger"], "readwrite");
+      // Synthetic native writes bypass application projection hooks.
+      tx.objectStore("reportTotals").clear();tx.objectStore("reportLedger").clear();
           tx.oncomplete = () => {
             open.result.close();
             resolve();

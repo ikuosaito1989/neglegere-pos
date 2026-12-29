@@ -3,33 +3,25 @@ import type { Product } from "../lib/db";
 import {createProductSearch} from "../lib/product-search";
 import {useProductSearchQuery} from "./product-search-query";
 import { ClearableInput } from "./clearable-input";
+import {readingAliases,useProductReadings} from "./product-reading-context";
+import {SearchFilterButton,SearchFilterSheet,SearchFocusHeader,useSearchFocus} from "./search-focus";
 
 export function useProductFilter(products: Product[],onFilterChange?:()=>void,enabled=true) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
+  const [draft,setDraft]=useState<string>();
   const {effectiveQuery,pending,compositionEvents}=useProductSearchQuery(query);
+  const {attach,finish:finishSearch,onFocus:focusSearch,onBlur:blurSearch,attribute:searchAttribute}=useSearchFocus(enabled);
+  const readings=useProductReadings();
   const categories=useMemo(()=>[...new Set(products.map(p=>p.category).filter(Boolean))]
     .sort((a,b)=>a.localeCompare(b,"ja")),[products]);
-  // The register remains free of index setup until a picker is actually used.
-  const search=useMemo(()=>enabled?createProductSearch(products):undefined,[enabled,products]);
-  const filtered=useMemo(()=>{
-    const matches=search?.search(effectiveQuery)??products;
-    return category==="all"?matches:matches.filter(p=>category==="category:"+p.category);
-  },[search,products,effectiveQuery,category]);
+  const search=useMemo(()=>enabled?createProductSearch(products,readingAliases(readings)):undefined,[enabled,products,readings]);
+  const matches=useMemo(()=>search?.search(effectiveQuery)??products,[search,products,effectiveQuery]);
+  const filtered=useMemo(()=>category==="all"?matches:matches.filter(p=>category==="category:"+p.category),[matches,category]);
+  const draftCount=useMemo(()=>draft===undefined?0:draft==="all"?matches.length:matches.filter(p=>draft==="category:"+p.category).length,[draft,matches]);
   const controls = (
     <>
-      <label>
-        カテゴリーで絞り込む
-        <select value={category} onChange={(e) => {if(e.target.value!==category)onFilterChange?.();setCategory(e.target.value);}}>
-          <option value="all">すべてのカテゴリー</option>
-          <option value="category:">カテゴリーなし</option>
-          {categories.map((name) => (
-            <option key={name} value={"category:" + name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <SearchFocusHeader title="商品を検索" finish={finishSearch}/>
       <ClearableInput
         aria-label="商品検索"
         placeholder="商品名・カテゴリー・商品番号・コードで検索"
@@ -37,9 +29,19 @@ export function useProductFilter(products: Product[],onFilterChange?:()=>void,en
         value={query}
         onValueChange={value=>{if(value!==query)onFilterChange?.();setQuery(value);}}
         {...compositionEvents}
+        onFocus={focusSearch} onBlur={()=>{compositionEvents.onBlur();blurSearch();}}
       />
-      {pending&&<small role="status">検索中…</small>}
+      <div className="search-list-toolbar"><small aria-live="polite">{filtered.length.toLocaleString("ja-JP")}件の商品</small>
+      <SearchFilterButton active={category!=="all"} onClick={()=>{finishSearch();setDraft(category);}}/></div>
+      {draft!==undefined&&<SearchFilterSheet count={draftCount.toLocaleString("ja-JP")+"件の商品を表示"}
+        apply={()=>{if(draft!==category)onFilterChange?.();setCategory(draft);setDraft(undefined);}}
+        close={()=>setDraft(undefined)} reset={()=>setDraft("all")}>
+        <label>カテゴリーで絞り込む<select aria-label="カテゴリーで絞り込む" value={draft} onChange={e=>setDraft(e.target.value)}>
+          <option value="all">すべてのカテゴリー</option><option value="category:">カテゴリーなし</option>
+          {categories.map(name=><option key={name} value={"category:"+name}>{name}</option>)}
+        </select></label>
+      </SearchFilterSheet>}
     </>
   );
-  return { filtered, controls, filterKey: JSON.stringify([category,effectiveQuery]),searchPending:pending };
+  return { filtered, controls, filterKey: JSON.stringify([category,effectiveQuery]),searchPending:pending,searchAttach:attach,searchAttribute,finishSearch };
 }

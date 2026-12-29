@@ -130,17 +130,21 @@ export async function snapshotPrint(
     // Capture compressed images in one read transaction. No image decode or
     // external async operation is performed in the IndexedDB transaction.
     await db.transaction("r", db.productImages, async () => {
-      for (const { id } of selected) {
+      // A bounded bulk read avoids hundreds of sequential transaction turns,
+      // while retaining the byte cap and cancellation between batches.
+      for(let start=0;start<selected.length;start+=16){
         signal.throwIfAborted();
-        const photo = await db.productImages.get(id);
-        if (!photo) continue;
-        const raw = atob(photo.src.split(",")[1]);
-        bytes += raw.length;
-        if (bytes > MAX_PRINT_BYTES)
-          throw Error("商品写真の容量が大きすぎます。商品数を減らしてください");
-        const data = new Uint8Array(raw.length);
-        for (let i = 0; i < raw.length; i++) data[i] = raw.charCodeAt(i);
-        photos.set(id, new Blob([data], { type: "image/jpeg" }));
+        const batch=await db.productImages.bulkGet(selected.slice(start,start+16).map(p=>p.id));
+        for(const photo of batch){
+          signal.throwIfAborted();
+          if(!photo)continue;
+          const raw=atob(photo.src.split(",")[1]);
+          bytes+=raw.length;
+          if(bytes>MAX_PRINT_BYTES)throw Error("商品写真の容量が大きすぎます。商品数を減らしてください");
+          const data=new Uint8Array(raw.length);
+          for(let i=0;i<raw.length;i++)data[i]=raw.charCodeAt(i);
+          photos.set(photo.id,new Blob([data],{type:"image/jpeg"}));
+        }
       }
     });
   }

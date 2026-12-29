@@ -5,7 +5,7 @@ import {StoreInfoScreen,prepareStoreInfo,type PreparedStoreInfo} from "./store-i
 import {prepareNavigation,cancelNavigationPreparation} from "../lib/navigation-preparation";
 import {readSound,type ScanSound} from "../lib/scan-sound";
 import {storeInfoScopeCurrent} from "../lib/store-info";
-import {detailTransition,cancelPendingNavigation} from "../lib/detail-transition";
+import {cancelPendingNavigation} from "../lib/detail-transition";
 import { ReceiptIssuance,prepareReceipt,type ReceiptRequest } from "./receipt-preview";
 import { captureReceiptScope } from "../lib/receipts";
 import { MessageCircle, FileText, ShieldCheck } from "lucide-react";
@@ -19,7 +19,6 @@ import { SaleReturn } from "./sale-return";
 import { sharedDestination, currentShopId } from "../lib/shops";
 import {
   activeRefunds,
-  refundMovements,
   refundTotal,
   returnedQuantity,
   returnDay,
@@ -40,7 +39,6 @@ import {
   cancelRefund,
   cancel,
   day,
-  summarize,
   includedTax,
 } from "../lib/sales";
 import {
@@ -59,119 +57,111 @@ import { SharedStorageUsage, canSeeSharedStorageUsage,prepareUsage,type Prepared
 import { Button } from "./button";
 import { SalesTrend, useSalesDay } from "./sales-trend";
 import { SalesSummaryChart } from "./sales-summary-chart";
-import { recentSalesDays } from "../lib/sales-overview";
-export async function prepareReports(){
-  const database=db;
-  return database.transaction("r",database.sales,database.saleItems,database.cashSessions,async()=>({
-    sales:await database.sales.orderBy("createdAt").reverse().toArray(),items:await database.saleItems.toArray(),cashSessions:await database.cashSessions.orderBy("openedAt").reverse().toArray(),
-  }));
-}
-export type PreparedReports=Awaited<ReturnType<typeof prepareReports>>;
-export function Reports({prepared}:{prepared?:PreparedReports}={}) {
-  const [showAll, setShowAll] = useState(false);
-  const [detailScreen, setDetailScreen] = useState(false);
-  const currentDay = useSalesDay();
-  const [cashScreen, setCashScreen] = useState(false);
-  const [cashPrepared,setCashPrepared]=useState<PreparedCashClosing>();
-  const canCloseCash = useShared((s) => !remoteId || (s.active?.role === "owner" && s.account?.cashClosing));
-  const cashSessions = useLiveQuery(() => db.cashSessions.orderBy("openedAt").reverse().toArray())??prepared?.cashSessions;
-  const [mode, set] = useState("日別");
-  const result = useLiveQuery(() =>
-    db.transaction("r", db.sales, db.saleItems, async () => ({
-      sales: await db.sales.orderBy("createdAt").reverse().toArray(),
-      items: await db.saleItems.toArray(),
-    })),
-  )??prepared;
-  if (!result || !currentDay) return null;
-  const { sales, items } = result;
-  function navigate(all: boolean) {
-    setShowAll(all);
-    scrollToPageTop();
-  }
-  if (cashScreen && canCloseCash)
-    return <CashClosing prepared={cashPrepared} onBack={() => { setCashScreen(false); scrollToPageTop(); }} />;
-  if (showAll)
-    return (
-      <section>
-        <BackHeading title="売上履歴一覧" onBack={() => navigate(false)} />
-        <Paginated items={sales} label="売上履歴" render={(page) => <SaleRows sales={page} items={items} />} />
-      </section>
-    );
-  const days = recentSalesDays(sales, items, currentDay);
-  const today = days[6];
-  const returns = refundMovements(sales, items);
-  function navigateDetail(open: boolean) {
-    setDetailScreen(open);
-    scrollToPageTop();
-  }
-  const summaryRows = detailScreen ? summarize(sales, items, mode, returnDay) : [];
-  const summaries = <section>
-    <h2>売上集計</h2>
-    <select aria-label="集計方法" value={mode} onChange={(e) => set(e.target.value)}>
-      {["日別", "月別", "商品別", "支払い別", "税率別"].map((x) => <option key={x}>{x}</option>)}
-    </select>
-    <SalesSummaryChart rows={summaryRows} mode={mode} today={currentDay} />
-    <Paginated key={mode} items={summaryRows} label="売上集計" render={(page) => page.map((r, i) => (
-      <div key={i} className="line">
-        <b className="flex-1">{r.label}</b><small>{r.count} 点</small><b>{yen(r.value)}</b>
-      </div>
-    ))} />
+import { readOverview, readReportHistory, readReportSummary, captureReportScope, type PreparedReports, type PreparedSummary, type HistoryPage } from "../lib/report-read";
+import { IndexedPager } from "./indexed-pager";
+export type { PreparedReports } from "../lib/report-read";
+export function prepareReports(){return readOverview(returnDay(Date.now()));}
+function HistoryPanel({initial,onBack,indexReady}:{initial:HistoryPage;onBack:()=>void;indexReady:boolean}){
+  const [page,setPage]=useState(initial.page);
+  const cache=useRef(initial);
+  const loaded=useLiveQuery(async()=>{const data=await readReportHistory(page,cache.current,indexReady);cache.current=data;return data;},[page,indexReady])??initial;
+  return <section>
+    <BackHeading title="売上履歴一覧" onBack={onBack}/>
+    <IndexedPager count={loaded.count} page={loaded.page} pending={loaded.requested!==page} label="売上履歴" go={setPage}>
+      <SaleRows sales={loaded.sales} items={loaded.items}/>
+    </IndexedPager>
   </section>;
-  return (
-    <div className="split">
-      {detailScreen ? <>
-        <section><BackHeading title="売上の詳細" onBack={() => navigateDetail(false)} /></section>
-        {summaries}
-      </> : <section className="sales-overview">
-        <h2>本日の売上</h2>
-        <div className="between">
-          <strong className="total">
-            {yen(today.value)}
-          </strong>
-          {today.transactions} 件
-        </div>
-        {canCloseCash && <Button variant="outline" className="w-full justify-between" onClick={() => {const store=remoteId,token=localStorage.getItem("pos.session"),role=useShared.getState().active?.role;void prepareNavigation("cash-closing",()=>prepareCashClosing(),value=>{setCashPrepared(value);setCashScreen(true);scrollToPageTop();},()=>remoteId===store&&localStorage.getItem("pos.session")===token&&useShared.getState().active?.role===role).catch(fail);}}>
-          <span className="flex items-center gap-2"><Wallet aria-hidden="true" />レジ締め</span>
-          <span className="flex items-center gap-2 text-sm font-normal">{cashSessions?.some((entry) => !entry.close) ? "営業中" : cashSessions?.[0]?.close && returnDay(cashSessions[0].close.at) === currentDay ? "締め済み" : "未実施"}<ChevronRight aria-hidden="true" /></span>
-        </Button>}
-        <SalesTrend days={days}/>
-        <Button variant="outline" className="w-full justify-between" onClick={()=>void detailTransition("forward",()=>navigateDetail(true))}>
-          売上の詳細を見る <ChevronRight aria-hidden="true" size={18}/>
-        </Button>
-      </section>}
-      <section>
-        <h2>税率別売上（取消を除く全期間）</h2>
-        {[0, 1, 8, 10].map((rate) => {
-          const active = new Set(sales.filter((s) => !s.void).map((s) => s.id));
-          const total =
-            items
-              .filter((i) => active.has(i.saleId) && (i.taxRate ?? 0) === rate)
-              .reduce((sum, i) => sum + i.net, 0) -
-            returns
-              .flatMap((entry) => entry.items)
-              .filter((item) => (item.taxRate ?? 0) === rate)
-              .reduce((sum, item) => sum + item.net, 0);
-          return (
-            <div className="line" key={rate}>
-              <span>{rate ? rate + "％" : "税設定なし"}</span>
-              <b>{yen(total)}</b>
-              <small>内税 {yen(includedTax(total, rate))}</small>
-            </div>
-          );
-        })}
-      </section>
-      <section>
-        <h2>売上履歴</h2>
-        <SaleRows sales={sales.slice(0, 5)} items={items} />
-        {sales.length > 5 && (
-          <Button variant="outline" onClick={() => void detailTransition("forward",()=>navigate(true))}>
-            すべて見る（{sales.length}件）
-          </Button>
-        )}
-      </section>
-      <SalesExport sales={sales} items={items} today={currentDay} />
-    </div>
-  );
+}
+function SummaryPanel({initial,onBack,today,indexReady,children}:{initial:PreparedSummary;onBack:()=>void;today:string;indexReady:boolean;children:React.ReactNode}){
+  const [mode,setMode]=useState(initial.mode);
+  const [prepared,setPrepared]=useState(initial);
+  const cache=useRef(prepared);
+  const loaded=useLiveQuery(async()=>{const data=await readReportSummary(mode,cache.current,indexReady);cache.current=data;return data;},[mode,indexReady]);
+  const result=loaded?.mode===mode?loaded:prepared;
+  function change(next:string){
+    const scope=captureReportScope();
+    void prepareNavigation("report-summary:"+next,()=>readReportSummary(next),data=>{
+      cache.current=data;setPrepared(data);setMode(next);
+    },scope.current,false).catch(fail);
+  }
+  return <div className="split">
+    <section><BackHeading title="売上の詳細" onBack={onBack}/></section>
+    <section>
+      <h2>売上集計</h2>
+      <select aria-label="集計方法" value={mode} onChange={e=>change(e.target.value)}>
+        {["日別","月別","商品別","支払い別","税率別"].map(x=><option key={x}>{x}</option>)}
+      </select>
+      <SalesSummaryChart rows={result.rows} mode={mode} today={today}/>
+      <Paginated key={mode} items={result.rows} label="売上集計" render={page=>page.map((r,i)=>
+        <div key={i} className="line"><b className="flex-1">{r.label}</b><small>{r.count} 点</small><b>{yen(r.value)}</b></div>
+      )}/>
+    </section>
+    {children}
+  </div>;
+}
+export function Reports({prepared}:{prepared?:PreparedReports}={}) {
+  const currentDay=useSalesDay();
+  const [history,setHistory]=useState<HistoryPage>();
+  const [summary,setSummary]=useState<PreparedSummary>();
+  const [cashPrepared,setCashPrepared]=useState<PreparedCashClosing>();
+  const canCloseCash=useShared(s=>!remoteId||(s.active?.role==="owner"&&s.account?.cashClosing));
+  const scopeReady=useShared(s=>!remoteId||(s.active?.id===remoteId&&s.active?.role!=="cashier"&&!s.offline&&!s.error));
+  const cache=useRef(prepared);
+  const progress=useLiveQuery(async()=>{
+    if(!scopeReady)return undefined;
+    const scope=captureReportScope();if(!scope.current())return undefined;
+    const totals=await scope.database.reportTotals.get("global");
+    return scope.current()?{ready:!!totals?.ready,processed:totals?.saleCount??0}:undefined;
+  },[scopeReady]);
+  const indexReady=progress?.ready??Boolean(prepared?.revision);
+  const result=useLiveQuery(async()=>{
+    if(!currentDay||history||cashPrepared||!scopeReady)return undefined;
+    const next=await readOverview(currentDay,cache.current,indexReady);cache.current=next;return next;
+  },[currentDay,!!history,!!cashPrepared,scopeReady,indexReady])??(prepared?.day===currentDay?prepared:undefined);
+  function openHistory(){
+    const scope=captureReportScope();
+    void prepareNavigation("report-history",()=>readReportHistory(0),data=>{setHistory(data);scrollToPageTop();},scope.current).catch(fail);
+  }
+  function openDetail(){
+    const scope=captureReportScope();
+    void prepareNavigation("report-detail",()=>readReportSummary("日別"),data=>{setSummary(data);scrollToPageTop();},scope.current).catch(fail);
+  }
+  if(!scopeReady||!currentDay)return null;
+  if(cashPrepared&&canCloseCash)return <CashClosing prepared={cashPrepared} onBack={()=>{setCashPrepared(undefined);scrollToPageTop();}}/>;
+  if(history)return <HistoryPanel indexReady={indexReady} initial={history} onBack={()=>{setHistory(undefined);scrollToPageTop();}}/>;
+  if(!result||result.day!==currentDay)return null;
+  const lower=<>
+    <section>
+      <h2>税率別売上（取消を除く全期間）</h2>
+      {(!indexReady||!result.tax)&&<p className="muted">全期間の税率別売上を集計しています</p>}{indexReady&&result.tax&&([0,1,8,10] as const).map(rate=>{
+        const total=result.tax![rate];return <div className="line" key={rate}><span>{rate?rate+"％":"税設定なし"}</span><b>{yen(total)}</b><small>内税 {yen(includedTax(total,rate))}</small></div>;
+      })}
+    </section>
+    <section>
+      <h2>売上履歴</h2>
+      <SaleRows sales={result.sales} items={result.items}/>
+      {result.count>5&&<Button variant="outline" onClick={openHistory}>すべて見る（{result.count}件）</Button>}
+    </section>
+    <SalesExport today={currentDay}/>
+  </>;
+  if(summary)return <SummaryPanel indexReady={indexReady} initial={summary} onBack={()=>{setSummary(undefined);scrollToPageTop();}} today={currentDay}>{lower}</SummaryPanel>;
+  const today=indexReady?result.days?.[6]:undefined;
+  return <div className="split">
+    <section className="sales-overview">
+      <h2>本日の売上</h2>
+      {today?<div className="between"><strong className="total">{yen(today.value)}</strong>{today.transactions} 件</div>:<p role="status" className="muted">売上を集計しています{result.count? "（"+Math.min(100,Math.floor((progress?.processed??0)*100/result.count))+"%）":""}</p>}
+      {canCloseCash&&<Button variant="outline" className="w-full justify-between" onClick={()=>{
+        const scope=captureReportScope();
+        void prepareNavigation("cash-closing",()=>prepareCashClosing(),data=>{setCashPrepared(data);scrollToPageTop();},scope.current).catch(fail);
+      }}>
+        <span className="flex items-center gap-2"><Wallet aria-hidden="true"/>レジ締め</span>
+        <span className="flex items-center gap-2 text-sm font-normal">{result.cash.open?"営業中":result.cash.last?.close&&returnDay(result.cash.last.close.at)===currentDay?"締め済み":"未実施"}<ChevronRight aria-hidden="true"/></span>
+      </Button>}
+      {indexReady&&result.days&&<SalesTrend days={result.days}/>}
+      <Button variant="outline" className="w-full justify-between" onClick={openDetail}>売上の詳細を見る <ChevronRight aria-hidden="true" size={18}/></Button>
+    </section>
+    {lower}
+  </div>;
 }
 export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sale[]; items: Item[]; preview?: boolean; refundId?:string }) {
   const [returnId, setReturnId] = useState<string>();

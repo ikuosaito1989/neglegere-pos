@@ -9,6 +9,8 @@ export const productSortOptions = [
   ["name-desc", "名前逆順"],
   ["price-asc", "安い順"],
   ["price-desc", "高い順"],
+  ["stock-asc","在庫数（少ない順）"],
+  ["stock-desc","在庫数（多い順）"],
 ] as const;
 
 export type ProductSort = (typeof productSortOptions)[number][0];
@@ -29,6 +31,8 @@ export function sortProducts(products: Product[], order: ProductSort) {
       // including tax when configured). Do not add the tax rate again.
       case "price-asc": comparison = a.price - b.price; break;
       case "price-desc": comparison = b.price - a.price; break;
+      case "stock-asc": case "stock-desc":
+        comparison = a.stock===null ? (b.stock===null?0:1) : b.stock===null ? -1 : (order==="stock-asc"?a.stock-b.stock:b.stock-a.stock); break;
     }
     return comparison || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   });

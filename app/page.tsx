@@ -34,11 +34,13 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { db } from "../lib/db";
+import {ProductReadingContext,useProductReadingPreparation} from "../components/product-reading-context";
 import type { Product } from "../lib/db";
 import { Products, type ProductListView } from "../components/products";
 import { Print } from "../components/print";
 import { Register } from "../components/register";
 import { useQuickPreparation } from "../components/use-quick-preparation";
+import { useReportWarm } from "../components/use-report-warm";
 import { Scanner } from "../components/scanner";
 import { Reports, Preferences,prepareReports,type PreparedReports } from "../components/reports";
 import { usePOS, fail } from "../lib/store";
@@ -159,7 +161,9 @@ export default function App() {
     }catch(error){if(sharedId){sharedStorageReadFailed(error);return undefined;}throw error;}
   },[canReadCatalog,sharedId,active?.role]);
   const products = loadedProducts ?? [];
+  const readings=useProductReadingPreparation(loadedProducts,canReadCatalog&&!external&&!(!sharedId&&archived));
   const preparedQuick = useQuickPreparation(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
+  useReportWarm(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
   const cachedPendingCount=useShared(s=>s.pendingCount);
   const pendingCount = useLiveQuery(async()=>{
     if(!canReadCatalog||!sharedId)return undefined;
@@ -296,7 +300,7 @@ export default function App() {
     );
   }
   return (
-    <>
+    <ProductReadingContext.Provider value={readings}>
       <header inert={blocked}>
         <div>
           <a
@@ -389,6 +393,6 @@ export default function App() {
       <OperationRecovery/>
       {helpMounted && (!sharedId || active?.id===sharedId) && <HelpOverlay open={helpOpen} close={closeHelp} />}
       {manualMounted && <ManualOverlay open={manualOpen} close={closeManual} />}
-    </>
+    </ProductReadingContext.Provider>
   );
 }

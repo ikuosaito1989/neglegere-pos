@@ -34,7 +34,9 @@ test("五つの集計グラフは一覧と同じJST純売上・返品・取消�
   await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
     const open=indexedDB.open("neglegere-pos");open.onerror=()=>reject(open.error);
     open.onsuccess=()=>{
-      const db=open.result,tx=db.transaction(["sales","saleItems"],"readwrite");
+      const db=open.result,tx=db.transaction(["sales","saleItems","reportTotals","reportLedger"],"readwrite");
+      // Synthetic native writes bypass application projection hooks.
+      tx.objectStore("reportTotals").clear();tx.objectStore("reportLedger").clear();
       tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>reject(tx.error);
       const records=[
         {id:"today",date:"2026-12-28T15:00:00Z",price:600,quantity:1,name:"靴下",product:"P0000000000000001",method:"現金",tax:10},
@@ -134,7 +136,9 @@ test("10,000商品別集計のグラフは5件だけ描画し、旧一覧ペー�
   await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
     const open=indexedDB.open("neglegere-pos");open.onerror=()=>reject(open.error);
     open.onsuccess=()=>{
-      const db=open.result,tx=db.transaction(["sales","saleItems"],"readwrite");
+      const db=open.result,tx=db.transaction(["sales","saleItems","reportTotals","reportLedger"],"readwrite");
+      // Synthetic native writes bypass application projection hooks.
+      tx.objectStore("reportTotals").clear();tx.objectStore("reportLedger").clear();
       tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>reject(tx.error);
       const createdAt=Date.parse("2026-12-28T15:10:00Z"),total=10000*10001/2;
       tx.objectStore("sales").add({id:"large",createdAt,updatedAt:createdAt,total,paid:total,discount:0,method:"現金",void:false});

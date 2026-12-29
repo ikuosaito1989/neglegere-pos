@@ -1,3 +1,4 @@
+import type {ProductReading} from "./product-readings";
 import { assertSharedAvailable, logoutEpochChanged, readLogout, subscribeLogout } from "./logout-state";
 import type {PendingSettingsSave} from "./pending-settings-save";
 import type { ReceiptRecord } from "./receipt-model";
@@ -6,8 +7,9 @@ import { assertTaxRateAvailable } from "./tax-rate";
 import { remoteId, useShared } from "../lib/shared";
 import { currentShopId, shopGeneration } from "./shops";
 import { type CashSession, type CashMovement } from "./cash-model";
+import type { ReportLedger, ReportTotals } from "./report-index";
 import Dexie, { type Table } from "dexie";
-import type { PendingCheckout, SharedCache, SharedSync, PendingProductImport } from "./shared-offline";
+import type { PendingCheckout, SharedCache, SharedSync, SharedProof, SharedImageReference, PendingProductImport } from "./shared-offline";
 import type { CartDraft } from "./cart-drafts";
 import {saveSharedProduct,type PendingProductSave} from "./pending-product-save";
 import { z } from "zod";
@@ -106,6 +108,7 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
         : "neglegere-pos-" + id,
   ) as Dexie & {
     products: Table<Product, string>;
+    productReadings: Table<ProductReading,string>;
     sales: Table<Sale, string>;
     saleItems: Table<Item, string>;
     categories: Table<Named, string>;
@@ -118,11 +121,15 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
     pendingSales: Table<PendingCheckout, string>;
     sharedCache: Table<SharedCache, string>;
     sharedSync: Table<SharedSync, string>;
+    sharedProofs: Table<SharedProof, string>;
+    sharedImageRefs: Table<SharedImageReference, string>;
     sharedImports: Table<PendingProductImport, string>;
     refundSignatures: Table<RefundSignatureRecord, [string, string]>;
     cartDrafts: Table<CartDraft, string>;
     receiptRecords: Table<ReceiptRecord, [string,string]>;
     pendingProductSaves: Table<PendingProductSave,string>;
+    reportLedger: Table<ReportLedger,string>;
+    reportTotals: Table<ReportTotals,string>;
   };
   database.version(1).stores({
     products: "id,jan,updatedAt",
@@ -177,6 +184,13 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
   // Add an index only; no records or backup format are modified.
   database.version(13).stores({ sales: "id,createdAt,updatedAt" });
   database.version(14).stores({pendingProductSaves:"id",pendingSettingsSaves:"id"});
+  // Reporting-only projections: no business-row rewrite on upgrade; lazily rebuild.
+  database.version(15).stores({ sales:"id,createdAt,updatedAt,[createdAt+id]", reportLedger:"id,*days,*aliases", reportTotals:"id", products:"id,scanCode,updatedAt,&productNumber,createdAt,[createdAt+productNumber]", cashSessions:"id,openedAt,close.at" });
+  // Disposable, derived local reading index; never part of server or backup.
+  database.version(16).stores({productReadings:"id"});
+  // Local authorization-scoped derivatives only. Existing embedded grants and
+  // references remain readable until atomic, successful synchronization.
+  database.version(17).stores({sharedProofs:"id",sharedImageRefs:"id,pending"});
   return database;
 }
 export const db = remoteId

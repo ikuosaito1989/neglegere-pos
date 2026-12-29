@@ -1,31 +1,41 @@
-import Dexie from "dexie";
-import { useEffect, useState } from "react";
+import Dexie, { rangesOverlap, type ObservabilitySet } from "dexie";
+import { useEffect, useRef, useState } from "react";
 import { useCartDrafts } from "../lib/cart-drafts";
 import { db } from "../lib/db";
-import { quickPreparationCurrent, readQuickSelection, type QuickSelection } from "../lib/quick-products";
+import { quickPreparationCurrent, quickPinsKey, readQuickSelection, type QuickSelection } from "../lib/quick-products";
 import { quickProductWindow } from "../lib/quick-product-ranking";
 import { useShared } from "../lib/shared";
 
-const observedTables = ["products", "productImages", "settings", "sales", "saleItems", "sharedSync", "sharedCache"];
+const observedTables = ["products", "sales", "saleItems"];
 
 // The app owns this cache rather than the register tab. This lets another
 // screen prepare the next register entry and invalidates the cached snapshot
 // even when the register is not mounted.
 export function useQuickPreparation(enabled: boolean, tab: number): QuickSelection | null | undefined {
   const {ready,scope,epoch}=useCartDrafts();
-  const {active,account,offline,error,catalogVersion,pendingCount,syncError}=useShared();
+  const {active,account,offline,error}=useShared();
   const [generation,setGeneration]=useState(0);
   const [resolved,setResolved]=useState<{key:string;tab:number;value:QuickSelection|null}>();
+  const currentSelection=useRef<QuickSelection|null|undefined>(undefined);
   const [day,setDay]=useState(()=>quickProductWindow(Date.now()).lastDay);
   const online=typeof navigator!=="undefined"&&navigator.onLine;
   const canRead=active?.role!=="cashier"&&Boolean(account?.stores.some(store=>store.id===active?.id&&store.role===active?.role));
-  const key=JSON.stringify([enabled,ready,scope,epoch,active?.id,active?.role,offline,online,Boolean(error),canRead,catalogVersion,pendingCount,Boolean(syncError),day,generation]);
+  const key=JSON.stringify([enabled,ready,scope,epoch,active?.id,active?.role,offline,online,Boolean(error),canRead,day,generation]);
 
   useEffect(()=>{
     const prefixes=observedTables.map(table=>"idb://"+db.name+"/"+table+"/");
     const invalidate=()=>{setDay(quickProductWindow(Date.now()).lastDay);setGeneration(n=>n+1)};
-    const mutation=(parts:Record<string,unknown>)=>{
-      if(Object.keys(parts).some(part=>prefixes.some(prefix=>part.startsWith(prefix))))invalidate();
+    const mutation=(parts:ObservabilitySet)=>{
+      const selected=currentSelection.current;
+      const intersects=(part:ObsRange,key:string)=>rangesOverlap(part,{d:1,from:key,to:key});
+      type ObsRange=ObservabilitySet[string];
+      const imagePrefix="idb://"+db.name+"/productImages/",settingsPrefix="idb://"+db.name+"/settings/";
+      if(Object.entries(parts).some(([name,range])=>{
+        if(prefixes.some(prefix=>name.startsWith(prefix)))return true;
+        if(name.startsWith(imagePrefix))return !selected||selected.ids.some(id=>intersects(range,id));
+        if(name.startsWith(settingsPrefix))return !selected||intersects(range,quickPinsKey(selected.scope));
+        return false;
+      })){currentSelection.current=undefined;invalidate();}
     };
     Dexie.on("storagemutated",mutation);
     // Recheck when another browser tab changes the selected account/shop, or
@@ -58,13 +68,14 @@ export function useQuickPreparation(enabled: boolean, tab: number): QuickSelecti
     if(!enabled||!ready)return;
     // A previous failure is not a successful cache hit on re-entry.
     if(resolved?.key===key&&(resolved.value===null?resolved.tab===tab:quickPreparationCurrent(resolved.value,day)))return;
+    currentSelection.current=undefined;
     let live=true;
     // Coalesce bursts from a completed sync or a multi-table write; no I/O
     // outside the current local/shop database and no ranking API calls.
     const timer=window.setTimeout(()=>{
       void readQuickSelection().then(value=>{
-        if(live)setResolved({key,tab,value:quickPreparationCurrent(value,day)?value:null});
-      }).catch(()=>{if(live)setResolved({key,tab,value:null})});
+        if(live){const next=quickPreparationCurrent(value,day)?value:null;currentSelection.current=next;setResolved({key,tab,value:next});}
+      }).catch(()=>{if(live){currentSelection.current=null;setResolved({key,tab,value:null});}});
     },0);
     return()=>{live=false;window.clearTimeout(timer)};
   },[enabled,ready,key,tab,resolved,day]);

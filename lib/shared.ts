@@ -17,6 +17,10 @@ import {
 } from "./shops";
 import { create } from "zustand";
 import Dexie from "dexie";
+import { applyProofRows, applyImageRows, sameImage, type ImageReference } from "./shared-assets";
+import type { MutationScope } from "./shared-confirmed-mutation";
+import {affectedReportSaleIds,updateReportIndex,invalidateReportIndex} from "./report-index";
+
 import { usePOS, notify } from "./store";
 import type { db as shopDatabase, Photo } from "./db";
 import {
@@ -25,6 +29,7 @@ import {
   rejectCheckout,
   sessionHash,
   stageCheckout,
+  productProof,
   type CheckoutPayload,
   type OfflineGrant,
   type SharedCache,
@@ -54,6 +59,10 @@ export type Account = {
   checkoutNotes?: boolean;
   offlineCheckout?: boolean;
   deltaSync?: boolean;
+  batchProductImages?: boolean;
+  targetedPayment?: boolean;
+  renewOfflineGrant?: boolean;
+  keysetSync?: boolean;
   productBulkImport?: boolean;
   refundSignatures?: boolean;
   receipts?: boolean;
@@ -156,6 +165,7 @@ export function sharedStorageReadFailed(error:unknown){
   blockSharedStorage(isStorageQuotaError(error)?"端末の保存容量が不足しています。空き容量を確保して再同期してください":sharedStorageMessage);
 }
 function denyScope(){
+  interruptProductImages();
   if(remoteId)localStorage.setItem(scopeBlockedKey(),crypto.randomUUID());
   blockSharedStorage();
 }
@@ -189,7 +199,7 @@ export async function api<T = void>(
   readLockPhase?:(waiting:boolean)=>void,
 ): Promise<T> {
   if(logoutBlocked())throw new SharedScopeError(logoutMessage);
-  if(readSignal&&!["account","read","productImage"].includes(action))throw Error("読み取り専用処理ではありません");
+  if(readSignal&&!["account","read","productImage","productImagesBatch"].includes(action))throw Error("読み取り専用処理ではありません");
   readSignal?.throwIfAborted();
   const run=()=>{readLockPhase?.(false);return apiRequest<T>(action,payload,store,timeout,authorization,expectedToken,readSignal);};
   readLockPhase?.(true);
@@ -271,19 +281,19 @@ async function apiRequest<T>(
   if (result.token) localStorage.setItem("pos.session", result.token);
   return result;
 }
-type ProductImageRef = Omit<Photo, "src">;
+type ProductImageRef = ImageReference;
 
 function sameScope(snapshot: { shop: SharedShop; tokenHash: string } | undefined, shop: SharedShop, tokenHash: string) {
   return snapshot?.shop.id === shop.id && snapshot.shop.role === shop.role && snapshot.tokenHash === tokenHash;
 }
 
-function sameImage(photo: ProductImageRef | undefined, reference: ProductImageRef) {
-  return photo?.updatedAt === reference.updatedAt && photo.createdAt === reference.createdAt;
-}
+// Only server-owned business tables. New local derived/index tables may never
+// be interpreted as empty server collections or accidentally published.
+const dataTables = (db: typeof shopDatabase) => db.tables.filter(table=>
+  ["products","categories","productImages","sales","saleItems","paymentQrs","cashSessions","cashMovements"].includes(table.name));
+const localReportTables = (db: typeof shopDatabase) =>
+  db.tables.filter(table=>["reportLedger","reportTotals","productReadings"].includes(table.name));
 
-const dataTables = (db: typeof shopDatabase) => db.tables.filter((table) =>
-  !["settings", "sharedCache", "sharedSync", "pendingSales", "sharedImports", "pendingProductSaves", "pendingSettingsSaves", "cartDrafts", "refundSignatures", "receiptRecords"].includes(table.name),
-);
 
 function bindConfirmationTransaction(check?:StoreConfirmation){
   if(!check)return;
@@ -306,6 +316,9 @@ async function forgetSnapshot(db: typeof shopDatabase, guard:()=>void=()=>{},che
     for (const table of dataTables(db)){guard();await table.clear();check?.touch("snapshot-save");}
     await db.refundSignatures.clear();check?.touch("snapshot-save");
     await db.receiptRecords.clear();check?.touch("snapshot-save");
+    await db.sharedProofs.clear();check?.touch("snapshot-save");
+    await db.sharedImageRefs.clear();check?.touch("snapshot-save");
+    for(const table of localReportTables(db)){guard();await table.clear();check?.touch("snapshot-save");}
     await db.sharedSync.clear();check?.touch("snapshot-save");
     await db.sharedCache.clear();check?.touch("snapshot-save");
     guard();
@@ -313,56 +326,105 @@ async function forgetSnapshot(db: typeof shopDatabase, guard:()=>void=()=>{},che
   await(check?check.atomic(operation):operation());
 }
 
-// The durable reference list and pending downloads are changed in the same
-// transaction as the catalog. Binary images can be retried independently.
-async function syncProductImages(db: typeof shopDatabase, snapshot: SharedSync, token: string, lifecycle:number, check?:StoreConfirmation) {
-  if (!snapshot.imageRefs || !snapshot.pendingImageIds?.length) return;
-  const expected = new Map(snapshot.imageRefs.map((ref) => [ref.id, ref]));
-  const downloads = snapshot.pendingImageIds.flatMap((id) => {
-    const ref = expected.get(id);
-    return ref ? [ref] : [];
-  });
-  for (let start = 0; start < downloads.length; start += 4) {
-    const batch = downloads.slice(start, start + 4);
-    check?.phase("image");
-    const requests=Promise.allSettled(batch.map((reference) =>
-      api<Photo>("productImage", { id: reference.id, updatedAt: reference.updatedAt }, snapshot.shop.id, 20000,undefined,token,check?.signal,waiting=>check?.phase(waiting?"api-lock":"image")),
-    ));
-    const received=await(check?check.wait(requests):requests);
-    check?.touch("image");
-    const operation=()=>db.transaction("rw", db.productImages, db.sharedSync, async () => {
-      bindConfirmationTransaction(check);check?.assert();
-      const current = await db.sharedSync.get("snapshot");
-      check?.assert();
-      if (!current || current.revision !== snapshot.revision) return;
-      assertRefreshScope(token,lifecycle);
-      if(!roleMatches(snapshot.shop.role))throw new SharedScopeError("店舗の権限が変更されました");
-      const images = received.flatMap((result, index) => result.status === "fulfilled" &&
-        result.value.id === batch[index].id && sameImage(result.value, batch[index]) ? [result.value] : []);
-      await db.productImages.bulkPut(images);
-      const done = new Set(images.map((image) => image.id));
-      await db.sharedSync.update("snapshot", {
-        pendingImageIds: current.pendingImageIds?.filter((id) => !done.has(id)),
+// Download only pending indexed references. Image I/O is independent of the
+// store-wide write/read lock; we publish any returned binary only if its
+// reference and authenticated snapshot are STILL current in one IDB commit.
+let imageJob: { token:string;lifecycle:number;store:string;role:Role;tokenHash:string;controller:AbortController;again:boolean } | undefined;
+function interruptProductImages(){imageJob?.controller.abort();imageJob=undefined;}
+function queueProductImages(db: typeof shopDatabase, shop: SharedShop, tokenHash: string, token: string, lifecycle:number, canBatch:boolean){
+  if(imageJob?.token===token && imageJob.lifecycle===lifecycle && imageJob.store===shop.id && imageJob.role===shop.role && imageJob.tokenHash===tokenHash && !imageJob.controller.signal.aborted){imageJob.again=true;return;}
+  interruptProductImages();
+  const job={token,lifecycle,store:shop.id,role:shop.role,tokenHash,controller:new AbortController(),again:false};imageJob=job;
+  const signal=job.controller.signal;
+  const guard=()=>{
+    signal.throwIfAborted();assertRefreshScope(token,lifecycle);
+    const state=useShared.getState();
+    if(localStorage.getItem(scopeBlockedKey())||!roleMatches(shop.role)||
+      state.active?.id!==shop.id||state.active.role!==shop.role||state.offline||state.error)
+      throw new SharedScopeError("店舗の権限が変更されました");
+  };
+  const run=async()=>{
+    do{
+      job.again=false;guard();
+      const ids=await db.transaction("r",db.sharedSync,db.sharedImageRefs,async()=>{
+        guard();const snapshot=await db.sharedSync.get("snapshot");
+        return snapshot?.indexedImages&&sameScope(snapshot,shop,tokenHash)
+          ? await db.sharedImageRefs.where("pending").equals(1).primaryKeys():[];
       });
-      assertRefreshScope(token,lifecycle);check?.assert();
-    });
-    await(check?check.atomic(operation):operation());
-    check?.touch("image");
-  }
+      for(let start=0;start<ids.length;start+=4){
+        guard();const refs=(await db.sharedImageRefs.bulkGet(ids.slice(start,start+4))).filter(ref=>ref?.pending===1);
+        const batch=refs.map(ref=>ref!);
+        if(!batch.length)continue;
+        const received=new Map<string,Photo>();
+        const accept=(value:Photo)=>{
+          const ref=batch.find(ref=>ref.id===value.id);
+          if(ref&&sameImage(value,ref)&&typeof value.src==="string"&&/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(value.src))received.set(value.id,value);
+        };
+        if(canBatch){
+          try{
+            const result=await api<{images:Photo[];retry:string[]}>("productImagesBatch",
+              {items:batch.map(({id,updatedAt})=>({id,updatedAt}))},shop.id,20000,undefined,token,signal);
+            guard();for(const image of result.images??[])accept(image);
+          }catch(error){guard();if(isNavigationInterruption(error))throw error;}
+        }
+        const missing=batch.filter(ref=>!received.has(ref.id));
+        const singles=await Promise.allSettled(missing.map(ref=>api<Photo>("productImage",
+          {id:ref.id,updatedAt:ref.updatedAt},shop.id,20000,undefined,token,signal)));
+        guard();for(const result of singles)if(result.status==="fulfilled")accept(result.value);
+        if(!received.size)continue;
+        await db.transaction("rw",db.productImages,db.sharedSync,db.sharedImageRefs,async()=>{
+          guard();const current=await db.sharedSync.get("snapshot");
+          if(!current?.indexedImages||!sameScope(current,shop,tokenHash))return;
+          for(const [id,photo] of received){
+            guard();const expected=await db.sharedImageRefs.get(id);
+            if(!expected||expected.pending!==1||!sameImage(photo,expected))continue;
+            await db.productImages.put(photo);await db.sharedImageRefs.update(id,{pending:0});
+          }
+          guard();
+        });
+      }
+    }while(job.again&&!signal.aborted);
+  };
+  void run().catch(error=>{
+    if(!signal.aborted&&noteStorageFailure(error))notify("端末の空き容量が不足し、一部の商品画像を保存できませんでした");
+  }).finally(()=>{if(imageJob===job)imageJob=undefined;});
+}
+
+export async function ensureSharedProductImage(id:string,scope:MutationScope&{token:string}) {
+  const {db}=await import("./db");
+  const read=await db.transaction("r",db.sharedSync,db.sharedImageRefs,async()=>{
+    const current=await db.sharedSync.get("snapshot"),expected=await db.sharedImageRefs.get(id);
+    if(!scope.current()||!current||!sameScope(current,current.shop,scope.tokenHash)||
+       current.shop.id!==scope.store||current.shop.role!==scope.role)
+      throw new SharedScopeError("店舗の権限が変更されました");
+    // Old APIs can include the actual image inline; readback already has it.
+    return current.indexedImages&&expected?.pending===1?expected:undefined;
+  });
+  if(!read)return;
+  const image=await api<Photo>("productImage",{id,updatedAt:read.updatedAt},scope.store,20000,undefined,scope.token);
+  if(!scope.current()||!sameImage(image,read))return;
+  await db.transaction("rw",db.sharedSync,db.sharedImageRefs,db.productImages,async()=>{
+    const current=await db.sharedSync.get("snapshot"),expected=await db.sharedImageRefs.get(id);
+    if(!scope.current()||!expected||!sameImage(read,expected)||!current?.indexedImages||
+      current.shop.id!==scope.store||current.shop.role!==scope.role||current.tokenHash!==scope.tokenHash)return;
+    await db.productImages.put(image);await db.sharedImageRefs.update(id,{pending:0});
+    if(!scope.current())throw new SharedScopeError("店舗の権限が変更されました");
+  });
 }
 
 let serial: Promise<unknown> = Promise.resolve();
 
 // Remove the active checkout draft atomically with the acknowledged outbox
 // entry, including cashier sessions that cannot read the sales collection.
-async function settleCheckout(db: typeof shopDatabase, checkoutId: string,guard:()=>void=()=>{},check?:StoreConfirmation) {
-  const operation=()=>db.transaction("rw", db.pendingSales, db.cartDrafts, async () => {
+async function settleCheckout(db: typeof shopDatabase, checkoutId: string,guard:()=>void=()=>{},check?:StoreConfirmation,publish?:()=>Promise<boolean>) {
+  const operation=()=>db.transaction("rw", publish?db.tables:[db.pendingSales,db.cartDrafts], async () => {
     bindConfirmationTransaction(check);guard();
+    const patched=publish?await publish():false;
     await db.pendingSales.delete(checkoutId);
     await db.cartDrafts.where("checkoutId").equals(checkoutId).delete();
-    guard();
+    guard();return patched;
   });
-  await(check?check.atomic(operation):operation());
+  return await(check?check.atomic(operation):operation());
 }
 
 export function withSharedOperation<T>(operation: () => Promise<T>, check?:StoreConfirmation) {
@@ -463,6 +525,7 @@ type SharedRead = {
   offlineGrant?: OfflineGrant;
   cursor?: string;
   delta?: true;
+  grantRenewed?: true;
   deleted?: Record<string, string[]>;
   serverTime?: number;
   snapshotPlan?: {
@@ -470,7 +533,9 @@ type SharedRead = {
     collections: Record<string, number>;
     pageSize: number;
     pageSizes?: Record<string, number>;
+    pageAnchors?: Record<string, (string|null)[]>;
     delta?: true;
+    grantRenewed?: true;
   };
 };
 
@@ -479,12 +544,13 @@ function canApplyDelta(request: ReadRequest, shop: SharedShop, tokenHash: string
   const { result, base } = request;
   if (!result.delta) return true;
   if (!base?.cursor || !result.cursor || !sameScope(base, shop, tokenHash) ||
-      result.role !== shop.role || result.version < base.version ||
+      result.role !== shop.role || result.version < Math.max(base.version,base.mutationVersion??base.version) ||
       !Number.isFinite(result.serverTime)) return false;
   if (result.offlineGrant && (!sameScope(cache, shop, tokenHash) ||
       cache?.grant.actor !== result.offlineGrant.actor ||
-      cache?.grant.issuedAt !== result.offlineGrant.issuedAt ||
-      cache?.grant.expiresAt !== result.offlineGrant.expiresAt)) return false;
+      (!result.grantRenewed && (cache?.grant.issuedAt !== result.offlineGrant.issuedAt ||
+      cache?.grant.expiresAt !== result.offlineGrant.expiresAt)))) return false;
+  if(result.grantRenewed&&(!result.offlineGrant||!cache||!Number.isFinite(result.offlineGrant.issuedAt)||!Number.isFinite(result.offlineGrant.expiresAt)||result.offlineGrant.issuedAt<cache.grant.issuedAt||result.offlineGrant.expiresAt<=result.offlineGrant.issuedAt))return false;
   const authoritative = new Set([
     ...(result.data.products ?? []).map((item) => (item as { id: string }).id),
     ...(result.deleted?.products ?? []),
@@ -508,10 +574,12 @@ async function applyRead(
     if (result.delta && previous?.revision !== request.base?.revision) return;
     const oldCache = await db.sharedCache.get("catalog");
     const same = sameScope(previous, shop, tokenHash);
+    if(same && previous && result.version<Math.max(previous.version,previous.mutationVersion??previous.version))return;
+    const reportIds=result.delta?await affectedReportSaleIds(db,result.data,result.deleted):[];
     const imageRefs = result.productImageRefs ??
-      (result.delta && previous?.imageRefs ? [] : undefined);
+      (result.delta && (previous?.indexedImages||previous?.imageRefs) ? [] : undefined);
     // Shared signatures are never stored in the synchronized IndexedDB cache.
-    await db.refundSignatures.clear();check?.touch("snapshot-save");
+    if(!result.delta||await db.refundSignatures.count()) {await db.refundSignatures.clear();check?.touch("snapshot-save");}
     // Maintain one atomic transaction. Large local writes are chunked solely
     // to observe genuine commit preparation progress and re-check the lease.
     // No network call or timer is inserted inside the IndexedDB transaction.
@@ -534,70 +602,36 @@ async function applyRead(
       for(let i=0;i<changed.length;i+=chunk){assertScope();await table.bulkPut(changed.slice(i,i+chunk));check?.touch("snapshot-save");}
     }
 
-    let refs: ProductImageRef[] | undefined;
-    let pendingImageIds: string[] | undefined;
+    if(result.delta)await updateReportIndex(db,reportIds);else await invalidateReportIndex(db);
+    assertScope();check?.touch("snapshot-save");
     if (imageRefs !== undefined) {
-      if (result.delta && previous?.imageRefs) {
-        const removed = new Set(result.deleted?.productImages ?? []);
-        const expected = new Map(previous.imageRefs.map((reference) => [reference.id, reference]));
-        const pending = new Set(previous.pendingImageIds ?? []);
-        for (const id of removed) {
-          expected.delete(id);
-          pending.delete(id);
-        }
-        await db.productImages.bulkDelete([...removed]);
-        for (const ref of imageRefs) {
-          const current = expected.get(ref.id);
-          if (!sameImage(current, ref)) {
-            await db.productImages.delete(ref.id);
-            pending.add(ref.id);
-          }
-          expected.set(ref.id, ref);
-        }
-        refs = [...expected.values()];
-        pendingImageIds = [...pending];
-      } else {
-        // A full snapshot must never retain binary images from a previous
-        // authorization scope, even if the IDs/timestamps happen to match.
-        if (!same) await db.productImages.clear();
-        refs = imageRefs;
-        const cached = new Map((await db.productImages.toArray()).map((photo) => [photo.id, photo]));
-        const expected = new Map(refs.map((ref) => [ref.id, ref]));
-        await db.productImages.bulkDelete([...cached.values()].filter((photo) => {
-          const ref = expected.get(photo.id);
-          return !ref || !sameImage(photo, ref);
-        }).map((photo) => photo.id));
-        pendingImageIds = refs.filter((ref) => !sameImage(cached.get(ref.id), ref)).map((ref) => ref.id);
-      }
+      await applyImageRows(db,previous,imageRefs,Boolean(result.delta),same,result.deleted?.productImages??[],assertScope,()=>check?.touch("snapshot-save"));
+    } else if(!result.delta) {
+      await db.sharedImageRefs.clear();check?.touch("snapshot-save");
     }
-
     if (result.offlineGrant) {
-      const grant = { ...result.offlineGrant };
       if (result.delta) {
-        // A delta grant reuses the existing issuance/expiry window; a new
-        // full snapshot is required before the server issues a new window.
-        if (!oldCache || !sameScope(oldCache, shop, tokenHash) ||
-            oldCache.grant.actor !== grant.actor || oldCache.grant.issuedAt !== grant.issuedAt ||
-            oldCache.grant.expiresAt !== grant.expiresAt) throw Error("オフライン情報の更新を確認できません");
-        grant.proofs = { ...oldCache.grant.proofs, ...grant.proofs };
-        for (const id of result.deleted?.products ?? []) delete grant.proofs[id];
-        for (const product of (result.data.products ?? []) as { id: string; deleted?: boolean }[])
-          if (product.deleted) delete grant.proofs[product.id];
+        // Renewal reissues proofs for the entire catalog while keeping
+        // historical rows on the existing delta cursor. Never merge old proofs.
+        if (!oldCache || !sameScope(oldCache,shop,tokenHash) ||
+            oldCache.grant.actor!==result.offlineGrant.actor ||
+            (!result.grantRenewed&&(oldCache.grant.issuedAt!==result.offlineGrant.issuedAt||
+              oldCache.grant.expiresAt!==result.offlineGrant.expiresAt)))throw Error("オフライン情報の更新を確認できません");
       }
-      const cache: SharedCache = {
-        id: "catalog", shop, tokenHash,
-        checkoutNotes: checkoutNotes ? true : undefined,
-        receivedAt: result.serverTime === undefined ? Date.now() : request.startedAt,
-        serverTime: result.serverTime,
-        checkoutDiscounts:checkoutDiscounts?true:undefined,
-        grant,
+      const removed=[...(result.deleted?.products??[]),...((result.data.products??[]) as {id:string;deleted?:boolean}[]).filter(product=>product.deleted).map(product=>product.id)];
+      const grant=await applyProofRows(db,oldCache,result.offlineGrant,!result.delta||Boolean(result.grantRenewed),removed,assertScope,()=>check?.touch("snapshot-save"));
+      const cache:SharedCache={
+        id:"catalog",shop,tokenHash,checkoutNotes:checkoutNotes?true:undefined,
+        receivedAt:result.serverTime===undefined?Date.now():request.startedAt,
+        serverTime:result.serverTime,checkoutDiscounts:checkoutDiscounts?true:undefined,
+        grant,indexedProofs:true,
       };
       await db.sharedCache.put(cache);
-    } else await db.sharedCache.delete("catalog");
+    }else {await db.sharedCache.delete("catalog");await db.sharedProofs.clear();}
 
     const snapshot: SharedSync = {
       id: "snapshot", revision: crypto.randomUUID(), shop, tokenHash,
-      version: result.version, cursor: result.cursor, imageRefs: refs, pendingImageIds,
+      version: result.version, cursor: result.cursor, ...(imageRefs!==undefined?{indexedImages:true as const}:{}),
     };
     await db.sharedSync.put(snapshot);
     assertScope();
@@ -616,13 +650,13 @@ const snapshotCollections = new Set([
 // temporary memory. The prior complete IndexedDB snapshot remains untouched.
 async function collectSnapshot(
   initialRequest: ReadRequest,
-  read: (snapshot: { token: string; collection?: string; offset?: number; complete?: true }) => Promise<ReadRequest>,
+  read: (snapshot: { token: string; collection?: string; offset?: number; afterId?: string|null; complete?: true }) => Promise<ReadRequest>,
   assertScope: () => void,
   heartbeat: () => void = () => {},
 ): Promise<ReadRequest> {
   const initial = initialRequest.result;
   const plan = initial.snapshotPlan!;
-  const tasks: { collection: string; offset: number; count: number }[] = [];
+  const tasks: { collection: string; offset: number; afterId?:string|null; count: number }[] = [];
   if (!plan.token || (!plan.delta && !Object.hasOwn(plan.collections, "products")) || !Number.isSafeInteger(plan.pageSize) || plan.pageSize < 1 || plan.pageSize > 500)
     throw new SharedProtocolError("同期計画を確認できませんでした");
   for (const [collection, count] of Object.entries(plan.collections)) {
@@ -630,8 +664,12 @@ async function collectSnapshot(
     if (!snapshotCollections.has(collection) || !Number.isSafeInteger(count) || count < 0 ||
         !Number.isSafeInteger(size) || size < 1 || size > 500)
       throw new SharedProtocolError("同期計画を確認できませんでした");
+    const anchors = plan.pageAnchors?.[collection];
+    if(plan.pageAnchors && (!anchors||anchors.length!==Math.ceil(count/size)||
+        anchors.some((anchor,i)=>i===0?anchor!==null:typeof anchor!=="string")))
+      throw new SharedProtocolError("同期計画を確認できませんでした");
     for (let offset = 0; offset < count; offset += size)
-      tasks.push({ collection, offset, count: Math.min(size, count - offset) });
+      tasks.push({ collection, offset, ...(anchors?{afterId:anchors[offset/size]}:{}), count: Math.min(size, count - offset) });
   }
   const total = tasks.reduce((sum, task) => sum + task.count, 0);
   if (!Number.isSafeInteger(total)) throw new SharedProtocolError("同期計画を確認できませんでした");
@@ -648,20 +686,22 @@ async function collectSnapshot(
   const proofs: Record<string, string> = {};
   const ids = new Map<string, Set<string>>();
   const grant = initial.offlineGrant;
+  const grantRenewed=Boolean(plan.grantRenewed||initial.grantRenewed);
+  if(grantRenewed&&(!plan.delta||!grant||Boolean(plan.grantRenewed)!==Boolean(initial.grantRenewed)))throw new SharedProtocolError("同期中にオフライン情報が変更されました");
   function verify(response: SharedRead) {
     if (response.role !== initial.role)
       throw Error("店舗の権限が変更されました");
-    if (response.version !== initial.version || Boolean(response.delta) !== Boolean(plan.delta) || response.snapshotPlan)
+    if (response.version !== initial.version || Boolean(response.delta) !== Boolean(plan.delta) || response.snapshotPlan||Boolean(response.grantRenewed)!==grantRenewed)
       throw new SharedProtocolError("同期中に店舗データが変更されました");
-    if (grant && (!response.offlineGrant || response.offlineGrant.actor !== grant.actor ||
-        response.offlineGrant.issuedAt !== grant.issuedAt || response.offlineGrant.expiresAt !== grant.expiresAt))
+    if ((!grant&&response.offlineGrant)||(grant && (!response.offlineGrant || response.offlineGrant.actor !== grant.actor ||
+        response.offlineGrant.issuedAt !== grant.issuedAt || response.offlineGrant.expiresAt !== grant.expiresAt)))
       throw new SharedProtocolError("同期中にオフライン情報が変更されました");
   }
   for (let start = 0; start < tasks.length; start += 4) {
     const batch = tasks.slice(start, start + 4);
     // Wait for all four in-flight requests before retrying a new plan.
     const responses = await Promise.allSettled(batch.map(async (task) => {
-      const { result } = await read({ token: plan.token, collection: task.collection, offset: task.offset });
+      const { result } = await read({ token: plan.token, collection: task.collection, offset: task.offset, ...(task.afterId!==undefined?{afterId:task.afterId}:{}) });
       assertScope();
       verify(result);
       const rows = (task.collection === "productImages" ? result.productImageRefs : result.data[task.collection]) ?? [];
@@ -720,8 +760,8 @@ async function collectSnapshot(
 
 let inFlight:{token:string|null;lifecycle:number;promise:Promise<void>;check:StoreConfirmation}|undefined;
 const activeConfirmations=new Set<StoreConfirmation>();
-export function cancelStoreConfirmation(){fallbackCheck?.stop("cancel");for(const check of activeConfirmations)check.stop("cancel");}
-export function interruptStoreConfirmation(){for(const check of activeConfirmations)check.stop("scope");fallbackCheck?.stop("scope");}
+export function cancelStoreConfirmation(){interruptProductImages();fallbackCheck?.stop("cancel");for(const check of activeConfirmations)check.stop("cancel");}
+export function interruptStoreConfirmation(){interruptProductImages();interruptMutationRefresh();for(const check of activeConfirmations)check.stop("scope");fallbackCheck?.stop("scope");}
 export function refresh(coalesce=false) {
   if(logoutBlocked())return Promise.resolve();
   const lifecycle=capturePageLifecycle();
@@ -868,7 +908,7 @@ export function refresh(coalesce=false) {
       } else {
         useShared.setState({ active: null, syncingInitial: !verifiedCached, syncProgress: null, error: "" });
       }
-      const fetchRead = async (base?: SharedSync, snapshot?: { token: string; collection?: string; offset?: number; complete?: true }, pageForced?: string[]): Promise<ReadRequest> => {
+      const fetchRead = async (base?: SharedSync, snapshot?: { token: string; collection?: string; offset?: number; afterId?: string|null; complete?: true }, pageForced?: string[]): Promise<ReadRequest> => {
         const startedAt = Date.now();
         const stage=snapshot?.complete?"snapshot-verify":snapshot?"snapshot-page":"snapshot-plan";
         const result = await reading(stage,()=>api<SharedRead>("read", {
@@ -877,6 +917,8 @@ export function refresh(coalesce=false) {
           offlineCheckout: Boolean(account.offlineCheckout),
           offlineCostSnapshots: account.productDetails === true,
           ...(account.deltaSync ? { deltaSync: true, paged: true } : {}),
+          ...(account.renewOfflineGrant?{renewOfflineGrant:true}:{}),
+          ...(account.keysetSync?{keysetSync:true}:{}),
           ...(snapshot ? { snapshot } : {}),
           ...(base?.cursor ? {
             cursor: base.cursor,
@@ -1010,13 +1052,7 @@ export function refresh(coalesce=false) {
         syncProgress: null,
       });
       publicationComplete=true;
-      if (snapshot) {
-        try { await syncProductImages(db, snapshot, token,lifecycle,check); }
-        catch(error) {
-          if(!noteStorageFailure(error))throw error;
-          notify("端末の空き容量が不足し、一部の商品画像を保存できませんでした");
-        }
-      }
+      if (snapshot?.indexedImages) queueProductImages(db,shop,tokenHash,token,lifecycle,Boolean(account.batchProductImages));
       return;
     } catch (error) {
       check.assert();
@@ -1094,6 +1130,111 @@ export function refresh(coalesce=false) {
   return promise;
 }
 
+
+let mutationRefreshTimer: ReturnType<typeof setTimeout>|undefined;
+let mutationRefreshRunning=false, mutationRefreshAgain=false;
+let mutationRefreshStarted=0;
+let mutationRefreshFailures=0;
+let mutationRefreshGeneration=0;
+function interruptMutationRefresh(){clearTimeout(mutationRefreshTimer);mutationRefreshTimer=undefined;mutationRefreshStarted=0;mutationRefreshFailures=0;mutationRefreshRunning=false;mutationRefreshAgain=false;mutationRefreshGeneration++;}
+// After a confirmed local mutation the previous authoritative cursor is kept.
+// The normal quick delta can read outside the store write lock, then acquire
+// it only for guarded publication. Older responses are discarded by revision.
+async function fastMutationDelta():Promise<"done"|"retry"|"retry-network"|"fallback">{
+  const token=localStorage.getItem("pos.session"),shop=useShared.getState().active;
+  const initialAccount=useShared.getState().account;
+  if(!token||!remoteId||!shop||!initialAccount?.deltaSync||useShared.getState().offline)return "fallback";
+  if(inFlight)return "retry";
+  const lifecycle=capturePageLifecycle(),blocked=localStorage.getItem(scopeBlockedKey());
+  const guard=()=>{
+    assertRefreshScope(token,lifecycle);
+    const current=useShared.getState();
+    if(blocked!==null||localStorage.getItem(scopeBlockedKey())!==blocked||!roleMatches(shop.role)||
+       current.active?.id!==shop.id||current.active.role!==shop.role||current.offline||current.error)
+      throw new SharedScopeError("店舗の権限が変更されました");
+  };
+  const {db}=await import("./db");
+  const tokenHash=await sessionHash(token);
+  try{
+    guard();
+    const [base,cache,pending]=await db.transaction("r",db.sharedSync,db.sharedCache,db.pendingSales,async()=>Promise.all([
+      db.sharedSync.get("snapshot"),db.sharedCache.get("catalog"),db.pendingSales.count()
+    ]));
+    guard();
+    if(!base?.cursor||!sameScope(base,shop,tokenHash)||pending||
+       (base.dirtyProductIds?.length??0)>200||(initialAccount.offlineCheckout&&!cache))return "fallback";
+    // Fresh account/role check before the delta, exactly as in the full flow.
+    const account=await api<Account>("account",undefined,remoteId,5000,undefined,token);
+    guard();const active=account.stores.find(store=>store.id===remoteId);
+    if(!active||active.role!==shop.role){denyScope();return "fallback";}
+    const startedAt=Date.now();
+    const result=await api<SharedRead>("read",{
+      imageReferences:true,taxRateOne:true,offlineCheckout:Boolean(account.offlineCheckout),
+      offlineCostSnapshots:account.productDetails===true,deltaSync:true,paged:true,cursor:base.cursor,
+      ...(base.dirtyProductIds?.length?{forceProductIds:base.dirtyProductIds}:{}),
+      ...(account.renewOfflineGrant?{renewOfflineGrant:true}:{}),
+      ...(account.keysetSync?{keysetSync:true}:{})
+    },remoteId,5000,undefined,token);
+    guard();
+    if(result.role!==shop.role){denyScope();return "fallback";}
+    const request={result,startedAt,base};
+    if(!result.delta||result.snapshotPlan||!canApplyDelta(request,shop,tokenHash,cache))return "fallback";
+    const applied=await withSharedOperation(async()=>{
+      guard();
+      if(inFlight)return false;
+      return applyRead(db,request,active,tokenHash,token,base,account.checkoutNotes===true,
+        account.checkoutDiscounts===true,guard);
+    });
+    if(!applied)return "retry";
+    guard();
+    useShared.setState({active,account,catalogVersion:useShared.getState().catalogVersion+1,syncError:""});
+    if(applied.indexedImages)queueProductImages(db,active,tokenHash,token,lifecycle,Boolean(account.batchProductImages));
+    return "done";
+  }catch(error){
+    // Auth revocation detected after a response must block the old view now;
+    // ordinary conflicts/transient reads run the existing, safe refresh flow.
+    if(error instanceof SharedPermissionError&&currentScope(token)&&
+      !pageLifecycleEnded(lifecycle)&&useShared.getState().active?.role===shop.role)denyScope();
+    if(error instanceof SharedNetworkError&&!(error instanceof SharedScopeError)&&!isNavigationInterruption(error)&&
+       currentScope(token)&&!pageLifecycleEnded(lifecycle)&&useShared.getState().active?.id===shop.id&&
+       useShared.getState().active?.role===shop.role&&!localStorage.getItem(scopeBlockedKey()))return "retry-network";
+    return "fallback";
+  }
+}
+export function scheduleMutationRefresh(){
+  if(!remoteId||logoutBlocked()||!navigator.onLine||document.hidden)return;
+  const token=localStorage.getItem("pos.session"),lifecycle=capturePageLifecycle(),generation=mutationRefreshGeneration;
+  const stillCurrent=()=>Boolean(token&&currentScope(token)&&!pageLifecycleEnded(lifecycle)&&generation===mutationRefreshGeneration&&!document.hidden);
+  if(!stillCurrent())return;
+  if(!mutationRefreshStarted)mutationRefreshStarted=Date.now();
+  if(mutationRefreshRunning){mutationRefreshAgain=true;return;}
+  clearTimeout(mutationRefreshTimer);
+  // Burst writes share one trailing read; cap the debounce so continuous
+  // business activity cannot indefinitely postpone server reconciliation.
+  mutationRefreshTimer=setTimeout(()=>{
+    if(!stillCurrent())return;
+    mutationRefreshTimer=undefined;mutationRefreshRunning=true;mutationRefreshAgain=false;
+    void (async()=>{
+      const result=await fastMutationDelta();
+      if(!stillCurrent())return;
+      if(result==="retry-network"){
+        // A transport timeout on an optional background read must not take the
+        // exclusive write lock and stall the following checkout. Keep the
+        // confirmed local catalog and reconcile with bounded background retry.
+        if(++mutationRefreshFailures<=2)mutationRefreshAgain=true;
+        else{mutationRefreshStarted=0;mutationRefreshFailures=0;useShared.setState({syncError:"店舗データの更新を確認できませんでした。再接続時に確認します"});}
+      }else if(result==="fallback"||(result==="retry"&&Date.now()-mutationRefreshStarted>2000)){
+        await refresh(true).catch(()=>undefined);mutationRefreshStarted=0;mutationRefreshFailures=0;
+      }else if(result==="retry"){mutationRefreshAgain=true;}
+      else {mutationRefreshStarted=0;mutationRefreshFailures=0;}
+    })().catch(()=>undefined).finally(()=>{
+      if(generation!==mutationRefreshGeneration)return;
+      mutationRefreshRunning=false;
+      if(mutationRefreshAgain)scheduleMutationRefresh();
+    });
+  },mutationRefreshFailures?Math.min(2000,500*2**(mutationRefreshFailures-1)):Math.max(0,Math.min(160,1000-(Date.now()-mutationRefreshStarted))));
+}
+
 export type CheckoutAuthorization = { store: string; token: string; role: string; actor?: string };
 function assertCheckoutAuthorization(expected: CheckoutAuthorization) {
   if(logoutBlocked())throw new SharedScopeError(logoutMessage);
@@ -1104,7 +1245,25 @@ function assertCheckoutAuthorization(expected: CheckoutAuthorization) {
       active?.id !== expected.store || active.role !== expected.role)
     throw new SharedNetworkError("店舗またはログイン状態が変更されました");
 }
+async function financialMutationScope(authorization?:CheckoutAuthorization):Promise<MutationScope&{token:string}>{
+  const state=useShared.getState(),shop=state.active,token=authorization?.token??localStorage.getItem("pos.session"),
+    lifecycle=capturePageLifecycle(),witness=localStorage.getItem(scopeBlockedKey());
+  if(!token||!shop||shop.id!==remoteId)throw new SharedScopeError("店舗を確認してください");
+  const current=()=>{
+    try{
+      assertRefreshScope(token,lifecycle);if(authorization)assertCheckoutAuthorization(authorization);
+      const active=useShared.getState();
+      return witness===null&&!localStorage.getItem(scopeBlockedKey())&&roleMatches(shop.role)&&
+        active.active?.id===shop.id&&active.active.role===shop.role&&!active.offline&&!active.error;
+    }catch{return false;}
+  };
+  if(!current())throw new SharedScopeError("店舗の権限が変更されました");
+  const tokenHash=await sessionHash(token);
+  if(!current())throw new SharedScopeError("店舗の権限が変更されました");
+  return {store:shop.id,token,tokenHash,role:shop.role,current};
+}
 export async function checkoutShared(payload: CheckoutPayload, names: Record<string, string>, authorization?: CheckoutAuthorization) {
+  const {publishConfirmedTransaction}=await import("./shared-confirmed-mutation");
   const { db } = await import("./db");
   const state = useShared.getState();
   if (!remoteId || !state.active) throw Error("共有店舗に接続してください");
@@ -1117,10 +1276,18 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
       throw Error("未登録商品を含む会計はオンラインで確定してください");
     if(await db.pendingSales.count())throw Error("未同期会計を同期してから未登録商品を会計してください");
     for (const line of payload.lines) assertTaxRateAvailable(line.taxRate, Date.now(), state.account?.taxRateOne === true);
-    await withSharedOperation(async () => {
-      if (authorization) assertCheckoutAuthorization(authorization);
-      await api("checkout", payload, remoteId, 20000, authorization);
-    }).finally(() => refresh().catch(notifyReconnect));
+    let patched=false;
+    try{
+      await withSharedOperation(async () => {
+        const scope=await financialMutationScope(authorization);
+        const result=await api<unknown>("checkout",payload,remoteId,20000,authorization,scope.token);
+        patched=await db.transaction("rw",db.tables,()=>publishConfirmedTransaction(db,result,scope,{
+          id:payload.id,productIds:payload.lines.filter(line=>!line.adHoc).map(line=>line.id)
+        }));
+      });
+    }finally{
+      if(patched)scheduleMutationRefresh();else await refresh().catch(notifyReconnect);
+    }
     return;
   }
   // A legacy server is still usable online. Never send deferred sales until
@@ -1139,10 +1306,14 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
     try {
       if (!cached) throw Error("カタログ更新");
       capturedTime(cached);
+      const proofs=await db.transaction("r",db.sharedProofs,async()=>Promise.all(payload.lines.map(line=>productProof(db,cached,line.id))));
+      if(proofs.some(proof=>!proof))throw Error("商品マスタ更新");
     } catch {
       await refresh();
     }
   }
+  let canonicalPublished=false;
+  const mutationToken=localStorage.getItem("pos.session"),mutationLifecycle=capturePageLifecycle();
   await withSharedOperation(async () => {
     if (authorization) assertCheckoutAuthorization(authorization);
     const token = authorization?.token ?? localStorage.getItem("pos.session");
@@ -1174,10 +1345,14 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
       // First request is strict, preserving the original online behavior.
       // The exact same UUID/payload is retained across a missing response.
       checkoutGuard();
-      await api("checkout", payload, remoteId, 5000, authorization,token);
+      const result=await api<unknown>("checkout", payload, remoteId, 5000, authorization,token);
       serverConfirmed=true;
       checkoutGuard();
-      await settleCheckout(db, entry.id,checkoutGuard);
+      canonicalPublished=await settleCheckout(db, entry.id,checkoutGuard,undefined,()=>publishConfirmedTransaction(db,result,{
+        store:active.id,tokenHash:cache.tokenHash,role:active.role,current:()=>{
+          try{checkoutGuard();return !useShared.getState().offline&&!useShared.getState().error;}catch{return false;}
+        }
+      },{id:payload.id,productIds:payload.lines.map(line=>line.id)}));
     } catch (error) {
       if(serverConfirmed){
         // The server acknowledged; never reject or delete the durable outbox
@@ -1211,19 +1386,28 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
     } finally {
       useShared.setState({ pendingCount: await db.pendingSales.count() });
     }
-  }).finally(() => {
-    if (navigator.onLine) void refresh().catch(() => undefined);
+  }).finally(async () => {
+    if(navigator.onLine&&mutationToken&&currentScope(mutationToken)&&!pageLifecycleEnded(mutationLifecycle)){
+      if(canonicalPublished)scheduleMutationRefresh();else await refresh().catch(notifyReconnect);
+    }
   });
 }
 
-export async function mutate(action: string, payload: unknown) {
+export async function mutate(action: string, payload: unknown, authorization?: CheckoutAuthorization, guard?:()=>void) {
+  const {publishConfirmedTransaction}=await import("./shared-confirmed-mutation");
+  const {db}=await import("./db");
+  let patched=false;
   try {
     await withSharedOperation(async () => {
+      guard?.();
       if (action !== "checkout") await assertOnlineMutation();
-      await api(action, payload);
+      const scope=await financialMutationScope(authorization);
+      const result=await api<unknown>(action,payload,scope.store,20000,authorization,scope.token);
+      guard?.();
+      patched=await db.transaction("rw",db.tables,()=>publishConfirmedTransaction(db,result,scope));
     });
   } finally {
-    await refresh().catch(notifyReconnect);
+    if(patched)scheduleMutationRefresh();else await refresh().catch(notifyReconnect);
   }
 }
 

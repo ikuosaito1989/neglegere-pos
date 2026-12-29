@@ -1,7 +1,8 @@
 import type { Item, Refund, Sale } from "./db";
 
+const jstDate = new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Tokyo"});
 export const returnDay = (time: number) =>
-  new Date(time).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+  jstDate.format(time);
 
 export function activeRefunds(sale: Sale) {
   return (sale.refunds ?? []).filter(

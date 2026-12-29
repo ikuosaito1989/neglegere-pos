@@ -1,0 +1,166 @@
+import "fake-indexeddb/auto";
+import {it,expect,vi,afterEach} from "vitest";
+import {openShopDatabase, type Product} from "../lib/db";
+import {applyImageRows,applyProofRows} from "../lib/shared-assets";
+import {imageSha256,publishConfirmedProduct,publishConfirmedPayment,publishConfirmedTransaction} from "../lib/shared-confirmed-mutation";
+import type {SharedCache,SharedSync} from "../lib/shared-offline";
+import {performance} from "node:perf_hooks";
+
+type Db=ReturnType<typeof openShopDatabase>;
+const opened:Db[]=[];
+const id=(index:number)=>"P"+index.toString(16).padStart(16,"0").toUpperCase();
+const shop={id:"shop",name:"合成店舗",role:"owner" as const};
+const snapshot:SharedSync={id:"snapshot",shop,tokenHash:"hash",version:1,cursor:"original-cursor",revision:"original",indexedImages:true};
+const grant={actor:"actor",issuedAt:10,expiresAt:1000,proofs:{}};
+const cache:SharedCache={id:"catalog",shop,tokenHash:"hash",receivedAt:20,grant,indexedProofs:true};
+const product:Product={id:id(1),name:"合成商品",category:"",taxRate:10,price:100,stock:2,createdAt:1,updatedAt:1,productNumber:1};
+const scope={store:shop.id,tokenHash:"hash",role:"owner",current:()=>true};
+async function fixture():Promise<Db>{
+  const database=openShopDatabase("synthetic-"+crypto.randomUUID(),"test");
+  opened.push(database);await database.open();
+  await database.sharedSync.put(snapshot);await database.sharedCache.put(cache);
+  return database;
+}
+afterEach(async()=>{await Promise.all(opened.splice(0).map(database=>database.delete()));});
+const jpeg="data:image/jpeg;base64,AAECAwQ="; // synthetic bytes; not a production picture
+
+for(const count of [100,10000,100000])it(`差分1件は ${count} 件の画像参照と署名を読まず、変更行だけ書き込む`,async()=>{
+  const database=await fixture();
+  for(let i=1;i<=count;i+=500){
+    const indices=Array.from({length:Math.min(500,count-i+1)},(_,j)=>id(i+j));
+    await database.sharedImageRefs.bulkPut(indices.map(id=>({id,createdAt:1,updatedAt:1,pending:0})));
+    await database.sharedProofs.bulkPut(indices.map(id=>({id,proof:"synthetic-proof"})));
+  }
+  const refReads=vi.spyOn(database.sharedImageRefs,"bulkGet");
+  const refAll=vi.spyOn(database.sharedImageRefs,"toArray");
+  const refWrites=vi.spyOn(database.sharedImageRefs,"bulkPut");
+  const proofWrites=vi.spyOn(database.sharedProofs,"bulkPut");
+  const imageAll=vi.spyOn(database.productImages,"toArray");
+  const before=performance.now();
+  await database.transaction("rw",database.tables,async()=>{
+    await applyImageRows(database,snapshot,[{id:id(1),createdAt:1,updatedAt:2}],true,true,[]);
+    await applyProofRows(database,cache,{...grant,proofs:{[id(1)]:"changed-proof"}},false,[]);
+  });
+  const elapsed=performance.now()-before;
+  expect(refReads).toHaveBeenCalledTimes(1);expect(refReads.mock.calls[0][0]).toHaveLength(1);
+  expect(refAll).not.toHaveBeenCalled();expect(imageAll).not.toHaveBeenCalled();
+  expect(refWrites.mock.calls[0][0]).toHaveLength(1);expect(proofWrites.mock.calls[0][0]).toHaveLength(1);
+  expect(await database.sharedProofs.count()).toBe(count);
+  expect(await database.sharedImageRefs.count()).toBe(count);
+  expect((await database.sharedImageRefs.get(id(1)))?.pending).toBe(1);
+  expect((await database.sharedProofs.get(id(count)))?.proof).toBe("synthetic-proof");
+  console.info(`316 synthetic IndexedDB ${count}: 1 ref lookup, 1 ref write, 1 proof write, no full reads, ${elapsed.toFixed(1)} ms (fake-indexeddb only)`);
+},120000);
+
+it("正規化前の旧スナップショットの画像はバイナリ全件取得なしに移行し、認可変更で全消去する",async()=>{
+  const database=await fixture();
+  const legacy={...snapshot,indexedImages:undefined,imageRefs:[{id:id(1),createdAt:1,updatedAt:1}],pendingImageIds:[]};
+  await database.productImages.put({...legacy.imageRefs[0],src:jpeg});
+  const old=vi.spyOn(database.productImages,"toArray");
+  await database.transaction("rw",database.tables,()=>applyImageRows(database,legacy,legacy.imageRefs,false,true,[]));
+  expect(old).not.toHaveBeenCalled();
+  expect(await database.productImages.get(id(1))).toMatchObject({src:jpeg});
+  expect(await database.sharedImageRefs.get(id(1))).toMatchObject({pending:0});
+  await database.transaction("rw",database.tables,()=>applyImageRows(database,snapshot,legacy.imageRefs,false,false,[]));
+  expect(await database.productImages.get(id(1))).toBeUndefined();
+  expect(await database.sharedImageRefs.get(id(1))).toMatchObject({pending:1});
+});
+it("署名更新時に旧期限の証明を混ぜず、画像索引は保持する",async()=>{
+  const database=await fixture();
+  await database.sharedProofs.bulkPut([{id:id(1),proof:"old"},{id:id(2),proof:"old-other"}]);
+  await database.sharedImageRefs.put({id:id(2),createdAt:1,updatedAt:1,pending:0});
+  await database.transaction("rw",database.tables,async()=>{
+    const result=await applyProofRows(database,cache,{...grant,issuedAt:30,proofs:{[id(1)]:"new"}},true,[]);
+    expect(result.proofs).toEqual({});
+  });
+  expect(await database.sharedProofs.toArray()).toEqual([{id:id(1),proof:"new"}]);
+  expect(await database.sharedImageRefs.count()).toBe(1);
+});
+it("自己アップロードを正規のSHAとバージョンで同時保存し、差分でも再取得しない",async()=>{
+  const database=await fixture();
+  await database.products.put(product);
+  await database.sharedProofs.put({id:product.id,proof:"proof"});
+  await database.sharedProofs.put({id:id(2),proof:"other"});
+  const canonical={...product,price:200,updatedAt:2};
+  const image={id:product.id,createdAt:2,updatedAt:2,sha256:await imageSha256(jpeg)};
+  const finish=vi.fn(async()=>{});
+  expect(await publishConfirmedProduct(database,{product:canonical,image,version:2},canonical,jpeg,scope,finish)).toBe(true);
+  expect(finish).toHaveBeenCalledOnce();
+  expect(await database.products.get(product.id)).toEqual(canonical);
+  expect(await database.sharedProofs.get(product.id)).toBeUndefined();
+  expect(await database.sharedProofs.get(id(2))).toMatchObject({proof:"other"});
+  expect(await database.productImages.get(product.id)).toMatchObject({src:jpeg,updatedAt:2});
+  expect(await database.sharedImageRefs.get(product.id)).toMatchObject({pending:0});
+  const after=await database.sharedSync.get("snapshot");
+  expect(after?.version).toBe(1);expect(after?.cursor).toBe("original-cursor");
+  await database.transaction("rw",database.tables,()=>applyImageRows(database,after,[image],true,true,[]));
+  expect(await database.sharedImageRefs.get(product.id)).toMatchObject({pending:0});
+});
+it("画像の未変更・削除を区別し、不一致のSHAと別権限は公開しない",async()=>{
+  const database=await fixture();
+  await database.products.put(product);
+  await database.productImages.put({id:product.id,createdAt:1,updatedAt:1,src:jpeg});
+  await database.sharedImageRefs.put({id:product.id,createdAt:1,updatedAt:1,pending:0});
+  const canonical={...product,updatedAt:2};
+  const metadata={id:product.id,createdAt:1,updatedAt:1,sha256:await imageSha256(jpeg)};
+  const put=vi.spyOn(database.productImages,"put");
+  const finish=vi.fn(async()=>{});
+  expect(await publishConfirmedProduct(database,{product:canonical,image:{...metadata,sha256:"a".repeat(64)},version:2},canonical,jpeg,scope,finish)).toBe(false);
+  expect(finish).not.toHaveBeenCalled();
+  expect(await publishConfirmedProduct(database,{product:canonical,image:metadata,version:2},canonical,undefined,scope,finish)).toBe(true);
+  expect(put).not.toHaveBeenCalled();
+  expect(await database.productImages.get(product.id)).toMatchObject({src:jpeg});
+  await expect(publishConfirmedProduct(database,{product:canonical,image:null,version:2},canonical,"",{...scope,current:()=>false},finish)).rejects.toThrow();
+  expect(await database.productImages.get(product.id)).toMatchObject({src:jpeg});
+  expect(await publishConfirmedProduct(database,{product:canonical,image:null,version:2},canonical,"",scope,finish)).toBe(true);
+  expect(await database.productImages.get(product.id)).toBeUndefined();
+  expect(await database.sharedImageRefs.get(product.id)).toBeUndefined();
+});
+it("決済QRの確定済みハッシュを照合し、自分の画像を再利用する",async()=>{
+  const database=await fixture();
+  const qr={id:"PayPay",name:"合成名称",src:jpeg,createdAt:1,updatedAt:2};
+  const {src:_,...metadata}=qr;void _;
+  const finish=vi.fn(async()=>{});
+  expect(await publishConfirmedPayment(database,{paymentQr:metadata,version:2,sourceSha256:"b".repeat(64)},qr,qr.id,scope,finish)).toBe(false);
+  expect(finish).not.toHaveBeenCalled();
+  expect(await publishConfirmedPayment(database,{paymentQr:metadata,version:2,sourceSha256:await imageSha256(jpeg)},qr,qr.id,scope,finish)).toBe(true);
+  expect(await database.paymentQrs.get(qr.id)).toEqual(qr);
+  expect((await database.sharedSync.get("snapshot"))?.cursor).toBe(snapshot.cursor);
+});
+it("会計確定対象行を公開し、レジのみ権限に売上や原価を保存しない",async()=>{
+  const database=await fixture();
+  const sales=[{id:"sale",createdAt:2,updatedAt:2,paid:100,total:100,discount:0,method:"現金",void:false}];
+  const products=[{...product,stock:1,updatedAt:3,cost:1,memo:"private"}];
+  const result={version:2,products,sales,saleItems:[],cashSessions:[],cashMovements:[]};
+  const cashier={...scope,role:"cashier"};
+  await database.sharedSync.put({...snapshot,shop:{...shop,role:"cashier"}});
+  await database.sharedCache.delete("catalog");
+  expect(await database.transaction("rw",database.tables,()=>publishConfirmedTransaction(database,result,cashier))).toBe(false);
+  expect(await database.sales.count()).toBe(0);
+  expect(await database.transaction("rw",database.tables,()=>publishConfirmedTransaction(database,{...result,sales:[]},cashier))).toBe(true);
+  expect(await database.products.get(product.id)).not.toHaveProperty("cost");
+  expect(await database.products.get(product.id)).not.toHaveProperty("memo");
+  expect(await database.sales.count()).toBe(0);
+  expect((await database.sharedSync.get("snapshot"))?.cursor).toBe(snapshot.cursor);
+});
+
+it("先に新しい確定応答が公開されたら古い別操作の応答を適用しない（カーソルは進めない）",async()=>{
+  const database=await fixture();await database.products.put(product);
+  const newer={...product,updatedAt:50,price:500};
+  expect(await publishConfirmedProduct(database,{product:newer,image:null,version:5},newer,undefined,scope,async()=>{})).toBe(true);
+  const oldQr={id:"PayPay",name:"古い応答",createdAt:1,updatedAt:10,src:jpeg};
+  const {src:_,...metadata}=oldQr;void _;
+  expect(await publishConfirmedPayment(database,{paymentQr:metadata,version:4,sourceSha256:await imageSha256(jpeg)},oldQr,oldQr.id,scope,async()=>{})).toBe(false);
+  expect(await database.paymentQrs.count()).toBe(0);
+  expect(await database.sharedSync.get("snapshot")).toMatchObject({version:1,mutationVersion:5,cursor:"original-cursor"});
+});
+
+it("旧画像参照にハッシュがなく同じ時刻でも、明示アップロードの照合済みバイトを採用する",async()=>{
+  const database=await fixture();await database.products.put(product);
+  await database.productImages.put({id:product.id,createdAt:1,updatedAt:1,src:"data:image/jpeg;base64,AQ=="});
+  await database.sharedImageRefs.put({id:product.id,createdAt:1,updatedAt:1,pending:0});
+  const image={id:product.id,createdAt:1,updatedAt:1,sha256:await imageSha256(jpeg)};
+  expect(await publishConfirmedProduct(database,{product,image,version:2},product,jpeg,scope,async()=>{})).toBe(true);
+  expect(await database.productImages.get(product.id)).toMatchObject({src:jpeg});
+  expect(await database.sharedImageRefs.get(product.id)).toMatchObject({sha256:image.sha256,pending:0});
+});

@@ -20,7 +20,7 @@ import { ProductBackgroundEditor } from "./product-background-editor";
 import { ProductImagePicker } from "./product-image-picker";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Package, Plus, Copy, Trash2, ChevronRight, ArrowDownUp, ExternalLink, Search, ImagePlus, X } from "lucide-react";
+import { Package, Plus, Copy, Trash2, ChevronRight, ExternalLink, Search, ImagePlus, X } from "lucide-react";
 import QR from "qrcode";
 import {
   blank,
@@ -39,7 +39,10 @@ import { Button } from "./button";
 import { Scanner } from "./scanner";
 import {createProductSearch} from "../lib/product-search";
 import {useProductSearchQuery} from "./product-search-query";
-import { productSortOptions, sortProducts, type ProductSort } from "../lib/product-sort";
+import {useProductReadings,readingAliases} from "./product-reading-context";
+import {SearchFilterButton,SearchFocusHeader,useSearchFocus} from "./search-focus";
+import {matchesStock,ProductStockFilterSheet,type ProductFilters,type StockFilter} from "./product-stock-filter";
+import { sortProducts, type ProductSort } from "../lib/product-sort";
 import { findProductName, isRegistrationBarcode, registrationBarcodeNotice, registrationMasterKey, type ScannedCode } from "../lib/product-code";
 import { productMasterLabels, productMasterShortLabels, productMasterLink, productMasterOriginalLinks, type ProductMasterSource } from "../lib/jan-product-master";
 import { currentRegistrationHandoff, registeredScanCode, type ProductRegistrationHandoff } from "../lib/product-registration";
@@ -57,7 +60,9 @@ export function List({
   category,
   hideSearch = false,
   sort,
-  onSortChange,
+  onFiltersChange,
+  categories = [],
+  stock = "all",
   onDelete,
   scrollToTop = false,
   query: controlledQuery,
@@ -70,7 +75,9 @@ export function List({
   category?: string;
   hideSearch?: boolean;
   sort?: ProductSort;
-  onSortChange?: (order: ProductSort) => void;
+  onFiltersChange?: (filters:ProductFilters)=>void;
+  categories?:string[];
+  stock?:StockFilter;
   onDelete?: (product: Product) => void;
   scrollToTop?: boolean;
   query?: string;
@@ -82,55 +89,44 @@ export function List({
   const query = controlledQuery ?? internalQuery;
   const set = onQueryChange ?? setInternalQuery;
   const {effectiveQuery,pending,compositionEvents}=useProductSearchQuery(query);
+  const {attach,finish:finishSearch,onFocus:focusSearch,onBlur:blurSearch,attribute:searchAttribute}=useSearchFocus();
+  const readings=useProductReadings();
+  const [filterOpen,openFilter]=useState(false);
   // Each list owns only its currently authorized catalog; no global index or
   // persistent cache. The register picker already supplies ranked results.
-  const search=useMemo(()=>hideSearch?undefined:createProductSearch(products),[products,hideSearch]);
+  const search=useMemo(()=>hideSearch?undefined:createProductSearch(products,readingAliases(readings)),[products,hideSearch,readings]);
+  const groups=useMemo(()=>search?.searchGroups(effectiveQuery)??[products],[search,products,effectiveQuery]);
   const matches=useMemo(()=>{
-    const groups=search?.searchGroups(effectiveQuery)??[products];
     return groups.flatMap(group=>{
-      const rows=category===undefined?group:group.filter(p=>p.category===category);
+      const rows=group.filter(p=>(category===undefined||p.category===category)&&matchesStock(p,stock));
       return sort?sortProducts(rows,sort):rows;
     });
-  },[search,products,category,effectiveQuery,sort]);
+  },[groups,category,sort,stock]);
   return (
-    <>
-      {!hideSearch && (
-        <ClearableInput
-          aria-label="商品検索"
-          placeholder="商品名・カテゴリー・商品番号・コードで検索"
-          type="search"
-          value={query}
-          onValueChange={set}
-          {...compositionEvents}
-        />
-      )}
-      {sort && onSortChange && (
-        <div className="product-list-sort-row">
-          <small aria-live="polite">{pending?"検索中…":matches.length.toLocaleString("ja-JP")+"件の商品"}</small>
-          <div className="product-list-sort">
-            <ArrowDownUp aria-hidden="true" size={17} />
-            <select
-              aria-label="並べ替え"
-              value={sort}
-              onChange={(event) => onSortChange(event.target.value as ProductSort)}
-            >
-              {productSortOptions.map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-          </div>
+    <div className={hideSearch?"":"search-list-wrap search-focus-surface"} ref={attach} data-search-focus={hideSearch?undefined:searchAttribute}>
+      {!hideSearch&&<>
+        <SearchFocusHeader title="商品を検索" finish={finishSearch}/>
+        <ClearableInput aria-label="商品検索" placeholder="商品名・カテゴリー・商品番号・コードで検索"
+          type="search" value={query} onValueChange={set} {...compositionEvents}
+          onFocus={focusSearch} onBlur={event=>{compositionEvents.onBlur();blurSearch();}}/>
+        <div className="search-list-toolbar">
+          <small aria-live="polite">{matches.length.toLocaleString("ja-JP")}件の商品</small>
+          {sort&&onFiltersChange&&<SearchFilterButton active={category!==undefined||stock!=="all"||sort!=="updated-new"} onClick={()=>{finishSearch();openFilter(true);}}/>}
         </div>
-      )}
-      {!hideSearch&&query.trim()&&<small>名前などの一致度順に表示し、同じ一致度内で並べ替えます。</small>}
-      <div inert={pending} aria-busy={pending||undefined} style={{display:"contents"}}>
-      <Paginated key={JSON.stringify([category, effectiveQuery, sort])} items={matches} label="商品一覧" scrollToTop={scrollToTop} page={page} onPageChange={onPageChange} render={(page) => {
+      </>}
+      {filterOpen&&sort&&onFiltersChange&&<ProductStockFilterSheet initial={{category,stock,sort}} categories={categories}
+        products={groups.flat()} apply={next=>{onFiltersChange(next);openFilter(false);}} close={()=>openFilter(false)}/>}
+      {!hideSearch&&query.trim()&&<small className="search-focus-hide">名前などの一致度順に表示し、同じ一致度内で並べ替えます。</small>}
+      {pending&&<small role="status">検索中…</small>}
+      <div className="search-focus-results" inert={pending} aria-busy={pending||undefined}>
+      <Paginated key={JSON.stringify([category, effectiveQuery, sort,stock])} items={matches} label="商品一覧" scrollToTop={scrollToTop} page={page} onPageChange={onPageChange} render={(page) => {
         const renderContent = (p: Product) => <>
           <Thumb id={p.id} />
           <div className="flex-1">
             <b>{p.name}</b>
             <p>
               {p.productNumber !== undefined && <>No.{formatProductNumber(p.productNumber)}{"　"}</>}{p.category}{" "}
-              <span className="product-stock-status" data-in-stock={p.stock !== null && p.stock > 0 ? "" : undefined} data-out-of-stock={p.stock === 0 ? "" : undefined}>{p.stock === null ? "在庫管理なし" : "在庫 " + p.stock}</span>
+              <span className="product-stock-status" data-in-stock={p.stock !== null && p.stock > 0 ? "" : undefined} data-out-of-stock={p.stock!==null&&p.stock<=0 ? "" : undefined}>{p.stock === null ? "在庫管理なし" : p.stock<=0 ? "在庫なし" : "在庫 " + p.stock}</span>
             </p>
           </div>
           <b>{productPrice(p.price, p.taxRate)}</b>
@@ -138,27 +134,28 @@ export function List({
         </>;
         return onDelete ? (
           <ProductSwipeRows key={JSON.stringify(page.map(p => p.id))} products={page}
-            select={select} remove={onDelete} renderContent={renderContent} />
+            select={p=>{finishSearch();select(p);}} remove={onDelete} renderContent={renderContent} />
         ) : page.map((p) => (
-          <button className="line text-left" key={p.id} onClick={() => select(p)}>
+          <button className="line text-left" key={p.id} onClick={() => {finishSearch();select(p);}}>
             {renderContent(p)}
           </button>
         ));
       }} />
-      </div>
       {!pending&&products.length > 0 && matches.length === 0 && (
         <p>該当する商品はありません。</p>
       )}
       {!products.length && (
         <p>「商品を登録」から最初の商品を追加しましょう。</p>
       )}
-    </>
+      </div>
+    </div>
   );
 }
 export type ProductListView = {
   query: string;
   page: number;
   category?: string;
+  stock?:StockFilter;
   sort: ProductSort;
   scrollTop: number;
   previewTop: number;
@@ -228,6 +225,7 @@ export function Products({
     [qr, code] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string | undefined>(previewView?.category);
   const [sort, setSort] = useState<ProductSort>(previewView?.sort ?? "updated-new");
+  const [stock,setStock]=useState<StockFilter>(previewView?.stock??"all");
   const [query, setQuery] = useState(previewView?.query ?? "");
   const [page, setPage] = useState(previewView?.page ?? 0);
   const listSection = useRef<HTMLElement>(null);
@@ -299,11 +297,14 @@ export function Products({
   const [imagePicker, setImagePicker] = useState(false);
   const photoInput = useRef<HTMLInputElement>(null);
   const photoRequest = useRef(0);
+  const initialPhoto = useRef("");
+  const photoChanged = useRef(false);
+  const changePhoto = (value: string) => { photoChanged.current = true; image(value); };
   function chooseEmoji(value: string) {
     if (!draft || busy || draftScope.current !== listScope()) return false;
     try {
       photoRequest.current++;
-      image(emojiPhoto(value));
+      changePhoto(emojiPhoto(value));
       setPhotoKind("emoji");
       return true;
     } catch (error) {
@@ -326,6 +327,8 @@ export function Products({
       return {productImage,qrImage};
     },({productImage,qrImage})=>{
       draftScope.current = scope;
+      initialPhoto.current = productImage;
+      photoChanged.current = !existing && !!productImage;
       image(productImage);
       setPhotoKind("photo");
       setBackground(undefined);
@@ -341,7 +344,7 @@ export function Products({
     const main = listSection.current?.closest("main");
     const previewTop = document.documentElement.hasAttribute("data-ios-standalone")
       ? scrollTop : Math.max(0, -(main?.getBoundingClientRect().top ?? 0));
-    const view = { query, page, category: categoryFilter, sort, scrollTop, previewTop };
+    const view = { query, page, category: categoryFilter, stock, sort, scrollTop, previewTop };
     returnView.current = { view, scope: listScope(), database: db };
     onReturnView?.(view);
     void open(product, existing).catch(error => {
@@ -459,38 +462,13 @@ export function Products({
         </Button>
         {!!pendingSaves.length&&<section className="stack" role="status"><h2>商品保存結果の確認が必要です</h2><p>保存結果が未確定の商品が {pendingSaves.length} 件あります。同じ商品番号・入力内容で結果を確認します。新規登録を繰り返さないでください。</p>{pendingSaves.map(entry=><div className="stack" key={entry.id}><strong>{entry.item.name}</strong><Button disabled={busy} onClick={()=>{wait(true);const stop=startLoading("商品保存結果を確認中…");void confirmPendingProductSave(entry).then(()=>{setPendingSaveRevision(n=>n+1);notify("商品保存結果を確認しました")}).catch(fail).finally(()=>{stop();wait(false)})}}>商品保存結果を確認</Button><Button variant="outline" disabled={busy} onClick={()=>{wait(true);void discardUncertainProductInput(entry,current=>confirmAction((current?`共有店舗の現在の商品：${current.name} ・ ${productPrice(current.price,current.taxRate)}`:"共有店舗にこの商品IDは見つかりません。")+"\n保留中の入力だけを破棄しますか？ 共有店舗の商品は変更しません。通信遅延で後から反映される可能性があるため、再度商品一覧をご確認ください。")).then(discarded=>{if(discarded){setPendingSaveRevision(n=>n+1);notify("保留入力を破棄しました")}}).catch(fail).finally(()=>wait(false))}}>現在の商品を確認して保留入力を破棄</Button></div>)}</section>}
         <section ref={listSection} className="product-list-card">
-        <label>
-          カテゴリーで絞り込む
-          <select
-            aria-label="カテゴリーで絞り込む"
-            value={
-              categoryFilter === undefined
-                ? "all"
-                : "category:" + categoryFilter
-            }
-            onChange={(e) => {
-              setCategoryFilter(
-                e.target.value === "all"
-                  ? undefined
-                  : e.target.value.slice("category:".length),
-              );
-              setPage(0);
-            }}
-          >
-            <option value="all">すべてのカテゴリー</option>
-            <option value="category:">カテゴリーなし</option>
-            {categories.map((name) => (
-              <option key={name} value={"category:" + name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
         <List
           products={products}
           category={categoryFilter}
           sort={sort}
-          onSortChange={order => { setSort(order); setPage(0); }}
+          categories={categories}
+          stock={stock}
+          onFiltersChange={filters => { setCategoryFilter(filters.category);setStock(filters.stock);setSort(filters.sort);setPage(0); }}
           scrollToTop
           query={query}
           onQueryChange={value => { setQuery(value); setPage(0); }}
@@ -603,7 +581,7 @@ export function Products({
               stock: p.stock === null ? null : Number(f.get("stock")),
             },
             edit,
-            src,
+            photoChanged.current && (!edit || src !== initialPhoto.current) ? src : undefined,
           );
           masterRequest.current++;
           set(undefined);
@@ -751,7 +729,7 @@ export function Products({
               const stop = startLoading("商品画像を読み込み中…");
               try {
                 const photo = await resizePhoto(file);
-                if (request === photoRequest.current && scope === draftScope.current && scope === listScope()) { image(photo); setPhotoKind("photo"); }
+                if (request === photoRequest.current && scope === draftScope.current && scope === listScope()) { changePhoto(photo); setPhotoKind("photo"); }
               } catch {
                 if (request === photoRequest.current)
                   notify("写真を読み込めません。JPEGまたはPNGを選んでください");
@@ -769,7 +747,7 @@ export function Products({
                   aria-label="画像を外す" disabled={busy}
                   onClick={() => {
                     photoRequest.current++;
-                    image("");
+                    changePhoto("");
                     setPhotoKind("photo");
                   }}><span><X size={18} aria-hidden="true" /></span></Button>
               </div>
@@ -794,7 +772,7 @@ export function Products({
             onCancel={() => setBackground(undefined)}
             onApply={edited => {
               if (!backgroundCurrent()) { setBackground(undefined); return; }
-              image(edited);
+              changePhoto(edited);
               setPhotoKind("photo");
               setBackground(undefined);
             }} />}

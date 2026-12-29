@@ -25,7 +25,8 @@ test("マニュアル検索: 表記ゆれ・AND・同義語・厳格な誤字候
   await expect(row("商品CSVを一括で取り込む")).toBeVisible();
   await search.dispatchEvent("compositionstart");
   await search.fill("ぜったいにない検索語");
-  await expect(row("商品CSVを一括で取り込む")).toBeVisible();
+  await expect(page.locator(".search-focus-results")).toHaveAttribute("inert","");
+  await expect(page.getByText(/該当する記事はありません/)).toBeVisible();
   await search.dispatchEvent("compositionend",{data:"ぜったいにない検索語"});
   await expect(page.getByText(/該当する記事はありません/)).toBeVisible();
   await context.setOffline(true);
@@ -93,7 +94,8 @@ test("オフライン履歴のタイトルだけを検索し、スコープと�
   await q.dispatchEvent("compositionstart");
   await q.fill("本文だけの秘密語");
   await page.waitForTimeout(400);
-  await expect(title("バーコード")).toBeVisible();
+  await expect(dialog.locator(".thread-results")).toHaveAttribute("inert","");
+  await expect(dialog.getByText("該当する履歴はありません")).toBeVisible();
   await q.dispatchEvent("compositionend",{data:"本文だけの秘密語"});
   await expect(dialog.getByText("該当する履歴はありません")).toBeVisible();
   await q.fill("売上確認");
@@ -187,7 +189,8 @@ test("クラウド履歴: 元の検索語をサーバーへ送り順位ページ
     await q.dispatchEvent("compositionstart");
     await q.fill("切替中検索");
     await page.waitForTimeout(400);
-    expect(requested).toHaveLength(count);
+    expect(requested.length).toBeGreaterThan(count);
+    await expect(dialog.locator(".thread-results")).toHaveAttribute("inert","");
     await q.dispatchEvent("compositionend",{data:"切替中検索"});
     await expect.poll(()=>requested.map(r=>r.search),{timeout:15000}).toContain("切替中検索");
     viewer=b;

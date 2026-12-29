@@ -1,3 +1,4 @@
+import { invalidateReportIndex } from "./report-index";
 import { verifyDiscountSnapshot } from "./checkout-discounts";
 import { assignProductNumbers } from "./product-number";
 import { adHocId, adHocInput } from "./ad-hoc-item";
@@ -166,9 +167,10 @@ export async function restore(text: string, confirmRestore: () => boolean | Prom
 
 async function writeStore(database: typeof db, data: z.infer<typeof schema>) {
   const tables = backupTables(database);
-  await database.transaction("rw", [...tables, database.cartDrafts], async () => {
+  await database.transaction("rw", [...tables, database.cartDrafts, database.reportLedger, database.reportTotals], async () => {
     // A restore must not discard an uncompleted sale or silently strand a hold.
     await assertNoCartDrafts(database);
+    await invalidateReportIndex(database);
     for (const table of tables) {
       await table.clear();
       await table.bulkAdd(

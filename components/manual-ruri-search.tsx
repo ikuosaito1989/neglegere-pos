@@ -2,12 +2,17 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Search, Sparkles, Download, Trash2, ChevronRight } from "lucide-react";
 import { RURI_MAX_LENGTH, RURI_READY, RURI_REVISION, removeRuri, ruriReady } from "../lib/manual-ruri-model";
+import {SearchFocusHeader,useSearchFocus} from "./search-focus";
 import guide from "../public/manual-content/ja.json";
 type Reply = { id: number; kind: "ready" | "error" | "result" | "progress"; file?: string; results?: string[] };
 
 export function ManualRuriSearch({ onArticle, articleHref }: { onArticle: (e: MouseEvent<HTMLAnchorElement>, id: string) => void; articleHref:(id:string)=>string }) {
+  const {attach,finish:finishSearch,onFocus:focusSearch,onBlur:blurSearch,attribute:searchAttribute}=useSearchFocus();
   const [ready, setReady] = useState(false), [busy, setBusy] = useState(false), [status, setStatus] = useState("");
   const [query, setQuery] = useState(""), [results, setResults] = useState<string[] | null>(null);
+  const [submitted,setSubmitted]=useState(""),[ime,setIme]=useState(false);
+  const composing=useRef(false);
+  const resultIsCurrent=submitted===query.trim()&&!ime;
   const worker = useRef<Worker | null>(null), loaded = useRef(false), sequence = useRef(0);
   const pending = useRef<{ reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> } | null>(null);
   function stop() {
@@ -57,8 +62,8 @@ export function ManualRuriSearch({ onArticle, articleHref }: { onArticle: (e: Mo
   }
   async function search() {
     const q = query.trim();
-    if (busy || !ready || !q || Array.from(q).length > RURI_MAX_LENGTH) return;
-    setBusy(true); setResults(null); setStatus("マニュアルを検索中…");
+    if (busy || composing.current || !ready || !q || Array.from(q).length > RURI_MAX_LENGTH) return;
+    setSubmitted(q);setBusy(true); setResults(null); setStatus("マニュアルを検索中…");
     try {
       if (!loaded.current) {
         await request({ operation: "load", download: false });
@@ -75,21 +80,24 @@ export function ManualRuriSearch({ onArticle, articleHref }: { onArticle: (e: Mo
     if (busy) return;
     stop(); await removeRuri().catch(() => undefined); setReady(false); setResults(null); setStatus("モデルを削除しました。");
   }
-  return <section className="guide-ruri" aria-label="オフラインAI検索">
-    <div className="guide-ruri-title"><Sparkles size={20}/><strong>オフラインAI検索</strong><small>β版</small></div>
-    <p>言い換えや普段の話し言葉から、操作マニュアルを探します。質問を外部に送信しません。操作案内専用です。店舗の売上金額や在庫数などには回答できません。</p>
+  return <section ref={attach} className="guide-ruri search-focus-surface" aria-label="オフラインAI検索" data-search-focus={searchAttribute}>
+    <SearchFocusHeader title="意味で検索" finish={finishSearch}/>
+    <div className="guide-ruri-title search-focus-hide"><Sparkles size={20}/><strong>オフラインAI検索</strong><small>β版</small></div>
+    <p className="search-focus-hide">言い換えや普段の話し言葉から、操作マニュアルを探します。質問を外部に送信しません。操作案内専用です。店舗の売上金額や在庫数などには回答できません。</p>
     {!ready ? <button type="button" className="guide-ruri-primary" disabled={busy} onClick={() => void download()}><Download size={17}/>モデルをダウンロード（約60MB）</button> :
       <form onSubmit={(e) => { e.preventDefault(); void search(); }}>
-        <label className="guide-search"><Search size={18}/><input type="search" aria-label="オフラインAIへの質問" maxLength={RURI_MAX_LENGTH} value={query} onChange={e=>setQuery(e.target.value)} placeholder="例：売り物の登録方法を知りたい"/></label>
-        <button type="submit" className="guide-ruri-primary" disabled={busy || !query.trim()}>意味で検索</button>
+        <label className="guide-search"><Search size={18}/><input type="search" aria-label="オフラインAIへの質問" maxLength={RURI_MAX_LENGTH} value={query} onFocus={focusSearch} onBlur={blurSearch} onCompositionStart={()=>{composing.current=true;setIme(true);}} onCompositionEnd={()=>{composing.current=false;setIme(false);}} onChange={e=>setQuery(e.target.value)} placeholder="例：売り物の登録方法を知りたい"/></label>
+        <button type="submit" className="guide-ruri-primary" disabled={busy || ime || !query.trim()}>意味で検索</button>
       </form>}
+    <div className="search-focus-results">
     {status && <p className="guide-ruri-status" role="status">{status}</p>}
-    {results?.length===0 && <p role="status">オフラインAIではこの質問に回答できません。操作方法について、別の言い方で検索してみてください。</p>}
-    {!!results?.length && <><h2>操作方法の候補</h2><div className="guide-list">{results.map(id => {
+    {resultIsCurrent&&results?.length===0 && <p role="status">オフラインAIではこの質問に回答できません。操作方法について、別の言い方で検索してみてください。</p>}
+    {resultIsCurrent&&!!results?.length && <><h2>操作方法の候補</h2><div className="guide-list">{results.map(id => {
       const a = guide.articles.find(x => x.id === id);
-      return a ? <a key={id} className="guide-row" onClick={(e)=>onArticle(e,id)} href={articleHref(id)}><span><strong>{a.title}</strong><small>{a.purpose}</small></span><ChevronRight/></a> : null;
+      return a ? <a key={id} className="guide-row" onClick={(e)=>{finishSearch();onArticle(e,id);}} href={articleHref(id)}><span><strong>{a.title}</strong><small>{a.purpose}</small></span><ChevronRight/></a> : null;
     })}</div></>}
-    {ready && <button type="button" className="guide-ruri-remove" disabled={busy} onClick={() => void remove()}><Trash2 size={15}/>モデルを削除</button>}
-    <small>モデルの準備後はオフラインで検索可能。<a href="/ruri-license.txt" target="_blank" rel="noopener noreferrer">ライセンス</a></small>
+    </div>
+    {ready && <button type="button" className="guide-ruri-remove search-focus-hide" disabled={busy} onClick={() => void remove()}><Trash2 size={15}/>モデルを削除</button>}
+    <small className="search-focus-hide">モデルの準備後はオフラインで検索可能。<a href="/ruri-license.txt" target="_blank" rel="noopener noreferrer">ライセンス</a></small>
   </section>;
 }

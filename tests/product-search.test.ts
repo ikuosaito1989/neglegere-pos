@@ -80,3 +80,43 @@ describe("local scoped product search", () => {
     expect(many.search("コーヒ")).toHaveLength(10000);
   });
 });
+
+import {readFileSync} from "node:fs";
+import {gunzipSync} from "node:zlib";
+import {aliasesFor,deriveReading,parseReadingDictionary} from "../lib/product-readings";
+describe("offline dictionary-backed kana aliases",()=>{
+ const dictionary=parseReadingDictionary(gunzipSync(readFileSync("public/readings/ipadic-readings-v1.txt.gz")).toString("utf8"));
+ it("finds attested readings with literal priorities and rejects stale source names",()=>{
+   const names=["靴下","牛乳","抹茶","運動靴","冷凍うどん","焼きそば","紅茶","和菓子","食パン","米粉","水筒","色鉛筆","乾電池","絵本"];
+   const rows=names.map((name,i)=>({name,id:String(i),category:"商品",productNumber:i+1}));
+   const aliases=new Map(rows.map(p=>[p.id,deriveReading(p,dictionary)]));
+   const search=createProductSearch(rows,p=>aliasesFor(p,aliases));
+   let found=0;const misses:string[]=[];
+   for(const [i,q] of ["くつした","ぎゅうにゅう","まっちゃ","うんどうぐつ","れいとううどん","やきそば","こうちゃ","わがし","しょくぱん","こめこ","すいとう","いろえんぴつ","かんでんち","えほん"].entries()){
+     if(search.search(q).includes(rows[i]))found++;else misses.push(rows[i].name);
+     if(i<3)expect(search.search(q),q).toContain(rows[i]);
+   }
+   console.log("kana precision sample",JSON.stringify({found,total:names.length,misses}));
+   expect(found).toBeGreaterThanOrEqual(10);
+   for(const q of ["く","くつ","クツシタ"])expect(search.search(q)).toContain(rows[0]);
+   const literal={id:"literal",name:"くつした",category:"商品",productNumber:99};
+   const scoring=createProductSearch([rows[0],literal],p=>aliasesFor(p,aliases));
+   expect(scoring.search("くつした")).toEqual([literal,rows[0]]);
+   expect(aliasesFor({...rows[0],name:"手袋"},aliases)).toEqual([]);
+   expect(aliasesFor({...rows[0],category:"別の分類"},aliases)).toEqual([]);
+   expect(search.search("No.1")[0]).toBe(rows[0]);
+ });
+ it("measures synthetic 1/10k/100k derivation and search, keeps exact IDs",()=>{
+   for(const n of [1,10000,100000]){
+     const rows=Array.from({length:n},(_,i)=>({id:"P"+String(i+1).padStart(16,"0"),name:i===n-1?"靴下":"合成商品 "+i,category:"日用品",productNumber:i+1}));
+     const start=performance.now(),memo=new Map<string,string[]>();
+     const aliases=new Map(rows.map(p=>[p.id,deriveReading(p,dictionary,memo)]));
+     const derived=performance.now(),search=createProductSearch(rows,p=>aliasesFor(p,aliases));
+     const indexed=performance.now();
+     expect(search.search("くつした")).toContain(rows[n-1]);
+     const searched=performance.now();
+     expect(search.search(rows[n-1].id)[0]).toBe(rows[n-1]);
+     console.log("kana benchmark",JSON.stringify({rows:n,deriveMs:Math.round(derived-start),indexMs:Math.round(indexed-derived),kanaQueryMs:Math.round(searched-indexed)}));
+   }
+ },30000);
+});

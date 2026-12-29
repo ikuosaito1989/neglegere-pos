@@ -1,7 +1,8 @@
 "use client";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ArrowLeft, BookOpen, Package, Barcode, ScanLine, ChartColumn, Settings, ChevronRight, Search, X, Lightbulb } from "lucide-react";
 import {FirstGuideDialog} from "../../components/first-guide";
+import {SearchFocusHeader,useSearchFocus} from "../../components/search-focus";
 import { ManualRuriSearch } from "../../components/manual-ruri-search";
 import guide from "../../public/manual-content/ja.json";
 import { createTextSearch, normalizeSearchText } from "../../lib/product-search";
@@ -56,6 +57,7 @@ export function Manual({ localAiOnly=false, embedded=false, active=true, onExit 
   useEffect(()=>{if(!active)queueMicrotask(()=>setFirstGuide(false));},[active]);
   const composing=useRef(false);
   const [composition,setComposition]=useState<string>();
+  const {attach,active:searchActive,finish:finishSearch,onFocus:focusSearch,onBlur:blurSearch,attribute:searchAttribute}=useSearchFocus();
   const href=(v:View)=>guideHref(v,localAiOnly);
   const root=useRef<HTMLElement>(null);
   const getY=()=>embedded?(root.current?.parentElement?.scrollTop??0):getPageScrollPosition();
@@ -67,8 +69,10 @@ export function Manual({ localAiOnly=false, embedded=false, active=true, onExit 
   const lastHash=useRef<string|null>(null);
   const article = guide.articles.find(x=>x.id===view.article);
   const category = guide.categories.find(x=>x.id===view.category);
-  const words = normalizeSearchText(view.q).split(/\s+/).filter(Boolean);
-  const results = useMemo(()=>findArticles(normalizeSearchText(view.q).split(/\s+/).filter(Boolean),category?.id),[view.q,category?.id]);
+  const displayQuery=composition??view.q, effectiveQuery=useDeferredValue(displayQuery);
+  const words = normalizeSearchText(effectiveQuery).split(/\s+/).filter(Boolean);
+  const results = useMemo(()=>findArticles(normalizeSearchText(effectiveQuery).split(/\s+/).filter(Boolean),category?.id),[effectiveQuery,category?.id]);
+  const searchPending=composition!==undefined||effectiveQuery!==displayQuery;
   function change(v: View, replace=false) {
     if (!replace) history.replaceState({...history.state, guideY:getY()},"",location.href);
     const state = {...history.state,guideDepth: Number(history.state?.guideDepth||0)+(replace?0:1),guideY:replace?getY():0,
@@ -81,7 +85,7 @@ export function Manual({ localAiOnly=false, embedded=false, active=true, onExit 
   }
   function follow(e: MouseEvent<HTMLAnchorElement>, v: View) {
     if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0) return;
-    e.preventDefault(); void detailTransition("forward",()=>change(v),{scroll:false});
+    e.preventDefault(); if(searchPending)return;finishSearch();void detailTransition("forward",()=>change(v),{scroll:false});
   }
   useEffect(()=>{
     if(embedded&&!active)return;
@@ -137,18 +141,21 @@ export function Manual({ localAiOnly=false, embedded=false, active=true, onExit 
 
       <aside><Lightbulb size={18} aria-hidden="true"/><div><strong>操作のポイント</strong><p>{article.notice}</p></div></aside>
       <h2>関連する操作</h2><div className="guide-list">{article.related.map(id=>row(id))}</div>
-    </article> : <div className="guide-paper">
+    </article> : <div className="guide-paper search-focus-surface" ref={attach} data-search-focus={searchAttribute}>
 
       {localAiOnly || view.ai ? <ManualRuriSearch onArticle={(e,id)=>follow(e,{article:id,q:""})} articleHref={(id)=>href({article:id,q:""})}/> : <>
-      <label className="guide-search"><Search size={19} aria-hidden="true"/><input type="search" aria-label="機能名・操作で検索" placeholder={category ? category.title+"に関する操作を検索" : "機能名・操作で検索"} value={composition??view.q} onCompositionStart={e=>{composing.current=true;setComposition(e.currentTarget.value);}} onCompositionEnd={e=>{composing.current=false;setComposition(undefined);change({...view,q:e.currentTarget.value},true);}} onChange={e=>{const q=e.target.value;if(composing.current)setComposition(q);else change({...view,q},true);}}/>{(composition??view.q)&&<button type="button" aria-label="検索をクリア" onClick={()=>{composing.current=false;setComposition(undefined);change({...view,q:""},true);}}><X size={16}/></button>}</label>
-      {category && !words.length ? [...new Set(results.map(a=>a.section))].map(section=><div key={section}><h2>{section}</h2><div className="guide-list">{results.filter(a=>a.section===section).map(a=>row(a.id))}</div></div>) : words.length ? <><h2>検索結果 <small>{results.length}件</small></h2>
+      <SearchFocusHeader title="操作を検索" finish={finishSearch}/>
+      <label className="guide-search"><Search size={19} aria-hidden="true"/><input type="search" aria-label="機能名・操作で検索" placeholder={category ? category.title+"に関する操作を検索" : "機能名・操作で検索"} value={displayQuery} onFocus={focusSearch} onBlur={blurSearch} onCompositionStart={e=>{composing.current=true;setComposition(e.currentTarget.value);}} onCompositionEnd={e=>{composing.current=false;setComposition(undefined);change({...view,q:e.currentTarget.value},true);}} onChange={e=>{const q=e.target.value;if(composing.current)setComposition(q);else change({...view,q},true);}}/>{(composition??view.q)&&<button type="button" aria-label="検索をクリア" onClick={()=>{composing.current=false;setComposition(undefined);change({...view,q:""},true);}}><X size={16}/></button>}</label>
+      {searchActive&&<div className="search-list-toolbar"><small aria-live="polite">{results.length}件の記事</small></div>}
+      <div className="search-focus-results" inert={searchPending} aria-busy={searchPending||undefined}>
+      {category && !words.length ? [...new Set(results.map(a=>a.section))].map(section=><div key={section}><h2>{section}</h2><div className="guide-list">{results.filter(a=>a.section===section).map(a=>row(a.id))}</div></div>) : (words.length||searchActive) ? <><h2>検索結果 <small>{results.length}件</small></h2>
         {results.length ? <div className="guide-list">{results.map(a=>row(a.id,true))}</div> : <p role="status">該当する記事はありません。「在庫」「返品」など短い言葉で検索してください。</p>}</>
         : <><h2>はじめに</h2><a className="guide-start" href={href({category:"start",q:""})} onClick={e=>follow(e,{category:"start",q:""})}><BookOpen size={28} aria-hidden="true"/><span><strong>初めてスマホレジ「ぽす」を使う方</strong></span><ChevronRight aria-hidden="true"/></a>
         <button type="button" className="guide-start first-guide-manual-open" onClick={()=>setFirstGuide(true)}><BookOpen size={28} aria-hidden="true"/><span><strong>はじめてガイド</strong><small>5つのタブをイラストで確認</small></span><ChevronRight aria-hidden="true"/></button>
         <h2>機能別ガイド</h2><div className="guide-list">{guide.categories.filter(c=>c.id!=="start").map(c=>{
           const Icon=icons[c.id as keyof typeof icons];const v={category:c.id,q:""};
           return <a href={href(v)} onClick={e=>follow(e,v)} className="guide-row" key={c.id}><i><Icon size={22} aria-hidden="true"/></i><span><strong>{c.title}</strong><small>{c.summary}</small></span><ChevronRight aria-hidden="true"/></a>;})}</div></>}
-      </>}
+      </div></>}
     </div>}
     {active&&!localAiOnly&&firstGuide&&<FirstGuideDialog onDismiss={()=>setFirstGuide(false)}/>}
   </main>;

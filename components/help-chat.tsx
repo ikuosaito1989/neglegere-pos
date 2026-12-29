@@ -31,7 +31,7 @@ import "../app/help/help.css";
 const endpoint = "https://neglegere.com/api/pos/help";
 const login = "https://neglegere.com/login?callbackUrl=%2Fapi%2Fpos%2Fhelp";
 const offline = "オフラインです。接続後にもう一度お試しください。";
-export async function requestCloudHelp(body: object) {
+export async function requestCloudHelp(body: object, abort?:AbortSignal) {
   assertSharedAvailable();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -45,14 +45,21 @@ export async function requestCloudHelp(body: object) {
     headers["X-Pos-Store"] = remoteId;
     headers["X-Pos-Session"] = token;
   }
+  const timeout=AbortSignal.timeout(23000);
+  const controller=abort?new AbortController():undefined;
+  const cancel=()=>controller?.abort();
+  if(abort?.aborted)cancel();
+  abort?.addEventListener("abort",cancel,{once:true});
+  timeout.addEventListener("abort",cancel,{once:true});
+  const signal=controller?.signal??timeout;
   const result = await fetch(endpoint, {
     method: "POST",
     credentials: "include",
     headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(23000),
+    signal,
     redirect: "error",
-  });
+  }).finally(()=>{abort?.removeEventListener("abort",cancel);timeout.removeEventListener("abort",cancel);});
   assertSharedAvailable();
   if (
     (localStorage.getItem("pos.remote") || null) !== selected ||

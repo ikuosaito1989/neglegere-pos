@@ -15,6 +15,23 @@ export type Lookup = {
 };
 const pad = (n:number) => String(n).padStart(2,"0");
 const yen = (n:number) => n.toLocaleString("ja-JP")+"円";
+export function lookupRange(q:Lookup,now=Date.now()){
+  const midnight=Date.parse(returnDay(now)+"T00:00:00+09:00");
+  const offset=(n:number)=>returnDay(midnight+n*86400000);
+  const monday=-(new Date(midnight+32400000).getUTCDay()+6)%7;
+  const month=offset(0).slice(0,7);
+  const last=returnDay(Date.parse(month+"-01T00:00:00+09:00")-1).slice(0,7);
+  const ranges:Record<string,string[]>={
+    今日:[offset(0),offset(0)],昨日:[offset(-1),offset(-1)],一昨日:[offset(-2),offset(-2)],
+    今週:[offset(monday),offset(0)],先週:[offset(monday-7),offset(monday-1)],
+    今月:[month+"-01",offset(0)],先月:[last+"-01",returnDay(Date.parse(month+"-01T00:00:00+09:00")-1)]
+  };
+  const rolling = /^直近(\d{1,3})日間$/.exec(q.period);
+  const days = rolling ? Number(rolling[1]) : 0;
+  return q.range ?? (rolling && days >= 1 && days <= 366
+    ? [offset(1-days),offset(0)]
+    : ranges[q.period]);
+}
 export function lookup(q: Lookup,sales:Sale[],items:Item[],products:Product[],now=Date.now(),targets:DetailTarget[]=[]){
   if(q.kind==="latest"){
     const sale=sales.reduce<Sale|undefined>((last,row)=>!last || row.createdAt>last.createdAt?row:last,undefined);
@@ -30,21 +47,7 @@ export function lookup(q: Lookup,sales:Sale[],items:Item[],products:Product[],no
     targets.push({kind:"product",productId:p.id,label:p.name});
     return p.stock===null ? p.name+"は在庫管理の対象外です。" : p.name+"の在庫は現在"+p.stock+"個です。";
   }
-  const midnight=Date.parse(returnDay(now)+"T00:00:00+09:00");
-  const offset=(n:number)=>returnDay(midnight+n*86400000);
-  const monday=-(new Date(midnight+32400000).getUTCDay()+6)%7;
-  const month=offset(0).slice(0,7);
-  const last=returnDay(Date.parse(month+"-01T00:00:00+09:00")-1).slice(0,7);
-  const ranges:Record<string,string[]>={
-    今日:[offset(0),offset(0)],昨日:[offset(-1),offset(-1)],一昨日:[offset(-2),offset(-2)],
-    今週:[offset(monday),offset(0)],先週:[offset(monday-7),offset(monday-1)],
-    今月:[month+"-01",offset(0)],先月:[last+"-01",returnDay(Date.parse(month+"-01T00:00:00+09:00")-1)]
-  };
-  const rolling = /^直近(\d{1,3})日間$/.exec(q.period);
-  const days = rolling ? Number(rolling[1]) : 0;
-  const range = q.range ?? (rolling && days >= 1 && days <= 366
-    ? [offset(1-days),offset(0)]
-    : ranges[q.period]);
+  const range=lookupRange(q,now);
   if (!range) return "集計期間を指定してください。";
   const [start,end]=range;
   const timed=q.from!==0||q.to!==24;
