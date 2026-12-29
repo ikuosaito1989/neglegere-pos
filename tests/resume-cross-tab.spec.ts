@@ -25,6 +25,7 @@ async function signalResume(page:Page) {
   await page.evaluate(()=>{
     // These synthetic notices represent the browser's lifecycle. They do not
     // claim to simulate iOS process termination or OS return snapshots.
+    window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:true}));
     window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}));
     document.dispatchEvent(new Event("visibilitychange"));
   });
@@ -108,6 +109,14 @@ test("共有の別タブ同時復帰で古いカーソルを消さず、通信�
   await expect.poll(()=>f.stats().delta).toBeGreaterThan(0);
   const originally=f.stats().full;
   expect(originally).toBe(1);
+  await expect.poll(()=>f.stats().concurrent).toBe(0);
+  for(const tab of [page,other]) await tab.evaluate(()=>{
+    const seen:{offline:boolean}={offline:false};
+    Object.defineProperty(window,"__resumeSeen",{value:seen,configurable:true});
+    const sample=()=>{if(document.querySelector(".shared-sync-notice")?.textContent?.includes("オフライン（会計のみ）"))seen.offline=true;};
+    new MutationObserver(sample).observe(document.body,{subtree:true,childList:true,characterData:true});
+    sample();
+  });
   f.change();
   const gate=Promise.withResolvers<void>();
   f.setGate(gate.promise);
@@ -124,6 +133,7 @@ test("共有の別タブ同時復帰で古いカーソルを消さず、通信�
     await expect(tab.getByText("オフライン（会計のみ）",{exact:true})).toHaveCount(0);
     await expect(tab.locator(".initial-sync-overlay")).toHaveCount(0);
     await expect(tab.locator("body")).not.toContainText(idbError);
+    expect(await tab.evaluate(()=>(window as unknown as {__resumeSeen:{offline:boolean}}).__resumeSeen.offline)).toBe(false);
   }
   expect(f.stats().full).toBe(originally);
   expect(f.stats().maxConcurrent).toBeGreaterThanOrEqual(2);
@@ -132,9 +142,11 @@ test("共有の別タブ同時復帰で古いカーソルを消さず、通信�
   expect((await rows<{price:number}>(other,f.store.id,"products"))[0].price).toBe(120);
   // Real page navigation and history return keep a completed cursor. Whether
   // the browser restored BFCache or reloaded is intentionally not assumed.
+  const beforeHistory=f.stats().delta;
   await other.goto("/manual");
   await other.goBack();
   await expect(scan(other)).toBeEnabled();
+  await expect.poll(()=>f.stats().delta).toBeGreaterThan(beforeHistory);
   expect(f.stats().full).toBe(originally);
   // Permission changes must not be masked by the retained cursor.
   f.setRole("cashier");
@@ -144,11 +156,13 @@ test("共有の別タブ同時復帰で古いカーソルを消さず、通信�
   expect(await rows(other,f.store.id,"sales")).toHaveLength(0);
   await signalResume(page);
   await expect(button(page,"売上")).toBeDisabled();
-  const afterRole=f.stats().full;
+  await expect.poll(()=>f.stats().concurrent).toBe(0);
+  const afterRole=f.stats().full,afterRoleDelta=f.stats().delta;
   expect(afterRole).toBeGreaterThan(originally);
   await signalResume(page);
   await signalResume(other);
   await expect(scan(other)).toBeEnabled();
+  await expect.poll(()=>f.stats().delta).toBeGreaterThan(afterRoleDelta);
   expect(f.stats().full).toBe(afterRole);
   // A real 403 response with a deliberately unsafe message must deny access,
   // not fall back to the cached owner view or leak raw technical details.
@@ -157,6 +171,9 @@ test("共有の別タブ同時復帰で古いカーソルを消さず、通信�
   await expect(button(other,"もう一度読み込む")).toBeVisible();
   await expect(scan(other)).toHaveCount(0);
   await expect(other.locator("body")).not.toContainText(idbError);
+  await expect(button(page,"もう一度読み込む")).toBeVisible();
+  await expect(scan(page)).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText(idbError);
   await expect(other.locator('section p[role="alert"]').first()).toContainText(/[ぁ-んァ-ヶ一-龠]/);
   console.log("cross-tab lifecycle",f.stats());
 });
