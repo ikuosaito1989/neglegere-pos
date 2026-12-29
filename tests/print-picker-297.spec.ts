@@ -48,7 +48,7 @@ test("1万商品の印刷選択、登録日/番号/カテゴリ/バーコード�
   await dialog.getByLabel("カテゴリーで絞り込む").selectOption("all");
   await search.fill("No.001");
   await expect(dialog.getByRole("spinbutton")).toHaveCount(1);
-  await dialog.getByRole("button",{name:"手作りポーチの枚数を増やす"}).click();
+  await dialog.getByRole("button",{name:"手作りポーチを1枚増やす"}).click();
   await expect(dialog.getByLabel("手作りポーチの枚数")).toHaveValue("2");
   await search.fill("4901234567894");
   await expect(dialog.getByRole("spinbutton")).toHaveCount(1);

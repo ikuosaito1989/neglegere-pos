@@ -204,10 +204,10 @@ export function PrintProductPicker({
               </span>
             </label>
             {!catalog&&<div className="print-picker-copy">
-              <Button type="button" variant="ghost" disabled={copies===0} aria-label={p.name+"の枚数を減らす"} onClick={()=>changeCount(p.id,-1)}><Minus size={16}/></Button>
+              <Button type="button" variant="ghost" disabled={copies===0} aria-label={p.name+"を1枚減らす"} onClick={()=>changeCount(p.id,-1)}><Minus size={16}/></Button>
               <input aria-label={p.name+"の枚数"} type="number" inputMode="numeric" min={0} max={500}
                 value={copies||""} placeholder="0" onChange={e=>setCount(p.id,+e.target.value)}/>
-              <Button type="button" variant="ghost" disabled={copies===500} aria-label={p.name+"の枚数を増やす"} onClick={()=>changeCount(p.id,1)}><Plus size={16}/></Button>
+              <Button type="button" variant="ghost" disabled={copies===500} aria-label={p.name+"を1枚増やす"} onClick={()=>changeCount(p.id,1)}><Plus size={16}/></Button>
             </div>}
           </div>;
         })}/>

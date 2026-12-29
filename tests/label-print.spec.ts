@@ -91,7 +91,7 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
         const start = printed.indexOf(serial);
         const end = printed.findIndex((entry,index) => index > start && products.some(p => p.id===entry.text));
         const block = printed.slice(start, end < 0 ? undefined : end);
-        expect(block.every(row => row.y + row.descent <= ranges[i].bottom + 2)).toBe(true);
+        expect(block.filter(row => row.y + row.descent > ranges[i].bottom + 2), `${name}: QR下端をはみ出す文字`).toEqual([]);
       }
     }
     if (checkPrice) {

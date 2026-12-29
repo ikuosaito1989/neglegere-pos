@@ -209,14 +209,15 @@ function drawHorizontalInfo(
   // the QR, its identifier, or physical label dimensions.
   const numberHeight = numbered ? 1.75 : 0;
   const nameHeight = name ? 4.95 : 0;
-  const priceHeight = price ? (product.taxRate ? 7.15 : 5.55) : 0;
+  const priceHeight = price ? (product.taxRate ? 7.6 : 5.7) : 0;
   const rows = Number(numbered) + Number(name) + Number(price);
   if (!rows) return;
   const gaps = Math.max(0, rows - 1);
   const naturalHeight = numberHeight + nameHeight + priceHeight + gaps * .42;
-  const scale = Math.min(1, (bottom - top) / naturalHeight);
+  const usableHeight = bottom - top - .28;
+  const scale = Math.min(1, usableHeight / naturalHeight);
   const gap = gaps
-    ? Math.min(2.0, Math.max(.42 * scale, ((bottom - top) - (numberHeight + nameHeight + priceHeight) * scale) / gaps))
+    ? Math.min(2.0, Math.max(.42 * scale, (usableHeight - (numberHeight + nameHeight + priceHeight) * scale) / gaps))
     : 0;
   let cursor = top;
   if (numbered) {
@@ -249,12 +250,23 @@ function drawHorizontalInfo(
   if (price) {
     // Use a baseline common to both amount and tax marker. Price and net
     // occupy separate lines within the remaining visible QR extent.
+    const priceSize = (market ? 5.4 : framed ? 4.8 : 5.1) * scale;
+    const netSize = 1.8 * scale, netGap = 2.6 * scale;
+    const weight = market ? "900" : framed ? "500" : "bold";
+    const netPrefix = market ? "本体価格 " : "税抜 ";
+    const lastText = product.taxRate
+      ? netPrefix + yen(product.price - includedTax(product.price, product.taxRate))
+      : yen(product.price);
+    ctx.save();
+    ctx.textBaseline = "alphabetic";
+    ctx.font = product.taxRate ? netSize + "px sans-serif" : weight + " " + priceSize + "px sans-serif";
+    const descent = ctx.measureText(lastText).actualBoundingBoxDescent || 0;
+    ctx.restore();
+    const baseline = Math.min(cursor + (product.taxRate ? 4.2 : 4.75) * scale,
+      bottom - .2 - descent - (product.taxRate ? netGap : 0));
     drawPriceBlock(ctx, product, {
-      x: left, width: available, baseline: cursor + (product.taxRate ? 4.2 : 4.75) * scale,
-      size: (market ? 5.4 : framed ? 4.8 : 5.1) * scale,
-      taxSize: 1.55 * scale, netSize: 1.8 * scale, netGap: 2.75 * scale,
-      weight: market ? "900" : framed ? "500" : "bold",
-      netPrefix: market ? "本体価格 " : "税抜 ",
+      x: left, width: available, baseline, size: priceSize,
+      taxSize: 1.55 * scale, netSize, netGap, weight, netPrefix,
     });
   }
 }
