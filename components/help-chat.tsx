@@ -589,11 +589,11 @@ export default function HelpChat({
               </button>
               </div>
             </div>
-            <small aria-live="polite">
-              {balance && <span style={{ float: "left" }}>{balance}</span>}
-              {length > 100 ? "100文字以内にしてください　" : ""}
-              {length}/100
+            <small className="chat-composer-counts">
+              {balance && <span className="chat-question-quota" aria-live="polite">{balance}</span>}
+              <span className="chat-character-count" data-over-limit={length>100?"":undefined}>{length}/100文字</span>
             </small>
+            {length>100&&<small className="chat-character-error" role="status">100文字以内にしてください</small>}
           </form>
         ) : status === "login" ? (
           <>
