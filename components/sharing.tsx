@@ -1,4 +1,4 @@
-import {isNavigationInterruption,pageLifecycleEnded} from "../lib/page-lifecycle";
+import {capturePageLifecycle,isNavigationInterruption,pageLifecycleEnded} from "../lib/page-lifecycle";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { receiptContentHash, type ReceiptRecord } from "../lib/receipt-model";
 import {permission} from "../lib/insights"
@@ -18,6 +18,7 @@ import { BackHeading } from "./back-heading";
 import { fromPhoto } from "./scan-tools";
 import {
   api,
+  confirmedRoleKey,scopeBlockedKey,
   labels,
   refresh,
   remoteId,
@@ -54,8 +55,11 @@ const challenge = async (v: string) =>
   ).join("");
 export function useSharing(tab: number | undefined) {
   const [external, set] = useState("");
+  const ready=tab!==undefined;
+  const resumeRef=useRef<()=>void>(()=>{});
+  const previousTab=useRef(tab);
   useEffect(() => {
-    if (tab === undefined) return;
+    if (!ready) return;
     if (location.hash.startsWith("#invite=")) {
       queueMicrotask(() => set(inviteCode(location.hash)));
       return;
@@ -81,6 +85,9 @@ export function useSharing(tab: number | undefined) {
       }
     }
     let running = false, again = false, disposed = false;
+    let runningLifecycle=-1, runningToken:string|null=null;
+    let wakeEpoch=0,runningWake=-1;
+    let resumeTimer:ReturnType<typeof setTimeout>|undefined;
     let observedToken=localStorage.getItem("pos.session");
     function forgetDisplayedSession(){
       observedToken=localStorage.getItem("pos.session");
@@ -92,8 +99,12 @@ export function useSharing(tab: number | undefined) {
       // A frozen/BFCache document may not have delivered another tab's
       // storage event. Never retain an old account's visible store on resume.
       if(observedToken!==localStorage.getItem("pos.session"))forgetDisplayedSession();
-      if(running){again=true;return;}
-      running = true;
+      const lifecycle=capturePageLifecycle(), token=localStorage.getItem("pos.session");
+      if(running){
+        if(lifecycle!==runningLifecycle||token!==runningToken||wakeEpoch!==runningWake)again=true;
+        return;
+      }
+      running = true;runningLifecycle=lifecycle;runningToken=token;runningWake=wakeEpoch;
       try {
         const v = localStorage.getItem(pending);
         if (v) {
@@ -107,7 +118,7 @@ export function useSharing(tab: number | undefined) {
             notify("ログインしました");
           }
         }
-        await refresh();
+        await refresh(true);
         observedToken=localStorage.getItem("pos.session");
       } catch (e) {
         if (!disposed && navigator.onLine && !document.hidden && !isNavigationInterruption(e)) fail(e);
@@ -119,38 +130,69 @@ export function useSharing(tab: number | undefined) {
       }
     }
     void resume();
+    function scheduleResume(){
+      if(disposed||document.hidden)return;
+      clearTimeout(resumeTimer);
+      // pageshow and visibilitychange commonly describe the same wake.
+      resumeTimer=setTimeout(()=>{
+        // A new burst while an older account/read is in flight must leave
+        // one trailing revalidation. The older response may predate a role
+        // change; paired events inside this debounce still count only once.
+        wakeEpoch++;
+        void resume();
+      },30);
+    }
+    function onVisibility(){
+      if(document.hidden){wakeEpoch++;return;}
+      scheduleResume();
+    }
+    function onOnline(){wakeEpoch++;scheduleResume();}
     const timer = setInterval(() => {
       if (localStorage.getItem(pending) || (remoteId && (useShared.getState().offline || useShared.getState().pendingCount))) void resume();
     }, 5000);
     function offline() {
       if(!document.hidden&&!pageLifecycleEnded())sharedDisconnected();
     }
-    function pageShow(event:PageTransitionEvent){if(event.persisted)void resume();}
-    document.addEventListener("visibilitychange", resume);
+    function pageShow(event:PageTransitionEvent){if(event.persisted)scheduleResume();}
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pageshow",pageShow);
     function sessionChanged(e: StorageEvent) {
       if (e.key === archiveKey(currentShopId)) {
         useShared.setState({ archived: sharedDestination(currentShopId) });
         void resume();
       }
+      if(e.key===scopeBlockedKey()&&remoteId){
+        if(e.newValue)useShared.setState({active:null,account:null,offline:false,error:"店舗の権限を確認できません。再接続してください"});
+        else if(localStorage.getItem("pos.session")){wakeEpoch++;scheduleResume();}
+      }
+      if(e.key===confirmedRoleKey()&&remoteId&&useShared.getState().active&&useShared.getState().active?.role!==e.newValue){
+        useShared.setState({active:null,account:null,offline:false});void resume();
+      }
       if (e.key === "pos.session") {
         forgetDisplayedSession();
         void resume();
       }
     }
+    resumeRef.current=scheduleResume;
     window.addEventListener("storage", sessionChanged);
-    window.addEventListener("online", resume);
+    window.addEventListener("online", onOnline);
     window.addEventListener("offline", offline);
     return () => {
-      disposed=true;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", resume);
+      disposed=true;resumeRef.current=()=>{};
+      clearInterval(timer);clearTimeout(resumeTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pageshow",pageShow);
       window.removeEventListener("storage", sessionChanged);
-      window.removeEventListener("online", resume);
+      window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", offline);
     };
-  }, [tab]);
+  }, [ready]);
+  useEffect(()=>{
+    const previous=previousTab.current;previousTab.current=tab;
+    // Preserve an explicit tab navigation's refresh without remounting the
+    // lifecycle listeners and losing the current in-flight wake.
+    if(previous!==undefined&&tab!==undefined&&previous!==tab)resumeRef.current();
+  },[tab]);
   return external;
 }
 function useInviteClock() {

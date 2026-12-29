@@ -1,4 +1,5 @@
 "use client";
+import { publicErrorMessage } from "../lib/public-error";
 import { useThreads, type Message } from "./use-threads";
 import { HistoryDrawer } from "./history-drawer";
 import { ChatModelPicker,type ModelProps } from "./ai-chat-model";
@@ -296,7 +297,7 @@ export default function HelpChat({
       }
       const data=await response.json();
       if(!response.ok){
-        finish({error:typeof data.error==="string"?data.error:"送信できませんでした"},true,false);
+        finish({error:publicErrorMessage(data.error,"送信できませんでした。もう一度お試しください。")},true,false);
         return;
       }
       if(data.analysis!==undefined){
@@ -489,7 +490,7 @@ export default function HelpChat({
               </div>
             ) : error ? (
               <div className="reply help-failed">
-                <p role="alert">{error}</p>
+                <p role="alert">{publicErrorMessage(error,"送信できませんでした。もう一度お試しください。")}</p>
                 <button
                   type="button"
                   disabled={busy || Boolean(draft.trim()) || status !== "ready"}

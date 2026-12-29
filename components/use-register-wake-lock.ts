@@ -27,7 +27,7 @@ export function useRegisterWakeLock(enabled: boolean) {
       active = false;
       document.removeEventListener("visibilitychange", acquire);
       window.removeEventListener("pageshow", acquire);
-      void lock?.release().catch(console.warn);
+      void lock?.release().catch(()=>console.warn("POS wake lock release failed",{code:"W01"}));
     };
   }, [enabled]);
 }

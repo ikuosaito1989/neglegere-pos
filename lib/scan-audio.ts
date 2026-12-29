@@ -4,7 +4,7 @@ export function prepareAudio(current: AudioContext | null) {
   try {
     const audio =
       current && current.state !== "closed" ? current : new AudioContext();
-    void audio.resume().catch(console.warn);
+    void audio.resume().catch(()=>console.warn("POS audio resume failed",{code:"A03"}));
     return audio;
   } catch {
     return null;

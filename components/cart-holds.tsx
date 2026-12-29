@@ -1,3 +1,5 @@
+import { publicErrorMessage, reportPublicError } from "../lib/public-error";
+import { isNavigationInterruption } from "../lib/page-lifecycle";
 import { safeCartTotals } from "../lib/checkout-discounts";
 import { ChevronRight, Pause, X, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
@@ -32,7 +34,7 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
   const [plan, setPlan] = useState<ResumePlan>();
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState("");
-  const showProblem = (error: unknown) => setProblem(error instanceof Error ? error.message : "保留中の会計を確認できませんでした");
+  const showProblem = (error: unknown) => {if(isNavigationInterruption(error))return;reportPublicError(error);setProblem(publicErrorMessage(error,"保留中の会計を確認できませんでした"));};
   function close() {
     dialog.current?.close();
     setPlan(undefined);
