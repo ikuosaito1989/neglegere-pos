@@ -1,21 +1,30 @@
 import {test,expect} from "@playwright/test";
 import Papa from "papaparse";
 import {readFile} from "node:fs/promises";
+import {skipOptionalCashOpening} from "./support/cash-opening";
 test("会計ソフト仕訳CSVは売上から出力し、通常帳票を残して重複出力を警告する",async({page})=>{
+  // Create the exact same synthetic 110-yen, 8% tax, 2-yen
+  // discounted sale via the real app instead of opening IndexedDB while
+  // Dexie is initialising/upgrading it. No external store or real data.
+  await skipOptionalCashOpening(page);
   await page.goto("/");
   const btn=(name:string)=>page.getByRole("button",{name,exact:true});
-  await expect(btn("売上")).toBeEnabled();
-  await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
-    const open=indexedDB.open("neglegere-pos");
-    open.onerror=()=>reject(open.error);
-    open.onsuccess=()=>{
-      const now=Date.now(),tx=open.result.transaction(["sales","saleItems","reportTotals","reportLedger"],"readwrite");
-      tx.objectStore("sales").put({id:"synthetic-sale",createdAt:now,updatedAt:now,total:108,paid:108,discount:2,method:"現金",void:false});
-      tx.objectStore("saleItems").put({id:"synthetic-line",createdAt:now,updatedAt:now,saleId:"synthetic-sale",productId:"P1234567890ABCDEF",name:"合成商品",price:110,taxRate:8,quantity:1,tracked:false,net:108});
-      tx.objectStore("reportTotals").clear();tx.objectStore("reportLedger").clear();
-      tx.oncomplete=()=>{open.result.close();resolve();};tx.onerror=()=>reject(tx.error);
-    };
-  }));
+  await btn("商品").click();
+  await btn("商品を登録").click();
+  await page.getByLabel("商品名",{exact:true}).fill("合成商品");
+  await page.getByLabel("価格（円）").fill("110");
+  await page.getByLabel("税込価格の税率").selectOption("8");
+  await page.getByLabel("在庫を管理しない").check();
+  await btn("保存する").click();
+  await expect(page.getByText("合成商品",{exact:true})).toBeVisible();
+  await btn("レジ").click();
+  await btn("商品一覧から追加").click();
+  await page.getByText("合成商品",{exact:true}).click();
+  await page.getByLabel("値引き（円）").fill("2");
+  await btn("会計へ進む").click();
+  await btn("丁度").click();
+  await btn("会計を完了").click();
+  await expect(page.getByText(/会計完了/)).toBeVisible();
   await btn("売上").click();
   await expect(btn("PDFを保存")).toBeVisible();await expect(btn("CSVを保存")).toBeVisible();
   await btn("会計ソフト向け仕訳CSV").click();
