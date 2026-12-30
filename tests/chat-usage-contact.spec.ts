@@ -86,7 +86,7 @@ test("クラウドとオフラインの文字数は100文字・回数は分離�
   await input.fill("AIチャットって何回使えるの？");await send.click();
   const latest=page.locator(".local-ruri-chat .reply").last();
   await expect(latest.getByText("オフラインAIには1日の質問回数の制限はありません。")).toBeVisible();
-  await expect(latest.getByText("オフラインAIからクラウドAIの残り回数は確認できません。")).toBeVisible();
+  await expect(latest.getByText("オフラインAIからクラウドAIの残り回数や店舗データは確認できません。")).toBeVisible();
   await expect(latest.getByRole("link")).toHaveAttribute("href","/manual#article=ai-chat-usage");
   for(const theme of ["light","dark"]){
     await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
