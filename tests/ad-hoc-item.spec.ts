@@ -1,4 +1,6 @@
 import {test,expect} from "@playwright/test";
+import {skipOptionalCashOpening} from "./support/cash-opening";
+test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);context.on("page",p=>void skipOptionalCashOpening(p));});
 
 test("未登録商品は端末内で直接入力、再読み込み後も保持して会計し、マスタを増やさない",async({page,context})=>{
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
@@ -10,7 +12,7 @@ test("未登録商品は端末内で直接入力、再読み込み後も保持�
   await entry.getByLabel("商品名").fill("手作りクッキー");
   await entry.getByLabel("単価（円）").fill("125");
   await entry.getByLabel("数量").fill("2");
-  await entry.getByLabel("税率（内税）").selectOption("8");
+  await entry.getByLabel("税込価格の税率").selectOption("8");
   await expect(entry).toContainText("250円");
   await context.setOffline(true);
   await entry.getByRole("button",{name:"カートに追加"}).click();
@@ -70,7 +72,7 @@ test("未登録商品の共有会計は正規オンラインAPIだけに送信�
   await entry.getByLabel("商品名").fill("共有臨時品");
   await entry.getByLabel("単価（円）").fill("125");
   await entry.getByLabel("数量").fill("2");
-  await entry.getByLabel("税率（内税）").selectOption("8");
+  await entry.getByLabel("税込価格の税率").selectOption("8");
   await entry.getByRole("button",{name:"カートに追加"}).click();
   await expect(page.getByLabel("合計金額（円）")).toHaveValue("250");
   await button("会計へ進む").click();

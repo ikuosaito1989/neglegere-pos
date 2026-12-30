@@ -295,7 +295,7 @@ export default function HelpChat({
           return;
         }
       } catch {
-        set(prev=>prev.flatMap(m=>m.id===id?[{...m,error:"接続・同期とログイン、店舗権限を確認してください。元の質問をもう一度送ってください。"}]:m.private?[]:[m]));
+        set(prev=>prev.flatMap(m=>m.id===id?[{...m,error:"通信・店舗データの保存状況・ログイン状態と使える機能を確認してください。元の質問をもう一度送ってください。"}]:m.private?[]:[m]));
         return;
       }
       const response=await requestCloudHelp({question:protectedQuestion.text,id,version:await version(),mode:"query",analysisNonce:nonce,
@@ -316,7 +316,7 @@ export default function HelpChat({
           const result=await insights.run(data.analysis,nonce,q,history,links,id);
           finish({answer:result.answer,links,presentation:result.presentation},true,result.authorized);
         }catch{
-          set(prev=>prev.flatMap(m=>m.id===id?[{...m,error:"接続・同期とログイン、店舗権限を確認してください。"}]:m.private?[]:[m]));
+          set(prev=>prev.flatMap(m=>m.id===id?[{...m,error:"通信・店舗データの保存状況・ログイン状態と使える機能を確認してください。"}]:m.private?[]:[m]));
         }
         return;
       }
@@ -557,7 +557,7 @@ export default function HelpChat({
             }}
           >
             <small>
-              個人情報・取引内容は入力しないでください。<span className="chat-privacy-detail">履歴はサーバーに保存。質問文と直近の質問は必要に応じてOpenAIに送信します。店舗の取引データや集計結果は送信しません。</span>{" "}
+              個人情報・取引内容は入力しないでください。<span className="chat-privacy-detail">履歴はクラウドに保存。質問文と直近の質問は必要に応じてOpenAIに送信します。店舗の取引データや集計結果は送信しません。</span>{" "}
               <a
                 href="https://neglegere.com/privacy#pos"
                 target="_blank"
@@ -566,7 +566,7 @@ export default function HelpChat({
                 送信内容の詳細
               </a>
             </small>
-            {cloudExhausted&&<p className="chat-quota-notice" role="status">本日のクラウドAI利用枠に達しました。オフラインAIは引き続き利用できます。翌日0時（日本時間）以降に再確認します。</p>}
+            {cloudExhausted&&<p className="chat-quota-notice" role="status">本日のクラウドAIの質問回数に達しました。オフラインAIは引き続き利用できます。翌日0時（日本時間）以降に再確認します。</p>}
             <div className="help-composer">
               <textarea
                 ref={input}

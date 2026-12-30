@@ -29,15 +29,15 @@ export function ProductPriceFields({ product, edit, details, codeFields, taxFiel
       {taxNotice}
     </div>
     {details && <>
-      <label>原価（円）
+      <label>原価（仕入れ・材料費／円）
         <ClearableInput name="cost" inputMode="numeric" pattern="[0-9]{1,8}" placeholder="未設定"
           value={cost} onValueChange={setCost} />
-        <small>販売価格と同じ税込金額で入力してください。</small>
+        <small>販売価格と同じく税込の金額を入力します。空欄でも登録できます。</small>
       </label>
-      {cost === "" ? <small>原価率・粗利・粗利率：未設定</small> : margins && <div className="product-margin-summary" aria-live="polite">
+      {cost === "" ? <small>原価の割合・利益の目安：未設定</small> : margins && <div className="product-margin-summary" aria-live="polite">
         <div><small>原価率</small><b>{percent(margins.costRate)}</b></div>
-        <div><small>粗利（参考）</small><b>{margins.gross.toLocaleString("ja-JP")}円</b></div>
-        <div><small>粗利率</small><b>{percent(margins.grossRate)}</b></div>
+        <div><small>粗利（売値と原価の差）</small><b>{margins.gross.toLocaleString("ja-JP")}円</b></div>
+        <div><small>粗利の割合</small><b>{percent(margins.grossRate)}</b></div>
         <small>税込販売価格と税込原価の差額・割合です。会計上の税抜粗利とは異なる場合があります。</small>
       </div>}
     </>}

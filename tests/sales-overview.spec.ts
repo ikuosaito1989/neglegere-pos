@@ -1,4 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
+import {skipOptionalCashOpening} from "./support/cash-opening";
+test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);context.on("page",p=>void skipOptionalCashOpening(p));});
 
 const button=(page:Page,name:string)=>page.getByRole("button",{name,exact:true});
 async function seed(page:Page) {

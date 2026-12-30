@@ -1,4 +1,5 @@
 "use client";
+import {shopNameLength,validShopName} from "../lib/shop-name";
 import { publicErrorMessage, reportPublicError } from "../lib/public-error";
 import { isNavigationInterruption } from "../lib/page-lifecycle";
 import {useUnsavedGuard} from "./unsaved-guard";
@@ -135,9 +136,9 @@ export function StoreInfoScreen({onBack,prepared}:{onBack:()=>void;prepared?:Pre
   }
   return <section className="stack store-info-screen">
     <BackHeading title="店舗情報" onBack={onBack} disabled={busy}/>
-    <p>店舗の基本情報を登録できます。設定した情報は領収書の発行にも使用します。</p>
+    <p>設定した店舗情報は領収書の初期値になります。住所・電話番号などは必要になった時に登録できます。</p>
     {!initial?<p role={error?"alert":"status"}>{error||"店舗情報を読み込み中…"}</p>:<form className="stack" onSubmit={e=>{e.preventDefault();void save();}}>
-      <fieldset disabled={busy||pendingLocked} className="stack" style={{border:0,padding:0,margin:0,minWidth:0}}><RequiredLegend/><label>店舗名 <RequiredMark/><input required maxLength={40} value={name} onChange={e=>setName(e.target.value)}/></label>
+      <fieldset disabled={busy||pendingLocked} className="stack" style={{border:0,padding:0,margin:0,minWidth:0}}><RequiredLegend/><label>店舗名 <RequiredMark/><input required aria-label="店舗名" value={name} onChange={e=>setName(e.target.value)} aria-invalid={!validShopName(name,initial?.name)} aria-describedby="profile-shop-name-count"/><small id="profile-shop-name-count" className={!validShopName(name,initial?.name)?"danger":undefined}>{shopNameLength(name)} / 20文字（現在の名前を維持する場合は変更不要）</small></label>
       <div className="stack"><label htmlFor="store-postcode">郵便番号</label><div className="store-postcode-row"><input id="store-postcode" inputMode="numeric" maxLength={8} value={fields.postalCode} placeholder="225-0011" onChange={e=>edit("postalCode",e.target.value)}/><Button type="button" disabled={searching||busy||normalizePostalCode(fields.postalCode).length!==7} onClick={()=>void search()}><Search size={18}/>{searching?"検索中…":"住所を検索"}</Button></div></div>
       {postalNotice&&<small role="status" className={postalNotice.includes("見つかりました")?"store-address-success":""}>{postalNotice.includes("見つかりました")&&<CheckCircle2 size={15}/>} {postalNotice}</small>}
       {!!choices.length&&<fieldset className="store-address-candidates"><legend>住所候補</legend>{choices.map(choice=><Button key={JSON.stringify(choice)} type="button" variant="outline" onClick={()=>applyAddress(choice)}>{choice.prefecture+choice.municipality+choice.town}</Button>)}</fieldset>}
@@ -150,14 +151,14 @@ export function StoreInfoScreen({onBack,prepared}:{onBack:()=>void;prepared?:Pre
       <label>町名・番地<input value={fields.townAddress} maxLength={120} onChange={e=>edit("townAddress",e.target.value)}/></label>
       <label>建物名・部屋番号<input value={fields.building} maxLength={80} placeholder="入力する" onChange={e=>edit("building",e.target.value)}/></label>
       <label>電話番号<input type="tel" value={fields.phone} maxLength={40} placeholder="入力する" onChange={e=>edit("phone",e.target.value)}/></label>
-      <details><summary>領収書の追加情報（登録番号など）</summary><label>登録番号<input value={fields.registration} maxLength={14} placeholder="Tから始まる13桁" onChange={e=>edit("registration",e.target.value)}/></label><small>登録番号だけで適格請求書の要件を満たすことを保証するものではありません。</small></details>
+      <details><summary>領収書の追加情報（登録番号など・該当者のみ）</summary><label>登録番号<input value={fields.registration} maxLength={14} placeholder="Tから始まる13桁" onChange={e=>edit("registration",e.target.value)}/></label><small>登録番号だけで適格請求書の要件を満たすことを保証するものではありません。</small></details>
       </fieldset>
       {error&&<p role="alert">{error}</p>}
       {conflict&&<section className="stack"><h3>現在の店舗情報（サーバー）</h3><p>{conflict.actual.name}</p>
         {Object.values(conflict.actual.profile).filter(Boolean).map((value,i)=><small key={i}>{value}</small>)}
         <Button type="button" variant="outline" disabled={busy} onClick={()=>void discardConflict()}>現在の設定を残し保留入力を破棄</Button></section>}
       {uncertain&&scope&&<Button type="button" variant="outline" disabled={busy} onClick={()=>{setBusy(true);void checkResult(scope).catch(e=>showPending(e,scope)).finally(()=>setBusy(false));}}>保存結果を確認する</Button>}
-      <Button type="submit" disabled={busy||uncertain||!name.trim()}>保存する</Button>
+      <Button type="submit" disabled={busy||uncertain||!validShopName(name,initial?.name)}>保存する</Button>
     </form>}
   </section>;
 }

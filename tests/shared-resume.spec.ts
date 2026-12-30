@@ -106,7 +106,7 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
     await page.waitForTimeout(200);
     expect(delta).toBe(before+1);expect(accountReads).toBe(accounts+1);
     expect(full).toBe(1);expect(returnedProducts).toBe(total);
-    await expect(page.getByText("店舗データを同期中",{exact:true})).toHaveCount(0);
+    await expect(page.getByText("店舗のデータを更新中",{exact:true})).toHaveCount(0);
   }
   version++;changed=true;products[0].price=120;products[0].name="期間限定抹茶ラテ";
   const beforeChange=delta;

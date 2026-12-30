@@ -1,10 +1,11 @@
+import {validShopName,shopNameStorageLimit} from "./shop-name";
 import { z } from "zod";
 import type { Item, Sale } from "./db";
 import { activeRefunds } from "./refunds";
 const textField=(max:number)=>z.string().trim().max(max).refine(v=>!/[\u0000-\u001f\u007f]/.test(v),"改行や制御文字は使用できません");
 export const receiptFields=z.object({
   kind:z.enum(["receipt","itemized"]),recipient:textField(100),purpose:textField(100),
-  issuer:textField(100).refine(v=>!!v,"発行者名を入力してください"),address:textField(180),phone:textField(40),
+  issuer:textField(shopNameStorageLimit).refine(v=>!!v&&(v.length<=100||validShopName(v)),"発行者名を入力してください"),address:textField(180),phone:textField(40),
   registration:textField(14).refine(v=>!v||/^T[0-9]{13}$/.test(v),"登録番号はTと13桁の数字です")
 });
 export type ReceiptFields=z.infer<typeof receiptFields>;

@@ -1,16 +1,21 @@
-import { useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Button } from "./button";
-import { scrollToListStart } from "../lib/scroll";
+import { scrollToPageTop } from "../lib/scroll";
 import { reportPageSize } from "../lib/report-read";
 /** Same controls as the in-memory pager, but rows come from an indexed query. */
 export function IndexedPager({label,count,page,pending,go,children}:{label:string;count:number;page:number;pending:boolean;go:(n:number)=>void;children:ReactNode}){
   const start=useRef<HTMLDivElement>(null);
   const pages=Math.ceil(count/reportPageSize);
+  const requested=useRef<{page:number;keyboard:boolean}|undefined>(undefined);
+  useLayoutEffect(()=>{
+    if(pending||requested.current?.page!==page)return;
+    const keyboard=requested.current.keyboard;requested.current=undefined;
+    if(keyboard)start.current?.focus({preventScroll:true});
+    scrollToPageTop();
+  },[pending,page]);
   function move(n:number,keyboard:boolean){
     if(pending||n<0||n>=pages)return;
-    go(n);
-    if(keyboard)start.current?.focus({preventScroll:true});
-    if(start.current)scrollToListStart(start.current);
+    requested.current={page:n,keyboard};go(n);
   }
   return <>
     {pages>1&&<div ref={start} className="scroll-mt-4" tabIndex={-1} aria-label={label+"の先頭"}/>}

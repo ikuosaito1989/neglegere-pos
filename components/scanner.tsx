@@ -782,6 +782,7 @@ export function Scanner({
           <div className="scanTop">
             <BackHeading slide={false} title={registration ? "商品バーコードをスキャン" : "スキャン"} onBack={stopCamera} />
           </div>
+          <div className="scanFoot">
           {!numberFocused && <ScanTools
             lit={lit}
             onFile={readPhoto}
@@ -794,7 +795,6 @@ export function Scanner({
               }
             }}
           />}
-          <div className="scanFoot">
             {registration && <div className="scanNotice" aria-live="polite">{sheet && typeof sheet === "string" ? sheet === "busy" ? "写真を確認中…" : sheet : message || "商品バーコードを枠内に合わせてください"}</div>}
             {registration && <button type="button" className="retryScan" onClick={stopCamera}>キャンセル</button>}
             {!registration && !sheet && (

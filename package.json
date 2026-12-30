@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "vitest run tests/unit.test.ts tests/manual.test.ts tests/pos-error-monitoring.test.ts tests/query-presentation.test.ts tests/checkout-notes.test.ts tests/quick-products.test.ts tests/sales-overview.test.ts tests/product-search.test.ts tests/usage-percent.test.ts tests/store-confirmation.test.ts tests/shared-sync-progress.test.ts tests/report-index.test.ts tests/shared-mutation-performance.test.ts tests/accounting-journal.test.ts",
+    "test": "vitest run tests/unit.test.ts tests/manual.test.ts tests/pos-error-monitoring.test.ts tests/query-presentation.test.ts tests/checkout-notes.test.ts tests/quick-products.test.ts tests/sales-overview.test.ts tests/product-search.test.ts tests/usage-percent.test.ts tests/store-confirmation.test.ts tests/shared-sync-progress.test.ts tests/report-index.test.ts tests/shared-mutation-performance.test.ts tests/accounting-journal.test.ts tests/shop-name.test.ts",
     "dev": "node build.mjs && next dev",
     "build": "node build.mjs && next build && node build.mjs --sw",
     "start": "next start",

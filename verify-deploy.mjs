@@ -19,7 +19,8 @@ const manualShots = [...new Set(manual.articles.map(article => article.figure.sr
 const postalIndex = readdirSync(join(assets, "postal-index")).filter(name=>name.endsWith(".json")).map(name=>"/postal-index/"+name);
 if (postalIndex.length !== 11) throw new Error("Missing postal index assets.");
 const guideArtwork = ["product", "label", "register", "sales", "settings"].map(name => "/first-guide/" + name + ".svg");
-const paths = [...postalIndex, ...guideArtwork, manualData, "/manual-content/ruri-index.json", "/manual-ruri-worker.js", "/manual-ruri-ort-1.31.1.wasm", "/ruri-license.txt", ...manualShots, "/BUILD_ID", "/sw.js", ...chunks, ...landingImages];
+const emptyGuideArtwork=["label","register","sales"].map(name=>"/empty-guide/"+name+".svg");
+const paths = [...postalIndex, ...guideArtwork, ...emptyGuideArtwork, manualData, "/manual-content/ruri-index.json", "/manual-ruri-worker.js", "/manual-ruri-ort-1.31.1.wasm", "/ruri-license.txt", ...manualShots, "/BUILD_ID", "/sw.js", ...chunks, ...landingImages];
 const expected = new Map(paths.map((path) => [path, hash(readFileSync(assets + path))]));
 if (readFileSync(assets + "/BUILD_ID", "utf8").trim() !== buildId) {
   throw new Error("Worker and Next build IDs differ.");

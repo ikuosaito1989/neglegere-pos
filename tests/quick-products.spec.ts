@@ -236,3 +236,32 @@ test("準備済みの共有売れ筋は通信断で即失効し、同じレジ�
  await expect(page.getByRole("region",{name:"カート"})).toContainText("登録先");
  expect(writes).toBe(0);
 });
+
+test("長い似た商品名の末尾・商品番号と大きな金額を小画面で判別できる",async({page},info)=>{
+ await seed(page);
+ await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
+  const req=indexedDB.open("neglegere-pos");
+  req.onerror=()=>reject(req.error);
+  req.onsuccess=()=>{
+   const tx=req.result.transaction("products","readwrite"),table=tx.objectStore("products");
+   tx.oncomplete=()=>{req.result.close();resolve()};tx.onabort=()=>reject(tx.error);
+   for(const [n,suffix] of [[3,"500ml"],[2,"350ml"]] as const){const get=table.get("P"+String(n).padStart(16,"0"));get.onsuccess=()=>table.put({...get.result,name:"同じ名前のとても長い合成飲料"+suffix,price:98765432});}
+  };
+ }));
+ await page.reload();
+ await expect(tiles(page)).toHaveCount(3);
+ await expect(tiles(page).first()).toContainText("500ml");
+ await expect(tiles(page).nth(1)).toContainText("350ml");
+ await expect(tiles(page).first()).toContainText("No.10003");
+ await expect(tiles(page).nth(1)).toContainText("No.10002");
+ for(const [width,height] of [[320,568],[360,640],[375,667],[390,844],[844,390]]){
+  await page.setViewportSize({width,height});
+  for(const tile of [tiles(page).first(),tiles(page).nth(1)]){
+   await expect(tile.locator(".quick-tile-price")).toHaveText("¥98,765,432");
+   expect(await tile.locator(".quick-tile-price").evaluate(el=>el.scrollWidth<=el.clientWidth&&el.scrollHeight<=el.clientHeight+1)).toBeTruthy();
+  }
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+ }
+ await page.setViewportSize({width:320,height:568});
+ await page.screenshot({path:info.outputPath("quick-long-amount-320.png"),animations:"disabled"});
+});

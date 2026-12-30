@@ -1,4 +1,6 @@
 import {test,expect,type Page,type Locator} from "@playwright/test";
+import {skipOptionalCashOpening} from "./support/cash-opening";
+test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);context.on("page",p=>void skipOptionalCashOpening(p));});
 
 test.use({viewport:{width:375,height:667},deviceScaleFactor:2,hasTouch:true,isMobile:true,serviceWorkers:"block"});
 const button=(page:Page,name:string)=>page.getByRole("button",{name,exact:true});
@@ -7,9 +9,16 @@ const rootTop=(page:Page)=>expect.poll(()=>rootY(page)).toBeLessThanOrEqual(1);
 const restored=(page:Page,top:number)=>expect.poll(async()=>Math.abs(await rootY(page)-top)).toBeLessThanOrEqual(3);
 async function clickAt(page:Page,target:Locator) {
   await target.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
-  const top=await rootY(page);
+  // Measure the actual point of activation: the browser can adjust the
+  // scroll position between scrollIntoView and the synthesized tap.
+  await target.evaluate(el=>el.addEventListener("pointerdown",()=>{
+    const value=document.documentElement.hasAttribute("data-ios-standalone")?document.querySelector<HTMLElement>("body > main")!.scrollTop:window.scrollY;
+    document.documentElement.dataset.testActivationScroll=String(value);
+  },{once:true,capture:true}));
   await target.click();
-  return top;
+  const position=await page.evaluate(()=>{const value=document.documentElement.dataset.testActivationScroll;delete document.documentElement.dataset.testActivationScroll;return value;});
+  expect(position).toBeDefined();
+  return Number(position);
 }
 async function setup(page:Page,standalone:boolean) {
   await page.addInitScript(value=>{Object.defineProperty(navigator,"standalone",{value,configurable:true});},standalone);
@@ -100,6 +109,10 @@ for(const standalone of [true,false])test(`ページ切替と新規/戻る位置
   const printTop=await rootY(page);
   await pick.click();
   const dialog=page.getByRole("dialog",{name:"印刷する商品"});
+  await dialog.getByRole("button",{name:"戻る",exact:true}).click();
+  await expect(dialog).not.toBeVisible();
+  await restored(page,printTop);
+  await pick.click();
   const inner=()=>dialog.locator(".print-picker-results").evaluate(el=>el.scrollTop);
   await dialog.getByRole("button",{name:"次へ",exact:true}).click();
   await expect(dialog).toContainText("2 / 3 ページ");
@@ -111,7 +124,8 @@ for(const standalone of [true,false])test(`ページ切替と新規/戻る位置
   await expect.poll(inner).toBeLessThanOrEqual(1);
   await dialog.getByRole("button",{name:"決定",exact:true}).click();
   await expect(dialog).not.toBeVisible();
-  await restored(page,printTop);
+  // 決定は新しい設定結果を表示する。キャンセル/明示的な戻るとは異なり先頭。
+  await rootTop(page);
   // A new tab always starts at top; no earlier sales/print offset survives.
   await button(page,"設定").click();
   await rootTop(page);

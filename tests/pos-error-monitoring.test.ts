@@ -123,7 +123,9 @@ it("IndexedDBトランザクション中断だけ有限回の新規読み込み�
 it("user-facing errors preserve known business messages but never reflect raw exceptions", async () => {
   const {publicErrorMessage,maskedErrorType}=await import("../lib/public-error");
   const known=["接続・同期とログイン、店舗権限を確認してください。","接続・同期とログイン、店舗権限を確認してください。元の質問をもう一度送ってください。","回答が未保存です。再度質問できます。","同じ名前の商品が登録済みです","ログインまたは再招待が必要です","更新が競合しました。再読み込みして確認してください","CSV取込の結果が未確定です。同じCSVを選び直すと安全に確定結果を確認できます","返品受領サインの確定結果を確認できません。同じ内容で再試行してください","本日の310問に達しました。日本時間の翌日にお試しください","現在利用できません（H06）。操作マニュアルをご覧ください"];
-  for(const message of known)expect(publicErrorMessage(new Error(message))).toBe(message);
+  const localized:Record<string,string>={"接続・同期とログイン、店舗権限を確認してください。":"通信・店舗データの保存状況・ログイン状態と使える機能を確認してください。","接続・同期とログイン、店舗権限を確認してください。元の質問をもう一度送ってください。":"通信・店舗データの保存状況・ログイン状態と使える機能を確認してください。元の質問をもう一度送ってください。","更新が競合しました。再読み込みして確認してください":"別の端末で内容が変更されたため、最新の内容を確認してください。","CSV取込の結果が未確定です。同じCSVを選び直すと安全に確定結果を確認できます":"商品が登録されたか確認できません。同じファイルを選び直して結果を確認してください。"};
+  for(const message of known){const display=localized[message]??message;expect(publicErrorMessage(new Error(message))).toBe(display);expect(publicErrorMessage(display)).toBe(display);}
+  for(const message of Object.values(localized))expect(publicErrorMessage(message+" "+secret)).not.toContain(secret);
   const details=[
     new DOMException("Attempt to get count from database without an in-progress transaction UnknownError: "+secret,"UnknownError"),
     Error("SQL SELECT password FROM customer WHERE token="+secret),
@@ -144,7 +146,7 @@ it("user-facing errors preserve known business messages but never reflect raw ex
   expect(publicErrorMessage(Error(secret+" の在庫が不足しています"))).toBe("在庫が不足しています");
   expect(publicErrorMessage(Error(secret+" の在庫が不足しているため返品を取り消せません"))).toBe("在庫が不足しているため返品を取り消せません");
   expect(publicErrorMessage(new TypeError("Failed to fetch"))).toBe("通信状況を確認してから、もう一度お試しください。");
-  expect(publicErrorMessage(new DOMException(secret,"AbortError"))).toContain("端末データの処理");
+  expect(publicErrorMessage(new DOMException(secret,"AbortError"))).toContain("保存されたデータを読み込めませんでした");
   expect(publicErrorMessage({inner:new DOMException(secret,"QuotaExceededError")})).toContain("保存容量が不足");
   expect(maskedErrorType({name:secret})).toBe("Error");
   expect(maskedErrorType(new DOMException(secret,"UnknownError"))).toBe("UnknownError");

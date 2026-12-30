@@ -8,3 +8,7 @@
 .quick-products-grid .quick-tile-price{font-size:14px;font-weight:750;line-height:1.2}
 .quick-products-grid .quick-product-placeholder{min-height:84px;border:1px solid var(--line);border-radius:13px;background:var(--brand-muted,var(--line));opacity:.35}
 .register-preparation{min-height:12rem;display:grid;place-content:center;text-align:center;gap:1rem;padding:1.5rem}
+
+.quick-products-grid .quick-tile-number{font-size:.75rem;line-height:1.2;overflow-wrap:anywhere;color:var(--sub)}
+
+.quick-products-grid .quick-tile-price-wide{font-size:clamp(12px,3.4vw,14px);white-space:normal;overflow-wrap:anywhere}

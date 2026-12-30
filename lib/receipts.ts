@@ -12,10 +12,16 @@ export function captureReceiptScope():ReceiptScope{
  if(!remoteId||!active||active.id!==remoteId||!token||!account?.receipts)throw Error("共有店舗を確認してください。領収書に対応していない場合は更新してください");
  return {store:remoteId,token,role:active.role};
 }
-export function receiptScopeCurrent(s:ReceiptScope){
+export function receiptIdentityCurrent(s:ReceiptScope){
  if(s.store===null)return !remoteId&&!localStorage.getItem("pos.remote")&&!sharedDestination(currentShopId)&&s.stamp===localShopSelectionStamp();
- const {active,offline,error,account}=useShared.getState();
- return s.store===remoteId&&(localStorage.getItem("pos.remote")??sessionStorage.getItem("pos.remote"))===s.store&&localStorage.getItem("pos.session")===s.token&&active?.id===s.store&&active.role===s.role&&navigator.onLine&&!offline&&!error&&!!account?.receipts;
+ const {active,error,account}=useShared.getState(),witness=localStorage.getItem("pos.sharedConfirmedRole:"+s.store);
+ return s.store===remoteId&&(localStorage.getItem("pos.remote")??sessionStorage.getItem("pos.remote"))===s.store&&localStorage.getItem("pos.session")===s.token&&active?.id===s.store&&active.role===s.role&&!error&&!localStorage.getItem("pos.sharedScopeBlocked:"+s.store)&&(!witness||witness===s.role)&&(!account||account.stores.some(shop=>shop.id===s.store&&shop.role===s.role));
+}
+export function receiptScopeCurrent(s:ReceiptScope){
+ if(!receiptIdentityCurrent(s))return false;
+ if(s.store===null)return true;
+ const {offline,account}=useShared.getState();
+ return navigator.onLine&&!offline&&!!account?.receipts;
 }
 function assertScope(s:ReceiptScope){if(!receiptScopeCurrent(s))throw Error("店舗または接続状態を確認してください。共有店舗はオンラインで発行できます");}
 export const receiptStoreName=()=>(remoteId?useShared.getState().active?.name:undefined)??localShops().find(s=>s.id===currentShopId)?.name??"";

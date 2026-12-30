@@ -178,7 +178,7 @@ export function SaleReturn({
         <div className="refund-sign-field">
           <div className="between"><b>受領サイン（任意）</b><small>{visibleSignature ? "署名済み" : "未署名"}</small></div>
           {visibleSignature && (previewFailed ? <>
-            <small role="alert">署名画像をこの端末で表示できません（V03）。署名は受領済みです。必要に応じて書き直すか削除してください。</small>
+            <div role="alert" className="muted text-sm"><p>署名画像をこの端末で表示できません。署名は受領済みです。必要に応じて書き直すか削除してください。</p><details><summary>サポート用の番号</summary>V03</details></div>
             <Button variant="outline" onClick={()=>setPreviewFailed(false)}>再表示</Button>
           </> : <img src={visibleSignature} alt="受領サインの確認画像" className="refund-sign-preview" onError={()=>setPreviewFailed(true)}/>)}
           {current && !stale && online && canUseRefundSignature() && <Button type="button" variant="outline" disabled={busy || !!submitted}

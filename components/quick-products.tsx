@@ -61,12 +61,19 @@ export function QuickProductCard({selection,loading,loadingFailed,cart,disabled,
         {loading&&Array.from({length:3},(_,index)=><div key={index} className="quick-product-placeholder" aria-hidden="true"/>)}
         {!loading&&selection?.ids.map(id=>{
           const p=catalog.get(id);
+          const chars=p?typeof Intl.Segmenter==="function"?Array.from(new Intl.Segmenter("ja",{granularity:"grapheme"}).segment(p.name),entry=>entry.segment):Array.from(p.name):[];
+          const long=chars.length>12;
+          const similar=Boolean(p&&selection.ids.some(other=>other!==id&&catalog.get(other)?.name===p.name));
+          // Long product names can share a prefix. Keep the identifying suffix
+          // (capacity/variant) and number rather than hiding every difference.
+          const label=long?chars.slice(0,6).join("")+"…"+chars.slice(-5).join(""):p?.name??"販売不可";
           const unavailable=!p||p.stock!==null&&(cart.find(line=>line.p.id===id)?.q??0)>=p.stock;
           return <Button key={id} variant="outline" className="quick-product-tile" disabled={disabled||unavailable}
             aria-label={p?p.name+" "+yen(p.price)+" カートに追加"+(unavailable?"（在庫不足）":""):"販売不可"} onClick={()=>p&&add(p)}>
             <span className="quick-tile-icons"><QuickProductThumb key={p?images?.[id]:undefined} src={p?images?.[id]:undefined}/>{selection.pins.includes(id)&&<Pin size={13} aria-label="固定商品"/>}<span className="quick-tile-plus"><Plus size={16}/></span></span>
-            <b>{p?.name??"販売不可"}</b>
-            <span className="quick-tile-price">{p?yen(p.price):"―"}</span>
+            <b title={p?.name}>{label}</b>
+            {p?.productNumber&&(long||similar)&&<small className="quick-tile-number">No.{p.productNumber}</small>}
+            <span className={"quick-tile-price"+(p&&yen(p.price).length>=10?" quick-tile-price-wide":"")}>{p?yen(p.price):"―"}</span>
           </Button>;
         })}
       </div>

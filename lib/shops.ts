@@ -1,3 +1,4 @@
+import {assertShopName,shopNameStorageLimit} from "./shop-name";
 import {authorizedReload} from "./unsaved-drafts";
 import {storeProfile,type StoreProfile} from "./store-profile-model";
 import { z } from "zod";
@@ -7,7 +8,7 @@ const selection = "neglegere-pos:active";
 const initial = { id: "default", name: "店舗1" };
 export const shop = z.object({
   id: z.union([z.literal("default"), z.uuid()]),
-  name: z.string().trim().min(1).max(40),
+  name: z.string().trim().min(1).max(shopNameStorageLimit),
   profile:storeProfile.optional(),
 });
 export type Shop = z.infer<typeof shop>;
@@ -91,7 +92,7 @@ export function localShops() {
 }
 export function saveShop(name: string, id: string = crypto.randomUUID(),profile?:StoreProfile) {
   const prior=shops().find(s=>s.id===id);
-  const item = shop.parse({ ...prior, name, id, ...(profile===undefined?{}:{profile}) });
+  const item = shop.parse({ ...prior, name:assertShopName(name,prior?.name), id, ...(profile===undefined?{}:{profile}) });
   if (
     shops().some(
       (other) =>

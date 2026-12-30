@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import {skipOptionalCashOpening} from "./support/cash-opening";
+test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);context.on("page",p=>void skipOptionalCashOpening(p));});
 import { readFile } from "node:fs/promises";
 import Papa from "papaparse";
 
@@ -22,11 +24,24 @@ test("会計メモ・値引き理由は会計履歴とCSVへ保存、顧客表�
   const receipt = page.getByRole("button",{name:/領収書（見本・発行）/});
   async function assertPaymentOrder() {
     const elements=[methods,reverse,memo,receipt,button("会計を完了")];
-    const rects=await Promise.all(elements.map(el=>el.boundingBox()));
+    // New mobile checkout CTA is anchored to the viewport, so measure the
+    // information rows in layout order and the final action for hit testing.
+    await expect(methods).toBeVisible();
+    const rects=await Promise.all(elements.slice(0,4).map(el=>el.boundingBox()));
     for(let i=1;i<rects.length;i++){
       expect(rects[i]).not.toBeNull();
       expect(rects[i]!.y).toBeGreaterThanOrEqual(rects[i-1]!.y+rects[i-1]!.height);
     }
+    const final=elements[4];
+    await expect(final).toBeVisible();
+    expect(await final.evaluate(el=>{
+      const receipt=el.closest(".payment-screen")?.querySelector(".payment-options");
+      const ordered=receipt&&Boolean(receipt.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING);
+      const position=getComputedStyle(el).position;
+      if(position!=="fixed")return ordered;
+      const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+      return ordered&&Boolean(hit&&el.contains(hit));
+    })).toBe(true);
   }
   await assertPaymentOrder();
   await methods.selectOption("QR決済");

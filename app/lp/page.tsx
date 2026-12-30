@@ -5,7 +5,7 @@ import Image from "next/image";
 import {
   ArrowRight, Barcode, Check, ChevronDown, Wallet,
   ClipboardList, Printer, ScanLine, Smartphone, Users, WifiOff, ImageIcon, ReceiptText, Percent,
-  UserRoundCheck, KeyRound, LockKeyhole, ShieldCheck, Globe, House,
+  UserRoundCheck, Cloud, KeyRound, LockKeyhole, ShieldCheck, Globe, House,
 } from "lucide-react";
 import { Logo } from "../../components/logo";
 import "./landing.css";
@@ -292,7 +292,7 @@ export default function LandingPage() {
         </div>
       </section>
       <section className="lp-section lp-assurance">
-        <article><WifiOff size={26} aria-hidden="true"/><h3>通信が途切れても。</h3><p>端末内店舗は事前に読み込んであればオフライン利用が可能。共有店舗も初回同期済み・認証期限内なら一時的に会計を続け、通信復旧後に同期。初回同期など一部操作はオンラインが必要です。</p></article>
+        <article><WifiOff size={26} aria-hidden="true"/><h3>通信が途切れても。</h3><p>端末内店舗は事前に読み込んであればオフライン利用が可能。共有店舗も必要なデータを取得済みでログインの有効期間内なら一時的に会計を続け、通信が戻るとクラウドに保存します。初回のデータ取得などはネット接続が必要です。</p></article>
         <article><ClipboardList size={26} aria-hidden="true"/><h3>売上も、きちんと記録。</h3><p>売上や在庫、レジ締め、帳票をまとめて管理。</p></article>
       </section>
       <section className="lp-section lp-security" aria-labelledby="lp-security-title">
@@ -304,9 +304,10 @@ export default function LandingPage() {
         <div className="lp-security-grid">
           <article><UserRoundCheck size={28} aria-hidden="true"/><h3>会員登録不要</h3><p>ひとりなら個人情報の入力なしですぐに使えます。</p></article>
           <article><Smartphone size={28} aria-hidden="true"/><h3>端末内で管理</h3><p>商品・売上を自分のスマホに保存可能。</p></article>
+          <article><Cloud size={28} aria-hidden="true"/><h3>大切な店舗データをクラウドに</h3><p>共有店舗なら、保存済みの商品・売上を機種変更後も引き継ぎ、スマホやPCで使えます。1人のお店にも便利です。</p></article>
           <article><KeyRound size={28} aria-hidden="true"/><h3>Googleログイン</h3><p>専用のパスワードを作らずログイン。</p></article>
           <article><Users size={28} aria-hidden="true"/><h3>スタッフ権限</h3><p>共有店舗の操作範囲を設定。</p></article>
-          <article className="lp-security-encryption"><LockKeyhole size={28} aria-hidden="true"/><div><h3>暗号化された通信</h3><p>サービスとの通信をHTTPSで保護します。</p></div></article>
+          <article className="lp-security-encryption"><LockKeyhole size={28} aria-hidden="true"/><div><h3>暗号化された通信</h3><p>サービスとの通信内容を暗号化して保護します。</p></div></article>
         </div>
         <article className="lp-security-payment"><ShieldCheck size={32} aria-hidden="true"/><div><h3>決済はいつものサービスで。</h3><p>スマホレジ「ぽす」は決済資金やクレジットカード情報を預からず、会計と売上の管理をお手伝いします。</p></div></article>
 
@@ -320,7 +321,7 @@ export default function LandingPage() {
           </li>
           <li>
             <Image src="/lp/new-product-v4.webp" width={390} height={844} alt="商品名や価格を入力する新規商品登録画面" unoptimized loading="lazy"/>
-            <div><span>STEP 02</span><h3>商品を登録する</h3><p>商品名・価格・在庫を入力。写真やバーコードも必要に応じて登録できます。</p></div>
+            <div><span>STEP 02</span><h3>商品を登録する</h3><p>商品名と価格があれば登録できます。在庫・写真は任意。市販バーコードを登録すれば値札印刷なしで会計できます。</p></div>
           </li>
           <li>
             <Image src="/lp/camera-v3.webp" width={390} height={844} alt="商品タグのQRコードをカメラで読み取る画面" unoptimized loading="lazy"/>
@@ -329,7 +330,7 @@ export default function LandingPage() {
         </ol>
         <div className="lp-platforms" aria-label="利用できる環境">
           <div><Globe size={23} aria-hidden="true"/><b>ブラウザ版</b><small>今すぐ使える</small></div>
-          <div><House size={23} aria-hidden="true"/><b>ホーム画面版（PWA）</b><small>アプリ感覚で使える</small></div>
+          <div><House size={23} aria-hidden="true"/><b>ホーム画面から使えるアプリ</b><small>アプリ感覚で使える</small></div>
           <div><Smartphone size={23} aria-hidden="true"/><b>スマートフォンアプリ</b><small>提供予定</small></div>
         </div>
         <div className="lp-how-actions"><Start/></div>

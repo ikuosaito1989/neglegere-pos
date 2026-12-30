@@ -29,7 +29,7 @@ export function ProductBackgroundEditor({ value, isCurrent, onCancel, onApply }:
       setError(message);
       setPhase("error");
     }
-    const timeout = window.setTimeout(() => fail("背景エディターを読み込めませんでした。通信環境を確認して開き直してください。"), 25000);
+    const timeout = window.setTimeout(() => fail("背景編集画面を開けませんでした。通信環境を確認して開き直してください。"), 25000);
     function received(event: MessageEvent) {
       if (!live) return;
       const message = editorMessage(event, frame.current?.contentWindow ?? null, value.session);
@@ -89,11 +89,11 @@ export function ProductBackgroundEditor({ value, isCurrent, onCancel, onApply }:
       </div>
       <div className="background-editor-body">
         {(phase === "connecting" || phase === "editing" || phase === "checking") && (
-          <iframe ref={frame} title="商品画像の背景エディター"
+          <iframe ref={frame} title="商品画像の背景編集"
             sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" />
         )}
         {(phase === "connecting" || phase === "checking") && (
-          <div className="background-editor-wait"><LoadingOverlay label={phase === "connecting" ? "背景エディターを読み込み中…" : "編集画像を確認中…"} /></div>
+          <div className="background-editor-wait"><LoadingOverlay label={phase === "connecting" ? "背景編集画面を開いています…" : "編集画像を確認中…"} /></div>
         )}
 
         {phase === "error" && <p role="alert" className="background-editor-error">{error}</p>}

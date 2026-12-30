@@ -161,7 +161,7 @@ export function HistoryDrawer({
         <Plus size={20} />
         新しいチャット
       </button>
-      {model&&switchModel&&<div className="chat-history-models search-focus-hide" aria-label="履歴のモデル">{(["luna","local"] as const).map(m=><button key={m} type="button" aria-pressed={m===model} disabled={busy} onClick={()=>{if(m!==model)guard(()=>switchModel(m));}}>{m==="luna"?"クラウドAI":"オフラインAI"}</button>)}</div>}
+      {model&&switchModel&&<div className="chat-history-models search-focus-hide" aria-label="AIごとの履歴">{(["luna","local"] as const).map(m=><button key={m} type="button" aria-pressed={m===model} disabled={busy} onClick={()=>{if(m!==model)guard(()=>switchModel(m));}}>{m==="luna"?"クラウドAI":"オフラインAI"}</button>)}</div>}
       <label>
         <Search size={18} />
         <input

@@ -1,3 +1,4 @@
+import {assertShopName} from "./shop-name";
 import {captureSettingsOwner,ownerCurrent,readPendingSettings,profilePendingId,pendingRecordBase,stageSettingsSave,clearPendingSettings,sameProfile,SettingsSaveUncertain,SettingsSaveConflict,type PendingStoreProfile} from "./pending-settings-save";
 import {isNavigationInterruption} from "./page-lifecycle";
 import {requiresOperationRecovery} from "./operation-recovery";
@@ -32,7 +33,7 @@ export async function readStoreInfo(s:StoreInfoScope):Promise<StoreProfileRecord
   check(s);return result;
 }
 export async function saveStoreInfo(s:StoreInfoScope,initial:StoreProfileRecord,name:string,raw:unknown):Promise<StoreProfileRecord>{
-  const fields=storeProfile.parse(raw),validName=storeProfileRecord.shape.name.parse(name);
+  const fields=storeProfile.parse(raw),validName=storeProfileRecord.shape.name.parse(assertShopName(name,initial.name));
   check(s);
   if(s.store===null){
     return withCartWriteLock(db.name,async()=>{

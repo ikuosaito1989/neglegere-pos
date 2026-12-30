@@ -32,7 +32,7 @@ function StorageValues(){
   const level=storageLevel(estimate,failed);
   const percent=estimate&&estimate.quota>0?Math.min(100,Math.max(0,estimate.used/estimate.quota*100)):estimate?100:0;
   return <div className="device-storage-values">
-    {estimate?<><div className="between"><span>使用量（推定）</span><b>{size(estimate.used)} / {size(estimate.quota)}</b></div>
+    {estimate?<><div className="between"><span>ぽすの保存容量（目安）</span><b>{size(estimate.used)} / {size(estimate.quota)}</b></div>
       <div className={"device-storage-track "+level} role="progressbar" aria-label="端末の保存容量使用率" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}><span style={{width:percent+"%"}}/></div>
       <div className="between"><span>保存可能な残り（推定）</span><b>{size(estimate.remaining)}</b></div>
     </>:<p>このブラウザでは保存状況を確認できません。</p>}
@@ -54,13 +54,13 @@ export function DeviceStorageDialog(){
     {mode==="details"?<>
       <h2 id="device-storage-dialog-title">端末の保存状況</h2>
       <StorageValues/>
-      <p>空き容量を確保するか、端末内店舗は先にバックアップを保存してください。未同期の会計がある場合は、サイトデータやアプリを削除しないでください。</p>
+      <p>空き容量を確保するか、端末内店舗は先にバックアップを保存してください。クラウド保存待ちの会計がある場合は、この端末の「ぽす」のデータやアプリを削除しないでください。</p>
       <Button variant="outline" onClick={()=>void refreshDeviceStorage()}>保存状況を確認し直す</Button>
       <Button onClick={close}>閉じる</Button>
     </>:<>
       <AlertTriangle className="device-storage-danger-icon" size={34} aria-hidden="true"/>
       <h2 id="device-storage-dialog-title">{uncertain?"会計結果の確認が必要です":"保存容量が不足しています"}</h2>
-      <p>{uncertain?"保存容量が不足し、会計結果を確認できませんでした。同じ会計IDで結果を確認してください。新しい会計を作らないでください。":checkout?"会計データを保存できませんでした。カートの商品は残っています。端末の空き容量を確保してからもう一度お試しください。":"データの保存中に容量不足が発生しました。操作結果を確認し、空き容量を確保してからお試しください。"}</p>
+      <p>{uncertain?"保存容量が不足し、会計結果を確認できませんでした。「会計結果を確認」を使ってください。同じ会計を新規作成しないでください。":checkout?"会計データを保存できませんでした。カートの商品は残っています。端末の空き容量を確保してからもう一度お試しください。":"データの保存中に容量不足が発生しました。操作結果を確認し、空き容量を確保してからお試しください。"}</p>
       <Button autoFocus onClick={close}>{uncertain?"会計結果の確認へ":checkout?"カートに戻る":"閉じる"}</Button>
       <Button variant="ghost" onClick={openStorageDetails}>保存状況を見る <ChevronRight size={17}/></Button>
     </>}

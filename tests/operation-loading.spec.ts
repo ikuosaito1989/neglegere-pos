@@ -1,4 +1,6 @@
 import {test,expect,type Page} from "@playwright/test";
+import {skipOptionalCashOpening} from "./support/cash-opening";
+test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);context.on("page",p=>void skipOptionalCashOpening(p));});
 import {PDFDocument} from "pdf-lib";
 import {readFile} from "node:fs/promises";
 
@@ -30,7 +32,7 @@ test("短いCSV確認は表示なし、長い処理は先にロックし300ms後
   await b(page,"商品").click();await b(page,"商品を登録").click();
   await page.getByLabel("商品名").fill("合成確認商品");await page.getByLabel("価格（円）").fill("100");await b(page,"保存する").click();
   await expect(b(page,"商品を登録")).toBeVisible();
-  await page.getByText("CSV 入出力",{exact:true}).click();
+  await page.getByText("商品の一括登録・保存（CSV）",{exact:true}).click();
   await page.evaluate(()=>{
     const w=window as unknown as {loadingEvents:string[];recording:boolean};w.loadingEvents=[];w.recording=true;
     const observer=new MutationObserver(()=>{if(w.recording)for(const node of document.querySelectorAll<HTMLElement>(".loading-overlay[data-loading]")){const text=node.textContent??"";if(!w.loadingEvents.includes(text))w.loadingEvents.push(text);}});
