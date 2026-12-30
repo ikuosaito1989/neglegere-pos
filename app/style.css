@@ -2706,3 +2706,6 @@ section[aria-label="カート"] > .between h2 .quantity,
 .operation-recovery-dialog[open]{display:grid;place-items:center;}
 .operation-recovery-dialog section{width:100%;max-width:440px;text-align:center;background:var(--paper);border:1px solid var(--line);border-radius:21px;padding:24px 16px;}
 .operation-recovery-dialog section>svg{margin:auto;color:var(--warning)}
+
+.accounting-export{width:min(calc(100% - 24px),500px);max-height:calc(100dvh - 28px);margin:auto;overflow:auto;}
+.accounting-summary,.accounting-account{display:grid;gap:10px;border:1px solid var(--line);padding:12px;border-radius:14px;min-width:0}.accounting-summary{background:var(--success-bg);color:var(--ink)}.accounting-export a{color:var(--brand-ink);text-decoration:underline}.accounting-preview-entry{border-top:1px solid var(--line);padding-top:8px}.accounting-preview-entry .between>span{min-width:0;overflow-wrap:anywhere}.accounting-export input,.accounting-export select{box-sizing:border-box;min-width:0;max-width:100%;}.accounting-export input[type=date],.accounting-export input[type=month]{appearance:none;width:100%;}
