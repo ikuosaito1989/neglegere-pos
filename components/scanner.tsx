@@ -778,8 +778,16 @@ export function Scanner({
       {active ? (
         <>
           <div ref={guide} className="target" onPointerDown={completeNumberInGuide}>
-            {registration && <span className="searchFrame" data-found={!!box} />}
-            <span className={"aim" + (registration ? "" : " checkoutAim") + (box ? " found" : "")} style={box} />
+            {registration ? <>
+              <span className="searchFrame" data-found={!!box} aria-hidden="true" />
+              <span className={"aim" + (box ? " found" : "")} style={box} aria-hidden="true" />
+            </> : box ? (
+              <span key="checkout-found" className="aim checkoutAim found" style={box} aria-hidden="true" />
+            ) : (
+              // Animate only the decoration, never the target used to crop the
+              // decoded video. Distinct nodes prevent overlapping/fading frames.
+              <span key="checkout-waiting" className="searchFrame checkoutSearchFrame" aria-hidden="true" />
+            )}
           </div>
           <div className="scanTop">
             <BackHeading slide={false} title={registration ? "商品バーコードをスキャン" : "スキャン"} onBack={stopCamera} />

@@ -30,7 +30,8 @@ import { playSound, prepareAudio, readSound,type ScanSound } from "../lib/scan-s
 import { scrollToPageTop, clearDetailScroll } from "../lib/scroll";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PaymentQrCard } from "./payment-qr";
-import { useState, useCallback, useEffect, useRef } from "react";
+import { paymentMethodChoices, isBuiltinPaymentMethod, samePaymentMethod, PaymentMethodUnavailableError } from "../lib/payment-methods";
+import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import {
   ShoppingBasket,
   Plus,
@@ -57,6 +58,7 @@ import { db, type Product,type PaymentQr } from "../lib/db";
 import { checkout } from "../lib/sales";
 import { remoteId, useShared } from "../lib/shared";
 const EMPTY_PRODUCTS:Product[]=[];
+const EMPTY_PAYMENT_QRS:PaymentQr[]=[];
 export function Register({
   catalogAllowed,
   preview,
@@ -95,6 +97,7 @@ export function Register({
   const [pay, set] = useState(false),
     [paid, cash] = useState(""),
     [method, choose] = useState("現金"),
+    [selectedQr,setSelectedQr] = useState<PaymentQr>(),
     [busy, lock] = useState(false),
     [manual, toggle] = useState(false), [editPins,setEditPins]=useState(false);
   const {products:loadedProducts,denied:catalogDenied}=useProductCatalog(catalogAllowed&&manual&&!preview);
@@ -115,7 +118,7 @@ export function Register({
   useEffect(()=>{if(completed&&!completion)queueMicrotask(()=>setCompleted(current=>current===completed?undefined:current));},[completed,completion]);
   const customerView = useRef<HTMLDialogElement>(null);
   const [preparedPayment,setPreparedPayment]=useState<{qrs:PaymentQr[];sound:ScanSound}>();
-  const paymentQrs = useLiveQuery(() => db.paymentQrs.toArray()) ?? preparedPayment?.qrs??[];
+  const paymentQrs = useLiveQuery(() => db.paymentQrs.toArray()) ?? preparedPayment?.qrs??EMPTY_PAYMENT_QRS;
   const sound = useLiveQuery(readSound)??preparedPayment?.sound;
   const audio = useRef<AudioContext | null>(null);
   useEffect(
@@ -124,16 +127,22 @@ export function Register({
     },
     [],
   );
-  const qrPayment = paymentQrs.find((payment) => payment.id === method);
-  const methodIds = [
-    ...new Set([
-      "現金",
-      "QR決済",
-      ...paymentQrs.map((payment) => payment.id),
-      "クレジットカード",
-      "その他",
-    ]),
-  ];
+  const methodChoices = useMemo(()=>paymentMethodChoices(paymentQrs),[paymentQrs]);
+  const availableQr = methodChoices.find(choice=>choice.id===method)?.qr;
+  const qrPayment = selectedQr&&samePaymentMethod(availableQr,selectedQr)?availableQr:undefined;
+  // A removed or changed QR must be deliberately selected again. A native
+  // select without a matching option otherwise visually falls back to cash.
+  const methodAvailable = isBuiltinPaymentMethod(method)||Boolean(qrPayment);
+  const methodNeedsSelection = !methodAvailable;
+  useEffect(()=>{
+    if(methodNeedsSelection&&customerView.current?.open)customerView.current.close();
+  },[methodNeedsSelection]);
+  function chooseMethod(value:string) {
+    const choice=methodChoices.find(item=>item.id===value);
+    if(!choice||busy)return;
+    setSelectedQr(choice.qr);
+    choose(choice.id);
+  }
   const { ready: draftReady, busy: draftBusy, payment: uncertainPayment } = useCartDrafts();
   const safeFrozen=quick&&quickSelectionMayDisplay(quick)?quick:undefined;
   const unsafeFrozen=Boolean(quick&&!safeFrozen);
@@ -267,7 +276,7 @@ export function Register({
   }
   async function finish(retry?: CartPayment) {
     if (offlineCheckoutBlocked()) { notify(offlineCheckoutExpiredMessage); return; }
-    if (busy || draftBusy || !draftReady || !valid || !cart.length || (!retry && (uncertainPayment || adHocBlocked))) return;
+    if (busy || draftBusy || !draftReady || !valid || !cart.length || (!retry && (uncertainPayment || adHocBlocked || !methodAvailable))) return;
     lock(true);
     const stop = startLoading("会計を確定中…");
     try {
@@ -278,7 +287,7 @@ export function Register({
       const completedIdentity={scope:useCartDrafts.getState().scope,epoch:useCartDrafts.getState().epoch};
       await checkoutCartDraft(payment, (draft, confirmed, authorization) => checkout(
         draft.checkoutId, draft.cart, Number(draft.discount), confirmed.paid, confirmed.method, confirmed.cashPayment, authorization, {discountMode:draft.discountMode,notes:draft.notes},
-      ));
+      ), retry ? undefined : qrPayment);
       if (sound) {
         try {
           playSound(audio.current, { ...sound, tone: "チャリン" });
@@ -290,6 +299,7 @@ export function Register({
       if(!remoteId || !useShared.getState().pendingCount)noteStorageSuccess();
       cash("");
       choose("現金");
+      setSelectedQr(undefined);
       clearDetailScroll();
       setCartPage(0);
       set(false);
@@ -310,7 +320,10 @@ export function Register({
         setReceiptDone({choice:chosen,change:payment.paid-total,cash:payment.cashPayment,pending});
       }
     } catch (e) {
-      if(isStorageQuotaError(e)){
+      if(e instanceof PaymentMethodUnavailableError){
+        setSelectedQr(undefined);
+        notify(e.message);
+      }else if(isStorageQuotaError(e)){
         const unresolved=Boolean(useCartDrafts.getState().payment);
         if(!unresolved){void detailTransition("back",()=>set(false));}
         fail(e,unresolved?"checkout-uncertain":"checkout-failed");
@@ -386,24 +399,23 @@ export function Register({
           </dialog>
           <label className="payment-method-row">
             <span>支払い方法</span>
-            <select value={method} onChange={(e) => choose(e.target.value)}>
-              {methodIds.map((x) => (
-                <option key={x} value={x}>
-                  {paymentQrs.find((payment) => payment.id === x)?.name ?? x}
-                </option>
-              ))}
+            <select value={methodAvailable?method:""} onChange={e=>chooseMethod(e.target.value)} disabled={busy||cartLocked} aria-describedby={methodNeedsSelection?"payment-method-unavailable":undefined}>
+              {methodNeedsSelection&&<option value="" disabled>選び直してください</option>}
+              {methodChoices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
             </select>
           </label>
+          {methodNeedsSelection&&<p id="payment-method-unavailable" role="alert" className="payment-method-warning">決済QRの設定が変わりました。お支払い方法を選び直してください。</p>}
           <Button
             type="button"
             variant="outline"
             className="payment-customer-flip"
+            disabled={!methodAvailable||busy||cartLocked}
             onClick={() => customerView.current?.showModal()}
           >
             <RefreshCw size={18} aria-hidden="true" />
             お客さま向けに反転
           </Button>
-          {method!=="現金"&&<small>{qrPayment?"決済QRはお客さま向け画面に表示されます。":method==="QR決済"?"QR画像は設定の決済方法から登録できます。":""}実際の入金は決済サービスで確認してから会計を完了してください。「ぽす」の会計完了は売上の記録です。</small>}
+          {methodAvailable&&method!=="現金"&&<small>{qrPayment?"決済QRはお客さま向け画面に表示されます。":""}実際の入金は決済サービスで確認してから会計を完了してください。「ぽす」の会計完了は売上の記録です。</small>}
           {method === "現金" && (
             <div className="payment-cash-card">
               <label className="payment-received-row">
@@ -439,7 +451,7 @@ export function Register({
             {checkoutNotesAvailable && <CheckoutNotesEditor disabled={busy || cartLocked || !cart.length}/>}
             <ReceiptPreview cart={cart} subtotal={subtotal} total={total} checkoutId={checkoutId} choice={receiptChoice} onChoice={setReceiptChoice} enabled={receiptAvailable&&!busy&&!cartLocked&&valid&&!!cart.length}/>
           </div>
-          <Button className="payment-complete checkout-sticky-action" disabled={busy || cartLocked || adHocBlocked || !valid || !cart.length || received < total} onClick={() => void finish()}>
+          <Button className="payment-complete checkout-sticky-action" disabled={busy || cartLocked || adHocBlocked || !valid || !cart.length || !methodAvailable || received < total} onClick={() => void finish()}>
             会計を完了
           </Button>
         </section>

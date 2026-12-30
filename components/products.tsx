@@ -21,7 +21,7 @@ import { ProductBackgroundEditor } from "./product-background-editor";
 import { ProductImagePicker } from "./product-image-picker";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Package, Plus, Copy, Trash2, ChevronRight, ExternalLink, Search, ImagePlus, X, Barcode, Check, Soup, CupSoda, Shirt, Gem, BookOpen, Gamepad2, HandHeart } from "lucide-react";
+import { Package, Plus, Copy, Trash2, ChevronRight, ExternalLink, Search, ImagePlus, X, Barcode, Check, Soup, CupSoda, Shirt, Gem, BookOpen, Gamepad2, HandHeart, Sparkles, Dumbbell, Flower2 } from "lucide-react";
 import QR from "qrcode";
 import {
   blank,
@@ -48,7 +48,7 @@ import { findProductName, isRegistrationBarcode, isRegistrationCodeText, registr
 import { productMasterLabels, productMasterShortLabels, productMasterLink, productMasterOriginalLinks, type ProductMasterSource } from "../lib/jan-product-master";
 import { currentRegistrationHandoff, registeredScanCode, type ProductRegistrationHandoff } from "../lib/product-registration";
 const categoryExamples = [
-  ["食品","お弁当・お菓子",Soup],["飲料","コーヒー・ジュース",CupSoda],["衣類","服・靴下",Shirt],["アクセサリー","ピアス・小物",Gem],["雑貨","文具・日用品",Package],["本・CD","本・同人誌・音楽",BookOpen],["おもちゃ","玩具・ゲーム",Gamepad2],["ハンドメイド","手作り作品",HandHeart]
+  ["食品","お弁当・お菓子",Soup],["飲料","コーヒー・ジュース",CupSoda],["衣類","服・靴下",Shirt],["アクセサリー","ピアス・小物",Gem],["雑貨","文具・日用品",Package],["本・CD","本・同人誌・音楽",BookOpen],["おもちゃ","玩具・ゲーム",Gamepad2],["ハンドメイド","手作り作品",HandHeart],["美容・コスメ","化粧品・ケア用品",Sparkles],["スポーツ・アウトドア","運動・キャンプ用品",Dumbbell],["花・植物","花・観葉植物",Flower2]
 ] as const;
 const categoryKey=(value:string)=>value.normalize("NFKC").trim().toLocaleLowerCase("ja");
 function ProductCodes({product}:{product:Product}) {
@@ -272,7 +272,6 @@ export function Products({
   useEffect(() => () => { onReturnView?.(undefined); }, [onReturnView]);
   const [addingCategory, setAddingCategory] = useState(false);
   const [newCategory,setNewCategory]=useState("");
-  const [moreCategories,setMoreCategories]=useState(false);
   const [masterStatus, setMasterStatus] = useState<"" | "loading" | "found" | "missing" | "manual" | "offline" | "error">("");
   const [masterName, setMasterName] = useState("");
   const [masterSource, setMasterSource] = useState<ProductMasterSource>();
@@ -289,6 +288,8 @@ export function Products({
       ].filter(Boolean),
     ),
   ).sort((a, b) => a.localeCompare(b, "ja"));
+  const existingCategoryKeys = addingCategory ? new Set(categories.map(categoryKey)) : undefined;
+  const categoryCandidates = existingCategoryKeys ? categoryExamples.filter(([name]) => !existingCategoryKeys.has(categoryKey(name))) : [];
   const draftScope = useRef("");
   const [photoKind, setPhotoKind] = useState<"photo" | "emoji">("photo");
   const [background, setBackground] = useState<(BackgroundEditorSession & { productId: string; scope: string; original: string })>();
@@ -353,7 +354,7 @@ export function Products({
       set(p);
       editing(existing);
       setImagePicker(false);
-      setAddingCategory(false);setNewCategory("");setMoreCategories(false);
+      setAddingCategory(false);setNewCategory("");
     },current);
   }, [setPhotoKind, setBackground]);
   function openFromList(product: Product, existing = false) {
@@ -811,7 +812,7 @@ export function Products({
             aria-label="カテゴリー"
             value={addingCategory ? "new" : "category:" + p.category}
             onChange={(e) => {
-              setAddingCategory(e.target.value === "new");setNewCategory("");setMoreCategories(false);
+              setAddingCategory(e.target.value === "new");setNewCategory("");
               if (e.target.value !== "new")
                 set({
                   ...p,
@@ -831,9 +832,10 @@ export function Products({
         {addingCategory && (
           <div className="stack">
             <label>新しいカテゴリー名 <RequiredMark /><ClearableInput name="newCategory" required value={newCategory} onValueChange={setNewCategory}/></label>
+            {categoryCandidates.length > 0 && <>
             <h3>カテゴリーの候補</h3><small>候補を選ぶか、好きな名前に変更できます。</small>
-            <div className="category-example-grid">{categoryExamples.slice(0,moreCategories?categoryExamples.length:6).filter(([name])=>!categories.some(current=>categoryKey(current)===categoryKey(name))).map(([name,example,Icon],index)=><button key={name} type="button" aria-pressed={newCategory===name} onClick={()=>setNewCategory(name)}><span className="category-example-icon" data-color={index%3}><Icon size={22} aria-hidden="true"/></span><span className="category-example-text"><strong>{name}{newCategory===name&&<Check size={16}/>}</strong><small>{example}</small></span></button>)}</div>
-            <Button type="button" variant="ghost" onClick={()=>setMoreCategories(!moreCategories)}>{moreCategories?"候補を閉じる":"ほかの候補を見る"}<ChevronRight size={16}/></Button>
+            <div className="category-example-grid">{categoryCandidates.map(([name,example,Icon],index)=><button key={name} type="button" aria-pressed={newCategory===name} onClick={()=>setNewCategory(name)}><span className="category-example-icon" data-color={index%3}><Icon size={22} aria-hidden="true"/></span><span className="category-example-text"><strong>{name}{newCategory===name&&<Check size={16}/>}</strong><small>{example}</small></span></button>)}</div>
+            </>}
           </div>
         )}
         <Button className="product-save-action" disabled={busy}>保存する</Button>

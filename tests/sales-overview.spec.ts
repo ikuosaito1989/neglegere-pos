@@ -131,7 +131,9 @@ test("未登録決済QRの既存LP見本は保存されず、登録・削除・�
   await button(page,"レジ").click();
   await page.getByRole("group",{name:"売れ筋商品"}).getByRole("button").first().click();
   await button(page,"会計へ進む").click();
-  await page.getByLabel("支払い方法").selectOption("QR決済");
+  await expect(page.getByLabel("支払い方法").locator("option[value='QR決済']")).toHaveCount(0);
+  await expect(page.getByLabel("支払い方法").locator("option[value='PayPay']")).toHaveCount(0);
+  await page.getByLabel("支払い方法").selectOption("クレジットカード");
   await button(page,"お客さま向けに反転").click();
   const customer=page.getByRole("dialog",{name:"お客さま向け会計表示"});
   await expect(customer).toBeVisible();

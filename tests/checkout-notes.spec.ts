@@ -46,7 +46,8 @@ test("会計メモ・値引き理由は会計履歴とCSVへ保存、顧客表�
     })).toBe(true);
   }
   await assertPaymentOrder();
-  await methods.selectOption("QR決済");
+  await expect(methods.locator("option[value='QR決済']")).toHaveCount(0);
+  await methods.selectOption("クレジットカード");
   await assertPaymentOrder();
   await methods.selectOption("現金");
   await page.getByRole("button",{name:/会計メモ・値引き理由/}).click();

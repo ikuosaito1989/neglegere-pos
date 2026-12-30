@@ -1573,3 +1573,34 @@ it("stock default only bypasses a presentation confirmation for the exact safe q
  expect(canUseStockDefault({...q,where:[]},"在庫が少ない商品は？")).toBe(false);
  expect(canUseStockDefault({...q,limit:1},"在庫が少ない商品は？")).toBe(false);
 });
+
+
+it("決済QRの有無・変更に応じた候補と結果不明時の元決済を守る",async()=>{
+  const {paymentMethodChoices,PaymentMethodUnavailableError}=await import("../lib/payment-methods");
+  const {SharedNetworkError}=await import("../lib/shared");
+  const qr={id:"PayPay",name:"決済A",src:"data:image/jpeg;base64,AAAA",createdAt:1,updatedAt:1};
+  const generic={...qr,id:"QR決済",name:"決済B"};
+  expect(paymentMethodChoices([]).map(choice=>choice.id)).toEqual(["現金","クレジットカード","その他"]);
+  expect(paymentMethodChoices([qr,generic,{...qr,id:"現金"},{...qr,id:"楽天ペイ",src:""}]).map(choice=>choice.id)).toEqual(["現金","PayPay","QR決済","クレジットカード","その他"]);
+  await initializeCartDrafts();
+  const product=(await db.products.get(p.id))!;
+  await mutateCartDraft(current=>({...current,cart:[{p:product,q:1}]}));
+  const id=usePOS.getState().id;
+  const payment={paid:150,method:qr.name,cashPayment:false};
+  const finish:Parameters<typeof checkoutCartDraft>[1]=async(draft,confirmed)=>checkout(draft.checkoutId,draft.cart,0,confirmed.paid,confirmed.method,confirmed.cashPayment);
+  await db.paymentQrs.put({...qr,name:"変更後",updatedAt:2});
+  await expect(checkoutCartDraft(payment,finish,qr)).rejects.toBeInstanceOf(PaymentMethodUnavailableError);
+  expect(await db.sales.count()).toBe(0);
+  expect(usePOS.getState().id).toBe(id);
+  expect(useCartDrafts.getState().payment).toBeUndefined();
+  await db.paymentQrs.put(qr);
+  await expect(checkoutCartDraft(payment,async()=>{throw new SharedNetworkError("試験通信断")},qr)).rejects.toBeInstanceOf(SharedNetworkError);
+  expect(useCartDrafts.getState().payment).toEqual(payment);
+  await db.paymentQrs.delete(qr.id);
+  // Even if the UI tries to send another method, an uncertain draft uses
+  // the previously staged payment and UUID, not the new input/QR status.
+  await checkoutCartDraft({paid:150,method:"現金",cashPayment:true},finish,qr);
+  expect(await db.sales.get(id)).toMatchObject({method:qr.name,cashPayment:false,total:150});
+  expect(await db.sales.count()).toBe(1);
+  expect((await db.products.get(product.id))?.stock).toBe(2);
+});
