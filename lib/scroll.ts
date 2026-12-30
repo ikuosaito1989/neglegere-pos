@@ -90,6 +90,7 @@ export function captureDetailScroll(direction:"forward"|"back",steps=1) {
     if(direction==="forward"){
       stack.frames.push({top:from});
       if(stack.frames.length>32)stack.frames.shift();
+      target=0;
       scrollToPageTop();
     }else{
       let restored:Frame|undefined;
