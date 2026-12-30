@@ -92,6 +92,7 @@ export function SalesExport({
       <label>
         帳票
         <select
+          aria-label="帳票"
           value={name}
           onChange={(e) => setName(e.target.value as ReportName)}
         >
