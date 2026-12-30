@@ -119,14 +119,14 @@ test("全同期10,221行：商品10,000件以外の行も計上、取得→確�
     await expect(scanner(page)).toBeDisabled();
     await page.evaluate(()=>{(window as unknown as {releaseSyncSave:()=>void}).releaseSyncSave();});
     await expect(scanner(page)).toBeEnabled({timeout:60000});
-    await expect(page.getByText("店舗データを同期中",{exact:true})).toHaveCount(0);
+    await expect(page.getByText("店舗のデータを更新中",{exact:true})).toHaveCount(0);
     await expect.poll(()=>imageCalls).toBe(1);
     expect(imageCompleted).toBe(false);
     // Image download is separate after the authoritative catalog has committed.
     image.open();
     await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
     await expect.poll(()=>deltaCalls,{timeout:20000}).toBeGreaterThan(0);
-    await expect(page.getByText("店舗データを同期中",{exact:true})).toHaveCount(0);
+    await expect(page.getByText("店舗のデータを更新中",{exact:true})).toHaveCount(0);
   }finally{
     unknown.open();delayedPage.open();otherCollections.open();validation.open();image.open();
     await page.evaluate(()=>{(window as unknown as {releaseSyncSave?:()=>void}).releaseSyncSave?.();}).catch(()=>{});
@@ -208,7 +208,7 @@ test("初回同期中の権限変更・通信失敗後の再試行：旧進捗�
     failNewPage.open();
     const retry=page.getByRole("button",{name:"もう一度読み込む",exact:true});
     await expect(retry).toBeVisible();
-    await expect(page.getByText("店舗データを同期中",{exact:true})).toHaveCount(0);
+    await expect(page.getByText("店舗のデータを更新中",{exact:true})).toHaveCount(0);
     await retry.click();
     await expect.poll(()=>plans).toBe(3);
     await expect(page.getByText("0.0%",{exact:true})).toBeVisible();

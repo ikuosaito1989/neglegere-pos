@@ -15,7 +15,7 @@ export function ChatModelPicker({model,disabled,cloudExhausted,change}:{model:Ch
   const ModeIcon = model === "luna" ? Cloud : Smartphone;
   return <div className="chat-model-picker" data-model={model}>
     <span className="sr-only">AIチャット</span>
-    <label><ModeIcon className="chat-model-icon" size={18} aria-hidden="true"/><select aria-label="チャットのモデル" title="モデルを変更すると新しいチャットが始まります" value={model} disabled={disabled} onChange={e=>change(e.target.value as ChatModel)}>
+    <label><ModeIcon className="chat-model-icon" size={18} aria-hidden="true"/><select aria-label="AIの種類" title="AIの種類を変更すると新しいチャットが始まります" value={model} disabled={disabled} onChange={e=>change(e.target.value as ChatModel)}>
       <option value="luna" disabled={cloudExhausted}>クラウドAI</option>
       <option value="local">オフラインAI</option>
     </select><ChevronDown className="chat-model-arrow" size={15} aria-hidden="true"/></label>

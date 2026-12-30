@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import {skipOptionalCashOpening} from "./support/cash-opening";
+test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);context.on("page",p=>void skipOptionalCashOpening(p));});
 // WebKit sends requests from a controlling service worker outside page.route.
 test.use({ serviceWorkers: "block" });
 const cors = (origin: string) => ({

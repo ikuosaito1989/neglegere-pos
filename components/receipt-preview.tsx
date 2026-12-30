@@ -8,7 +8,7 @@ import {useUnsavedGuard} from "./unsaved-guard";
 import { RequiredMark,RequiredLegend } from "./required-field";
 import { formatProductNumber } from "../lib/product-number";
 import { Pencil,ReceiptText,ChevronRight,Printer,Share,X } from "lucide-react";
-import { useEffect,useRef,useState } from "react";
+import { useEffect,useLayoutEffect,useRef,useState } from "react";
 import { includedTax,saleLines } from "../lib/sales";
 import { type Line,yen,download } from "../lib/store";
 import { Button } from "./button";
@@ -29,7 +29,7 @@ function Fields({value,change,scope,locked=false}:{value:ReceiptFields;change:(v
   {!locked&&<RequiredLegend />}
   <label>宛名<input value={value.recipient} maxLength={100} placeholder="お客様のお名前" disabled={locked} onChange={e=>set("recipient",e.target.value)}/></label>
   <label>但し書き<input value={value.purpose} maxLength={100} disabled={locked} onChange={e=>set("purpose",e.target.value)}/></label>
-  <label><span>発行者名 {!locked&&<RequiredMark />}</span><input aria-required={!locked} value={value.issuer} maxLength={100} disabled={locked} onChange={e=>set("issuer",e.target.value)}/></label>
+  <label><span>発行者名 {!locked&&<RequiredMark />}</span><input aria-required={!locked} value={value.issuer} maxLength={Math.max(100,value.issuer.length)} disabled={locked} onChange={e=>set("issuer",e.target.value)}/></label>
   <details><summary>発行者の追加情報</summary>
    <label>住所<input value={value.address} maxLength={180} disabled={locked} onChange={e=>set("address",e.target.value)}/></label>
    <label>電話番号<input value={value.phone} maxLength={40} disabled={locked} onChange={e=>set("phone",e.target.value)}/></label>
@@ -61,7 +61,13 @@ function Sample({cart,subtotal,total,shop,date}:{cart:Line[];subtotal:number;tot
 export function ReceiptPreview({cart,subtotal,total,checkoutId,choice,onChoice,enabled}:{cart:Line[];subtotal:number;total:number;checkoutId:string;choice?:ReceiptChoice;onChoice:(v?:ReceiptChoice)=>void;enabled:boolean}){
  const dialog=useRef<HTMLDialogElement>(null),[fields,setFields]=useState<ReceiptFields>(()=>defaultReceiptFields(""));
  const [scope,setScope]=useState<ReceiptScope>(),[opened,setOpened]=useState(false),[sample,setSample]=useState(false),[error,setError]=useState(""),[sampleDate,setSampleDate]=useState("");
- const baseline=useRef("");
+ const baseline=useRef(""), sampleOrigin=useRef<number|undefined>(undefined);
+ useLayoutEffect(()=>{
+  const node=dialog.current;if(!opened||!node?.open)return;
+  const top=!sample&&sampleOrigin.current!==undefined?sampleOrigin.current:0;
+  if(!sample)sampleOrigin.current=undefined;
+  node.querySelector<HTMLElement>("h2")?.focus({preventScroll:true});node.scrollTop=top;
+ },[opened,sample]);
  const guard=useUnsavedGuard(()=>opened&&JSON.stringify(fields)!==baseline.current?JSON.stringify(fields):undefined);
  async function open(){
   if(dialog.current?.open)return;
@@ -69,7 +75,7 @@ export function ReceiptPreview({cart,subtotal,total,checkoutId,choice,onChoice,e
   let initial=defaultReceiptFields(receiptStoreName());
   try{current=captureReceiptScope();initial=await receiptDefault(current,receiptStoreName());if(!receiptScopeCurrent(current))return;}catch{current=undefined;}
   if(!dialog.current||dialog.current.open)return;
-  setScope(current);setOpened(true);setSampleDate(receiptDate(Date.now()));
+  sampleOrigin.current=undefined;setScope(current);setOpened(true);setSampleDate(receiptDate(Date.now()));
   const starting=choice?.checkoutId===checkoutId&&receiptScopeCurrent(choice.scope)?choice.fields:initial;
   baseline.current=JSON.stringify(starting);setFields(starting);
   setSample(false);setError("");dialog.current.showModal();dialog.current.scrollTo(0,0);
@@ -79,11 +85,11 @@ export function ReceiptPreview({cart,subtotal,total,checkoutId,choice,onChoice,e
  return <>
   <Button variant="ghost" className="payment-option-row" aria-haspopup="dialog" onClick={()=>void open()}><ReceiptText size={19} aria-hidden="true"/><span className="payment-option-label">領収書（見本・発行）</span>{selected&&<span className="receipt-selected">発行予定</span>}<ChevronRight className="payment-option-chevron" size={17} aria-hidden="true"/></Button>
   <dialog className="receipt-preview receipt-editor" ref={dialog} aria-label={sample?"領収書の見本":"領収書"} onClose={()=>{setOpened(false);setSample(false);setError("");}} onCancel={e=>{e.preventDefault();guard(()=>dialog.current?.close());}}> {opened&&<>
-   <div className="between"><h2>{sample?"手書き用の見本":"領収書"}</h2><Button size="icon" variant="ghost" aria-label="閉じる" onClick={()=>guard(()=>dialog.current?.close())}><X/></Button></div>
+   <div className="between"><h2 tabIndex={-1}>{sample?"手書き用の見本":"領収書"}</h2><Button size="icon" variant="ghost" aria-label="閉じる" onClick={()=>guard(()=>dialog.current?.close())}><X/></Button></div>
    {sample?<><Sample cart={cart} subtotal={subtotal} total={total} shop={receiptStoreName()} date={sampleDate}/><Button variant="outline" className="mt-4 w-full" onClick={()=>setSample(false)}>発行内容に戻る</Button></>:<>
     <div className="receipt-summary"><small>会計前・見本　　お会計予定額</small><strong>{yen(total)}</strong><small>金額・日付・税額は会計確定時に反映します</small></div>
     <h3>発行する場合の内容</h3><Fields value={fields} change={setFields} scope={scope}/>
-    <Button variant="ghost" className="w-full" onClick={()=>setSample(true)}>今までの手書き用の見本を見る<ChevronRight size={16}/></Button>
+    <Button variant="ghost" className="w-full" onClick={()=>{sampleOrigin.current=dialog.current?.scrollTop??0;setSample(true);}}>今までの手書き用の見本を見る<ChevronRight size={16}/></Button>
     <small>会計完了前に正式な領収書は発行しません。共有店舗はオンラインで会計確定後に発行できます。</small>
     {error&&<p role="alert">{error}</p>}
     <div className="receipt-actions"><Button disabled={!enabled} onClick={submit}>会計完了後に発行する</Button>{selected&&<Button variant="outline" onClick={()=>{onChoice(undefined);dialog.current?.close();}}>発行しない</Button>}<small>選択後はお支払い画面に戻ります。</small></div>
@@ -110,10 +116,17 @@ export function ReceiptIssuance({request,onClose}:{request:ReceiptRequest;onClos
  const dialog=useRef<HTMLDialogElement>(null),id=useRef<string>(crypto.randomUUID()),alive=useRef(true);
  const [snapshot,setSnapshot]=useState<ReceiptSnapshot|undefined>(request.prepared?.snapshot),[fields,setFields]=useState<ReceiptFields|undefined>(request.prepared?.fields),[file,setFile]=useState<File>();
  const [editing,setEditing]=useState(!request.fields&&!request.prepared?.snapshot.fields),[error,setError]=useState(""),[busy,setBusy]=useState(false),[issued,setIssued]=useState(false);
- const baseline=useRef(request.prepared?JSON.stringify(request.prepared.fields):"");
+ const baseline=useRef(request.prepared?JSON.stringify(request.prepared.fields):""), editOrigin=useRef<number|undefined>(undefined);
+ const hasFile=Boolean(file);
+ useLayoutEffect(()=>{
+  const node=dialog.current;if(!node?.open)return;
+  const top=editing&&!issued&&editOrigin.current!==undefined?editOrigin.current:0;
+  if(editing)editOrigin.current=undefined;
+  node.querySelector<HTMLElement>("h2")?.focus({preventScroll:true});node.scrollTop=top;
+ },[editing,issued,hasFile]);
  const guard=useUnsavedGuard(()=>fields&&!issued&&!snapshot?.fields&&JSON.stringify(fields)!==baseline.current?JSON.stringify(fields):undefined);
  useEffect(()=>{
-  alive.current=true;dialog.current?.showModal();
+  alive.current=true;dialog.current?.showModal();if(dialog.current)dialog.current.scrollTop=0;
   if(!request.prepared)void readReceipt(request.scope,request.saleId).then(async v=>{const initial=v.fields??request.fields??await receiptDefault(request.scope,v.storeName);if(!alive.current||!receiptScopeCurrent(request.scope))return;setSnapshot(v);baseline.current=JSON.stringify(initial);setFields(initial);if(v.fields)setEditing(false);}).catch(e=>{if(isNavigationInterruption(e))return;reportPublicError(e);if(alive.current)setError(publicErrorMessage(e,"確定済み会計を確認できませんでした"));});
   const timer=setInterval(()=>{if(!receiptScopeCurrent(request.scope)){setSnapshot(undefined);setFields(undefined);setFile(undefined);setError("店舗または接続状態が変更されました");}},500);
   return()=>{alive.current=false;clearInterval(timer);};
@@ -149,8 +162,8 @@ export function ReceiptIssuance({request,onClose}:{request:ReceiptRequest;onClos
   setTimeout(()=>URL.revokeObjectURL(url),10*60_000);
  }
  return <dialog ref={dialog} className="receipt-preview receipt-editor" aria-label="領収書の発行" onClose={onClose} onCancel={e=>{e.preventDefault();if(!busy)guard(()=>dialog.current?.close());}}>
-  <div inert={busy} className="receipt-issuance-content"><div className="between"><h2>領収書の発行</h2><Button size="icon" variant="ghost" aria-label="閉じる" disabled={busy} onClick={()=>guard(()=>dialog.current?.close())}><X/></Button></div>
-  {snapshot&&fields?<>{editing?<><div className="receipt-summary"><small>会計済み</small><strong>{yen(snapshot.sale.total)}</strong></div>{snapshot.issuedAt!==undefined&&!snapshot.fields&&<p>発行済みです。別の端末などで入力した場合は初回と同じ内容を入力してください。宛名等は端末内にのみ保存します。</p>}<Fields value={fields} change={setFields} locked={issued} scope={request.scope}/><div className="receipt-actions"><Button className="w-full" disabled={!valid} onClick={()=>setEditing(false)}>プレビューへ</Button></div></>:<>
+  <div inert={busy} className="receipt-issuance-content"><div className="between"><h2 tabIndex={-1}>領収書の発行</h2><Button size="icon" variant="ghost" aria-label="閉じる" disabled={busy} onClick={()=>guard(()=>dialog.current?.close())}><X/></Button></div>
+  {snapshot&&fields?<>{editing?<><div className="receipt-summary"><small>会計済み</small><strong>{yen(snapshot.sale.total)}</strong></div>{snapshot.issuedAt!==undefined&&!snapshot.fields&&<p>発行済みです。別の端末などで入力した場合は初回と同じ内容を入力してください。宛名等は端末内にのみ保存します。</p>}<Fields value={fields} change={setFields} locked={issued} scope={request.scope}/><div className="receipt-actions"><Button className="w-full" disabled={!valid} onClick={()=>{editOrigin.current=dialog.current?.scrollTop??0;setEditing(false);}}>プレビューへ</Button></div></>:<>
    <small>会計済み　実際の領収書を発行できます。</small><ReceiptDocument snapshot={snapshot} fields={fields}/>
    {!issued&&!snapshot.fields&&<Button variant="ghost" onClick={()=>setEditing(true)}>発行内容を編集する</Button>}{snapshot.issuedAt!==undefined&&!issued&&<p>再発行する場合は初回と同じ内容で発行します。</p>}
    <div className="receipt-actions">{file?<><div className="row"><Button variant="outline" onClick={print}><Printer size={17}/>印刷</Button><Button onClick={()=>void share()}><Share size={17}/>PDF保存・共有</Button></div><small>閉じれば元の画面に戻ります。</small></>:<Button disabled={busy||!valid} onClick={()=>void prepare()}>{busy?"作成中…":issued?"PDFを作成し直す":snapshot.issuedAt!==undefined?"再発行してPDFを作成":"発行してPDFを作成"}</Button>}</div>

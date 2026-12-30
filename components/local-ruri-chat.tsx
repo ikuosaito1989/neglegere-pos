@@ -78,13 +78,13 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
   }
   async function download(){
     if(locked.current||!scope)return;if(!navigator.onLine){setStatus("初回ダウンロードには通信が必要です。");return;}
-    locked.current=true;setBusy(true);setStatus("モデルを準備しています…");stop();const s=stamp.current,n=++generation.current;
-    try{await removeRuri();const files=new Set<string>();await boot(true,(file)=>{if(valid(s,n)){files.add(file);setStatus("モデルを準備中… "+files.size+" / 4");}});
+    locked.current=true;setBusy(true);setStatus("オフラインAIを使う準備をしています…");stop();const s=stamp.current,n=++generation.current;
+    try{await removeRuri();const files=new Set<string>();await boot(true,(file)=>{if(valid(s,n)){files.add(file);setStatus("使う準備をしています… "+files.size+" / 4");}});
       if(!valid(s,n))return;localStorage.setItem(RURI_READY,RURI_REVISION);if(!await ruriReady())throw Error("cache");setReady(true);setStatus("");
-    }catch{stop();if(valid(s,n)){setReady(false);setStatus("モデルを準備できませんでした。端末・通信・空き容量をご確認ください。");}}
+    }catch{stop();if(valid(s,n)){setReady(false);setStatus("オフラインAIを使えるようにできませんでした。通信と端末の空き容量をご確認ください。");}}
     finally{if(valid(s,n)){locked.current=false;setBusy(false);}}
   }
-  async function remove(){if(locked.current)return;stop();await removeRuri().catch(()=>undefined);setReady(false);setStatus("モデルを削除しました。チャット履歴は残っています。");}
+  async function remove(){if(locked.current)return;stop();await removeRuri().catch(()=>undefined);setReady(false);setStatus("オフラインAIのデータを削除しました。チャット履歴は残っています。");}
   function fresh(){if(locked.current)return;setThread(undefined);setTurns([]);setDraft("");setDrawer(false);restoreTurns();setAnimatedQuestion(undefined);setAnimatedReply(undefined);}
   async function select(id?:string){if(!id){fresh();return;}const s=stamp.current,n=generation.current;const row=await readManualThread(scope,id);if(!valid(s,n))throw Error("scope");setThread(row);setTurns(row.messages);setDrawer(false);setDraft("");restoreTurns();setAnimatedQuestion(undefined);setAnimatedReply(undefined);}
   async function load(search:string,offset:number){const s=stamp.current,n=generation.current;const scoped=await manualThreads(scope);if(!valid(s,n))throw Error("scope");const ordered=scoped.sort((a,b)=>b.updated.localeCompare(a.updated)||a.id.localeCompare(b.id));const rows=createTextSearch(ordered,t=>[t.title]).search(search);return {threads:rows.slice(offset,offset+20),more:rows.length>offset+20,locked:false};}
@@ -130,25 +130,25 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
       <button className="new-thread" aria-label="新しいチャット" disabled={!scope||busy} onClick={fresh}><SquarePen size={20}/></button>
     </header>
     <div className="thread-context" title={thread?.title??"新しいチャット"}><BookOpen size={15} aria-hidden="true"/><b>操作案内のみ</b><span className="chat-mode-scope">通信不要</span></div>
-    {cloudExhausted&&<small role="status" className="chat-quota-notice">クラウドAIは本日の利用枠に達しました。翌日0時（日本時間）以降に再確認します。</small>}
+    {cloudExhausted&&<small role="status" className="chat-quota-notice">クラウドAIは本日の質問回数に達しました。翌日0時（日本時間）以降に再確認します。</small>}
     {status&&<small role="status" className="local-ruri-status">{status}</small>}
     <div ref={log} role="log" className="conversation" onScroll={e=>onScroll(e.currentTarget)} onWheel={interrupt} onTouchStart={interrupt}>
       {!turns.length?<div className="welcome"><span className="star">✦</span><h2>今日は何をお手伝いしますか？</h2><p>オフラインAIに使い方を質問できます。<br/>店舗の売上金額・在庫数などには回答できません。</p>
-      {!checking&&!ready?<button disabled={!scope||busy} onClick={()=>void download()}><Download size={20}/>モデルをダウンロード（約60MB）</button>:<><button disabled={!usable||busy} onClick={()=>setDraft("商品を登録するには？")}><BookOpen size={20}/>商品を登録するには？</button><button disabled={!usable||busy} onClick={()=>setDraft("値札を作りたい")}>値札を作りたい</button></>}
+      {!checking&&!ready?<button disabled={!scope||busy} onClick={()=>void download()}><Download size={20}/>オフラインAIを使えるようにする（約60MB）</button>:<><button disabled={!usable||busy} onClick={()=>setDraft("商品を登録するには？")}><BookOpen size={20}/>商品を登録するには？</button><button disabled={!usable||busy} onClick={()=>setDraft("値札を作りたい")}>値札を作りたい</button></>}
       </div>:<strong><span className="star">✦</span>「ぽす」AIチャット</strong>}
       {turns.map(t=>{const a=articleFor(t.article);return <div key={t.id} data-turn-id={t.id}><p className="mine" ref={animatedQuestion===t.id?popQuestion:undefined}>{t.q}</p>
       {a?<div className="reply" ref={animatedReply===t.id?popReply:undefined}><p className="chat-manual-title">{a.title}</p><p className="chat-manual-purpose">{a.purpose}</p><ol className="chat-manual-steps">{a.steps.map((step,i)=><li key={i}>{step}</li>)}</ol>{a.notice&&<p className="chat-answer-note">{a.notice}</p>}<a href={"/manual#article="+encodeURIComponent(a.id)} target={onClose?"_blank":undefined} rel={onClose?"noopener noreferrer":undefined}>操作マニュアルを見る →</a></div>:
       t.choices?<div className="reply" ref={animatedReply===t.id?popReply:undefined}>もしかして、次の操作についてですか？<div className="local-ruri-choices">{t.choices.map(id=><button key={id} type="button" disabled={busy} onClick={()=>void choose(t,id)}>{articleFor(id)?.title}</button>)}</div></div>:
-      t.unavailable?<div className="reply" ref={animatedReply===t.id?popReply:undefined}>{unsupported}</div>:t.error?<div className="reply help-failed" ref={animatedReply===t.id?popReply:undefined}><p role="alert">検索できませんでした。モデルや端末の状態をご確認ください。</p><button disabled={busy} onClick={()=>setDraft(t.q)}>質問を入力欄に戻す</button></div>:
+      t.unavailable?<div className="reply" ref={animatedReply===t.id?popReply:undefined}>{unsupported}</div>:t.error?<div className="reply help-failed" ref={animatedReply===t.id?popReply:undefined}><p role="alert">回答を探せませんでした。端末の状態を確認するか、操作マニュアルをご覧ください。</p><button disabled={busy} onClick={()=>setDraft(t.q)}>質問を入力欄に戻す</button></div>:
       <div className="reply help-typing" role="status" aria-label="オフラインAIが処理中"><span/><span/><span/></div>}</div>})}
     </div>
     <footer>{away&&turns.length>0&&<button className="jump-latest" aria-label="最新の返信へ" onClick={()=>bottom()}><ArrowDown size={19}/></button>}
       {drawer&&scope&&<HistoryDrawer model="local" switchModel={m=>onModel(m,true)} shop="オフラインAI" current={thread?.id} load={load} select={select} modify={modify} close={()=>setDrawer(false)}/>}
-      {ready?<form onSubmit={e=>{e.preventDefault();void ask();}}><small>質問は外部AIに送信しません。<span className="chat-privacy-detail">履歴は端末内だけに保存します。</span>操作案内のみ対応。</small>
+      {ready?<form onSubmit={e=>{e.preventDefault();void ask();}}><small>質問は外部AIに送信しません。<span className="chat-privacy-detail">履歴は端末内だけに保存します。</span>使い方の案内のみ対応（売上分析はクラウドAI）。</small>
         <div className="help-composer"><textarea ref={input} rows={1} aria-label="質問" value={draft} disabled={!usable||busy} placeholder="使い方を質問" onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.nativeEvent.isComposing&&!e.shiftKey&&(!document.documentElement.hasAttribute("data-pos-touch-focus")||e.ctrlKey||e.metaKey)){e.preventDefault();void ask();}}}/><div className="help-composer-actions"><button type="submit" aria-label="送信" disabled={!usable||busy||!draft.trim()||Array.from(draft).length>LIMIT}><Send size={20}/></button></div></div>
         <small className="chat-composer-counts"><span className="chat-question-quota">質問回数制限なし</span><span className="chat-character-count" data-over-limit={Array.from(draft).length>LIMIT?"":undefined}>{Array.from(draft).length}/{LIMIT}文字</span></small>
-        {Array.from(draft).length>LIMIT&&<small className="chat-character-error" role="status">100文字以内にしてください</small>}</form>:<p>モデルの準備後、オフラインでも利用できます。</p>}
-      {ready&&<div className="local-ruri-footer-actions"><button type="button" disabled={busy} onClick={()=>void remove()}><Trash2 size={13}/>モデルを削除</button><a href="/ruri-license.txt" target="_blank" rel="noopener noreferrer">ライセンス</a></div>}
+        {Array.from(draft).length>LIMIT&&<small className="chat-character-error" role="status">100文字以内にしてください</small>}</form>:<p>準備ができると、通信なしでも使えます。</p>}
+      {ready&&<div className="local-ruri-footer-actions"><button type="button" disabled={busy} onClick={()=>void remove()}><Trash2 size={13}/>オフラインAIのデータを削除</button><a href="/ruri-license.txt" target="_blank" rel="noopener noreferrer">使用技術・ライセンス</a></div>}
     </footer>
   </div>;
 }

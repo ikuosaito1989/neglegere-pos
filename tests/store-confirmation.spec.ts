@@ -1,4 +1,6 @@
 import {expect,test,type BrowserContext,type Page} from "@playwright/test";
+import {skipOptionalCashOpening} from "./support/cash-opening";
+test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);context.on("page",p=>void skipOptionalCashOpening(p));});
 test.use({serviceWorkers:"block",viewport:{width:375,height:667}});
 const id="11111111-1111-4111-8111-111111111111", token="a".repeat(64);
 const timeout="店舗の確認が止まりました。もう一度読み込むか、店舗を選び直してください。";
@@ -106,7 +108,7 @@ test("実10,221件の進捗が5秒を超えて続く初回同期を中断しな�
   const f:Fixture={version:1,accounts:0,reads:0,pages:0,writes:0,large:true,pageDelay:1300};await api(context,f);
   const diagnostics:string[]=[];page.on("console",message=>{if(message.text().startsWith("[pos store confirmation]"))diagnostics.push(message.text());});
   await select(page);const start=Date.now();await page.goto("/");
-  await expect(page.getByText("店舗データを同期中",{exact:true})).toBeVisible({timeout:15000});
+  await expect(page.getByText("店舗のデータを更新中",{exact:true})).toBeVisible({timeout:15000});
   try{await expect(scan(page)).toBeEnabled({timeout:45000});}catch(error){console.log(JSON.stringify({accounts:f.accounts,reads:f.reads,pages:f.pages,diagnostics}));throw error;}
   expect(Date.now()-start).toBeGreaterThan(5000);expect(f.pages).toBe(21);expect(await dataCount(page,"products")).toBe(10221);expect(f.writes).toBe(0);
 });
@@ -222,7 +224,7 @@ test("別タブの共有店舗選択変更で開いていたAIモーダルと旧
   await btn(page,"AIチャット").click();
   const chat=page.getByRole("dialog",{name:"AIチャット",exact:true});
   await expect(chat).toBeVisible();
-  await chat.getByRole("combobox",{name:"チャットのモデル"}).selectOption("local");
+  await chat.getByRole("combobox",{name:"AIの種類"}).selectOption("local");
   await expect(chat.locator(".local-ruri-chat")).toBeVisible();
   // No question, history mutation, or model download is performed.
   const other=await context.newPage();await other.goto("/");await expect(other.locator(".shop-select")).toContainText("架空確認店舗",{timeout:15000});

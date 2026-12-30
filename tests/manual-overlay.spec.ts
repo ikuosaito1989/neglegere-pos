@@ -1,4 +1,6 @@
 import {test,expect,type Page,type BrowserContext} from "@playwright/test";
+import {skipOptionalCashOpening} from "./support/cash-opening";
+test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);context.on("page",p=>void skipOptionalCashOpening(p));});
 const button=(page:Page,name:string)=>page.getByRole("button",{name,exact:true});
 const manualLink=(page:Page)=>page.getByRole("link",{name:"操作マニュアル",exact:true});
 const guide=(page:Page)=>page.getByRole("dialog",{name:"操作マニュアル",exact:true});
@@ -234,7 +236,7 @@ test("復帰同期の会計応答が中断されても同じ会計IDのアウト
  await button(page,"会計へ進む").click();
  await button(page,"丁度").click();
  await button(page,"会計を完了").click();
- await expect(page.getByText("未同期 1 件",{exact:true})).toBeVisible();
+ await expect(page.getByText("クラウド保存待ちの会計 1 件",{exact:true})).toBeVisible();
  f.holdCheckout();
  await context.setOffline(false);
  await expect.poll(f.checkoutHeld,{timeout:20000}).toBe(true);
@@ -247,7 +249,7 @@ test("復帰同期の会計応答が中断されても同じ会計IDのアウト
  await expect.poll(()=>f.checkoutIds().length,{timeout:20000}).toBeGreaterThanOrEqual(2);
  expect(new Set(f.checkoutIds()).size).toBe(1);
  expect(f.accepted()).toBe(1);
- await expect(page.getByText("未同期 1 件",{exact:true})).toHaveCount(0,{timeout:20000});
+ await expect(page.getByText("クラウド保存待ちの会計 1 件",{exact:true})).toHaveCount(0,{timeout:20000});
  await expect(page.getByText("オフライン（会計のみ）",{exact:true})).toHaveCount(0);
  await expect(page.getByText(/browsing context is going away/i)).toHaveCount(0);
 });

@@ -20,7 +20,7 @@ import { ProductBackgroundEditor } from "./product-background-editor";
 import { ProductImagePicker } from "./product-image-picker";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Package, Plus, Copy, Trash2, ChevronRight, ExternalLink, Search, ImagePlus, X } from "lucide-react";
+import { Package, Plus, Copy, Trash2, ChevronRight, ExternalLink, Search, ImagePlus, X, QrCode, Barcode, Check, Soup, CupSoda, Shirt, Gem, BookOpen, Gamepad2, HandHeart } from "lucide-react";
 import QR from "qrcode";
 import {
   blank,
@@ -31,7 +31,7 @@ import {
   type Product,
 } from "../lib/db";
 import { localShopSelectionStamp } from "../lib/shops";
-import { notify, fail, productPrice } from "../lib/store";
+import { notify, fail, productPrice, download } from "../lib/store";
 import {pendingProductSaves,confirmPendingProductSave,discardUncertainProductInput,ProductSaveUncertain} from "../lib/pending-product-save";
 import {recoverOperation} from "../lib/operation-recovery";
 import { importRows, productRows, exportRows, exportSharedProductCsv, previewImport, maxSharedCsvBytes } from "../lib/csv";
@@ -43,9 +43,16 @@ import {useProductReadings,readingAliases} from "./product-reading-context";
 import {SearchFilterButton,SearchFocusHeader,useSearchFocus} from "./search-focus";
 import {matchesStock,ProductStockFilterSheet,type ProductFilters,type StockFilter} from "./product-stock-filter";
 import { sortProducts, type ProductSort } from "../lib/product-sort";
-import { findProductName, isRegistrationBarcode, registrationBarcodeNotice, registrationMasterKey, type ScannedCode } from "../lib/product-code";
+import { findProductName, isRegistrationBarcode, isRegistrationCodeText, registrationBarcodeNotice, registrationMasterKey, type ScannedCode } from "../lib/product-code";
 import { productMasterLabels, productMasterShortLabels, productMasterLink, productMasterOriginalLinks, type ProductMasterSource } from "../lib/jan-product-master";
 import { currentRegistrationHandoff, registeredScanCode, type ProductRegistrationHandoff } from "../lib/product-registration";
+const categoryExamples = [
+  ["食品","お弁当・お菓子",Soup],["飲料","コーヒー・ジュース",CupSoda],["衣類","服・靴下",Shirt],["アクセサリー","ピアス・小物",Gem],["雑貨","文具・日用品",Package],["本・CD","本・同人誌・音楽",BookOpen],["おもちゃ","玩具・ゲーム",Gamepad2],["ハンドメイド","手作り作品",HandHeart]
+] as const;
+const categoryKey=(value:string)=>value.normalize("NFKC").trim().toLocaleLowerCase("ja");
+function ProductCodes({product}:{product:Product}) {
+  return <div className="product-code-chips"><span><QrCode size={14} aria-hidden="true"/>QR</span>{product.scanCode&&isRegistrationCodeText(product.scanCode)&&<span><Barcode size={14} aria-hidden="true"/>既存バーコード</span>}</div>;
+}
 export function Thumb({ id }: { id: string }) {
   const img = useLiveQuery(() => db.productImages.get(id), [id]);
   return img ? (
@@ -128,6 +135,7 @@ export function List({
               {p.productNumber !== undefined && <>No.{formatProductNumber(p.productNumber)}{"　"}</>}{p.category}{" "}
               <span className="product-stock-status" data-in-stock={p.stock !== null && p.stock > 0 ? "" : undefined} data-out-of-stock={p.stock!==null&&p.stock<=0 ? "" : undefined}>{p.stock === null ? "在庫管理なし" : p.stock<=0 ? "在庫なし" : "在庫 " + p.stock}</span>
             </p>
+            <ProductCodes product={p}/>
           </div>
           <b>{productPrice(p.price, p.taxRate)}</b>
           <ChevronRight size={16} />
@@ -142,10 +150,10 @@ export function List({
         ));
       }} />
       {!pending&&products.length > 0 && matches.length === 0 && (
-        <p>該当する商品はありません。</p>
+        <div className="stack"><p>該当する商品はありません。</p><small>検索する言葉や絞り込みを変更してください。</small>{!hideSearch&&<Button type="button" variant="outline" onClick={()=>{set("");onFiltersChange?.({category:undefined,stock:"all",sort:sort??"updated-new"});}}>検索・絞り込みを解除</Button>}</div>
       )}
       {!products.length && (
-        <p>「商品を登録」から最初の商品を追加しましょう。</p>
+        <p>表示できる商品がありません。店舗のデータを確認してください。</p>
       )}
       </div>
     </div>
@@ -191,6 +199,8 @@ export function Products({
   products,
   initialEdit,
   onEditOpened,
+  initialNew,
+  onNewOpened,
   initialRegistration,
   onRegistrationOpened,
   previewView,
@@ -198,6 +208,8 @@ export function Products({
 }: {
   products: Product[];
   initialEdit?: Product;
+  initialNew?:boolean;
+  onNewOpened?:()=>void;
   onEditOpened?: (value: undefined) => void;
   initialRegistration?: ProductRegistrationHandoff;
   onRegistrationOpened?: (value: undefined) => void;
@@ -214,9 +226,11 @@ export function Products({
   const canBulkImport = useShared((state) => !remoteId || (state.account?.productBulkImport === true && state.active?.role !== "cashier" && !state.offline));
   const canSharedExport = useShared(canExportSharedProducts);
   const sharedExportReady = useShared(state => !state.pendingCount && !state.syncError);
+  const catalogConfirmed=useShared(state=>!remoteId||Boolean(state.active?.id===remoteId&&!state.offline&&!state.syncingInitial&&!state.refreshing&&!state.error&&!state.syncError&&!state.pendingCount));
   const sharedSnapshot = useLiveQuery(() => remoteId ? db.sharedSync.get("snapshot") : undefined);
   const [pendingSaveRevision,setPendingSaveRevision]=useState(0);
-  const pendingSaves=useLiveQuery(()=>remoteId?pendingProductSaves().catch(()=>[]):Promise.resolve([]),[remoteId,pendingSaveRevision])??[];
+  const pendingSavesRaw=useLiveQuery(()=>remoteId?pendingProductSaves().catch(()=>undefined):Promise.resolve([]),[remoteId,pendingSaveRevision]);
+  const pendingSaves=pendingSavesRaw??[];
   const canScanProducts = useShared((state) => !remoteId || state.account?.productScanCodes === true);
   const [draft, set] = useState<Product>(),
     [edit, editing] = useState(false),
@@ -256,6 +270,8 @@ export function Products({
 
   useEffect(() => () => { onReturnView?.(undefined); }, [onReturnView]);
   const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategory,setNewCategory]=useState("");
+  const [moreCategories,setMoreCategories]=useState(false);
   const [masterStatus, setMasterStatus] = useState<"" | "loading" | "found" | "missing" | "manual" | "offline" | "error">("");
   const [masterName, setMasterName] = useState("");
   const [masterSource, setMasterSource] = useState<ProductMasterSource>();
@@ -336,7 +352,7 @@ export function Products({
       set(p);
       editing(existing);
       setImagePicker(false);
-      setAddingCategory(false);
+      setAddingCategory(false);setNewCategory("");setMoreCategories(false);
     },current);
   }, [setPhotoKind, setBackground]);
   function openFromList(product: Product, existing = false) {
@@ -353,6 +369,12 @@ export function Products({
       fail(error);
     });
   }
+  useEffect(()=>{
+    if(!initialNew)return;
+    let current=true;
+    queueMicrotask(()=>{if(current)void open(blank(),false,"",()=>current).catch(fail).finally(()=>{if(current)onNewOpened?.();});});
+    return()=>{current=false;};
+  },[initialNew,onNewOpened,open]);
   useEffect(() => {
     if (!initialEdit) return;
     let cancelled = false;
@@ -453,16 +475,18 @@ export function Products({
       wait(false);
     }
   }
+  const trulyEmpty=products.length===0&&catalogConfirmed&&(!remoteId||sharedSnapshot?.shop.id===remoteId)&&pendingSaves.length===0&&(!remoteId||pendingSavesRaw!==undefined);
   if (!draft)
     return (
       <div className="product-list-layout">
-        <Button className="product-list-create" onClick={() => openFromList(blank())}>
+        {!trulyEmpty&&<Button className="product-list-create" onClick={() => openFromList(blank())}>
           <Plus />
           商品を登録
-        </Button>
+        </Button>}
         {!!pendingSaves.length&&<section className="stack" role="status"><h2>商品保存結果の確認が必要です</h2><p>保存結果が未確定の商品が {pendingSaves.length} 件あります。同じ商品番号・入力内容で結果を確認します。新規登録を繰り返さないでください。</p>{pendingSaves.map(entry=><div className="stack" key={entry.id}><strong>{entry.item.name}</strong><Button disabled={busy} onClick={()=>{wait(true);const stop=startLoading("商品保存結果を確認中…");void confirmPendingProductSave(entry).then(()=>{setPendingSaveRevision(n=>n+1);notify("商品保存結果を確認しました")}).catch(fail).finally(()=>{stop();wait(false)})}}>商品保存結果を確認</Button><Button variant="outline" disabled={busy} onClick={()=>{wait(true);void discardUncertainProductInput(entry,current=>confirmAction((current?`共有店舗の現在の商品：${current.name} ・ ${productPrice(current.price,current.taxRate)}`:"共有店舗にこの商品IDは見つかりません。")+"\n保留中の入力だけを破棄しますか？ 共有店舗の商品は変更しません。通信遅延で後から反映される可能性があるため、再度商品一覧をご確認ください。")).then(discarded=>{if(discarded){setPendingSaveRevision(n=>n+1);notify("保留入力を破棄しました")}}).catch(fail).finally(()=>wait(false))}}>現在の商品を確認して保留入力を破棄</Button></div>)}</section>}
+        {products.length>0&&<small>市販のバーコードも使えます。</small>}
         <section ref={listSection} className="product-list-card">
-        <List
+        {trulyEmpty ? <div className="pos-empty-guide"><img src="/first-guide/product.svg" alt=""/><h2>まずは商品を登録しましょう</h2><p>商品名と価格を登録すると、レジや値札・QRコードで使えます。</p><Button type="button" onClick={()=>openFromList(blank())}><Plus/>商品を登録</Button></div> : <List
           products={products}
           category={categoryFilter}
           sort={sort}
@@ -476,22 +500,23 @@ export function Products({
           onPageChange={setPage}
           onDelete={canDelete && !busy ? deleteProduct : undefined}
           select={(p) => openFromList(p, true)}
-        />
+        />}
         {(canBulkImport || canSharedExport) && (
           <details>
-            <summary>CSV 入出力</summary>
+            <summary>商品の一括登録・保存（CSV）</summary>
             <p>
               商品番号,商品名,価格,在庫,カテゴリー,ID,読取コード,税率,原価,メモ（UTF-8）
               <br />
               在庫の空欄は管理なし、原価の空欄は未設定。{canBulkImport && "同じIDは上書きします。"}
               {remoteId && canBulkImport && <>
-                <br />最大10,000件・4MB。全件を確認して一括取り込みします。
+                <br />最大10,000件・約4MB。内容を確認してからまとめて登録します。
               </>}
               {remoteId && canSharedExport && <>
-                <br />最後に同期が完了した全商品を保存します。絞り込みやページにかかわらず出力します。
+                <br />最後にクラウドから取得したすべての商品を保存します。絞り込みやページにかかわらず出力します。
               </>}
             </p>
-            {canBulkImport && <input
+            {canBulkImport && <><h3>ファイルから商品をまとめて登録</h3><small>最初は入力用CSVの見出しを保存し、例：商品名「クッキー」、価格100 のように入力してください。商品IDは既存商品の上書きに使う識別欄で、商品番号とは別です。</small>
+            <Button type="button" variant="outline" disabled={busy} onClick={()=>download(new Blob(["\uFEFF商品名,価格,在庫,カテゴリー,ID,読取コード,税率,原価,メモ\r\n"],{type:"text/csv;charset=utf-8"}),"商品登録テンプレート.csv")}>入力用CSVを保存</Button><input
               aria-label="CSV取込"
               disabled={busy}
               type="file"
@@ -523,7 +548,7 @@ export function Products({
                   wait(false);
                 }
               }}
-            />}
+            /></>}
             {(!remoteId || canSharedExport) && (
               <Button
                 variant="ghost"
@@ -573,7 +598,7 @@ export function Products({
               ...p,
               name: String(f.get("name")),
               category: addingCategory
-                ? String(f.get("newCategory")).trim()
+                ? (categories.find(name=>categoryKey(name)===categoryKey(String(f.get("newCategory"))))??String(f.get("newCategory")).trim())
                 : p.category,
               price: Number(f.get("price")),
               ...(canUseDetails ? { cost: parseProductCost(String(f.get("cost") ?? "")), memo: String(f.get("memo") ?? "") } : {}),
@@ -612,6 +637,31 @@ export function Products({
           }}
         />
         <RequiredLegend />
+        {!edit&&<p className="product-form-tip">商品名と販売価格があれば登録できます。市販のバーコードがある場合は先に読み取ると便利です。</p>}
+        <div className="product-code-card" aria-label="商品コード" role="group">
+            <h3>市販のバーコードをそのまま使えます</h3><small>すでに商品にバーコードがあれば、そのままレジで使えます。ない場合も商品QRを印刷できます。バーコードから商品名の候補を探すこともできます。</small>
+            <div className="product-code-number">
+              <span>商品番号</span>
+              {p.productNumber !== undefined
+                ? <strong>No.{formatProductNumber(p.productNumber)}</strong>
+                : <small>保存すると自動で番号がつきます</small>}
+            </div>
+            <Scanner onCapture={capture} scanCode={p.scanCode}
+              scanCodeRegistered={edit && Boolean(p.scanCode && products.find(product => product.id === p.id)?.scanCode === p.scanCode)}
+              disabled={busy || !canScanProducts} />
+            {!canScanProducts && <p>共有店舗の商品コード登録機能を更新しています。</p>}
+            {p.scanCode && (
+              <div className="product-code-remove-row">
+                <button type="button" className="scanCodeRemove danger" disabled={busy || !canScanProducts} onClick={() => {
+                  masterRequest.current++;
+                  setMasterName("");
+                  setMasterSource(undefined);
+                  setMasterStatus("");
+                  set({ ...p, scanCode: null });
+                }}>商品コードを外す</button>
+              </div>
+            )}
+          </div>
         <label>
           商品名 <RequiredMark />
           <ClearableInput
@@ -627,12 +677,12 @@ export function Products({
             placeholder="例：手作りクッキー"
           />
         </label>
-        <span className="sr-only" role="status">{masterStatus === "loading" ? "商品マスターを検索中…" : ""}</span>
+        <span className="sr-only" role="status">{masterStatus === "loading" ? "商品情報を探しています…" : ""}</span>
         {masterStatus && masterStatus !== "loading" && (
           <div className="productMasterStatus" aria-live="polite">
             {masterStatus === "manual" ? "店舗独自のバーコード等は商品名を手入力してください。" :
               masterStatus === "offline" ? "オフラインのため、商品名を手入力してください。" :
-              masterStatus === "error" ? "商品マスターを検索できませんでした。商品名を手入力してください。" :
+              masterStatus === "error" ? "商品情報を見つけられませんでした。商品名を手入力してください。" :
               masterStatus === "missing" ? p.scanCode && (
                 <a className="productMasterSearch" href={`https://www.google.com/search?q=${encodeURIComponent(p.scanCode)}`}
                   target="_blank" rel="noopener noreferrer">
@@ -642,7 +692,7 @@ export function Products({
               ) : <>
                 {p.name !== masterName && (
                   <div className="productMasterCandidate">
-                    <p>商品マスターの候補</p>
+                    <p>バーコードから見つかった商品名</p>
                     <button type="button" disabled={busy} className="productMasterApply"
                       onClick={() => {
                         nameEdited.current = true;
@@ -665,32 +715,9 @@ export function Products({
           </div>
         )}
         <ProductPriceFields product={p} edit={edit} details={canUseDetails}
-          codeFields={<div className="product-code-card" aria-label="商品コード" role="group">
-            <h3>商品コード</h3>
-            <div className="product-code-number">
-              <span>商品番号</span>
-              {p.productNumber !== undefined
-                ? <strong>No.{formatProductNumber(p.productNumber)}</strong>
-                : <small>保存時に自動発番</small>}
-            </div>
-            <Scanner onCapture={capture} scanCode={p.scanCode}
-              scanCodeRegistered={edit && Boolean(p.scanCode && products.find(product => product.id === p.id)?.scanCode === p.scanCode)}
-              disabled={busy || !canScanProducts} />
-            {!canScanProducts && <p>共有店舗の商品コード登録機能を更新しています。</p>}
-            {p.scanCode && (
-              <div className="product-code-remove-row">
-                <button type="button" className="scanCodeRemove danger" disabled={busy || !canScanProducts} onClick={() => {
-                  masterRequest.current++;
-                  setMasterName("");
-                  setMasterSource(undefined);
-                  setMasterStatus("");
-                  set({ ...p, scanCode: null });
-                }}>商品コードを外す</button>
-              </div>
-            )}
-          </div>}
+          codeFields={null}
           taxField={<label>
-          税率（内税）
+          税込価格の税率
           <select name="taxRate" value={p.taxRate ?? 0} aria-describedby={!rateOneActive || !canRateOne ? taxNoticeId : undefined} onChange={(e) => set({ ...p, taxRate: Number(e.target.value) as Product["taxRate"] })}>
             <option value="0">税設定なし</option>
             <option value="10">10％</option>
@@ -783,7 +810,7 @@ export function Products({
             aria-label="カテゴリー"
             value={addingCategory ? "new" : "category:" + p.category}
             onChange={(e) => {
-              setAddingCategory(e.target.value === "new");
+              setAddingCategory(e.target.value === "new");setNewCategory("");setMoreCategories(false);
               if (e.target.value !== "new")
                 set({
                   ...p,
@@ -801,12 +828,14 @@ export function Products({
           </select>
         </label>
         {addingCategory && (
-          <label>
-            新しいカテゴリー名 <RequiredMark />
-            <ClearableInput name="newCategory" required />
-          </label>
+          <div className="stack">
+            <label>新しいカテゴリー名 <RequiredMark /><ClearableInput name="newCategory" required value={newCategory} onValueChange={setNewCategory}/></label>
+            <h3>カテゴリーの候補</h3><small>候補を選ぶか、好きな名前に変更できます。</small>
+            <div className="category-example-grid">{categoryExamples.slice(0,moreCategories?categoryExamples.length:6).filter(([name])=>!categories.some(current=>categoryKey(current)===categoryKey(name))).map(([name,example,Icon],index)=><button key={name} type="button" aria-pressed={newCategory===name} onClick={()=>setNewCategory(name)}><span className="category-example-icon" data-color={index%3}><Icon size={22} aria-hidden="true"/></span><span className="category-example-text"><strong>{name}{newCategory===name&&<Check size={16}/>}</strong><small>{example}</small></span></button>)}</div>
+            <Button type="button" variant="ghost" onClick={()=>setMoreCategories(!moreCategories)}>{moreCategories?"候補を閉じる":"ほかの候補を見る"}<ChevronRight size={16}/></Button>
+          </div>
         )}
-        <Button disabled={busy}>保存する</Button>
+        <Button className="product-save-action" disabled={busy}>保存する</Button>
         <div className="row">
           <img style={{ maxWidth: 124 }} src={qr} alt="商品QR" />
           <small>{p.id}</small>

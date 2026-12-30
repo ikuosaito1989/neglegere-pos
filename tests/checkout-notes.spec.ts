@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import {skipOptionalCashOpening} from "./support/cash-opening";
+test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);context.on("page",p=>void skipOptionalCashOpening(p));});
 import { readFile } from "node:fs/promises";
 import Papa from "papaparse";
 

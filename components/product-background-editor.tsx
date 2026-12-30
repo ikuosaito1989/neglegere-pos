@@ -93,7 +93,7 @@ export function ProductBackgroundEditor({ value, isCurrent, onCancel, onApply }:
             sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" />
         )}
         {(phase === "connecting" || phase === "checking") && (
-          <div className="background-editor-wait"><LoadingOverlay label={phase === "connecting" ? "背景エディターを読み込み中…" : "編集画像を確認中…"} /></div>
+          <div className="background-editor-wait"><LoadingOverlay label={phase === "connecting" ? "背景編集画面を開いています…" : "編集画像を確認中…"} /></div>
         )}
 
         {phase === "error" && <p role="alert" className="background-editor-error">{error}</p>}

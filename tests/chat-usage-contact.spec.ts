@@ -76,8 +76,8 @@ test("クラウドとオフラインの文字数は100文字・回数は分離�
   await expect(page.getByText("100/100文字",{exact:true})).toBeVisible();await expect(send).toBeEnabled();
   await input.fill("🧾".repeat(101));await expect(page.getByText("101/100文字",{exact:true})).toBeVisible();await expect(send).toBeDisabled();
   await input.fill("");
-  await page.getByRole("combobox",{name:"チャットのモデル"}).selectOption("local");
-  await page.getByRole("button",{name:/モデルをダウンロード/}).click();
+  await page.getByRole("combobox",{name:"AIの種類"}).selectOption("local");
+  await page.getByRole("button",{name:/オフラインAIを使えるようにする/}).click();
   await expect(input).toBeVisible();
   await context.setOffline(true);
   await expect(page.getByText("質問回数制限なし",{exact:true})).toBeVisible();

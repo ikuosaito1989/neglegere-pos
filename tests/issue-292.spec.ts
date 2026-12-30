@@ -39,7 +39,7 @@ test("SE幅：起動時の明示ライト、画面復帰、OSテーマ切替",as
 test("SE幅：クラウドAIとオフラインAIを色・アイコン・範囲で区別",async({page})=>{
  await page.goto("/");
  await page.getByRole("button",{name:"AIチャット",exact:true}).click();
- const picker=page.getByLabel("チャットのモデル");
+ const picker=page.getByLabel("AIの種類");
  await expect(picker).toHaveValue("luna");
  await expect(page.locator(".chat-model-picker .lucide-cloud")).toBeVisible();
  await expect(page.locator(".chat-mode-scope")).toContainText("使い方・売上・在庫");

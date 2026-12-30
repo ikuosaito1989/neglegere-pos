@@ -46,18 +46,18 @@ export function ManualRuriSearch({ onArticle, articleHref }: { onArticle: (e: Mo
   async function download() {
     if (busy) return;
     if (!navigator.onLine) { setStatus("初回ダウンロードには通信が必要です。"); return; }
-    setBusy(true); setStatus("モデルを準備しています…"); stop();
+    setBusy(true); setStatus("検索を使う準備をしています…"); stop();
     try {
       await removeRuri();
       const progress = new Set<string>();
       await request({ operation: "load", download: true }, (file) => {
-        progress.add(file); setStatus("モデルを準備中… " + progress.size + " / 4");
+        progress.add(file); setStatus("使う準備をしています… " + progress.size + " / 4");
       });
       localStorage.setItem(RURI_READY, RURI_REVISION);
       if (!await ruriReady()) throw Error("cache");
       loaded.current = true; setReady(true); setStatus("ダウンロード完了");
     } catch {
-      stop(); setReady(false); setStatus("モデルを準備できませんでした。通信・空き容量・端末の対応状況を確認してください。");
+      stop(); setReady(false); setStatus("検索の準備ができませんでした。通信と空き容量、端末の対応状況を確認してください。");
     } finally { setBusy(false); }
   }
   async function search() {
@@ -78,16 +78,16 @@ export function ManualRuriSearch({ onArticle, articleHref }: { onArticle: (e: Mo
   }
   async function remove() {
     if (busy) return;
-    stop(); await removeRuri().catch(() => undefined); setReady(false); setResults(null); setStatus("モデルを削除しました。");
+    stop(); await removeRuri().catch(() => undefined); setReady(false); setResults(null); setStatus("オフライン検索用のデータを削除しました。");
   }
   return <section ref={attach} className="guide-ruri search-focus-surface" aria-label="オフラインAI検索" data-search-focus={searchAttribute}>
-    <SearchFocusHeader title="意味で検索" finish={finishSearch}/>
+    <SearchFocusHeader title="普段の言葉で探す" finish={finishSearch}/>
     <div className="guide-ruri-title search-focus-hide"><Sparkles size={20}/><strong>オフラインAI検索</strong><small>β版</small></div>
     <p className="search-focus-hide">言い換えや普段の話し言葉から、操作マニュアルを探します。質問を外部に送信しません。操作案内専用です。店舗の売上金額や在庫数などには回答できません。</p>
-    {!ready ? <button type="button" className="guide-ruri-primary" disabled={busy} onClick={() => void download()}><Download size={17}/>モデルをダウンロード（約60MB）</button> :
+    {!ready ? <button type="button" className="guide-ruri-primary" disabled={busy} onClick={() => void download()}><Download size={17}/>普段の言葉で探せるようにする（約60MB）</button> :
       <form onSubmit={(e) => { e.preventDefault(); void search(); }}>
         <label className="guide-search"><Search size={18}/><input type="search" aria-label="オフラインAIへの質問" maxLength={RURI_MAX_LENGTH} value={query} onFocus={focusSearch} onBlur={blurSearch} onCompositionStart={()=>{composing.current=true;setIme(true);}} onCompositionEnd={()=>{composing.current=false;setIme(false);}} onChange={e=>setQuery(e.target.value)} placeholder="例：売り物の登録方法を知りたい"/></label>
-        <button type="submit" className="guide-ruri-primary" disabled={busy || ime || !query.trim()}>意味で検索</button>
+        <button type="submit" className="guide-ruri-primary" disabled={busy || ime || !query.trim()}>普段の言葉で探す</button>
       </form>}
     <div className="search-focus-results">
     {status && <p className="guide-ruri-status" role="status">{status}</p>}
@@ -97,7 +97,7 @@ export function ManualRuriSearch({ onArticle, articleHref }: { onArticle: (e: Mo
       return a ? <a key={id} className="guide-row" onClick={(e)=>{finishSearch();onArticle(e,id);}} href={articleHref(id)}><span><strong>{a.title}</strong><small>{a.purpose}</small></span><ChevronRight/></a> : null;
     })}</div></>}
     </div>
-    {ready && <button type="button" className="guide-ruri-remove search-focus-hide" disabled={busy} onClick={() => void remove()}><Trash2 size={15}/>モデルを削除</button>}
-    <small className="search-focus-hide">モデルの準備後はオフラインで検索可能。<a href="/ruri-license.txt" target="_blank" rel="noopener noreferrer">ライセンス</a></small>
+    {ready && <button type="button" className="guide-ruri-remove search-focus-hide" disabled={busy} onClick={() => void remove()}><Trash2 size={15}/>検索用データを削除</button>}
+    <small className="search-focus-hide">準備ができると通信なしで検索できます。<a href="/ruri-license.txt" target="_blank" rel="noopener noreferrer">使用技術・ライセンス</a></small>
   </section>;
 }

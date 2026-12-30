@@ -22,7 +22,7 @@ test("商品保存の端末エラーは安全な日本語を表示し、商品�
   await page.evaluate(()=>{(window as unknown as {testStorageError:boolean}).testStorageError=true;});
   await page.getByRole("button",{name:"保存する",exact:true}).click();
   const recovery=page.getByRole("dialog",{name:"操作の確認と回復"});
-  await expect(recovery).toContainText("端末データの処理を完了できませんでした");
+  await expect(recovery).toContainText("保存されたデータを読み込めませんでした");
   await expect(recovery).not.toContainText(rawSecret);
   await expect(recovery).not.toContainText("UnknownError");
   await recovery.getByRole("button",{name:"戻る"}).click();

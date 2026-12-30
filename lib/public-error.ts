@@ -1,3 +1,4 @@
+import {friendlyBusinessMessage} from "./public-error-language";
 import { isStorageQuotaError } from "./device-storage";
 import { isNavigationInterruption } from "./page-lifecycle";
 import { posBrowserMonitoringEnabled, shouldReportHandledError } from "./pos-error-monitoring";
@@ -5,7 +6,7 @@ import { publicBusinessMessages } from "./public-error-messages";
 
 const generic = "操作を完了できませんでした。もう一度お試しください。";
 const storageFailure = "端末の保存容量が不足しています。空き容量を確保してからもう一度お試しください。";
-const databaseFailure = "端末データの処理を完了できませんでした。画面を確認してからもう一度お試しください。";
+const databaseFailure = "保存されたデータを読み込めませんでした。画面を確認してからもう一度お試しください。";
 const networkFailure = "通信状況を確認してから、もう一度お試しください。";
 
 function detail(error: unknown): { name: string; message: string } {
@@ -27,7 +28,7 @@ export function publicErrorMessage(error: unknown, fallback = generic): string {
   if(!publicBusinessMessages.has(fallback))fallback=generic;
   if (isStorageQuotaError(error)) return storageFailure;
   // Exact text of approved validation, permission, conflict and API errors.
-  if (publicBusinessMessages.has(message)) return message;
+  if (publicBusinessMessages.has(message)) return friendlyBusinessMessage(message);
   // Bounded, structured service messages for quota and diagnostic stage ONLY.
   if (/^本日の[0-9]{1,6}問に達しました(?:。日本時間の翌日にお試しください)?$/.test(message) ||
       /^現在利用できません（H0[1-8]）。操作マニュアルをご覧ください$/.test(message)) return message;
@@ -38,7 +39,7 @@ export function publicErrorMessage(error: unknown, fallback = generic): string {
   if (message.endsWith(" は現在利用できません")) return "現在利用できない商品があります";
   // UnknownError is a possible IndexedDB interruption, not proven corruption.
   // Keep explicitly contextual recovery instructions on screens with retry.
-  if (fallback !== generic) return fallback;
+  if (fallback !== generic) return friendlyBusinessMessage(fallback);
   if (["UnknownError","TransactionInactiveError","PrematureCommitError","InvalidStateError","DataError","DataCloneError","VersionError","AbortError"].includes(name)) return databaseFailure;
   if (name==="NetworkError" || name==="TimeoutError" || (name==="TypeError" && /^(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?|Network request failed)$/i.test(message))) return networkFailure;
   return generic;

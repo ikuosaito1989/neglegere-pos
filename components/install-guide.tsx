@@ -1,5 +1,5 @@
 import { Logo } from "./logo";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect,useRef, useState, useSyncExternalStore } from "react";
 import {
   Download,
   Share,
@@ -47,7 +47,14 @@ export function InstallGuide({inert=false}:{inert?:boolean}={}) {
     () => undefined,
   );
   const [manual, showManual] = useState(false);
-  const [hidden, hide] = useState(false);
+  const [hidden, hide] = useState(()=>{if(typeof window==="undefined")return true;try{return Number(localStorage.getItem("pos.install-guide-dismissed-until")??0)>Date.now();}catch{return false;}});
+  const [force, setForce]=useState(false);
+  useEffect(()=>{
+    const show=()=>{hide(false);setForce(true);};
+    window.addEventListener("pos:show-install-guide",show);
+    return()=>window.removeEventListener("pos:show-install-guide",show);
+  },[]);
+  useEffect(()=>{if(force&&device&&dialog.current&&!dialog.current.open){dialog.current.showModal();queueMicrotask(()=>setForce(false));}},[force,device,hidden]);
   const [selected, select] = useState<string>();
   const dialog = useRef<HTMLDialogElement>(null);
   if (!device || hidden) return null;
@@ -77,14 +84,14 @@ export function InstallGuide({inert=false}:{inert?:boolean}={}) {
     <aside inert={inert} className="install-guide">
       <div className="install-banner">
         <Smartphone size={21} />
-        <strong>アプリ版なら、もっと快適</strong>
+        <strong>ホーム画面からアプリのように使う</strong>
         <button
           className="install-action"
           onClick={device === "Android" ? install : () => dialog.current?.showModal()}
         >
           {device === "Android" ? "インストール" : "追加方法を見る"}
         </button>
-        <button aria-label="追加案内を閉じる" onClick={() => hide(true)}>
+        <button aria-label="追加案内を閉じる" onClick={() => {try{localStorage.setItem("pos.install-guide-dismissed-until",String(Date.now()+7*86400000));}catch{/* storage unavailable */}hide(true);}}>
           <X size={17} />
         </button>
       </div>

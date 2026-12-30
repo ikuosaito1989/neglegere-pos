@@ -2,6 +2,8 @@ import release from "../version.json";
 import QR from "qrcode";
 import { writeBarcode } from "zxing-wasm/writer";
 import { test, expect, type Page, type Locator } from "@playwright/test";
+import {skipOptionalCashOpening} from "./support/cash-opening";
+test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);context.on("page",p=>void skipOptionalCashOpening(p));});
 import { PDFDocument } from "pdf-lib";
 import { readFile } from "node:fs/promises";
 import { deflateSync } from "node:zlib";
@@ -83,7 +85,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("商品").click();
   await button("商品を登録").click();
   await page.getByLabel("商品名").fill("いちご");
-  await expect(page.getByLabel("税率（内税）")).toHaveValue("10");
+  await expect(page.getByLabel("税込価格の税率")).toHaveValue("10");
   await page.getByLabel("価格（円）").fill("350");
   await page.getByLabel("商品写真", { exact: true }).setInputFiles({
     name: "product.png",
@@ -1482,7 +1484,7 @@ test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照
   expect(calls).toBe(2);
   await button("設定").click();
   await button("アカウント管理").click();
-  await page.getByText("共有前のデータ", { exact:true }).click();
+  await page.getByText("共有前のバックアップ（必要な場合のみ）", { exact:true }).click();
   const file = page.waitForEvent("download");
   await button("共有前のバックアップを保存").click();
   const backup = JSON.parse(await readFile(await (await file).path(), "utf8"));
@@ -1490,7 +1492,7 @@ test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照
   await button("ログアウト").click();
   await confirmation.getByRole("button", { name: "続ける" }).click();
   await expect(page.getByText("店舗を選択してください")).toBeVisible();
-  await expect(page.getByText("共有前のデータ", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("共有前のバックアップ（必要な場合のみ）", { exact: true })).toHaveCount(0);
   await picker.click();
   await expect(button("店舗1")).toHaveCount(0);
   await expect(button("端末に店舗を追加")).toBeVisible();
@@ -2053,7 +2055,7 @@ test("レジ締めの営業開始・現金照合・再起動・店舗切替", as
   await button("売上").click();
   await page.getByRole("button", { name: /レジ締め.*未実施/ }).click();
   await page.getByLabel("担当者名").fill("店長");
-  await page.getByLabel("釣銭準備金（円）").fill("5000");
+  await page.getByLabel("お釣り用の現金（円）").fill("5000");
   await button("営業開始").click();
   await expect(page.getByText("営業を開始しました")).toBeVisible();
   await button("レジ").click();
@@ -2568,7 +2570,7 @@ test("補完データのJAN候補を原本の出典で表示しユーザーが�
   await expect(page.locator(".productMasterApply")).toHaveCount(0);
   await name.fill("手入力した名前");
   await expect(name).toHaveValue("手入力した名前");
-  await expect(page.getByText("商品マスターの候補", { exact: true })).toBeVisible();
+  await expect(page.getByText("バーコードから見つかった商品名", { exact: true })).toBeVisible();
   const apply = page.locator(".productMasterApply");
   await expect(apply).toContainText("Mini/Pocket Mechanical Pencil, TS-3");
   await expect(apply).toContainText("反映");
@@ -2718,21 +2720,21 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await expect(page.locator(".shop-select")).toContainText(store.name);
   await checkout(83);
-  await expect(page.getByText("未同期 1 件", { exact: true })).toBeVisible();
+  await expect(page.getByText("クラウド保存待ちの会計 1 件", { exact: true })).toBeVisible();
   await expect.poll(() => saved.size).toBe(1);
   await expect(button("設定")).toBeDisabled();
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByText("未同期 1 件", { exact: true })).toBeVisible();
+  await expect(page.getByText("クラウド保存待ちの会計 1 件", { exact: true })).toBeVisible();
   await checkout(0);
-  await expect(page.getByText("未同期 2 件", { exact: true })).toBeVisible();
+  await expect(page.getByText("クラウド保存待ちの会計 2 件", { exact: true })).toBeVisible();
   expect(await sharedRows(page, store.id, "cartDrafts")).toHaveLength(0);
   await expect.poll(() => saved.size).toBe(1);
   await expect(button("売上")).toBeDisabled();
   reachable = true;
   await context.setOffline(false);
   await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
-  await expect(page.getByText("未同期 2 件", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("クラウド保存待ちの会計 2 件", { exact: true })).toHaveCount(0);
   await expect(button("売上")).toBeEnabled();
   expect(saved.size).toBe(2);
   expect(receivedOffline).toBe(2);
@@ -2853,7 +2855,7 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
-  await expect(page.getByText("店舗データを同期中", { exact: true })).toBeVisible();
+  await expect(page.getByText("店舗のデータを更新中", { exact: true })).toBeVisible();
   await expect(page.getByText("完了するまでお待ちください")).toBeVisible();
   await expect(page.locator(".initial-sync-overlay .pos-logo")).toBeVisible();
   await expect(page.locator(".loading-overlay:visible")).toHaveCount(1);
@@ -3107,17 +3109,17 @@ test("共有店舗の10,000件CSVは確認後1リクエスト、応答欠落後�
   await page.goto("/");
   await expect(button("QR・バーコードをスキャン")).toBeEnabled();
   await button("商品").click();
-  await page.getByText("CSV 入出力", { exact: true }).click();
+  await page.getByText("商品の一括登録・保存（CSV）", { exact: true }).click();
   await expect(page.getByLabel("CSV取込")).toHaveCount(0);
   await expect(button("商品CSVを保存")).toBeDisabled();
   capability = true;
   await page.reload();
   await button("商品").click();
-  await page.getByText("CSV 入出力", { exact: true }).click();
+  await page.getByText("商品の一括登録・保存（CSV）", { exact: true }).click();
   const file = { name: "bulk.csv", mimeType: "text/csv", buffer: Buffer.from(data) };
   // A malformed file fails locally and cannot submit any data.
   await page.getByLabel("CSV取込").setInputFiles({ name: "invalid.csv", mimeType: "text/csv", buffer: Buffer.from("商品名,価格\n不正,-1") });
-  await expect(page.getByText("価格・在庫は半角整数を指定してください", { exact: true })).toBeVisible();
+  await expect(page.getByText("価格と在庫数は小数点のない数字で入力してください。", { exact: true })).toBeVisible();
   expect(submissions).toHaveLength(0);
   await page.getByLabel("CSV取込").setInputFiles(file);
   const dialog = page.getByRole("dialog", { name: "確認" });
@@ -3141,7 +3143,7 @@ test("共有店舗の10,000件CSVは確認後1リクエスト、応答欠落後�
   await expect.poll(async () => (await sharedRows(page, store.id, "products")).length).toBe(10000);
   await page.reload();
   await button("商品").click();
-  const disclosure = page.getByText("CSV 入出力", { exact: true });
+  const disclosure = page.getByText("商品の一括登録・保存（CSV）", { exact: true });
   await disclosure.click();
   await page.getByLabel("CSV取込").setInputFiles(file);
   await expect(dialog).toContainText("前回のCSV取込結果が未確定です");
@@ -3492,7 +3494,7 @@ test("共有店舗の商品CSVは最後の完全同期の全件を出力し、�
   await page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索").fill("共通");
   await productFilter(page,{category:"category:食品",sort:"price-desc"});
   await expect(page.getByText("15件の商品", { exact: true })).toBeVisible();
-  await page.getByText("CSV 入出力", { exact: true }).click();
+  await page.getByText("商品の一括登録・保存（CSV）", { exact: true }).click();
   await expect(page.getByLabel("CSV取込")).toHaveCount(0); // no import capability
   const save = button("商品CSVを保存");
   await expect(save).toBeEnabled();
@@ -3528,7 +3530,7 @@ test("共有店舗の商品CSVは最後の完全同期の全件を出力し、�
   async function reopenExport(){
     await page.reload();
     await expect(page.getByText("30件の商品",{exact:true})).toBeVisible();
-    await page.getByText("CSV 入出力",{exact:true}).click();
+    await page.getByText("商品の一括登録・保存（CSV）",{exact:true}).click();
     await expect(save).toBeEnabled();
   }
   await page.evaluate(value => localStorage.setItem("pos.session", value), session);
@@ -3563,7 +3565,7 @@ test("共有店舗の商品CSVは最後の完全同期の全件を出力し、�
   role = "staff";
   await page.reload();
   await expect(page.getByText("30件の商品", { exact: true })).toBeVisible();
-  await page.getByText("CSV 入出力", { exact: true }).click();
+  await page.getByText("商品の一括登録・保存（CSV）", { exact: true }).click();
   await expect(save).toBeEnabled();
   await context.setOffline(true);
   await expect(save).toHaveCount(0);
@@ -3585,7 +3587,7 @@ test("端末内商品のCSV入出力は従来どおりオフラインで全商�
   await button("保存する").click();
   await expect(page.getByText("1件の商品", { exact: true })).toBeVisible();
   await context.setOffline(true);
-  await page.getByText("CSV 入出力", { exact: true }).click();
+  await page.getByText("商品の一括登録・保存（CSV）", { exact: true }).click();
   await expect(page.getByLabel("CSV取込")).toBeVisible();
   const downloading = page.waitForEvent("download");
   await button("商品CSVを保存").click();
@@ -3603,7 +3605,7 @@ test("1％税率選択をJSTの開始・終了時刻で更新し保存する", a
   await page.goto("/");
   await page.getByRole("button",{name:"商品",exact:true}).click();
   await page.getByRole("button",{name:"商品を登録",exact:true}).click();
-  const select = page.getByLabel("税率（内税）");
+  const select = page.getByLabel("税込価格の税率");
   const one = select.locator('option[value="1"]');
   await expect(one).toBeDisabled();
   await page.clock.setFixedTime(new Date("2027-03-31T15:00:00.000Z"));
@@ -4290,7 +4292,7 @@ test("お支払いの鉛筆で金額だけを変更し現金・領収書・反�
     await button("商品を登録").click();
     await page.getByLabel("商品名").fill("商品" + rate);
     await page.getByLabel("価格（円）").fill("100");
-    await page.getByLabel("税率（内税）").selectOption(String(rate));
+    await page.getByLabel("税込価格の税率").selectOption(String(rate));
     await page.getByLabel("在庫数").fill("5");
     await button("保存する").click();
     await expect(page.getByText("商品" + rate, {exact:true})).toBeVisible();
@@ -4804,28 +4806,28 @@ test("共有店舗はAPI通信切断中も保留から会計を再開し再起�
   await page.goto("/");
   await expect(page.locator(".shop-select")).toContainText(store.name);
   await checkout(83);
-  await expect(page.getByText("未同期 1 件", { exact: true })).toBeVisible();
+  await expect(page.getByText("クラウド保存待ちの会計 1 件", { exact: true })).toBeVisible();
   await expect.poll(() => saved.size).toBe(1);
   await expect(button("設定")).toBeDisabled();
   // The app shell remains reachable; only the shared API is disconnected.
   await page.reload();
-  await expect(page.getByText("未同期 1 件", { exact: true })).toBeVisible();
+  await expect(page.getByText("クラウド保存待ちの会計 1 件", { exact: true })).toBeVisible();
   await checkout(0);
-  await expect(page.getByText("未同期 2 件", { exact: true })).toBeVisible();
+  await expect(page.getByText("クラウド保存待ちの会計 2 件", { exact: true })).toBeVisible();
   expect(await sharedRows(page, store.id, "cartDrafts")).toHaveLength(0);
   await expect.poll(() => saved.size).toBe(1);
   await expect(button("売上")).toBeDisabled();
   // A visible durable pending checkout must survive immediate restart
   // without resurrecting the already completed cart or replaying early.
   await page.reload();
-  await expect(page.getByText("未同期 2 件", { exact: true })).toBeVisible();
+  await expect(page.getByText("クラウド保存待ちの会計 2 件", { exact: true })).toBeVisible();
   await expect(page.getByText("カートは空です", { exact: true })).toBeVisible();
   expect(await sharedRows(page, store.id, "cartDrafts")).toHaveLength(0);
   expect(saved.size).toBe(1);
   reachable = true;
   await button("同期を確認").click();
   await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
-  await expect(page.getByText("未同期 2 件", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("クラウド保存待ちの会計 2 件", { exact: true })).toHaveCount(0);
   await expect(button("売上")).toBeEnabled();
   await expect.poll(() => saved.size).toBe(2);
   expect(receivedOffline).toBe(2);
@@ -5374,6 +5376,9 @@ test("領収書は希望時だけ発行、売上履歴から再発行できる",
  await expect(page.getByText("発行予定")).toBeVisible();
  await b("会計を完了").click();
  const issue=page.getByRole("dialog",{name:"領収書の発行"});
+ await expect(page.getByRole("heading",{name:"会計完了",exact:true})).toBeVisible();
+ await expect(issue).toHaveCount(0);
+ await b("領収書を発行").click();
  await expect(issue).toBeVisible();await expect(issue).toContainText("宛名サンプル 様");
  await expect(issue).toContainText("¥330－");await expect(issue).toContainText("内消費税額");await expect(issue).toContainText("領収書テスト商品");
  await expect(issue).not.toContainText("領収書番号");
@@ -5983,7 +5988,7 @@ test("任意の原価・メモを編集し、原価率と粗利が入力中に�
   await page.getByLabel("価格（円）").fill("150");
   const cost = page.locator('input[name="cost"]');
   const memo = page.locator('textarea[name="memo"]');
-  await expect(page.getByText("原価率・粗利・粗利率：未設定")).toBeVisible();
+  await expect(page.getByText("原価の割合・利益の目安：未設定")).toBeVisible();
   await cost.fill("90");
   await expect(page.locator(".product-margin-summary")).toContainText("60％");
   await expect(page.locator(".product-margin-summary")).toContainText("60円");
@@ -6006,7 +6011,7 @@ test("任意の原価・メモを編集し、原価率と粗利が入力中に�
   await button("保存する").click();
   await page.getByRole("button", { name: /原価確認商品/ }).click();
   await expect(cost).toHaveValue("");
-  await expect(page.getByText("原価率・粗利・粗利率：未設定")).toBeVisible();
+  await expect(page.getByText("原価の割合・利益の目安：未設定")).toBeVisible();
 });
 
 test("商品ごとの円・率値引きと会計全体率割引を併用して履歴と税率別明細を保存", async({page})=>{
@@ -6017,7 +6022,7 @@ test("商品ごとの円・率値引きと会計全体率割引を併用して�
     await button("商品を登録").click();
     await page.getByLabel("商品名",{exact:true}).fill(name);
     await page.getByLabel("価格（円）").fill(price);
-    await page.getByLabel("税率（内税）").selectOption(rate);
+    await page.getByLabel("税込価格の税率").selectOption(rate);
     await page.getByLabel("在庫数").fill("3");
     await button("保存する").click();
     await expect(page.getByText(name,{exact:true})).toBeVisible();
@@ -6128,14 +6133,14 @@ test("モバイルの会計・商品コードのコンパクト画面で従来�
   await button("商品").click();
   await button("商品を登録").click();
   const code = page.getByRole("group",{name:"商品コード"});
-  const price=page.getByLabel("価格（円）"), tax=page.getByLabel("税率（内税）"), stock=page.getByLabel("在庫数");
+  const price=page.getByLabel("価格（円）"), tax=page.getByLabel("税込価格の税率"), stock=page.getByLabel("在庫数");
   const name = page.getByLabel("商品名", {exact:true});
-  await expect(code).toContainText("保存時に自動発番");
+  await expect(code).toContainText("保存すると自動で番号がつきます");
   await name.fill("ウェットティッシュ");
   await price.fill("500");
   await tax.selectOption("10");
   await stock.fill("10");
-  await page.getByLabel("原価（円）").fill("200");
+  await page.getByLabel("原価（仕入れ・材料費／円）").fill("200");
   await page.getByLabel("メモ").fill("在庫管理用");
   await page.setViewportSize({width:390,height:844});
   await shot("compact-new-product.png");
@@ -6178,7 +6183,7 @@ test("モバイルの会計・商品コードのコンパクト画面で従来�
   await expect(price).toHaveValue("500");
   await expect(tax).toHaveValue("10");
   await expect(stock).toHaveValue("10");
-  await expect(page.getByLabel("原価（円）")).toHaveValue("200");
+  await expect(page.getByLabel("原価（仕入れ・材料費／円）")).toHaveValue("200");
   await expect(page.getByLabel("メモ")).toHaveValue("在庫管理用");
   await button("保存する").click();
   await page.getByRole("button",{name:/ウェットティッシュ/}).click();

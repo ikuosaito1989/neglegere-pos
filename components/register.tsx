@@ -1,3 +1,7 @@
+import {CashClosing,prepareCashClosing,type PreparedCashClosing} from "./cash-closing";
+import {readCashStatus,captureReportScope} from "../lib/report-read";
+import {returnDay} from "../lib/refunds";
+import {refresh} from "../lib/shared";
 import { maskedErrorType } from "../lib/public-error";
 import { useUnsavedGuard } from "./unsaved-guard";
 import {detailTransition} from "../lib/detail-transition";
@@ -30,7 +34,7 @@ import {
   ChevronRight,
   Pin,
   ShoppingCart,
-  RefreshCw,
+  RefreshCw, CheckCircle2,
 } from "lucide-react";
 import { Button } from "./button";
 import { Scanner } from "./scanner";
@@ -54,12 +58,14 @@ export function Register({
   preparedQuick,
   editOutOfStock,
   onCreateProduct,
+  onProducts,
 }: {
   catalogAllowed:boolean;
   preview: boolean;
   preparedQuick: QuickSelection | null | undefined;
   editOutOfStock?: (p: Product) => void;
   onCreateProduct?: (handoff: ProductRegistrationHandoff) => void;
+  onProducts?:()=>void;
 }) {
   useRegisterWakeLock(!preview);
   const [manualList,setManualList]=useState<{key:string;page:number}>();
@@ -69,6 +75,15 @@ export function Register({
   const checkoutNotesAvailable = useShared(s => !remoteId || Boolean(s.active && (s.account?.checkoutNotes || (s.offline && s.cachedCheckoutNotes))));
   const [receiptChoice,setReceiptChoice]=useState<ReceiptChoice>();
   const [receiptRequest,setReceiptRequest]=useState<ReceiptRequest>();
+  const [receiptDone,setReceiptDone]=useState<{choice:ReceiptChoice;change:number;cash:boolean;pending:boolean}>();
+  const receiptOpening=useRef(false);
+  const openingDialog=useRef<HTMLDialogElement>(null);
+  const openingBusy=useRef(false);
+  const openingRequest=useRef<{key:string;cartId:string;scope:string;alreadySold:boolean}|undefined>(undefined);
+  const [openingNotice,setOpeningNotice]=useState(false);
+  const [openingPriorSales,setOpeningPriorSales]=useState(false);
+  const [cashOpening,setCashOpening]=useState<PreparedCashClosing>();
+
   const receiptAvailable=useShared(s=>!remoteId||Boolean(s.account?.receipts&&!s.offline&&!s.error));
   const [pay, set] = useState(false),
     [paid, cash] = useState(""),
@@ -121,6 +136,21 @@ export function Register({
   async function refreshQuick() {
     try { setQuick(await readQuickSelection()); } catch { setQuick(previous=>previous&&quickSelectionMayDisplay(previous)?previous:null); }
   }
+  const guideConfirmed=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&s.active.role!=="cashier"&&!s.offline&&!s.syncingInitial&&!s.refreshing&&!s.error&&!s.syncError&&!s.pendingCount));
+  const firstStatus=useLiveQuery(async()=>{
+    const scope=visibleQuick?.scope;
+    if(preview||!guideConfirmed||!draftReady||!scope||!visibleQuick?.salesReadable)return undefined;
+    try{
+      scope.verify();
+      const result=await db.transaction("r",db.sales,db.products,db.cartDrafts,db.pendingSales,async()=>{
+        scope.verify();
+        const [sales,products,holds,pending]=await Promise.all([db.sales.count(),db.products.filter(p=>!p.deleted).limit(1).count(),db.cartDrafts.where("scope").equals(scope.key).filter(row=>row.status==="held"||Boolean(row.payment)).count(),db.pendingSales.count()]);
+        scope.verify();return {sales,products,holds,pending,key:scope.key};
+      });
+      scope.verify();return result;
+    }catch{return undefined;}
+  },[preview,guideConfirmed,draftReady,visibleQuick?.scope.key,visibleQuick?.salesReadable]);
+  const firstCheckout=guideConfirmed&&draftReady&&firstStatus?.key===visibleQuick?.scope.key&&firstStatus?.sales===0&&!firstStatus?.holds&&!firstStatus?.pending&&!cart.length&&!uncertainPayment;
   const cartEditDisabled = !draftReady || Boolean(uncertainPayment);
   const cartLocked = cartEditDisabled || draftBusy;
   const add = useCallback(async (p: Product, preference?:CartPreferenceScope) => {
@@ -180,10 +210,46 @@ export function Register({
   const total=calculation?.total??0;
   const received=method==="現金"?Number(paid):total;
   const valid=Boolean(calculation)&&(!cart.some(x=>x.discount)||discountsAvailable)&&(discountMode!=="percent"||discountsAvailable);
-  function beginPayment() {
+  function advancePayment() {
     if (cartLocked || adHocBlocked) return;
     const id=checkoutId,scope=useCartDrafts.getState().scope;
     void prepareNavigation("checkout-payment",async()=>({qrs:await db.paymentQrs.toArray(),sound:await readSound()}),value=>{setPreparedPayment(value);set(true);scrollToPageTop();},()=>useCartDrafts.getState().scope===scope&&usePOS.getState().id===id&&usePOS.getState().cart.length>0).catch(fail);
+  }
+  function openingCurrent(request:NonNullable<typeof openingRequest.current>){
+    return useCartDrafts.getState().scope===request.scope&&usePOS.getState().id===request.cartId&&!!usePOS.getState().cart.length&&request.key==="pos.cash-opening-guide:"+db.name+":"+returnDay(Date.now());
+  }
+  function dismissOpening(continuePayment:boolean) {
+    const request=openingRequest.current;openingRequest.current=undefined;
+    openingDialog.current?.close();setOpeningNotice(false);
+    if(request&&openingCurrent(request)&&continuePayment){try{localStorage.setItem(request.key,"1");}catch{/* optional guide */}advancePayment();}
+  }
+  async function beginPayment() {
+    if(cartLocked||adHocBlocked||openingBusy.current||openingNotice)return;
+    const state=useShared.getState();
+    const request={key:"pos.cash-opening-guide:"+db.name+":"+returnDay(Date.now()),cartId:checkoutId,scope:useCartDrafts.getState().scope,alreadySold:false};
+    // Cashier/staff cannot see authoritative cash-session data. Never infer an
+    // unopened session from their restricted local cache.
+    if(remoteId&&(state.active?.role!=="owner"||!state.account?.cashClosing||state.offline||state.pendingCount||state.error)){advancePayment();return;}
+    try{if(localStorage.getItem(request.key)){advancePayment();return;}}catch{/* keep optional */}
+    openingBusy.current=true;
+    try{
+      const scope=captureReportScope();scope.guard();
+      if(remoteId){await refresh();scope.guard();if(useShared.getState().syncError||useShared.getState().pendingCount){if(openingCurrent(request))advancePayment();return;}}
+      const day=returnDay(Date.now()),start=Date.parse(day+"T00:00:00+09:00");
+      const [cashStatus,sales]=await Promise.all([readCashStatus(scope.database),scope.database.sales.where("createdAt").between(start,start+86400000,true,false).count()]);
+      scope.guard();if(!openingCurrent(request))return;
+      if(cashStatus.open||cashStatus.last?.close&&returnDay(cashStatus.last.close.at)===day){try{localStorage.setItem(request.key,"1");}catch{}advancePayment();return;}
+      openingRequest.current={...request,alreadySold:sales>0};setOpeningPriorSales(sales>0);setOpeningNotice(true);openingDialog.current?.showModal();
+    }catch{if(openingCurrent(request))advancePayment();}finally{openingBusy.current=false;}
+  }
+  function startCashOpening(){
+    const request=openingRequest.current;if(!request||!openingCurrent(request)||openingBusy.current)return;
+    openingBusy.current=true;
+    void prepareNavigation("cash-opening-guide",prepareCashClosing,prepared=>{
+      if(!openingCurrent(request))return;
+      if(prepared.active){dismissOpening(true);return;}
+      openingDialog.current?.close();setOpeningNotice(false);setCashOpening(prepared);scrollToPageTop();
+    },()=>openingCurrent(request)).catch(fail).finally(()=>{openingBusy.current=false;});
   }
   async function finish(retry?: CartPayment) {
     if (busy || draftBusy || !draftReady || !valid || !cart.length || (!retry && (uncertainPayment || adHocBlocked))) return;
@@ -214,15 +280,15 @@ export function Register({
       toggle(false);
       setEditPins(false);
       await refreshQuick();
-      notify("会計完了 ・ お釣り " + yen((retry?.paid ?? received) - total) +
-        (remoteId && useShared.getState().pendingCount ? "（未同期）" : ""));
+      notify("会計完了" + (payment.cashPayment?" ・ お釣り "+yen(payment.paid-total):"") +
+        (remoteId && useShared.getState().pendingCount ? "（クラウド保存待ち）" : ""));
       scrollToPageTop();
       setReceiptChoice(undefined);
-      if(chosen && receiptScopeCurrent(chosen.scope)) {
-        try {
-          if(!remoteId || !await db.pendingSales.get(checkoutId)) await prepareReceipt({saleId:checkoutId,fields:chosen.fields,scope:chosen.scope},setReceiptRequest);
-          else notify("会計を保存しました。領収書は同期完了後に売上履歴から発行してください");
-        } catch {notify("会計は完了しました。領収書は売上履歴から発行してください");}
+      if(chosen){
+        // The sale has already committed. Receipt preparation must never run
+        // automatically or turn an otherwise successful payment into a failure.
+        const pending=Boolean(remoteId&&await db.pendingSales.get(checkoutId).catch(()=>true));
+        setReceiptDone({choice:chosen,change:payment.paid-total,cash:payment.cashPayment,pending});
       }
     } catch (e) {
       if(isStorageQuotaError(e)){
@@ -235,6 +301,7 @@ export function Register({
       lock(false);
     }
   }
+  if(cashOpening)return <CashClosing prepared={cashOpening} onBack={()=>{setCashOpening(undefined);openingRequest.current=undefined;scrollToPageTop();}} onOpened={()=>{setCashOpening(undefined);dismissOpening(true);scrollToPageTop();}}/>;
   // Never expose an empty quick section and grow it after first paint. While
   // the initial catalog/ranking is pending, the whole register waits; the
   // main menu remains usable. Once mounted, checkout state is never remounted.
@@ -244,11 +311,20 @@ export function Register({
   </section>;
   return (
     <>
+      <dialog ref={openingDialog} aria-label="本日の営業開始" className="cash-opening-guide" onCancel={e=>{e.preventDefault();dismissOpening(false);}}>
+        <h2>本日の営業開始がまだです</h2><p>レジ締めを利用する場合は、お釣り用の現金を先に登録しましょう。</p>{openingPriorSales&&<p>営業開始前に行った会計は、今回のレジ締めの集計対象にはなりません。</p>}<Button onClick={startCashOpening}>営業を開始する</Button><Button variant="outline" onClick={()=>dismissOpening(true)}>今回は使わない</Button><small>任意の機能です。使わなくても会計できます。</small>
+      </dialog>
       {receiptRequest&&<ReceiptIssuance key={receiptRequest.saleId} request={receiptRequest} onClose={()=>setReceiptRequest(undefined)}/>}
+      {receiptDone&&!busy&&<section role="status" className="checkout-receipt-done stack">
+        <CheckCircle2 size={44} aria-hidden="true"/><h2>{receiptDone.pending?"会計を端末に保存しました":"会計完了"}</h2>
+        {receiptDone.cash&&<p>お釣り <strong>{yen(receiptDone.change)}</strong></p>}
+        {receiptDone.pending?<p>クラウド保存後、売上履歴から領収書を発行できます。</p>:!receiptScopeCurrent(receiptDone.choice.scope)?<p>領収書は店舗と権限を確認してから売上履歴で発行してください。</p>:<Button disabled={Boolean(receiptRequest)} onClick={()=>{if(receiptOpening.current||!receiptScopeCurrent(receiptDone.choice.scope))return;receiptOpening.current=true;void prepareReceipt({saleId:receiptDone.choice.checkoutId,fields:receiptDone.choice.fields,scope:receiptDone.choice.scope},setReceiptRequest).catch(()=>notify("会計は完了しました。領収書は売上履歴から発行してください")).finally(()=>{receiptOpening.current=false;});}}>領収書を発行</Button>}
+        <Button variant="outline" onClick={()=>{setReceiptDone(undefined);setReceiptRequest(undefined);scrollToPageTop();}}>次の会計へ</Button>
+      </section>}
       {uncertainPayment && (
         <section role="status" className="stack">
           <h2>会計結果の確認が必要です</h2>
-          <p>前回の会計結果が未確定です。同じ会計ID・支払内容で結果を確認します。</p>
+          <p>前回の会計が保存されたか確認できません。新しく会計せず「会計結果を確認」を押してください。</p>
           <Button disabled={busy || draftBusy || !draftReady} onClick={() => void finish(uncertainPayment)}>会計結果を確認</Button>
         </section>
       )}
@@ -296,11 +372,7 @@ export function Register({
             <RefreshCw size={18} aria-hidden="true" />
             お客さま向けに反転
           </Button>
-          {qrPayment && (
-            <small>
-              決済QRはお客さま向け画面に表示されます。決済アプリで入金を確認してから会計を完了してください。
-            </small>
-          )}
+          {method!=="現金"&&<small>{qrPayment?"決済QRはお客さま向け画面に表示されます。":method==="QR決済"?"QR画像は設定の決済方法から登録できます。":""}実際の入金は決済サービスで確認してください。「ぽす」の会計完了は売上の記録です。</small>}
           {method === "現金" && (
             <div className="payment-cash-card">
               <label className="payment-received-row">
@@ -336,12 +408,12 @@ export function Register({
             {checkoutNotesAvailable && <CheckoutNotesEditor disabled={busy || cartLocked || !cart.length}/>}
             <ReceiptPreview cart={cart} subtotal={subtotal} total={total} checkoutId={checkoutId} choice={receiptChoice} onChoice={setReceiptChoice} enabled={receiptAvailable&&!busy&&!cartLocked&&valid&&!!cart.length}/>
           </div>
-          <Button className="payment-complete" disabled={busy || cartLocked || adHocBlocked || !valid || !cart.length || received < total} onClick={() => void finish()}>
+          <Button className="payment-complete checkout-sticky-action" disabled={busy || cartLocked || adHocBlocked || !valid || !cart.length || received < total} onClick={() => void finish()}>
             会計を完了
           </Button>
         </section>
       )}
-      <div className="split" style={pay && !uncertainPayment ? { display: "none" } : undefined}>
+      <div className="split" style={(pay && !uncertainPayment)||receiptDone ? { display: "none" } : undefined}>
         <div className="stack register-actions">
           <Scanner
             total={valid ? yen(total) : "値引き超過"}
@@ -355,6 +427,7 @@ export function Register({
             onCreateProduct={onCreateProduct}
             checkout={!cartLocked && !adHocBlocked && valid && cart.length ? beginPayment : undefined}
           />
+          {firstCheckout&&!manual&&<section className="pos-empty-guide"><img src="/empty-guide/register.svg" alt=""/><h2>会計をはじめましょう</h2><p>QR・バーコードを読み取るか、商品一覧から追加すると会計できます。商品登録なしでも金額を入力して会計できます。</p>{firstStatus?.products===0&&onProducts&&<Button variant="outline" onClick={onProducts}>商品を登録する</Button>}</section>}
           {!manual ? (
             <QuickProductCard selection={visibleQuick} loading={!visibleQuick&&(unsafeFrozen||quick===null)} loadingFailed={preparedQuick===null} cart={cart} disabled={cartLocked}
               open={()=>void detailTransition("forward",()=>{setManualList(undefined);setEditPins(false);toggle(true)})} add={p=>void quickAdd(p)}/>
@@ -408,7 +481,7 @@ export function Register({
           {!cart.length ? (
             <div className="empty">
               <ShoppingBasket size={42} strokeWidth={1.5} />
-              <p>カートは空です</p>
+              <p>カートは空です。スキャンまたは商品一覧から追加しましょう。</p>
             </div>
           ) : (
             <>
@@ -480,7 +553,7 @@ export function Register({
 
             </>
           )}
-          <div className="paybar stack">
+          <div className={"paybar stack"+(cart.length?" checkout-sticky-cart":"")}>
             <div className="between">
               <b>合計金額</b>
               {cart.length ? (

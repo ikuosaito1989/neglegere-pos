@@ -87,7 +87,7 @@ export function SalesExport({
 
   return (
     <section className="sales-export">
-      <h2>帳票出力</h2>
+      <h2>帳票出力</h2><small>売上の書類を保存・印刷できます。PDFは閲覧と印刷、CSVは表計算やデータ保存に使います。</small>
       <label>
         帳票
         <select
@@ -99,6 +99,7 @@ export function SalesExport({
           ))}
         </select>
       </label>
+      <small>{name==="売上報告書"?"期間内の売上・返品・支払い方法をまとめます。":name==="商品別売上表"?"商品ごとの販売数・金額を見られます。":"会計ごとの明細を確認できます。"}</small>
       <label>
         集計期間
         <select value={mode} onChange={(e) => setMode(e.target.value)}>

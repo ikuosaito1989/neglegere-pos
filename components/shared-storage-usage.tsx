@@ -94,10 +94,10 @@ function Gauge({ label, icon: Icon, value, benchmark, loading, atLeast = false, 
   const reached = known && value !== null && value >= benchmark;
   const description = !known
     ? loading ? "確認中" : "現在確認できません"
-    : reached ? actualLimit ? "AIの利用枠に達しています" : "使用量が目安に達しています"
-    : warning ? actualLimit ? "AIの利用枠に近づいています" : "使用量が目安に近づいています"
-    : atLeast ? "概算の下限です"
-    : actualLimit ? "利用枠の範囲内" : "目安の範囲内";
+    : reached ? actualLimit ? "使える質問回数に達しています" : "使用量が目安に達しています"
+    : warning ? actualLimit ? "使える質問回数に近づいています" : "使用量が目安に近づいています"
+    : atLeast ? "確認できた範囲での目安です"
+    : actualLimit ? "使える回数の範囲内" : "目安の範囲内";
   const labelText = "使用率 " + percent.label;
   return <div className="storage-usage-row" data-warning={warning ? "" : undefined}>
     <div className="storage-usage-label"><Icon size={21} aria-hidden="true"/><strong>{label}</strong>
@@ -182,8 +182,8 @@ function UsageCard({ scope, session, enabled, storageEnabled, helpEnabled, store
     <Gauge label="共有店舗" icon={House} value={storesUsed} benchmark={freePlan.stores} loading={false}/>
     <Gauge label="共有スタッフ" icon={Users} value={staffUsed} benchmark={staffBenchmark} loading={false}/>
     <Gauge label="AIチャット（本日）" icon={Sparkles} value={daily?.used ?? null} benchmark={daily?.limit ?? freePlan.aiQuestions} loading={dailyLoading} actualLimit/>
-    {daily && daily.limit !== freePlan.aiQuestions && <small className="storage-usage-actual-limit">現在のAI利用枠：{daily.limit.toLocaleString("ja-JP")}問／日（残り{daily.remaining.toLocaleString("ja-JP")}問）</small>}
-    <small>無料枠の目安です。「以上」は把握できた使用量の下限です。店舗データには所有する全共有店舗のチャット履歴と本人の個人用履歴も含みます。スタッフは重複を除き、管理者を含めて3人が目安です。AIチャットは実際の利用枠を表示し、日本時間で毎日リセットされます。その他の項目は目安を超えても現在の利用は制限されません。</small>
+    {daily && daily.limit !== freePlan.aiQuestions && <small className="storage-usage-actual-limit">現在使えるAIの回数：{daily.limit.toLocaleString("ja-JP")}問／日（残り{daily.remaining.toLocaleString("ja-JP")}問）</small>}
+    <small>無料枠の目安です。「以上」は確認できた範囲ではこの量以上という意味です。店舗データには所有する全共有店舗のチャット履歴と本人の個人用履歴も含みます。スタッフは重複を除き、管理者を含めて3人が目安です。AIチャットは実際に使える回数を表示し、日本時間の毎日0時に回数が戻ります。その他の項目は目安を超えても現在の利用は制限されません。</small>
   </section>;
 }
 

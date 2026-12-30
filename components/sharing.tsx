@@ -1,3 +1,4 @@
+import {CloudStoreGuide} from "./cloud-store-guide";
 import {StoreConfirmationStopped,storeTimeoutMessage} from "../lib/store-confirmation";
 import {guidePending,transferPendingGuide} from "../lib/first-guide-state";
 import {sessionHash} from "../lib/shared-offline";
@@ -612,7 +613,11 @@ function Management({ account, store, onBack }: { account: Account; store: Share
           if(issuedScope.current())notify("QR画像の保存を開始しました");
         }
       }else{
-        if(!navigator.share){notify("招待文を確認してコピーしてください");return}
+        if(!navigator.share){
+          const details=document.querySelector<HTMLDetailsElement>(".invite-message-details");
+          if(details){details.open=true;requestAnimationFrame(()=>details.scrollIntoView({block:"start",behavior:"instant"}));}
+          notify("招待文を確認してコピーしてください");return;
+        }
         await navigator.share({text:issued.message});
         if(issuedScope.current())notify("招待の共有が完了しました");
       }
@@ -769,7 +774,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     stop();
     if (
       !await confirmAction(
-        `「${name}」を共有店舗に切り替えますか？\n\n商品・在庫・写真・売上・決済QRはそのまま引き継ぎます。データは消えません。\n\n通信切断時は最後に取得した商品で会計を一時継続でき、復旧時に同期します。商品編集や管理にはインターネット接続が必要です。`,
+        `「${name}」を共有店舗に切り替えますか？\n\n商品・在庫・写真・売上・決済QRをクラウドへ引き継ぎます。元の店舗データも共有前のバックアップとして保存できます。\n\n通信切断時は最後に取得した商品で会計を一時継続でき、復旧時に同期します。商品編集や管理にはインターネット接続が必要です。`,
       )
     )
       return;
@@ -844,7 +849,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
         {archived &&
           a?.stores.some((s) => s.id === archived && s.role === "owner") && (
             <details>
-              <summary>共有前のデータ</summary>
+              <summary>共有前のバックアップ（必要な場合のみ）</summary>
               <p>共有に切り替えた時点の店舗データ（受領サイン画像を含む）を保存できます。ファイルの取り扱いにご注意ください。</p>
               <Button
                 variant="outline"
@@ -861,17 +866,9 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
           <>
             <strong>{a.owner ? "管理者" : a.name}</strong>
             {a.owner && !remoteId && !archived && (
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  setBusy(true);
-                  void share()
-                    .catch(fail)
-                    .finally(() => setBusy(false));
-                }}
-              >
-                {busy ? "切り替え中…" : "共有店舗に切り替える"}
-              </Button>
+              <CloudStoreGuide busy={busy} label={busy?"切り替え中…":"共有店舗に切り替える"} action={()=>{
+                setBusy(true);void share().catch(fail).finally(()=>setBusy(false));
+              }}/>
             )}
             {!a.owner &&
               a.stores.map((s) => (
@@ -928,13 +925,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
           </>
         ) : (
           <>
-            <Button
-              variant="outline"
-              disabled={signingIn}
-              onClick={() => void login()}
-            >
-              {signingIn ? "認証画面を準備中…" : "Googleで管理者ログイン"}
-            </Button>
+            {!remoteId&&!archived?<CloudStoreGuide busy={signingIn} label={signingIn?"ログイン画面を開いています…":"Googleで管理者ログイン"} action={()=>void login()}/>:<Button variant="outline" disabled={signingIn} onClick={()=>void login()}>Googleで管理者ログイン</Button>}
           </>
         )}
       </section>}

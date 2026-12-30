@@ -21,8 +21,12 @@ import {
 } from "../lib/print";
 import { startTrackedLoading } from "../lib/loading";
 import { download, fail, notify } from "../lib/store";
-import type { Product } from "../lib/db";
-export function Print({ products }: { products: Product[] }) {
+import {remoteId,useShared} from "../lib/shared";
+import {db,type Product} from "../lib/db";
+import {useLiveQuery} from "dexie-react-hooks";
+export function Print({ products,onProducts }: { products: Product[];onProducts?:()=>void }) {
+  const confirmed=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&!s.offline&&!s.syncingInitial&&!s.refreshing&&!s.error&&!s.syncError&&!s.pendingCount));
+  const cache=useLiveQuery(()=>remoteId?db.sharedSync.get("snapshot"):undefined);
   const [o, set] = useState(defaults),
     [counts, count] = useState<Record<string, number>>({}),
     [preview, show] = useState<{
@@ -266,10 +270,12 @@ export function Print({ products }: { products: Product[] }) {
       </section>
     );
   }
+  if(!products.length) return <section className="pos-empty-guide">{confirmed&&(!remoteId||cache?.shop.id===remoteId)?<><img src="/empty-guide/label.svg" alt=""/><h2>値札・QRコードを作りましょう</h2><p>商品を登録すると、値札や商品一覧を印刷できます。市販のバーコードや商品一覧からの会計なら印刷は不要です。</p>{onProducts&&<Button onClick={onProducts}>商品を登録する</Button>}<a href="/manual">値札の作り方を見る</a></>:<p role="status">表示できる商品がありません。店舗のデータを確認してください。</p>}</section>;
   return (
     <div className="split">
       <section>
         <h2>印刷設定</h2>
+        <small>市販バーコードや商品一覧で会計する場合は、値札の印刷は不要です。</small>
         <fieldset disabled={busy} className="stack">
           <div className="row">
             <label>
@@ -312,6 +318,7 @@ export function Print({ products }: { products: Product[] }) {
               </select>
             </label>
           </div>
+          <small>{o.kind==="シール"?"横長の値札はシールや普通の用紙で。":o.kind==="タグ"?"縦長の値札は商品につけるタグに。":o.kind==="商品一覧"?"レジで商品一覧のコードを読み取るための用紙です。":"商品名・写真・金額をメニューとして見せられます。"}PDFは普通のコピー用紙やコンビニでも印刷できます。倍率100％で印刷してください。</small>
           {!catalog && o.kind !== "メニュー" && (
             <fieldset className="min-w-0">
               <legend className="mb-2 font-bold">デザイン</legend>
@@ -424,7 +431,7 @@ export function Print({ products }: { products: Product[] }) {
               )}
             </div>
           )}
-          <h2>印刷する商品</h2>
+          <h2>印刷する商品</h2>{selectedCount===0&&<small>「印刷する商品を選ぶ」から対象と枚数を選んでください。</small>}
           <div className="print-picker-entry">
             <p>
               {products.length
@@ -476,6 +483,7 @@ export function Print({ products }: { products: Product[] }) {
         products={products}
         counts={counts}
         catalog={catalog}
+        onDecide={scrollToPageTop}
         update={(change) => {
           count(change);
         }}

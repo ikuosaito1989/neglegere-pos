@@ -1,3 +1,5 @@
+import {CloudStoreGuide} from "./cloud-store-guide";
+import {shopNameError,validShopName} from "../lib/shop-name";
 import {markLocalGuidePending} from "../lib/first-guide-state";
 import {useFormGuard} from "./unsaved-guard";
 import {confirmDiscardApproval,authorizedReload} from "../lib/unsaved-drafts";
@@ -24,7 +26,7 @@ import { fail, notify, usePOS } from "../lib/store";
 import { db, openShopDatabase } from "../lib/db";
 import { Button } from "./button";
 
-export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
+export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:()=>void }) {
   const [items, setItems] = useState<Shop[]>([]);
   const [mode, setMode] = useState<"add" | "rename">();
   const [busy, setBusy] = useState(false);
@@ -140,15 +142,15 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
           <Store size={18} aria-hidden="true" />
           <span className="truncate">
             {active?.name ?? "店舗を選択"}
-            {shared && " ・ " + labels[shared.role]}
           </span>
+          {shared&&<span className="shop-select-role">・ {labels[shared.role]}</span>}
           <ChevronDown size={16} aria-hidden="true" />
         </summary>
         <section className="shop-menu-panel" aria-label="店舗一覧">
           {remoteId && (offline || pendingCount > 0) ? <p>同期完了後に店舗を切り替えられます。</p> : <>
           {account && account.stores.length > 0 && (
             <>
-              <small>共有店舗</small>
+              <small>共有店舗 · クラウド保存</small>
               {account.stores.map((s) => (
                 <Button
                   key={s.id}
@@ -158,12 +160,14 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
                   {s.name} ・ {labels[s.role]}
                 </Button>
               ))}
-              {items.length > 0 && <small>端末内の店舗</small>}
+
             </>
           )}
+          {items.length>0&&<small>この端末に保存</small>}
           {items.map((item) => (
             <Button
               key={item.id}
+              aria-label={item.name} aria-description="この端末に保存"
               variant="ghost"
               aria-current={item.id === active?.id ? "true" : undefined}
               onClick={() => {
@@ -171,9 +175,10 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
                 select(item.id);
               }}
             >
-              {item.name}
+              <span className="shop-listed-name">{item.name}</span><small className="shop-storage-tag" aria-hidden="true">端末内</small>
             </Button>
           ))}
+          {!remoteId&&!archived&&(!account||account.owner)&&onCloud&&<CloudStoreGuide compact action={()=>{if(menu.current)menu.current.open=false;onCloud();}}/>}
           {active && (!remoteId || (shared?.role === "owner" && account?.canManageStores)) && (
             <Button
               variant="outline"
@@ -214,7 +219,7 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
               const form = new FormData(event.currentTarget);
               const name = String(form.get("shop")).trim();
               if (busy || !await canSwitchShared()) return;
-              if (!name) return notify("店舗名を入力してください");
+              if (!validShopName(name,mode==="rename"?active?.name:undefined))return notify(shopNameError);
               if (mode === "add" && cart.length)
                 return notify("カートを空にしてください");
               setBusy(true);
@@ -253,14 +258,16 @@ export function ShopSwitcher({ onHelp }: { onHelp?: () => void }) {
             }}
           >
             <RequiredLegend />
+            {mode==="add"&&<p>登録不要の端末内店舗を作ります。後から共有店舗に切り替え、クラウド保存や複数端末での利用ができます。招待を受けた場合は設定の「店舗に参加する」から参加します。</p>}
             <label>
               店舗名 <RequiredMark />
               <input
                 name="shop"
                 required
-                maxLength={40}
+                aria-describedby="shop-name-hint"
                 defaultValue={mode === "rename" ? active?.name : ""}
-              />
+                onInput={event=>event.currentTarget.setCustomValidity(validShopName(event.currentTarget.value,mode==="rename"?active?.name:undefined)?"":shopNameError)}
+              /><small id="shop-name-hint">20文字まで（現在の長い店舗名はそのまま使えます）</small>
             </label>
             {mode === "add" && active && (!remoteId || shared?.role === "owner") && (
               <div className="stack">

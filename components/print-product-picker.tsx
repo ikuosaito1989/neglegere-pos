@@ -22,6 +22,7 @@ export function PrintProductPicker({
   counts,
   update,
   catalog,
+  onDecide,
 }: {
   dialog: RefObject<HTMLDialogElement | null>;
   products: Product[];
@@ -30,6 +31,7 @@ export function PrintProductPicker({
     change: (previous: Record<string, number>) => Record<string, number>,
   ) => void;
   catalog: boolean;
+  onDecide?:()=>void;
 }) {
   const title = useId();
   const gesture = useRef<{ id: number; x: number; y: number; time: number; target: Element } | null>(null);
@@ -266,7 +268,7 @@ export function PrintProductPicker({
           <strong aria-live="polite">{selectedCount}商品を選択中{!catalog&&"・"+selectedLength+"枚"}</strong>
           {!catalog&&<Button type="button" variant="outline" disabled={!selectedCount} onClick={()=>{setBulkCount("1");bulkDialog.current?.showModal()}}>一括枚数</Button>}
         </div>
-        <Button type="button" onClick={close}>決定</Button>
+        <Button type="button" onClick={()=>{close();requestAnimationFrame(()=>onDecide?.());}}>決定</Button>
       </footer>
       {filterDraft&&<SearchFilterSheet count={draftCount.toLocaleString("ja-JP")+"件の商品を表示"}
         apply={()=>{setCategory(filterDraft.category);setDateFilter(filterDraft.date);setSort(filterDraft.sort);setSelectedOnly(filterDraft.selected);setFilterDraft(undefined);}}

@@ -1,4 +1,6 @@
 import {test,expect,type Page,type Locator} from "@playwright/test";
+import {skipOptionalCashOpening} from "./support/cash-opening";
+test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);context.on("page",p=>void skipOptionalCashOpening(p));});
 
 test.use({viewport:{width:375,height:667},deviceScaleFactor:2,hasTouch:true,isMobile:true,serviceWorkers:"block"});
 const button=(page:Page,name:string)=>page.getByRole("button",{name,exact:true});

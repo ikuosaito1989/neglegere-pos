@@ -1,3 +1,4 @@
+import {CloudStoreGuide} from "./cloud-store-guide";
 import {guardUnsaved} from "../lib/unsaved-drafts";
 import { discountYen } from "../lib/checkout-discounts";
 import {FirstGuideDialog} from "./first-guide";
@@ -99,13 +100,14 @@ function SummaryPanel({initial,onBack,today,indexReady,children}:{initial:Prepar
     {children}
   </div>;
 }
-export function Reports({prepared}:{prepared?:PreparedReports}={}) {
+export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegister?:()=>void}={}) {
   const currentDay=useSalesDay();
   const [history,setHistory]=useState<HistoryPage>();
   const [summary,setSummary]=useState<PreparedSummary>();
   const [cashPrepared,setCashPrepared]=useState<PreparedCashClosing>();
   const canCloseCash=useShared(s=>!remoteId||(s.active?.role==="owner"&&s.account?.cashClosing));
   const scopeReady=useShared(s=>!remoteId||(s.active?.id===remoteId&&s.active?.role!=="cashier"&&!s.offline&&!s.error));
+  const completeHistory=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&!s.offline&&!s.syncingInitial&&!s.refreshing&&!s.syncError&&!s.pendingCount));
   const cache=useRef(prepared);
   const progress=useLiveQuery(async()=>{
     if(!scopeReady)return undefined;
@@ -149,6 +151,7 @@ export function Reports({prepared}:{prepared?:PreparedReports}={}) {
   return <div className="split">
     <section className="sales-overview">
       <h2>本日の売上</h2>
+      {result.count===0&&indexReady&&completeHistory&&<div className="pos-empty-guide"><img src="/empty-guide/sales.svg" alt=""/><h2>売上はここで確認できます</h2><p>会計を完了すると、売上・履歴・グラフ・帳票を自動で確認できます。</p>{onRegister&&<Button onClick={onRegister}>レジへ移動</Button>}</div>}
       {today?<div className="between"><strong className="total">{yen(today.value)}</strong>{today.transactions} 件</div>:<p role="status" className="muted">売上を集計しています{result.count? "（"+Math.min(100,Math.floor((progress?.processed??0)*100/result.count))+"%）":""}</p>}
       {canCloseCash&&<Button variant="outline" className="w-full justify-between" onClick={()=>{
         const scope=captureReportScope();
@@ -438,7 +441,7 @@ function ContactSettings({onBack}: {onBack: () => void}) {
   );
 }
 
-export function Preferences({ preview = false, onHelp, onManual }: { preview?: boolean; onHelp?: () => void; onManual?:()=>void }) {
+export function Preferences({ preview = false, onHelp, onManual,initialAccount=false,onAccountOpened }: { preview?: boolean; onHelp?: () => void; onManual?:()=>void;initialAccount?:boolean;onAccountOpened?:()=>void }) {
   const admin = useShared((s) => !remoteId || s.active?.role === "owner");
   const account = useShared(s => s.account);
   const activeRole = useShared(s => s.active?.role);
@@ -446,8 +449,10 @@ export function Preferences({ preview = false, onHelp, onManual }: { preview?: b
   const canJoin = account?.owner !== true;
   const profileReady = useShared(s => !remoteId || Boolean(s.account?.storeProfiles && !s.offline && !s.error));
   const hasSharedUsage = canSeeSharedStorageUsage(account);
+  const savedState=useShared(s=>s.pendingCount?"クラウド保存待ち":s.offline||s.syncError||s.refreshing||s.syncingInitial?"クラウド保存状況を確認中":"クラウド保存");
   const theme = useThemeLabel();
-  const [panel, setPanel] = useState<SettingPanel>();
+  const [panel, setPanel] = useState<SettingPanel|undefined>(initialAccount&&!preview?"account":undefined);
+  useEffect(()=>{if(initialAccount&&!preview)onAccountOpened?.();},[initialAccount,preview,onAccountOpened]);
   const [firstGuide,setFirstGuide]=useState(false);
   const [prepared,setPrepared]=useState<{store?:PreparedStoreInfo;payment?:PaymentQr[];sound?:ScanSound;usage?:PreparedUsage}>({});
   const alive=useRef(true);
@@ -490,6 +495,11 @@ export function Preferences({ preview = false, onHelp, onManual }: { preview?: b
   }
   return (
     <div className="settings-groups">
+      {!preview&&<section className="settings-storage-source">
+        <div className="between"><b>データの保存先</b><span className="shop-storage-tag" data-cloud={Boolean(remoteId)}>{remoteId?savedState:"この端末に保存"}</span></div>
+        {!remoteId&&!sharedDestination(currentShopId)&&(!account||account.owner)&&<CloudStoreGuide action={()=>open("account")}/>}
+        {remoteId&&<small>クラウドに保存済みのデータは、別の端末からも引き継げます。通信断や保存待ちの場合は完了を確認してください。</small>}
+      </section>}
       <div className="settings-group" role="group" aria-label="店舗・アカウント">
         <h2 className="settings-group-title">店舗・アカウント</h2>
         <div className="settings-rows">
@@ -520,6 +530,7 @@ export function Preferences({ preview = false, onHelp, onManual }: { preview?: b
       <div className="settings-group" role="group" aria-label="サポート・情報">
         <h2 className="settings-group-title">サポート・情報</h2>
         <div className="settings-rows">
+          {typeof window!=="undefined"&&!matchMedia("(display-mode: standalone)").matches&&!document.documentElement.hasAttribute("data-ios-standalone")&&/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)&&<SettingRow title="ホーム画面への追加方法" Icon={Info} disabled={preview} onClick={()=>window.dispatchEvent(new Event("pos:show-install-guide"))}/>}
           <SettingRow title="はじめてガイド" Icon={BookOpen} disabled={preview} onClick={()=>{cancelPendingNavigation();setFirstGuide(true);}}/>
           <SettingRow title="操作マニュアル" Icon={BookOpen} href="/manual" onClick={onManual}/>
           <SettingRow title="AIチャット" Icon={MessageCircle} href="/help" onClick={onHelp}/>

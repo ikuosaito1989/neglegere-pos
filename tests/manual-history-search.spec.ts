@@ -51,7 +51,7 @@ test("オフライン履歴のタイトルだけを検索し、スコープと�
   await page.goto("/");
   await page.getByRole("button",{name:"設定",exact:true}).click();
   await page.getByRole("link",{name:/AIチャット/}).click();
-  await page.getByRole("combobox",{name:"チャットのモデル"}).selectOption("local");
+  await page.getByRole("combobox",{name:"AIの種類"}).selectOption("local");
   await page.getByRole("button",{name:"チャット履歴"}).click();
   const dialog=page.getByRole("dialog",{name:"チャット履歴"});
   await expect(dialog.getByText("まだ履歴はありません")).toBeVisible();
@@ -131,7 +131,7 @@ test("オフライン履歴のタイトルだけを検索し、スコープと�
   await expect(page.locator(".shop-select span")).toHaveText("合成新店舗");
   await page.getByRole("button",{name:"設定",exact:true}).click();
   await page.getByRole("link",{name:/AIチャット/}).click();
-  await page.getByRole("combobox",{name:"チャットのモデル"}).selectOption("local");
+  await page.getByRole("combobox",{name:"AIの種類"}).selectOption("local");
   await page.getByRole("button",{name:"チャット履歴"}).click();
   await expect(dialog.getByText("まだ履歴はありません")).toBeVisible();
   await dialog.getByRole("searchbox",{name:"履歴を検索"}).fill("バーコード");

@@ -1,6 +1,6 @@
 import {useUnsavedGuard} from "./unsaved-guard";
 import { RequiredMark, RequiredLegend } from "./required-field";
-import { useState, useRef } from "react";
+import { useState, useRef, useLayoutEffect } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../lib/db";
 import {
@@ -14,6 +14,7 @@ import { withLoading } from "../lib/loading";
 import { confirmAction } from "./confirmation-dialog";
 import { BackHeading } from "./back-heading";
 import { Button } from "./button";
+import { scrollToPageTop } from "../lib/scroll";
 import { IndexedPager } from "./indexed-pager";
 
 const date = (time: number) => new Date(time).toLocaleString("ja-JP");
@@ -34,7 +35,7 @@ function Balance({
         ["返品取消", summary.returnCancellations],
         ["入金", summary.deposits],
         ["出金", -summary.withdrawals],
-        ["理論残高", summary.expected],
+        ["計算上の現金", summary.expected],
       ].map(([label, amount]) => (
         <div className="line" key={label}>
           <span>{label}</span>
@@ -47,7 +48,7 @@ function Balance({
 
 export function prepareCashClosing(){return readCashPage(0);}
 export type PreparedCashClosing=Awaited<ReturnType<typeof prepareCashClosing>>;
-export function CashClosing({ onBack,prepared }: { onBack: () => void;prepared?:PreparedCashClosing }) {
+export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;prepared?:PreparedCashClosing;onOpened?:()=>void }) {
   const { active: shop, account, offline } = useShared();
   const pending = useLiveQuery(() => db.pendingSales.count()) ?? 0;
   const unavailable = !!remoteId && (offline || pending > 0);
@@ -62,6 +63,13 @@ export function CashClosing({ onBack,prepared }: { onBack: () => void;prepared?:
     "deposit",
   );
   const [busy, setBusy] = useState(false);
+  const scrollAfter=useRef<{kind:"open"|"close";id:string}|undefined>(undefined);
+  useLayoutEffect(()=>{
+    const next=scrollAfter.current;if(!next||busy||!data)return;
+    if(next.kind==="open"?data.active?.id===next.id:!data.active||data.active.id!==next.id){
+      scrollAfter.current=undefined;scrollToPageTop();
+    }
+  },[data,busy]);
   const savedOperator=useRef("");
   const savedDirection=useRef<"deposit"|"withdrawal">("deposit");
   const sessionOpen=Boolean(data?.sessions.some(entry=>!entry.close));
@@ -87,14 +95,15 @@ export function CashClosing({ onBack,prepared }: { onBack: () => void;prepared?:
       await withLoading("レジ締めを保存中…", () => changeCash(action, name));
       retry.current = null;
       savedOperator.current=operator;
-      if (action.kind === "open") setOpening("");
+      if (action.kind === "open") {scrollAfter.current={kind:"open",id:action.id};setOpening("");}
       if (action.kind === "movement") {
         setAmount("");
         setNote("");
         savedDirection.current=direction;
       }
-      if (action.kind === "close") setActual("");
+      if (action.kind === "close") {scrollAfter.current={kind:"close",id:action.sessionId};setActual("");}
       notify(message);
+      if(action.kind==="open")onOpened?.();
     } catch (error) {
       fail(error);
     } finally {
@@ -107,8 +116,8 @@ export function CashClosing({ onBack,prepared }: { onBack: () => void;prepared?:
       <p>
         任意の機能です。営業開始から締めまでの現金を照合します。期間外の取引は集計されません。締め後の返品・取消は次の営業開始後に行ってください。
       </p>
-      {remoteId && <p>共有店舗のレジ締め前に、別端末も含めて全端末の未同期会計が0件になったことを確認してください。通信切断中の別端末の会計は、この端末からは把握できません。</p>}
-      {unavailable && <p role="alert">未同期の会計があります。同期完了後にレジ締めを行ってください。</p>}
+      {remoteId && <p>共有店舗のレジ締め前に、別端末も含めて全端末でクラウド保存待ちの会計が0件になったことを確認してください。通信切断中の別端末の会計は、この端末からは把握できません。</p>}
+      {unavailable && <p role="alert">クラウド保存待ちの会計があります。保存完了後にレジ締めを行ってください。</p>}
       <RequiredLegend />
       {!remoteId && (
         <label>
@@ -138,7 +147,7 @@ export function CashClosing({ onBack,prepared }: { onBack: () => void;prepared?:
           }}
         >
           <label>
-            釣銭準備金（円） <RequiredMark />
+            お釣り用の現金（円） <RequiredMark />
             <input
               required
               type="number"
@@ -232,8 +241,8 @@ export function CashClosing({ onBack,prepared }: { onBack: () => void;prepared?:
               if (
                 !summary ||
                 !(await confirmAction(
-                  (remoteId ? "全端末の未同期会計が0件であることを確認しましたか？\n" : "") +
-                  "実残高と理論残高を確認しましたか？\n締めた履歴は後から変更できません。",
+                  (remoteId ? "全端末でクラウド保存待ちの会計が0件であることを確認しましたか？\n" : "") +
+                  "実際に数えた現金と計算上の現金を確認しましたか？\n締めた履歴は後から変更できません。",
                 ))
               )
                 return;
@@ -289,7 +298,7 @@ export function CashClosing({ onBack,prepared }: { onBack: () => void;prepared?:
                 summary={session.close!.summary}
               />
               <div className="line">
-                <span>実残高</span>
+                <span>実際に数えた現金</span>
                 <b>{yen(session.close!.actual)}</b>
               </div>
               <div className="line">

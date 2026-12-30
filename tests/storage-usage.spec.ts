@@ -88,7 +88,7 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   await expect(ai.locator("xpath=..").locator(".storage-usage-count")).toHaveText("使用率 103.3%");
   await expect(card.getByText("現在のAI利用枠：30問／日（残り0問）",{exact:true})).toBeVisible();
   await expect(ai).toHaveAttribute("aria-valuenow","100");
-  await expect(ai.locator("xpath=..").getByText("AIの利用枠に達しています")).toBeVisible();
+  await expect(ai.locator("xpath=..").getByText("使える質問回数に達しています")).toBeVisible();
   expect(helpCalls).toEqual(["account","account"]);
   await expect(db.locator(".storage-usage-fill")).toHaveCSS("background-color","rgb(169, 64, 49)");
   await expect(images).toHaveCSS("height","16px");

@@ -81,7 +81,7 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
           if (!working && start && event.clientY - start.y > 70 && Math.abs(event.clientX - start.x) < (event.clientY - start.y) / 2) close();
         }}><div className="held-carts-handle" /></div>
         <div className="between">
-          <h2>保留中の会計</h2>
+          <h2>保留中の会計</h2><small>別のお客様に切り替えるために、この端末に一時保存したカートです。まだ売上には記録されていません。</small>
           <Button type="button" variant="ghost" size="icon" aria-label="閉じる" onClick={close}><X aria-hidden="true" /></Button>
         </div>
         {problem && <p role="alert" className="danger">{problem}</p>}

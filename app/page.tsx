@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { DeviceStorageWarning, DeviceStorageDialog, useStorageMonitoring } from "../components/device-storage";
 import { guardUnsaved } from "../lib/unsaved-drafts";
 import { confirmAction } from "../components/confirmation-dialog";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {flushSync} from "react-dom";
 import {AutomaticFirstGuide} from "../components/first-guide-auto";
 import { InstallGuide } from "../components/install-guide";
@@ -59,6 +59,7 @@ export default function App() {
   useStorageMonitoring();
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsMenuVisit, setSettingsMenuVisit] = useState(0);
+  const [settingsAccountEntry,setSettingsAccountEntry]=useState(false);
   const [helpMounted, setHelpMounted] = useState(false);
   const helpClosing = useRef(false);
   const [manualOpen,setManualOpen]=useState(false);
@@ -110,6 +111,8 @@ export default function App() {
     history.back();
   }
   const [scanEdit, setScanEdit] = useState<Product>();
+  const [createProductEntry,setCreateProductEntry]=useState(false);
+  const consumeProductEntry=useCallback(()=>setCreateProductEntry(false),[setCreateProductEntry]);
   const [scanNew, setScanNew] = useState<ProductRegistrationHandoff>();
   const [productReturnView, setProductReturnView] = useState<ProductListView>();
   const { active, error, archived, offline, syncError, syncingInitial, syncProgress,refreshing,account } = useShared();
@@ -128,6 +131,11 @@ export default function App() {
     disabledTabs,
     prepareTab,
   );
+  function openCloudSettings(){
+    if(tab===4)guardUnsaved(()=>{flushSync(()=>{setSettingsAccountEntry(true);setSettingsMenuVisit(n=>n+1);});visit(4);});
+    else visit(4,()=>{setSettingsAccountEntry(true);setSettingsMenuVisit(n=>n+1);});
+  }
+  const consumeAccountEntry=useCallback(()=>setSettingsAccountEntry(false),[setSettingsAccountEntry]);
   const external = useSharing(restored ? tab : undefined);
   const sharedId = useSyncExternalStore(
     subscribeToShop,
@@ -191,7 +199,7 @@ export default function App() {
     if (!sharedId && archived)
       return (
         <>
-          <ShopSwitcher onHelp={isPreview ? undefined : openHelp} />
+          <ShopSwitcher onHelp={isPreview ? undefined : openHelp} onCloud={isPreview?undefined:openCloudSettings}/>
           <DeviceStorageWarning preview={isPreview}/>
           <section>
             <h2>店舗を選択してください</h2>
@@ -223,7 +231,7 @@ export default function App() {
         <DeviceStorageWarning preview={isPreview}/>
         <section>
           <p role="alert">{publicErrorMessage(error,"店舗データを読み込めませんでした。もう一度読み込んでください。")}</p>
-          {pendingCount > 0 && <p>未同期 {pendingCount} 件。会計データは端末に保存されています。元のアカウントで再接続してください。</p>}
+          {pendingCount > 0 && <p>クラウド保存待ちの会計 {pendingCount} 件。会計データは端末に保存されています。元のアカウントで再接続してください。</p>}
           <button
             className="primary"
             onClick={() =>
@@ -252,14 +260,14 @@ export default function App() {
       );
     return (
       <>
-        <ShopSwitcher onHelp={isPreview ? undefined : openHelp} />
+        <ShopSwitcher onHelp={isPreview ? undefined : openHelp} onCloud={isPreview?undefined:openCloudSettings}/>
         <DeviceStorageWarning preview={isPreview}/>
         {sharedId && (offline || pendingCount > 0) && (
           <section role="status" className="stack shared-sync-notice">
             <strong>{offline ? "オフライン（会計のみ）" : "共有店舗の同期中"}</strong>
-            <p>未同期 {pendingCount} 件</p>
+            <p>クラウド保存待ちの会計 {pendingCount} 件</p>
             {syncError ? <p role="alert">{publicErrorMessage(syncError,"会計を同期できませんでした").replace(/。$/,"")}。会計データは端末に保存されています。</p> :
-              <small>会計は端末に保存され、通信復旧後に自動で同期されます。</small>}
+              <small>会計は端末に保存されています。通信が戻ると自動でクラウドに保存されます。</small>}
             <button type="button" onClick={() => void refresh().catch(() => undefined)}>同期を確認</button>
           </section>
         )}
@@ -269,16 +277,17 @@ export default function App() {
             <button type="button" className="primary" onClick={()=>window.location.reload()}>開き直す</button>
           </section>
         ) : <section role="status" aria-label="商品一覧を読み込み中"><p>商品を読み込み中…</p></section> : index === 0 ? (
-          <Products products={products} initialEdit={isPreview ? undefined : scanEdit} onEditOpened={setScanEdit}
+          <Products products={products} initialEdit={isPreview ? undefined : scanEdit} onEditOpened={setScanEdit} initialNew={!isPreview&&createProductEntry} onNewOpened={consumeProductEntry}
             initialRegistration={isPreview ? undefined : scanNew} onRegistrationOpened={setScanNew}
             previewView={isPreview && tab === 0 ? productReturnView : undefined}
             onReturnView={isPreview ? undefined : setProductReturnView} />
         ) : index === 1 ? (
-          <Print products={products} />
+          <Print products={products} onProducts={isPreview?undefined:()=>visit(0,()=>setCreateProductEntry(true))}/>
         ) : index === 2 ? (
           <Register
             preview={isPreview}
             catalogAllowed={catalogAllowed}
+            onProducts={!isPreview&&active?.role!=="cashier"&&!offline?()=>visit(0,()=>setCreateProductEntry(true)):undefined}
             preparedQuick={preparedQuick}
             onCreateProduct={!isPreview && canRegisterScannedProduct() ? (handoff) => {
               if (!currentRegistrationHandoff(handoff)) return;
@@ -289,9 +298,9 @@ export default function App() {
             } : undefined}
           />
         ) : index === 3 ? (
-          <Reports prepared={!isPreview&&preparedReports&&preparedReports.scope===tabScope()?preparedReports.data:undefined}/>
+          <Reports onRegister={isPreview?undefined:()=>visit(2)} prepared={!isPreview&&preparedReports&&preparedReports.scope===tabScope()?preparedReports.data:undefined}/>
         ) : (
-          <Preferences key={db.name + ":" + (active?.role ?? "local") + ":" + settingsMenuVisit + ":" + (isPreview ? "preview" : "live")} preview={isPreview} onHelp={isPreview ? undefined : openHelp} onManual={isPreview ? undefined : openManual} />
+          <Preferences initialAccount={settingsAccountEntry} onAccountOpened={consumeAccountEntry} key={db.name + ":" + (active?.role ?? "local") + ":" + settingsMenuVisit + ":" + (isPreview ? "preview" : "live")} preview={isPreview} onHelp={isPreview ? undefined : openHelp} onManual={isPreview ? undefined : openManual} />
         )}
       </>
     );
@@ -333,7 +342,7 @@ export default function App() {
       {!blocked&&<NavigationOverlay/>}
       {(shopLoading || visibleOperation && visibleOperation.presentation!=="dialog") && (
         <LoadingOverlay
-          label={initialSync ? "店舗データを同期中" : visibleOperation?.label ?? "店舗を確認中…"}
+          label={initialSync ? "店舗のデータを更新中" : visibleOperation?.label ?? "店舗を確認中…"}
           progress={initialSync ? undefined : visibleOperation?.progress}
           initialSyncProgress={initialSync ? syncProgress : undefined}
           progressUnit="ページ"
@@ -373,8 +382,8 @@ export default function App() {
                 aria-current={i === tab}
                 disabled={disabledTabs.includes(i)}
                 onClick={() => {
-                  if (i === 4 && tab === 4) guardUnsaved(() => {flushSync(()=>setSettingsMenuVisit(n => n + 1));visit(i);});
-                  else visit(i);
+                  if (i === 4 && tab === 4) guardUnsaved(() => {flushSync(()=>{setSettingsAccountEntry(false);setSettingsMenuVisit(n => n + 1);});visit(i);});
+                  else visit(i,()=>{setSettingsAccountEntry(false);});
                 }}
               >
                 <I />
