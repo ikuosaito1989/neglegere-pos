@@ -12,7 +12,7 @@ const knownTypes = new Set([
   "Error", "TypeError", "ReferenceError", "RangeError", "SyntaxError",
   "URIError", "EvalError", "AggregateError", "QuotaExceededError",
   "UnknownError", "InvalidStateError", "VersionError", "DataError",
-  "TransactionInactiveError", "NotReadableError", "OperationError",
+  "TransactionInactiveError", "PrematureCommitError", "NotReadableError", "OperationError",
   "ConstraintError", "ReadOnlyError", "DataCloneError", "AbortError",
   "NotAllowedError", "NotFoundError", "SecurityError",
 ]);
@@ -134,6 +134,6 @@ export const posErrorOptions = {
 // failures are business/UI states, not incidents worth reporting.
 export const shouldReportHandledError = (error: unknown) =>
   error instanceof Error &&
-  (["QuotaExceededError", "UnknownError", "TransactionInactiveError", "DataCloneError",
+  (["QuotaExceededError", "UnknownError", "TransactionInactiveError", "PrematureCommitError", "DataCloneError",
     "ReferenceError", "RangeError", "SyntaxError", "VersionError"].includes(error.name) ||
     (error.name === "TypeError" && !/fetch|network|load failed|connection|internet/i.test(error.message)));

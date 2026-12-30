@@ -1330,7 +1330,7 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
       await withSharedOperation(async () => {
         const scope=await financialMutationScope(authorization);
         const result=await api<unknown>("checkout",payload,remoteId,20000,authorization,scope.token);
-        patched=await db.transaction("rw",db.tables,()=>publishConfirmedTransaction(db,result,scope,{
+        patched=await db.transaction("rw",db.tables,async()=>await publishConfirmedTransaction(db,result,scope,{
           id:payload.id,productIds:payload.lines.filter(line=>!line.adHoc).map(line=>line.id)
         }));
       });
@@ -1445,16 +1445,27 @@ export async function checkoutShared(payload: CheckoutPayload, names: Record<str
 export async function mutate(action: string, payload: unknown, authorization?: CheckoutAuthorization, guard?:()=>void) {
   const {publishConfirmedTransaction}=await import("./shared-confirmed-mutation");
   const {db}=await import("./db");
-  let patched=false;
+  let patched=false, acknowledged=false;
   try {
     await withSharedOperation(async () => {
       guard?.();
       if (action !== "checkout") await assertOnlineMutation();
       const scope=await financialMutationScope(authorization);
       const result=await api<unknown>(action,payload,scope.store,20000,authorization,scope.token);
+      acknowledged=true;
       guard?.();
-      patched=await db.transaction("rw",db.tables,()=>publishConfirmedTransaction(db,result,scope));
+      // Dexie must recognize the callback itself as async to retain its
+      // transaction context over nested native promises. Otherwise the
+      // canonical read can commit before any of the affected writes.
+      patched=await db.transaction("rw",db.tables,async()=>await publishConfirmedTransaction(db,result,scope));
     });
+  } catch(error) {
+    // A refund acknowledged by the server is not a failed refund if only
+    // the local cache publication failed. Reconcile below and let the
+    // caller check its exact ID before enabling another refund.
+    if(action!=="returnProducts"||!acknowledged)throw error;
+    reportPublicError(error);
+    if(isStorageQuotaError(error))noteStorageFailure(error);
   } finally {
     if(patched)scheduleMutationRefresh();else await refresh().catch(notifyReconnect);
   }

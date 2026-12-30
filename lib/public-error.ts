@@ -39,7 +39,7 @@ export function publicErrorMessage(error: unknown, fallback = generic): string {
   // UnknownError is a possible IndexedDB interruption, not proven corruption.
   // Keep explicitly contextual recovery instructions on screens with retry.
   if (fallback !== generic) return fallback;
-  if (["UnknownError","TransactionInactiveError","InvalidStateError","DataError","DataCloneError","VersionError","AbortError"].includes(name)) return databaseFailure;
+  if (["UnknownError","TransactionInactiveError","PrematureCommitError","InvalidStateError","DataError","DataCloneError","VersionError","AbortError"].includes(name)) return databaseFailure;
   if (name==="NetworkError" || name==="TimeoutError" || (name==="TypeError" && /^(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?|Network request failed)$/i.test(message))) return networkFailure;
   return generic;
 }
@@ -47,7 +47,7 @@ export function publicErrorMessage(error: unknown, fallback = generic): string {
 /** Only for catch/operation handlers, not render paths. Existing beforeSend
  * and transport strip all free-form exception details; only error class and
  * deployed stack position survive. Navigation cancellation is not an incident. */
-const safeTypes = new Set(["Error","TypeError","ReferenceError","RangeError","SyntaxError","QuotaExceededError","UnknownError","InvalidStateError","VersionError","DataError","TransactionInactiveError","NotReadableError","OperationError","ConstraintError","ReadOnlyError","DataCloneError","AbortError","NotAllowedError","NotFoundError","SecurityError","NetworkError","TimeoutError"]);
+const safeTypes = new Set(["Error","TypeError","ReferenceError","RangeError","SyntaxError","QuotaExceededError","UnknownError","InvalidStateError","VersionError","DataError","TransactionInactiveError","PrematureCommitError","NotReadableError","OperationError","ConstraintError","ReadOnlyError","DataCloneError","AbortError","NotAllowedError","NotFoundError","SecurityError","NetworkError","TimeoutError"]);
 export function maskedErrorType(error: unknown): string {
   const {name}=detail(error);
   return safeTypes.has(name)?name:"Error";
