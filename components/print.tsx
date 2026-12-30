@@ -1,3 +1,4 @@
+import {GuideArt} from "./guide-art";
 import { shareCancelled } from "../lib/invite";
 import { PrintPreviewImage } from "./print-preview-image";
 import {flushSync} from "react-dom";
@@ -270,7 +271,7 @@ export function Print({ products,onProducts,onManual }: { products: Product[];on
       </section>
     );
   }
-  if(!products.length) return <section className="pos-empty-guide">{confirmed&&(!remoteId||cache?.shop.id===remoteId)?<><img src="/empty-guide/label.svg" alt=""/><h2>値札・QRコードを作りましょう</h2><p>商品を登録すると、値札や商品一覧を印刷できます。市販のバーコードや商品一覧からの会計なら印刷は不要です。</p>{onProducts&&<Button onClick={onProducts}>商品を登録する</Button>}<Button variant="ghost" type="button" onClick={onManual} disabled={!onManual}>値札の作り方を見る</Button></>:<p role="status">表示できる商品がありません。店舗のデータを確認してください。</p>}</section>;
+  if(!products.length) return <section className="pos-empty-guide">{confirmed&&(!remoteId||cache?.shop.id===remoteId)?<><GuideArt name="empty-guide/label"/><h2>値札・QRコードを作りましょう</h2><p>商品を登録すると、値札や商品一覧を印刷できます。市販のバーコードや商品一覧からの会計なら印刷は不要です。</p>{onProducts&&<Button onClick={onProducts}>商品を登録する</Button>}<Button variant="ghost" type="button" onClick={onManual} disabled={!onManual}>値札の作り方を見る</Button></>:<p role="status">表示できる商品がありません。店舗のデータを確認してください。</p>}</section>;
   return (
     <div className="split">
       <section>

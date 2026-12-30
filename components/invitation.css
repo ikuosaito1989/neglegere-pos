@@ -67,3 +67,4 @@
 .invite-screen .invite-member-remove{margin-top:8px;border-top:1px solid var(--line);padding-top:14px;text-align:center}
 .invite-screen .invite-remove-action{color:var(--red);width:100%;min-height:44px}
 .invite-screen .invite-member-remove p{font-size:13px;margin-top:4px}
+.invite-screen .invite-member-row{gap:8px}

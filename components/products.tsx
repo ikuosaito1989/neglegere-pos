@@ -1,3 +1,4 @@
+import {GuideArt} from "./guide-art";
 import {useFormGuard} from "./unsaved-guard";
 import { RequiredMark, RequiredLegend } from "./required-field";
 import { formatProductNumber } from "../lib/product-number";
@@ -20,7 +21,7 @@ import { ProductBackgroundEditor } from "./product-background-editor";
 import { ProductImagePicker } from "./product-image-picker";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Package, Plus, Copy, Trash2, ChevronRight, ExternalLink, Search, ImagePlus, X, QrCode, Barcode, Check, Soup, CupSoda, Shirt, Gem, BookOpen, Gamepad2, HandHeart } from "lucide-react";
+import { Package, Plus, Copy, Trash2, ChevronRight, ExternalLink, Search, ImagePlus, X, Barcode, Check, Soup, CupSoda, Shirt, Gem, BookOpen, Gamepad2, HandHeart } from "lucide-react";
 import QR from "qrcode";
 import {
   blank,
@@ -51,7 +52,7 @@ const categoryExamples = [
 ] as const;
 const categoryKey=(value:string)=>value.normalize("NFKC").trim().toLocaleLowerCase("ja");
 function ProductCodes({product}:{product:Product}) {
-  return <div className="product-code-chips"><span><QrCode size={14} aria-hidden="true"/>QR</span>{product.scanCode&&isRegistrationCodeText(product.scanCode)&&<span><Barcode size={14} aria-hidden="true"/>既存バーコード</span>}</div>;
+  return product.scanCode&&isRegistrationCodeText(product.scanCode)?<div className="product-code-chips"><span><Barcode size={14} aria-hidden="true"/>市販品バーコード</span></div>:null;
 }
 export function Thumb({ id }: { id: string }) {
   const img = useLiveQuery(() => db.productImages.get(id), [id]);
@@ -486,7 +487,7 @@ export function Products({
         {!!pendingSaves.length&&<section className="stack" role="status"><h2>商品保存結果の確認が必要です</h2><p>保存結果が未確定の商品が {pendingSaves.length} 件あります。同じ商品番号・入力内容で結果を確認します。新規登録を繰り返さないでください。</p>{pendingSaves.map(entry=><div className="stack" key={entry.id}><strong>{entry.item.name}</strong><Button disabled={busy} onClick={()=>{wait(true);const stop=startLoading("商品保存結果を確認中…");void confirmPendingProductSave(entry).then(()=>{setPendingSaveRevision(n=>n+1);notify("商品保存結果を確認しました")}).catch(fail).finally(()=>{stop();wait(false)})}}>商品保存結果を確認</Button><Button variant="outline" disabled={busy} onClick={()=>{wait(true);void discardUncertainProductInput(entry,current=>confirmAction((current?`共有店舗の現在の商品：${current.name} ・ ${productPrice(current.price,current.taxRate)}`:"共有店舗にこの商品IDは見つかりません。")+"\n保留中の入力だけを破棄しますか？ 共有店舗の商品は変更しません。通信遅延で後から反映される可能性があるため、再度商品一覧をご確認ください。")).then(discarded=>{if(discarded){setPendingSaveRevision(n=>n+1);notify("保留入力を破棄しました")}}).catch(fail).finally(()=>wait(false))}}>現在の商品を確認して保留入力を破棄</Button></div>)}</section>}
         <section ref={listSection} className="product-list-card">
         {products.length>0&&<small className="search-focus-hide">市販のバーコードも使えます。</small>}
-        {trulyEmpty ? <div className="pos-empty-guide"><img src="/first-guide/product.svg" alt=""/><h2>まずは商品を登録しましょう</h2><p>商品名と価格を登録すると、レジや値札・QRコードで使えます。</p><Button type="button" onClick={()=>openFromList(blank())}><Plus/>商品を登録</Button></div> : <List
+        {trulyEmpty ? <div className="pos-empty-guide"><GuideArt name="first-guide/product"/><h2>まずは商品を登録しましょう</h2><p>商品名と価格を登録すると、レジや値札・QRコードで使えます。</p><Button type="button" onClick={()=>openFromList(blank())}><Plus/>商品を登録</Button></div> : <List
           products={products}
           category={categoryFilter}
           sort={sort}
@@ -637,14 +638,14 @@ export function Products({
           }}
         />
         <RequiredLegend />
-        {!edit&&<p className="product-form-tip">商品名と販売価格があれば登録できます。市販のバーコードがある場合は先に読み取ると便利です。</p>}
+        
         <div className="product-code-card" aria-label="商品コード" role="group">
-            <h3>市販のバーコードをそのまま使えます</h3><small>すでに商品にバーコードがあれば、そのままレジで使えます。ない場合も商品QRを印刷できます。バーコードから商品名の候補を探すこともできます。</small>
+            <div className="product-barcode-intro"><GuideArt name="first-guide/label"/><div><h3>市販品のバーコード</h3><small>読み取ると商品名の候補を探せます。</small></div></div>
             <div className="product-code-number">
               <span>商品番号</span>
               {p.productNumber !== undefined
                 ? <strong>No.{formatProductNumber(p.productNumber)}</strong>
-                : <small>保存すると自動で番号がつきます</small>}
+                : <small>保存時に自動付与</small>}
             </div>
             <Scanner onCapture={capture} scanCode={p.scanCode}
               scanCodeRegistered={edit && Boolean(p.scanCode && products.find(product => product.id === p.id)?.scanCode === p.scanCode)}

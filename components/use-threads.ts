@@ -25,7 +25,10 @@ async function call<T>(request: Request, s: Session, body: object,signal?:AbortS
     ...s,
     local: remoteId ? undefined : currentShopId,
   },signal);
-  if (!response.ok) throw Error(String(response.status));
+  if (!response.ok) {
+    if(response.status===413){const data=await response.json().catch(()=>null);if(data?.code==="thread_limit"||data?.code==="history_limit")throw Error(data.code);}
+    throw Error(String(response.status));
+  }
   return response.json();
 }
 export function useThreads(
@@ -152,7 +155,6 @@ export function useThreads(
             private: message.private,
             answer: message.answer,
             article: message.article,
-            error: message.error,
             links: message.links?.map(({ target, version }) => ({
               target,
               version,
@@ -169,8 +171,12 @@ export function useThreads(
         failed = true;
         if (current.current === s)
           warn(
-            e instanceof Error && e.message === "413"
-              ? "保存上限です。履歴を整理するか新しいチャットを開いてください。"
+            e instanceof Error && e.message === "thread_limit"
+              ? "このチャットは500往復または256KBの保存上限に達しました。新しいチャットを開いてください。"
+              : e instanceof Error && e.message === "history_limit"
+              ? "チャット履歴全体が10MBの保存上限に達しました。不要な履歴を削除してください。"
+              : e instanceof Error && e.message === "413"
+              ? "チャット履歴を保存できませんでした。履歴を確認してください。"
               : "この投稿は未保存です。接続と権限を確認し、履歴を開き直してください。",
           );
       }

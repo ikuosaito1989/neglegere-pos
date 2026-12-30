@@ -1,3 +1,4 @@
+import {GuideArt} from "./guide-art";
 import {CloudStoreGuide} from "./cloud-store-guide";
 import {guardUnsaved} from "../lib/unsaved-drafts";
 import { discountYen } from "../lib/checkout-discounts";
@@ -177,7 +178,7 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
   return <div className="split">
     <section className="sales-overview">
       <h2>本日の売上</h2>
-      {result.count===0&&indexReady&&completeHistory&&<div className="pos-empty-guide"><img src="/empty-guide/sales.svg" alt=""/><small>イラストは表示例です</small><h2>売上はここで確認できます</h2><p>会計を完了すると、売上・履歴・グラフ・帳票を自動で確認できます。</p>{onRegister&&<Button onClick={onRegister}>レジへ移動</Button>}</div>}
+      {result.count===0&&indexReady&&completeHistory&&<div className="pos-empty-guide"><GuideArt name="empty-guide/sales"/><small>イラストは表示例です</small><h2>売上はここで確認できます</h2><p>会計を完了すると、売上・履歴・グラフ・帳票を自動で確認できます。</p>{onRegister&&<Button onClick={onRegister}>レジへ移動</Button>}</div>}
       {today?<div className="between"><strong className="total">{yen(today.value)}</strong>{today.transactions} 件</div>:<p role="status" className="muted">売上を集計しています{result.count? "（"+Math.min(100,Math.floor((progress?.processed??0)*100/result.count))+"%）":""}</p>}
       {canCloseCash&&<Button variant="outline" className="w-full justify-between" onClick={()=>{
         const scope=captureReportScope(),restore=rememberPageScrollPosition();
@@ -325,7 +326,7 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
                 ))} />
               </div>
             )}
-            {receiptAvailable&&!s.void&&!hasRefunds&&items.length>0&&<Button variant="outline" onClick={()=>{try{void prepareReceipt({saleId:s.id,scope:captureReceiptScope()},setReceiptRequest).catch(fail);}catch(e){fail(e);}}}>領収書を発行・再発行</Button>}
+            <div className="sale-history-actions">{receiptAvailable&&!s.void&&!hasRefunds&&items.length>0&&<Button variant="outline" onClick={()=>{try{void prepareReceipt({saleId:s.id,scope:captureReceiptScope()},setReceiptRequest).catch(fail);}catch(e){fail(e);}}}>領収書を発行・再発行</Button>}
             {receiptAvailable&&(s.void||hasRefunds)&&<small>取消・返品済みのため領収書は発行できません。</small>}
             {canReturn &&
               !s.void &&
@@ -363,7 +364,7 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
               >
                 会計取消
               </Button>
-            )}
+            )}</div>
           </details>
         );
       })}

@@ -163,7 +163,7 @@ test.describe("初回ガイドのオフライン利用",()=>{
     for(const [index,[title,tab]] of expected.entries()){
       await slide(page,index+1,title,tab);
       const modal=guide(page);
-      await expect(modal.locator(".first-guide-art img")).toHaveAttribute("src",arts[index]);
+      await expect(modal.locator(".first-guide-art img")).toHaveAttribute("data-art",arts[index].slice(1,-4));
       await modal.getByRole("button",{name:index===4?"はじめる":"次へ",exact:true}).click();
     }
     await expect(guide(page)).toHaveCount(0);

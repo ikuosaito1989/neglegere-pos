@@ -223,6 +223,16 @@ export function validateStoreQuery(
   }
   return q;
 }
+// Only the explicitly unambiguous stock question can accept the conventional
+// presentation defaults. An unrelated/extra condition never bypasses confirmation.
+export function canUseStockDefault(q:StoreQuery,question:string){
+  return /^(?:在庫が少ない商品は|在庫が少ない商品を教えて)[？?。]?$/.test(question.trim())&&
+    q.from==="products"&&q.groupBy.length===0&&q.select.length===2&&
+    q.select.every(x=>x.aggregate==="none"&&(x.field==="name"||x.field==="stock"))&&
+    q.select.some(x=>x.field==="name")&&q.select[q.orderBy]?.field==="stock"&&
+    q.direction==="asc"&&q.limit===10&&q.where.length===1&&
+    q.where[0].field==="stock"&&q.where[0].op==="not_null"&&q.where[0].value==="";
+}
 const schemaText = querySources
   .map(
     (view) =>
@@ -240,7 +250,7 @@ export const storeQueryTool = {
   description:
     "許可済み読み取り専用の仮想ビューを、SELECT/WHERE/GROUP BY/ORDER BY/LIMIT相当のJSONで検索・集計する。結果は選択中共有店舗の端末のみで計算。任意SQL、別店舗、更新、ID、外部アクセス不可。次が唯一のスキーマ。\n" +
     schemaText +
-    "\nproductsは現行商品のみ、salesは会計・返品・取消イベント、sale_linesは各商品明細イベント。売上は原則sum(net_amount)、一番売れた商品はsum(net_quantity)、商品価格はproducts.price。平均会計額はsalesのevent=saleを絞りavg(sale_amount)。品数はproductsでcount(*)。在庫の多い順などはnullを除外。日付はJSTの実日付で指定。曖昧・未対応の場合confirm=true。推測・別指標への代用はしない。",
+    "\nproductsは現行商品のみ、salesは会計・返品・取消イベント、sale_linesは各商品明細イベント。売上は原則sum(net_amount)、一番売れた商品はsum(net_quantity)、商品価格はproducts.price。平均会計額はsalesのevent=saleを絞りavg(sale_amount)。品数はproductsでcount(*)。在庫の多い順などはnullを除外。日付はJSTの実日付で指定。「在庫が少ない商品は？」は在庫数が設定済みの現行商品の在庫数昇順10件（0も含む）を既定値としてconfirm=false。件数や順位の指定がないだけなら確認不要。具体的な条件は優先。対象・期間・指標の意味が特定できない真の曖昧・未対応の場合confirm=true。推測・別指標への代用はしない。",
   parameters: {
     type: "object",
     additionalProperties: false,

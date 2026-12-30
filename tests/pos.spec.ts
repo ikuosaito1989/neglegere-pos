@@ -1471,7 +1471,7 @@ test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照
   await picker.click();
   await expect(button("店舗1")).toHaveCount(0);
   await expect(button("店舗1 ・ 管理者")).toBeVisible();
-  await picker.click();
+  await page.getByRole("dialog",{name:"店舗を切り替える"}).getByRole("button",{name:"閉じる",exact:true}).click();
   await button("商品").click();
   await expect(page.getByText("お茶")).toBeVisible();
   await page.evaluate(() => {

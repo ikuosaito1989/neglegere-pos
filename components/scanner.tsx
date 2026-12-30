@@ -440,6 +440,7 @@ export function Scanner({
       el.playsInline = true;
       el.setAttribute("webkit-playsinline", "");
       el.dataset.timing = video.current?.dataset.timing ?? "";
+      Object.assign(el.style,{width:"100%",height:"100%",left:"0px",top:"0px",objectFit:"cover"});
       host.replaceChildren(el);
       video.current = el;
       el.addEventListener("resize", fitVideo);

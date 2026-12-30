@@ -119,6 +119,7 @@ export function checkout(
         if (current.stock < q) throw Error(p.name + " の在庫が不足しています");
         await db.products.update(p.id, {
           stock: current.stock - q,
+          productUpdatedAt: current.productUpdatedAt??current.updatedAt,
           updatedAt: Math.max(current.updatedAt + 1, Date.now()),
         });
       }
@@ -251,7 +252,8 @@ export function returnProducts(id: string, request: Refund, signature?: string, 
         deleted:
           !!current.deleted &&
           !!(await hasProductName(current.name, current.id)),
-        updatedAt: Math.max(current.updatedAt + 1, now),
+        productUpdatedAt: current.productUpdatedAt??current.updatedAt,
+          updatedAt: Math.max(current.updatedAt + 1, now),
       });
       await db.products.put(updated);
     }
@@ -300,6 +302,7 @@ export function cancelRefund(saleId: string, refundId: string) {
           );
         await db.products.update(current.id, {
           stock: current.stock - line.quantity,
+          productUpdatedAt: current.productUpdatedAt??current.updatedAt,
           updatedAt: Math.max(current.updatedAt + 1, now),
         });
       }
@@ -330,6 +333,7 @@ export function cancel(id: string) {
       await db.products.update(p.id, {
         deleted: !!p.deleted && !!(await hasProductName(p.name, p.id)),
         stock: p.stock + line.quantity,
+        productUpdatedAt:p.productUpdatedAt??p.updatedAt,
         updatedAt: Math.max(p.updatedAt + 1, Date.now()),
       });
     }

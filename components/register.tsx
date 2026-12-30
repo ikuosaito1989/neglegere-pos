@@ -1,3 +1,4 @@
+import {GuideArt} from "./guide-art";
 import {CashClosing,prepareCashClosing,type PreparedCashClosing} from "./cash-closing";
 import {readCashStatus,captureReportScope} from "../lib/report-read";
 import {returnDay} from "../lib/refunds";
@@ -323,7 +324,7 @@ export function Register({
         {receiptVisible.pending?<p>クラウド保存後、売上履歴から領収書を発行できます。</p>:!receiptScopeCurrent(receiptVisible.choice.scope)?<p>領収書は店舗と権限を確認してから売上履歴で発行してください。</p>:<Button disabled={Boolean(receiptRequest)} onClick={()=>{if(receiptOpening.current||!receiptScopeCurrent(receiptVisible.choice.scope))return;receiptOpening.current=true;void prepareReceipt({saleId:receiptVisible.choice.checkoutId,fields:receiptVisible.choice.fields,scope:receiptVisible.choice.scope},setReceiptRequest).catch(()=>notify("会計は完了しました。領収書は売上履歴から発行してください")).finally(()=>{receiptOpening.current=false;});}}>領収書を発行</Button>}
         <Button variant="outline" onClick={()=>{setReceiptDone(undefined);setReceiptRequest(undefined);scrollToPageTop();}}>次の会計へ</Button>
       </section>}
-      {uncertainPayment && (
+      {uncertainPayment && !busy && (
         <section role="status" className="stack">
           <h2>会計結果の確認が必要です</h2>
           <p>前回の会計が保存されたか確認できません。新しく会計せず「会計結果を確認」を押してください。</p>
@@ -331,7 +332,7 @@ export function Register({
         </section>
       )}
       {!draftReady && !preview && <section><p>カートを確認中…</p><Button variant="outline" disabled={draftBusy} onClick={() => void initializeCartDrafts().catch(fail)}>読み込み直す</Button></section>}
-      {pay && !uncertainPayment && (
+      {pay && (!uncertainPayment||busy) && (
         <section className="payment-screen" aria-label="お支払い">
           <BackHeading
             title="お支払い"
@@ -415,7 +416,7 @@ export function Register({
           </Button>
         </section>
       )}
-      <div className="split" style={(pay && !uncertainPayment)||receiptVisible ? { display: "none" } : undefined}>
+      <div className="split" style={(pay && (!uncertainPayment||busy))||receiptVisible ? { display: "none" } : undefined}>
         <div className="stack register-actions">
           <Scanner
             total={valid ? yen(total) : "値引き超過"}
@@ -429,7 +430,7 @@ export function Register({
             onCreateProduct={onCreateProduct}
             checkout={!cartLocked && !adHocBlocked && valid && cart.length ? beginPayment : undefined}
           />
-          {firstCheckout&&!manual&&<section className="pos-empty-guide"><img src="/empty-guide/register.svg" alt=""/><h2>会計をはじめましょう</h2><p>QR・バーコードを読み取るか、商品一覧から追加すると会計できます。商品登録なしでも金額を入力して会計できます。</p>{firstStatus?.products===0&&onProducts&&<Button variant="outline" onClick={onProducts}>商品を登録する</Button>}</section>}
+          {firstCheckout&&!manual&&<section className="pos-empty-guide"><GuideArt name="empty-guide/register"/><h2>会計をはじめましょう</h2><p>QR・バーコードを読み取るか、商品一覧から追加すると会計できます。商品登録なしでも金額を入力して会計できます。</p>{firstStatus?.products===0&&onProducts&&<Button variant="outline" onClick={onProducts}>商品を登録する</Button>}</section>}
           {!manual ? (
             <QuickProductCard selection={visibleQuick} loading={!visibleQuick&&(unsafeFrozen||quick===null)} loadingFailed={preparedQuick===null} cart={cart} disabled={cartLocked}
               open={()=>void detailTransition("forward",()=>{setManualList(undefined);setEditPins(false);toggle(true)})} add={p=>void quickAdd(p)}/>

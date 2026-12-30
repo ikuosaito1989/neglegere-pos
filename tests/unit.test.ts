@@ -1550,3 +1550,26 @@ it("first guide only claims explicit new-store markers once and moves an unconsu
  expect(claimGuide(storage,shared,"b".repeat(64))).toBe(false);expect(claimGuide(storage,shared)).toBe(false);expect(claimGuide(storage,shared,"a".repeat(64))).toBe(true);
  expect(storage.getItem(firstGuideKey(shared))).toBe("shown");expect(claimGuide(storage,shared,"a".repeat(64))).toBe(false);
 });
+
+
+it("product edit ordering ignores stock-only and no-op updates, preserves actual edits",async()=>{
+ const {changedProductInfoTime}=await import("../lib/product-updated-at");
+ const old={...p,updatedAt:100,createdAt:10};
+ const stock={...old,stock:0,updatedAt:200};
+ expect(changedProductInfoTime(stock,old)).toBe(100);
+ const saved={...stock,productUpdatedAt:100};
+ const edit={...saved,name:"変更",updatedAt:300};
+ expect(changedProductInfoTime(edit,saved)).toBe(300);
+ const other={...old,id:"P0000000000000002",updatedAt:150};
+ expect(sortProducts([saved,other],"updated-new").map(x=>x.id)).toEqual([other.id,saved.id]);
+ expect(changedProductInfoTime(stock,old,true)).toBe(200);
+});
+
+it("stock default only bypasses a presentation confirmation for the exact safe query",async()=>{
+ const {canUseStockDefault,validateStoreQuery}=await import("../lib/store-query");
+ const q=validateStoreQuery({from:"products",select:[{field:"name",aggregate:"none"},{field:"stock",aggregate:"none"}],where:[{field:"stock",op:"not_null",value:""}],groupBy:[],orderBy:1,direction:"asc",limit:10,includeTies:true,confirm:true},"在庫が少ない商品は？",[])!;
+ expect(canUseStockDefault(q,"在庫が少ない商品は？")).toBe(true);
+ expect(canUseStockDefault(q,"別店舗の在庫が少ない商品は？")).toBe(false);
+ expect(canUseStockDefault({...q,where:[]},"在庫が少ない商品は？")).toBe(false);
+ expect(canUseStockDefault({...q,limit:1},"在庫が少ない商品は？")).toBe(false);
+});

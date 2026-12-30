@@ -151,7 +151,7 @@ export function useConversationScroll(active: boolean, turns: Turn[]) {
         }
         if (next && last?.dataset.turnId === next.id && !next.typingSeen) {
           next.typingSeen = true;
-          if (follow.current) scroll(() => endOf(node), next.animate);
+          if (follow.current) {const question=last.querySelector<HTMLElement>(".mine");scroll(()=>question?question.offsetTop-8:endOf(node),false);}
           return;
         }
         if (animation.current) return;
