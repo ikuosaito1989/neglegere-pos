@@ -1,4 +1,4 @@
-import {CloudStoreGuide} from "./cloud-store-guide";
+
 import {shopNameError,validShopName} from "../lib/shop-name";
 import {markLocalGuidePending} from "../lib/first-guide-state";
 import {useFormGuard} from "./unsaved-guard";
@@ -10,7 +10,7 @@ import { duplicateShop } from "../lib/duplicate-shop";
 import { startLoading } from "../lib/loading";
 import { useEffect, useRef, useState } from "react";
 import { api, refresh, useShared, selectShared, canSwitchShared, withSharedOperation, labels, remoteId } from "../lib/shared";
-import { Store, ChevronDown, Plus } from "lucide-react";
+import { Store, ChevronDown, Plus, Check, CloudCheck, X } from "lucide-react";
 import {
   localShops,
   shops,
@@ -31,7 +31,7 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
   const [mode, setMode] = useState<"add" | "rename">();
   const [busy, setBusy] = useState(false);
   const {attach:attachShopForm,markClean:markShopFormClean,guard:guardShopForm,confirmOthers:confirmOtherForms}=useFormGuard(mode);
-  const menu = useRef<HTMLDetailsElement>(null);
+  const menu = useRef<HTMLDialogElement>(null);
   const cart = usePOS((s) => s.cart);
   const { account, active: shared, archived, offline, pendingCount } = useShared();
   useEffect(() => {
@@ -43,15 +43,6 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
     window.addEventListener("pos:shop-profile-changed",refresh);
     return () => {window.removeEventListener("storage", refresh);window.removeEventListener("pos:shop-profile-changed",refresh);};
   }, [account, archived]);
-  useEffect(() => {
-    function dismiss(event: PointerEvent) {
-      const details = menu.current;
-      if (details?.open && event.target instanceof Node && !details.contains(event.target))
-        details.open = false;
-    }
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, []);
   const active = shared ?? items.find((item) => item.id === currentShopId);
   if (!active && !archived) return null;
   async function select(id: string) {
@@ -129,24 +120,19 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
   return (
     <>
     <div className="shop-bar">
-      <details
-        ref={menu}
-        className="shop-menu"
-        onKeyDown={(event) => {
-          if (event.key !== "Escape" || !menu.current?.open) return;
-          menu.current.open = false;
-          menu.current.querySelector("summary")?.focus();
-        }}
-      >
-        <summary className="shop-select">
+      <div className="shop-menu">
+        <button type="button" className="shop-select" aria-label={"店舗を切り替える："+(active?.name??"店舗を選択")+(shared?" ・ "+labels[shared.role]:"")} aria-haspopup="dialog" onClick={()=>menu.current?.showModal()}>
           <Store size={18} aria-hidden="true" />
           <span className="truncate">
             {active?.name ?? "店舗を選択"}
           </span>
           {shared&&<span className="shop-select-role">・ {labels[shared.role]}</span>}
           <ChevronDown size={16} aria-hidden="true" />
-        </summary>
-        <section className="shop-menu-panel" aria-label="店舗一覧">
+        </button>
+        <dialog ref={menu} className="shop-menu-panel" aria-label="店舗を切り替える" onClick={e=>{if(e.target===e.currentTarget)menu.current?.close();}}>
+          <div className="shop-sheet-content">
+          <header><h2>店舗を切り替える</h2><button type="button" aria-label="閉じる" onClick={()=>menu.current?.close()}><X/></button></header>
+          <div className="shop-sheet-list" aria-label="店舗一覧">
           {remoteId && (offline || pendingCount > 0) ? <p>最新の店舗データの確認・保存が完了すると店舗を切り替えられます。</p> : <>
           {account && account.stores.length > 0 && (
             <>
@@ -155,9 +141,11 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
                 <Button
                   key={s.id}
                   variant="ghost"
-                  onClick={() => selectShared(s.id)}
+                  aria-label={s.name+" ・ "+labels[s.role]}
+                  aria-current={s.id===shared?.id?"true":undefined}
+                  onClick={() => {menu.current?.close();void selectShared(s.id);}}
                 >
-                  {s.name} ・ {labels[s.role]}
+                  <Store size={21} aria-hidden="true"/><span className="shop-listed-name">{s.name}</span><small className="shop-storage-tag">{labels[s.role]}</small>{s.id===shared?.id&&<Check size={18} aria-label="選択中"/>}
                 </Button>
               ))}
 
@@ -171,19 +159,22 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
               variant="ghost"
               aria-current={item.id === active?.id ? "true" : undefined}
               onClick={() => {
-                if (menu.current) menu.current.open = false;
+                menu.current?.close();
                 select(item.id);
               }}
             >
-              <span className="shop-listed-name">{item.name}</span><small className="shop-storage-tag" aria-hidden="true">端末内</small>
+              <Store size={21} aria-hidden="true"/><span className="shop-listed-name">{item.name}</span><small className="shop-storage-tag" aria-hidden="true">端末内</small>{item.id===active?.id&&<Check size={18} aria-label="選択中"/>}
             </Button>
           ))}
-          {!remoteId&&!archived&&(!account||account.owner)&&onCloud&&<CloudStoreGuide compact action={()=>{if(menu.current)menu.current.open=false;onCloud();}}/>}
+          </> }
+          </div>
+          {!(remoteId&&(offline||pendingCount>0))&&<div className="shop-sheet-footer">
+          {!remoteId&&!archived&&(!account||account.owner)&&onCloud&&<Button variant="ghost" onClick={()=>{menu.current?.close();onCloud();}}><CloudCheck size={18}/>クラウド保存について</Button>}
           {active && (!remoteId || (shared?.role === "owner" && account?.canManageStores)) && (
             <Button
-              variant="outline"
+              variant="default"
               onClick={() => {
-                if (menu.current) menu.current.open = false;
+                menu.current?.close();
                 guardShopForm(()=>setMode(mode ? undefined : "rename"));
               }}
             >
@@ -194,7 +185,7 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
             <Button
               variant="outline"
               onClick={() => {
-                if (menu.current) menu.current.open = false;
+                menu.current?.close();
                 select("add");
               }}
             >
@@ -202,9 +193,10 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
               端末に店舗を追加
             </Button>
           )}
-          </>}
-        </section>
-      </details>
+          </div>}
+          </div>
+        </dialog>
+      </div>
       {onHelp && <button type="button" className="shop-ai-help" onClick={onHelp}><span aria-hidden="true">✦</span> AIチャット</button>}
     </div>
       {mode && (

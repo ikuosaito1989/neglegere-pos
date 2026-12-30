@@ -1,3 +1,4 @@
+import Dexie from "dexie";
 import {db,type PaymentQr} from "./db";
 import {remoteId,useShared,scopeBlockedKey,confirmedRoleKey} from "./shared";
 import {logoutBlocked} from "./logout-state";
@@ -42,7 +43,7 @@ export function ownerCurrent(store:string,token:string){
 export async function captureSettingsOwner():Promise<SettingsOwner>{
   const store=remoteId,token=localStorage.getItem("pos.session");
   if(!store||!token||!ownerCurrent(store,token))throw Error("店舗またはログイン状態が変わりました");
-  const tokenHash=await sessionHash(token),cache=await db.sharedCache.get("catalog");
+  const tokenHash=await Dexie.waitFor(sessionHash(token)),cache=await db.sharedCache.get("catalog");
   const actor=cache?.tokenHash===tokenHash&&cache.shop.id===store&&cache.shop.role==="owner"?cache.grant.actor:undefined;
   const current=()=>ownerCurrent(store,token);
   if(!current())throw Error("店舗またはログイン状態が変わりました");

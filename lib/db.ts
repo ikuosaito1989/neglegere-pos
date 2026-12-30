@@ -1,3 +1,4 @@
+import {changedProductInfoTime} from "./product-updated-at";
 import type {ProductReading} from "./product-readings";
 import { assertSharedAvailable, logoutEpochChanged, readLogout, subscribeLogout } from "./logout-state";
 import type {PendingSettingsSave} from "./pending-settings-save";
@@ -29,6 +30,7 @@ const meta = z.object({
 });
 export const product = meta.extend({
   productNumber: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+  productUpdatedAt: integer.optional(),
   deleted: z.boolean().optional(),
   id: z.string().regex(/^P[0-9A-F]{16}$/),
   name: z.string().trim().min(1).max(100),
@@ -280,6 +282,8 @@ export async function save(input: Product, edit = false, src?: string) {
         });
       if (!p.deleted) assertTaxRateAvailable(p.taxRate);
       p.updatedAt = Math.max(Date.now(), p.updatedAt + 1);
+      const priorPhoto=src===undefined?undefined:await db.productImages.get(p.id);
+      p.productUpdatedAt=changedProductInfoTime(p,old,src!==undefined&&(priorPhoto?.src??"")!==src);
       if (edit) await db.products.put(p);
       else await db.products.add(p);
       if (src) await db.productImages.put(photo.parse({ ...stamp(p.id), src }));

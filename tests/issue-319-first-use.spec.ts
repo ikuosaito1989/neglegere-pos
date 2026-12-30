@@ -12,7 +12,7 @@ test("初回空状態・カテゴリー候補・店舗名・レジの任意案�
   await expect(page.getByRole("heading",{name:"印刷設定"})).toHaveCount(0);
   await page.screenshot({path:info.outputPath("print-empty.png")});
   await b("商品").click();await b("商品を登録").click();
-  await expect(page.getByText("市販のバーコードをそのまま使えます")).toBeVisible();
+  await expect(page.getByText("市販品のバーコード")).toBeVisible();
   await page.getByLabel("商品名",{exact:true}).fill("合成クッキー");
   await page.getByLabel("価格（円）").fill("100");
   await page.getByLabel("カテゴリー",{exact:true}).selectOption("new");
@@ -22,7 +22,7 @@ test("初回空状態・カテゴリー候補・店舗名・レジの任意案�
   await page.getByLabel(/新しいカテゴリー名/).fill("お菓子");
   await b("保存する").click();
   await expect(page.getByText("合成クッキー",{exact:true})).toBeVisible();
-  await expect(page.getByText("QR",{exact:true})).toBeVisible();
+  await expect(page.getByText("QR",{exact:true})).toHaveCount(0);
   await b("レジ").click();await b("商品一覧から追加").click();
   await page.getByText("合成クッキー",{exact:true}).click();
   for(const [width,height] of [[320,568],[360,640],[375,667],[844,390]]){
@@ -80,7 +80,7 @@ test("クラウド保存案内と店舗名20文字、インストール案内の
   await b("追加案内を閉じる").click();await page.reload();
   await expect(b("商品一覧から追加")).toBeVisible();await expect(b("追加案内を閉じる")).toHaveCount(0);
   await b("設定").click();await expect(page.locator(".settings-storage-source").getByText("この端末に保存",{exact:true})).toBeVisible();
-  await expect(page.locator(".settings-storage-source").getByText(/大切な店舗データを、クラウドに/)).toBeVisible();
+  await expect(page.locator(".settings-storage-source").getByText(/大切なデータを、クラウドに/)).toBeVisible();
   await b("共有店舗に切り替える").click();await expect(b("Googleで管理者ログイン")).toBeVisible();
   await b("戻る").click();await b("ホーム画面への追加方法").click();
   await expect(page.getByRole("dialog",{name:/ホーム画面に追加して/})).toBeVisible();

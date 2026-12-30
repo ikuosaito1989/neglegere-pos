@@ -121,7 +121,7 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
   }
   async function choose(turn:LocalTurn,article:string){
     if(locked.current||!turn.choices?.includes(article)||!articleFor(article))return;
-    const s=stamp.current,n=generation.current;await persist(turns.map(t=>t.id===turn.id?{id:t.id,q:t.q,article}:t),s,n);
+    const s=stamp.current,n=generation.current;if(turns.at(-1)?.id===turn.id)startTurn(turn.id);await persist(turns.map(t=>t.id===turn.id?{id:t.id,q:t.q,article}:t),s,n);
   }
   const usable=Boolean(scope&&ready);
   return <div className="help-chat local-ruri-chat" data-chat-model="local" ref={chat} data-active={active?"":undefined}>

@@ -177,6 +177,7 @@ export default function App() {
   },[canReadCatalog,sharedId,active?.role]) ?? cachedPendingCount;
   const message = usePOS((s) => s.message);
   const operation = useLoading((s) => s.operations.at(-1));
+  const checkoutInProgress=useLoading(s=>s.operations.some(op=>op.label==="会計を確定中…"));
   const visibleOperation=useVisibleLoading();
   const navigationPending=useNavigationPreparation(s=>s.visible);
   useEffect(()=>{cancelNavigationPreparation();if(!active?.id&&sharedId)closeOperationRecovery();},[sharedId,active?.id,active?.role]);
@@ -262,7 +263,7 @@ export default function App() {
       <>
         <ShopSwitcher onHelp={isPreview ? undefined : openHelp} onCloud={isPreview?undefined:openCloudSettings}/>
         <DeviceStorageWarning preview={isPreview}/>
-        {sharedId && (offline || pendingCount > 0) && (
+        {sharedId && !checkoutInProgress && (offline || pendingCount > 0) && (
           <section role="status" className="stack shared-sync-notice">
             <strong>{offline ? "オフライン（会計のみ）" : "共有店舗の同期中"}</strong>
             <p>クラウド保存待ちの会計 {pendingCount} 件</p>

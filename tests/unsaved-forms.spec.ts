@@ -97,7 +97,13 @@ test("確認後の別変更は承認を引き継がない・ブラウザ離脱�
  await b("戻る").click();await expect(confirm).toBeVisible();
  // A late input update (e.g. background image processing/recognition) is
  // not covered by consent to discard the original draft.
- await name.evaluate(el=>{(el as HTMLInputElement).value="後の変更"});
+ await name.evaluate(el=>{
+   // Native setter plus bubbling input reflects a real late controlled-field
+   // update. Setting only the DOM property can be overwritten by a React render.
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(el,"後の変更");
+   el.dispatchEvent(new Event("input",{bubbles:true}));
+ });
+ await expect(name).toHaveValue("後の変更");
  await b("破棄して戻る").click();await expect(confirm).not.toBeVisible();
  await expect(name).toBeVisible();
  await name.fill("離脱時の入力");

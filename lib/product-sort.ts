@@ -1,3 +1,4 @@
+import {productInfoTime} from "./product-updated-at";
 import type { Product } from "./db";
 
 export const productSortOptions = [
@@ -21,8 +22,8 @@ export function sortProducts(products: Product[], order: ProductSort) {
   return [...products].sort((a, b) => {
     let comparison: number;
     switch (order) {
-      case "updated-new": comparison = b.updatedAt - a.updatedAt; break;
-      case "updated-old": comparison = a.updatedAt - b.updatedAt; break;
+      case "updated-new": comparison = productInfoTime(b) - productInfoTime(a); break;
+      case "updated-old": comparison = productInfoTime(a) - productInfoTime(b); break;
       case "created-new": comparison = b.createdAt - a.createdAt; break;
       case "created-old": comparison = a.createdAt - b.createdAt; break;
       case "name-asc": comparison = names.compare(a.name, b.name); break;

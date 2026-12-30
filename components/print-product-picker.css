@@ -73,3 +73,4 @@
   .print-product-picker[data-search-focus] .print-picker-resultbar{min-height:0}
   .print-product-picker[data-search-focus] .print-picker-bulk-links{width:100%}
 }
+.print-picker-bulk-links{gap:8px}

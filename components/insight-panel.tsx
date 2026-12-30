@@ -4,7 +4,7 @@ import { remoteId, useShared } from "../lib/shared";
 
 import type { DetailTarget } from "../lib/store-questions";
 import { validateToolPlan } from "../lib/tool-analysis-plan";
-import { validateStoreQuery } from "../lib/store-query";
+import { validateStoreQuery, canUseStockDefault } from "../lib/store-query";
 import { presentQueryConfirmation, type QueryPresentation } from "../lib/query-presentation";
 import { confirmationReply, confirmationPrefix, confirmationExpired, confirmationDeclined } from "../lib/query-confirmation";
 import { describeTool } from "../lib/tool-aggregate";
@@ -113,10 +113,10 @@ export function useInsights(enabled: boolean, clear: () => void) {
       if(raw.query!==undefined){
         const query=validateStoreQuery(raw.query,question,history);
         if(!query)return {answer:"質問の条件を正確に特定できなかったため、回答できません。",authorized:true};
-        if(query.confirm)return awaitConfirmation(presentQueryConfirmation(query),{query:{...query,confirm:false}});
+        if(query.confirm&&!canUseStockDefault(query,question))return awaitConfirmation(presentQueryConfirmation(query),{query:{...query,confirm:false}});
         const targets:DetailTarget[]=[];
         let presentation:QueryPresentation|undefined;
-        const answer=await readStoreQuery(query,version,targets,value=>presentation=value);
+        const answer=await readStoreQuery({...query,confirm:false},version,targets,value=>presentation=value);
         await verify();
         for(const target of targets)links.push({target,version,scope});
         return {answer:Array.from(answer).slice(0,300).join(""),authorized:true,presentation};

@@ -478,3 +478,6 @@ body:has(.help-chat[data-active]) {
 .help-chat .chat-character-count { margin-inline-start:auto; white-space:nowrap; }
 .help-chat .chat-character-count[data-over-limit], .help-chat .chat-character-error { color:var(--red); }
 .help-chat .chat-character-error { text-align:end; }
+.thread-actions{gap:8px}.thread-actions button{min-height:44px}
+.local-ruri-status{padding:8px 16px}
+.conversation{overflow-anchor:none}

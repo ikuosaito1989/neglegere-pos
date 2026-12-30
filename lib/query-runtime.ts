@@ -71,7 +71,7 @@ function makeRows(
           category: p.category,
           tax_rate: p.taxRate ?? 0,
           created_date: returnDay(p.createdAt),
-          updated_date: returnDay(p.updatedAt),
+          updated_date: returnDay(p.productUpdatedAt??p.updatedAt),
         },
         target: { kind: "product", productId: p.id, label: p.name },
       });

@@ -3,6 +3,7 @@ import { csvFormulaPrefix } from "./csv-safety";
 import { nextProductNumber } from "./product-number";
 import Papa from "papaparse";
 import { parseProductCost } from "./product-details";
+import {changedProductInfoTime} from "./product-updated-at";
 import { db, blank, stamp, product, productNameKey, type Product } from "./db";
 import { download } from "./store";
 import { assertTaxRateAvailable } from "./tax-rate";
@@ -159,6 +160,7 @@ function planImport(rows: CsvRow[], products: Product[], limited = Boolean(remot
     if (p.category) categories.add(p.category);
     counts[old ? "updated" : "inserted"]++;
     p.updatedAt = Math.max(Date.now(), p.updatedAt + 1);
+    p.productUpdatedAt=changedProductInfoTime(p,old);
     byId.set(p.id, p);
     changed.set(p.id, p);
   }

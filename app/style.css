@@ -2790,3 +2790,63 @@ section.pos-empty-guide{padding:18px 16px;}
 /* The application restores the explicit Back position itself. A newly filled
    sales chart or aggregate row must not trigger native anchoring afterwards. */
 body > main[aria-label="売上"] { overflow-anchor: none; }
+
+/* #324: fixed artwork geometry, compact form guidance and an accessible sheet. */
+.pos-empty-guide img {width:min(230px,75%);height:auto;aspect-ratio:336/186;object-fit:contain;}
+.shop-menu-panel {position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,var(--app-width));min-width:0;max-width:none;max-height:calc(100dvh - env(safe-area-inset-top) - 8px);padding:0;overflow:hidden;border:1px solid var(--line);border-radius:22px 22px 0 0;background:var(--paper);color:var(--ink);}
+.shop-menu-panel::backdrop {background:#0006;}
+.shop-sheet-content {display:flex;flex-direction:column;max-height:inherit;min-height:0;}
+.shop-sheet-content header {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);}
+.shop-sheet-content header h2 {font-size:18px;margin:0;}
+.shop-sheet-content header button {width:44px;padding:0;}
+.shop-sheet-list {display:grid;gap:8px;overflow:auto;overscroll-behavior:contain;min-height:0;padding:12px 16px;}
+.shop-sheet-list button {display:flex;justify-content:flex-start;gap:8px;min-width:0;width:100%;text-align:left;white-space:normal;padding:10px;}
+.shop-sheet-list .shop-listed-name {flex:1;min-width:0;overflow-wrap:anywhere;}
+.shop-sheet-list .shop-storage-tag,.shop-sheet-list svg {flex:none;}
+.shop-sheet-content .shop-sheet-footer {display:grid;gap:8px;padding:12px 16px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--line);}
+.shop-sheet-content .shop-sheet-footer button {width:100%;}
+@media(max-height:420px){.shop-sheet-content .shop-sheet-footer{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));padding:6px 12px max(6px,env(safe-area-inset-bottom));}.shop-sheet-content header{padding:4px 12px;}}
+.cloud-store-guide .cloud-benefits {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+.cloud-store-guide .cloud-benefits li{display:grid;justify-items:center;align-content:start;gap:8px;text-align:center;line-height:1.35;font-size:12px;overflow-wrap:anywhere;}
+.cloud-benefit-art {display:flex;align-items:center;justify-content:center;position:relative;width:100%;aspect-ratio:1.4;border-radius:12px;color:var(--brand-ink);background:var(--neutral-muted);}
+.cloud-benefit-art svg:first-child {width:44%;height:62%;stroke-width:1.5;}
+.cloud-benefit-art svg:last-child{width:32%;height:45%;color:var(--chart-current);margin-left:-8%;align-self:flex-end;margin-bottom:9%;}
+.product-barcode-intro {display:flex;align-items:center;gap:10px;padding:0 0 6px;}
+.product-barcode-intro img{width:66px;height:44px;object-fit:contain;flex:none;}
+.product-barcode-intro h3{font-size:14px;margin:0;}
+.product-barcode-intro small{font-size:12px;line-height:1.3;}
+.product-code-number {min-height:32px;}
+.sale-history-actions{display:grid;gap:12px;margin-top:12px;}
+.sale-history-actions>button{width:100%;white-space:normal;}
+.sale-history-actions>button.danger {margin-top:4px;}
+.scanCart {gap:8px;}
+.quick-pin-row {gap:6px;}
+/* The sheet slides as one opaque surface, not a fading overlay. */
+dialog.shop-menu-panel[open]{animation:shop-sheet-in 180ms ease-out;}
+@keyframes shop-sheet-in{from{transform:translateY(24px)}to{transform:translateY(0)}}
+.shop-sheet-content header{position:relative;padding-top:20px}
+.shop-sheet-content header::before{content:"";position:absolute;top:7px;left:calc(50% - 22px);width:44px;height:5px;border-radius:5px;background:var(--line)}
+.shop-sheet-list button{border:1px solid var(--line);border-radius:12px;min-height:50px}
+.shop-sheet-list button>svg:first-child{color:var(--brand-ink)}
+.shop-sheet-list [aria-current=true]{border-color:var(--success-line);background:var(--success-bg)}
+.cloud-store-guide .cloud-benefit-art{background:none;aspect-ratio:110/96}
+.cloud-store-guide .cloud-benefit-art svg:first-child{width:100%;height:100%;margin:0;stroke-width:2.4}
+.cloud-store-guide .cloud-benefit-art svg:last-child{width:100%;height:100%;margin:0;align-self:center}
+.cloud-store-guide .cloud-benefits li{font-size:clamp(11px,3.4vw,14px)}
+.product-code-card {padding:4px 8px;background:var(--bg);}
+.product-code-card .registrationScanner .productScanButton:not(.productRescan){display:flex;gap:8px;min-height:60px;align-items:center;justify-content:space-between;text-align:left;}
+.product-code-card .productScanButton>svg:first-child{width:62px;height:56px;flex:none;}
+.product-code-card .productScanText{flex:1;min-width:0}
+.product-code-card .productScanText b{font-size:14px}
+.product-scan-icon{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;background:var(--primary);color:var(--primary-text);flex:none;}
+@media(prefers-reduced-motion:reduce){dialog.shop-menu-panel[open]{animation:none}}
+.product-csv-actions>button,.product-csv-actions>input{display:flex;width:100%;margin-top:12px}
+.cart-header-actions{gap:8px;flex-wrap:wrap;}
+.print-zoom-controls{gap:8px}
+.payment-screen .cash-tender-buttons{gap:6px}
+.line-discount-trigger,.scanCodeRemove{min-height:44px}
+.install-guide button{min-height:44px}
+
+.shop-bar>.shop-menu{min-width:0;max-width:100%;flex:0 1 auto;}
+.shop-bar .shop-select{max-width:100%;min-width:0;width:100%;justify-content:flex-start;}
+.shop-bar .shop-select .truncate{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}

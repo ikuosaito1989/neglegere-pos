@@ -1,4 +1,5 @@
 "use client";
+import Dexie from "dexie";
 import {useState} from "react";
 import {useLiveQuery} from "dexie-react-hooks";
 import {db,type Product} from "../lib/db";
@@ -38,7 +39,7 @@ export function useProductCatalog(enabled:boolean):{products:Product[]|undefined
       // read or republish the former actor's catalog under the new token.
       const token=remoteId?localStorage.getItem("pos.session"):null;
       const shop=useShared.getState().active;
-      const hash=token?await sessionHash(token):undefined;
+      const hash=token?await Dexie.waitFor(sessionHash(token)):undefined;
       if(authorizedCatalogScope()!==scope)return undefined;
       const products=await retryIdbRead(async()=>{
         if(!remoteId)return db.products.orderBy("updatedAt").reverse().filter(p=>!p.deleted).toArray();
