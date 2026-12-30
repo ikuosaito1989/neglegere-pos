@@ -17,7 +17,7 @@ import {
 } from "./shops";
 import { create } from "zustand";
 import Dexie from "dexie";
-import { applyProofRows, applyImageRows, sameImage, type ImageReference } from "./shared-assets";
+import { applyProofRows, applyImageRows, reconcileFullRows, sameImage, type ImageReference } from "./shared-assets";
 import type { MutationScope } from "./shared-confirmed-mutation";
 import {affectedReportSaleIds,updateReportIndex,invalidateReportIndex} from "./report-index";
 
@@ -631,6 +631,10 @@ async function applyRead(
     for (const table of dataTables(db)) {
       assertScope();
       if (table.name === "productImages" && imageRefs !== undefined) continue;
+      if(!result.delta&&same&&table.name==="products"){
+        await reconcileFullRows(table,result.data.products??[],assertScope,()=>check?.touch("snapshot-save"));
+        continue;
+      }
       if (!result.delta) {await table.clear();check?.touch("snapshot-save");}
       else {
         const deleted=result.deleted?.[table.name]??[];
@@ -663,7 +667,7 @@ async function applyRead(
               oldCache.grant.expiresAt!==result.offlineGrant.expiresAt)))throw Error("オフライン情報の更新を確認できません");
       }
       const removed=[...(result.deleted?.products??[]),...((result.data.products??[]) as {id:string;deleted?:boolean}[]).filter(product=>product.deleted).map(product=>product.id)];
-      const grant=await applyProofRows(db,oldCache,result.offlineGrant,!result.delta||Boolean(result.grantRenewed),removed,assertScope,()=>check?.touch("snapshot-save"));
+      const grant=await applyProofRows(db,oldCache,result.offlineGrant,!result.delta||Boolean(result.grantRenewed),removed,assertScope,()=>check?.touch("snapshot-save"),Boolean(oldCache&&sameScope(oldCache,shop,tokenHash)&&oldCache.grant.actor===result.offlineGrant.actor));
       const cache:SharedCache={
         id:"catalog",shop,tokenHash,checkoutNotes:checkoutNotes?true:undefined,
         receivedAt:result.serverTime===undefined?Date.now():request.startedAt,

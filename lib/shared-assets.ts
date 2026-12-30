@@ -1,4 +1,5 @@
 import type { db as shopDatabase, Photo } from "./db";
+import type { Table } from "dexie";
 import type { SharedCache, SharedImageReference, SharedSync, OfflineGrant } from "./shared-offline";
 
 export type ImageReference = Omit<Photo,"src"> & { sha256?: string };
@@ -13,6 +14,49 @@ const parts = <T>(rows: T[], size=500) => {
   return batches;
 };
 
+// Exact structural equality, not an updatedAt shortcut. A full authoritative
+// snapshot may contain an equal timestamp with different values. Preserve
+// absent versus undefined fields; unsupported non-JSON types always rewrite.
+function sameRecord(left: unknown,right: unknown):boolean{
+  if(Object.is(left,right))return true;
+  if(!left||!right||typeof left!=="object"||typeof right!=="object")return false;
+  if(Array.isArray(left)||Array.isArray(right))
+    return Array.isArray(left)&&Array.isArray(right)&&left.length===right.length&&left.every((value,i)=>sameRecord(value,right[i]));
+  if(Object.getPrototypeOf(left)!==Object.prototype||Object.getPrototypeOf(right)!==Object.prototype)return false;
+  const a=left as Record<string,unknown>,b=right as Record<string,unknown>,keys=Object.keys(a);
+  return keys.length===Object.keys(b).length&&keys.every(key=>Object.hasOwn(b,key)&&sameRecord(a[key],b[key]));
+}
+
+// A same-authorization FULL snapshot is still authoritative, but expiry need
+// not rewrite 10k identical rows. Bounded reads verify every incoming record,
+// and absent/changed existing keys are removed before inserts (unique index
+// changes cannot collide). The caller's original RW transaction is unchanged;
+// no partial snapshot, timer, network, or cursor advance occurs here.
+export async function reconcileFullRows(table:Table,rows:object[],guard=()=>{},advance=()=>{},removeChanged=true){
+  const incoming=new Map<string,object>();
+  for(const row of rows){
+    const id=(row as {id?:unknown}).id;
+    if(typeof id!=="string"||incoming.has(id))throw Error("同期データの識別子を確認できません");
+    incoming.set(id,row);
+  }
+  guard();const keys=await table.toCollection().primaryKeys();advance();
+  if(keys.some(key=>typeof key!=="string"))throw Error("端末内の識別子を確認できません");
+  const stale=(keys as string[]).filter(id=>!incoming.has(id));
+  const changes:object[]=[],replace:string[]=[];
+  for(const batch of parts([...incoming.entries()])){
+    guard();
+    const old=await table.bulkGet(batch.map(([id])=>id));advance();
+    for(let i=0;i<batch.length;i++){
+      const [id,row]=batch[i];
+      if(sameRecord(old[i],row))continue;
+      changes.push(row);
+      if(removeChanged&&old[i]!==undefined)replace.push(id);
+    }
+  }
+  for(const batch of parts([...stale,...replace])){guard();await table.bulkDelete(batch);advance();}
+  for(const batch of parts(changes)){guard();await table.bulkPut(batch);advance();}
+}
+
 // Migration happens within the same transaction as a successful authenticated
 // snapshot. Old proof maps remain usable before the first post-upgrade sync.
 export async function indexLegacyProofs(database: typeof shopDatabase, cache: SharedCache, guard=()=>{}) {
@@ -23,11 +67,15 @@ export async function indexLegacyProofs(database: typeof shopDatabase, cache: Sh
   }
 }
 export async function applyProofRows(database: typeof shopDatabase, oldCache: SharedCache | undefined,
-  grant: OfflineGrant, replace: boolean, removed: string[], guard=()=>{}, advance=()=>{}) {
-  if(replace) {await database.sharedProofs.clear();advance();}
-  else if(oldCache) await indexLegacyProofs(database,oldCache,guard);
-  for(const batch of parts(Object.entries(grant.proofs))) {
-    guard();await database.sharedProofs.bulkPut(batch.map(([id,proof])=>({id,proof})));advance();
+  grant: OfflineGrant, replace: boolean, removed: string[], guard=()=>{}, advance=()=>{}, reuseExisting=false) {
+  if(replace&&reuseExisting&&oldCache?.indexedProofs&&oldCache.grant.actor===grant.actor){
+    await reconcileFullRows(database.sharedProofs,Object.entries(grant.proofs).map(([id,proof])=>({id,proof})),guard,advance,false);
+  }else{
+    if(replace) {await database.sharedProofs.clear();advance();}
+    else if(oldCache) await indexLegacyProofs(database,oldCache,guard);
+    for(const batch of parts(Object.entries(grant.proofs))) {
+      guard();await database.sharedProofs.bulkPut(batch.map(([id,proof])=>({id,proof})));advance();
+    }
   }
   for(const batch of parts(removed)) {
     guard();await database.sharedProofs.bulkDelete(batch);advance();

@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import {it,expect,vi,afterEach} from "vitest";
 import {openShopDatabase, type Product} from "../lib/db";
-import {applyImageRows,applyProofRows} from "../lib/shared-assets";
+import {applyImageRows,applyProofRows,reconcileFullRows} from "../lib/shared-assets";
 import {imageSha256,publishConfirmedProduct,publishConfirmedPayment,publishConfirmedTransaction} from "../lib/shared-confirmed-mutation";
 import type {SharedCache,SharedSync} from "../lib/shared-offline";
 import {performance} from "node:perf_hooks";
@@ -163,4 +163,37 @@ it("旧画像参照にハッシュがなく同じ時刻でも、明示アップ�
   expect(await publishConfirmedProduct(database,{product,image,version:2},product,jpeg,scope,async()=>{})).toBe(true);
   expect(await database.productImages.get(product.id)).toMatchObject({src:jpeg});
   expect(await database.sharedImageRefs.get(product.id)).toMatchObject({sha256:image.sha256,pending:0});
+});
+
+
+it("同一認可の全件スナップショットは10,000件の同一商品/署名を書き直さず変更・消失・ユニーク番号交換だけ反映する",async()=>{
+  const database=await fixture();
+  const rows=Array.from({length:10000},(_,i)=>({...product,id:id(i+1),name:"商品"+i,productNumber:i+1}));
+  await database.products.bulkPut(rows);
+  await database.sharedProofs.bulkPut(rows.map(row=>({id:row.id,proof:"old-proof"})));
+  const first={...rows[0],productNumber:2,price:200},second={...rows[1],productNumber:1};
+  const authoritative=[first,second,...rows.slice(2,-1)];
+  const before=vi.spyOn(database.products,"bulkPut"),proofWrites=vi.spyOn(database.sharedProofs,"bulkPut");
+  const deletes=vi.spyOn(database.products,"bulkDelete"),proofDeletes=vi.spyOn(database.sharedProofs,"bulkDelete");
+  await database.transaction("rw",database.tables,async()=>{
+    await reconcileFullRows(database.products,authoritative);
+    await applyProofRows(database,cache,{...grant,issuedAt:30,expiresAt:2000,proofs:Object.fromEntries(authoritative.map(row=>[row.id,row.id===first.id?"new-proof":"old-proof"]))},true,[],undefined,undefined,true);
+  });
+  expect(before.mock.calls.flatMap(call=>call[0]).map(row=>row.id)).toEqual([first.id,second.id]);
+  expect(proofWrites.mock.calls.flatMap(call=>call[0]).map(row=>row.id)).toEqual([first.id]);
+  expect(deletes.mock.calls.flatMap(call=>call[0])).toEqual([rows.at(-1)!.id,first.id,second.id]);
+  expect(proofDeletes.mock.calls.flatMap(call=>call[0])).toEqual([rows.at(-1)!.id]);
+  expect(await database.products.count()).toBe(9999);
+  expect(await database.products.get(first.id)).toEqual(first);
+  expect(await database.products.get(second.id)).toEqual(second);
+  expect(await database.sharedProofs.count()).toBe(9999);
+  expect(await database.sharedProofs.get(first.id)).toEqual({id:first.id,proof:"new-proof"});
+},120000);
+
+it("異なる署名actorへの全件更新は同一文字列でも旧キャッシュを再利用しない",async()=>{
+  const database=await fixture();
+  await database.sharedProofs.put({id:product.id,proof:"same-string"});
+  const clear=vi.spyOn(database.sharedProofs,"clear"),put=vi.spyOn(database.sharedProofs,"bulkPut");
+  await database.transaction("rw",database.tables,()=>applyProofRows(database,cache,{actor:"different",issuedAt:50,expiresAt:2000,proofs:{[product.id]:"same-string"}},true,[],undefined,undefined,true));
+  expect(clear).toHaveBeenCalledOnce();expect(put).toHaveBeenCalledOnce();
 });
