@@ -13,7 +13,7 @@ type Operation = {
 let sequence=0;
 export const useLoading = create<{ operations: Operation[] }>(() => ({operations: []}));
 export function visibleLoadingOperation(now=performance.now()){
-  return useLoading.getState().operations.findLast(operation=>now-operation.startedAt>=loadingDelay);
+  return useLoading.getState().operations.findLast(operation=>now>=operation.startedAt+loadingDelay);
 }
 // The store locks the controls immediately. Only its visual projection waits.
 // Progress replacements retain id and start time; stopping a short operation
@@ -23,7 +23,7 @@ function subscribeVisible(notify:()=>void){
   function schedule(){
     clearTimeout(timer);
     const now=performance.now();
-    const remaining=Math.min(...useLoading.getState().operations.map(operation=>loadingDelay-(now-operation.startedAt)).filter(delay=>delay>0));
+    const remaining=Math.min(...useLoading.getState().operations.map(operation=>operation.startedAt+loadingDelay-now).filter(delay=>delay>0));
     if(Number.isFinite(remaining))timer=setTimeout(schedule,Math.ceil(remaining));
     notify();
   }
