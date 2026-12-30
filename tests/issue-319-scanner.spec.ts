@@ -31,6 +31,8 @@ test("スキャンのライト・写真・商品番号が小画面で重なら�
   const qr=await QR.toDataURL(id,{margin:4,scale:8});
   await page.evaluate(qr=>{(window as unknown as {testQr:string}).testQr=qr;},qr);
   await b("レジ").click();await b("QR・バーコードをスキャン").click();
+  const camera=page.locator(".scanner[data-full=true] .scanCamera");
+  await expect.poll(()=>camera.evaluate(host=>{const v=host.querySelector("video");if(!v)return false;const a=host.getBoundingClientRect(),b=v.getBoundingClientRect();return b.width>=a.width-1&&b.height>=a.height-1;})).toBe(true);
   await expect(page.getByRole("dialog",{name:"スキャン結果"})).toContainText("合成ライト確認商品");
   await b("カートに入れる").click();await expect(b("カートを見る")).toBeVisible();
   await expect(b("同じ商品を再スキャン")).toBeVisible();

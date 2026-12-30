@@ -2984,6 +2984,8 @@ test("共有差分は変更・削除のみ反映、再起動・通信断・決�
     const overlay = page.locator(".loading-overlay:visible");
     await expect(overlay).toHaveCount(1);
     await expect(overlay).toContainText("会計を確定中…");
+    await expect(page.getByText("会計結果の確認が必要です",{exact:true})).toHaveCount(0);
+    await expect(page.getByText("共有店舗の同期中",{exact:true})).toHaveCount(0);
     await expect(overlay.locator(".pos-logo")).toBeVisible();
     await expect(overlay.getByRole("progressbar", { name: "処理の進捗" })).not.toHaveAttribute("aria-valuenow", /.+/);
   } finally {
