@@ -406,6 +406,7 @@ function BackupSettings({onBack}: {onBack: () => void}) {
                     }
                   } catch (error) {
                     if(isStorageQuotaError(error)) fail(error);
+                    else if(error instanceof Error&&error.message==="会計中・保留中のカートを完了するか削除してください")notify(error.message);
                     else notify("復元できません。形式・バージョン・空き容量を確認してください");
                   } finally {
                     stop();

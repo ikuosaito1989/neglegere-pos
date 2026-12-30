@@ -4964,6 +4964,8 @@ test("保留中の会計は店舗の共有・削除・復元で失わない", as
   await btn("全データを保存").click();
   const buffer=await readFile(await (await download).path());
   expect(buffer.toString()).not.toContain("cartDrafts");
+  // Do not accidentally accept the old sharing-error toast as restore feedback.
+  await expect(page.getByText("会計中・保留中のカートを完了するか削除してください",{exact:true})).toBeHidden();
   await page.getByLabel("ファイルから復元").setInputFiles({name:"backup.json",mimeType:"application/json",buffer});
   await page.getByRole("dialog",{name:"確認"}).getByRole("button",{name:"続ける",exact:true}).click();
   await expect(page.getByText("会計中・保留中のカートを完了するか削除してください",{exact:true})).toBeVisible();

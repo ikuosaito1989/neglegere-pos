@@ -53,3 +53,34 @@ test("会計ソフト仕訳CSVは売上から出力し、通常帳票を残し�
   await modal.getByRole("button",{name:"閉じる",exact:true}).click();
   await expect(btn("PDFを保存")).toBeVisible();
 });
+
+test("共有店舗の仕訳は現在の権限・店舗・保存状態に限定する",async({page,context})=>{
+  const store={id:crypto.randomUUID(),name:"合成会計店舗",role:"owner"},now=Date.now();
+  const other=crypto.randomUUID();let role:"owner"|"cashier"="owner";
+  const sale={id:"synthetic-shared-sale",createdAt:now,updatedAt:now,total:220,paid:220,discount:0,method:"現金",void:false};
+  const item={id:"synthetic-shared-item",createdAt:now,updatedAt:now,saleId:sale.id,productId:"P1111111111111111",name:"合成商品",price:220,taxRate:10,quantity:1,tracked:false,net:220};
+  const headers={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, content-type","access-control-allow-methods":"POST, OPTIONS"};
+  await context.route("https://neglegere.com/**",route=>route.abort());
+  await context.route("https://neglegere.com/api/pos",async route=>{
+    if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
+    const {action}=route.request().postDataJSON();
+    const scoped={...store,role};
+    if(action==="account")return route.fulfill({headers,json:{owner:role==="owner",stores:[scoped],members:[],invitations:[],deltaSync:true,offlineCheckout:true}});
+    if(action==="read")return route.fulfill({headers,json:{role,version:1,cursor:"v1",serverTime:Date.now(),data:{products:[],sales:role==="owner"?[sale]:[],saleItems:role==="owner"?[item]:[]},deleted:{}}});
+    return route.fulfill({status:503,headers,json:{error:"合成テストでは送信しません"}});
+  });
+  await page.addInitScript(id=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","b".repeat(64));},store.id);
+  await page.goto("/");
+  const b=(name:string)=>page.getByRole("button",{name,exact:true});
+  await expect(b("売上")).toBeEnabled({timeout:30000});
+  await b("売上").click();await b("会計ソフト向け仕訳CSV").click();
+  const dialog=page.getByRole("dialog",{name:"会計ソフト向け仕訳CSV"});
+  await dialog.getByRole("button",{name:"集計・出力内容を確認"}).click();
+  await expect(dialog.getByText("対象 1 件")).toBeVisible({timeout:30000});
+  await expect(dialog.getByText("¥220",{exact:true}).first()).toBeVisible();
+  await page.evaluate(id=>{localStorage.setItem("pos.remote",id);window.dispatchEvent(new StorageEvent("storage",{key:"pos.remote",newValue:id}));},other);
+  await expect(dialog).toBeHidden();
+  role="cashier";await page.reload();
+  await expect(b("売上")).toBeDisabled({timeout:30000});
+  await expect(b("会計ソフト向け仕訳CSV")).toHaveCount(0);
+});

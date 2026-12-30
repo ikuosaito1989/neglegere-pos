@@ -72,7 +72,11 @@ export function captureDetailScroll(direction:"forward"|"back",steps=1) {
   if(!pane||pane.classList.contains("op-guide"))return undefined;
   const stamp=scope(),stack=history(pane,stamp);
   const from=getPageScrollPosition();
-  return (commit:()=>unknown)=>{
+  let target:number|undefined;
+  const after=()=>{
+    if(target!==undefined&&pane.isConnected&&pagePane()===pane&&stamp===scope()&&histories.get(pane)===stack&&Math.abs(getPageScrollPosition()-target)>1)scrollToPagePosition(target);
+  };
+  const apply=(commit:()=>unknown)=>{
     applying++;
     let committed:unknown;
     try {committed=commit();} finally {applying--;}
@@ -90,9 +94,11 @@ export function captureDetailScroll(direction:"forward"|"back",steps=1) {
     }else{
       let restored:Frame|undefined;
       for(let i=0;i<steps;i++)restored=stack.frames.pop();
-      scrollToPagePosition(restored?.top??0);
+      target=restored?.top??0;
+      scrollToPagePosition(target);
     }
   };
+  return Object.assign(apply,{after});
 }
 
 type TabPosition={scope:Scope;view:string;top:number};
