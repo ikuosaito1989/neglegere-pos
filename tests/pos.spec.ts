@@ -2046,7 +2046,7 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
   await expect(page.locator("main fieldset").getByText("2商品を選択中・5枚")).toBeVisible();
 });
 
-test("レジ締めの営業開始・現金照合・再起動・店舗切替", async ({ page, context }) => {
+test("レジ締めの営業開始・現金照合・再起動・店舗切替", async ({ page, context },info) => {
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -2079,7 +2079,16 @@ test("レジ締めの営業開始・現金照合・再起動・店舗切替", as
   await page.getByLabel("実際の現金残高（円）").fill("5240");
   await expect(page.getByText("¥-10", { exact: true })).toBeVisible();
   await button("レジ締めを確定する").click();
-  await page.getByRole("dialog", { name: "確認" }).getByRole("button", { name: "続ける" }).click();
+  const closeReview=page.getByRole("dialog", { name: "確認" });
+  await expect(closeReview).toContainText("計算上の現金");
+  await expect(closeReview).toContainText("¥5,250");
+  await expect(closeReview).toContainText("¥5,240");
+  await expect(closeReview).toContainText("¥-10");
+  await page.screenshot({path:info.outputPath("cash-close-review.png"),animations:"disabled"});
+  await closeReview.getByRole("button",{name:"戻って修正"}).click();
+  await expect(page.getByLabel("実際の現金残高（円）")).toHaveValue("5240");
+  await button("レジ締めを確定する").click();
+  await closeReview.getByRole("button", { name: "レジ締めを確定する" }).click();
   await expect(page.getByText("レジ締めが完了しました")).toBeVisible();
   await page.reload();
   await button("売上").click();

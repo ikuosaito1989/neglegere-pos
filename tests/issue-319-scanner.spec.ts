@@ -37,16 +37,30 @@ test("スキャンのライト・写真・商品番号が小画面で重なら�
   await b("カートに入れる").click();await expect(b("カートを見る")).toBeVisible();
   await expect(b("同じ商品を再スキャン")).toBeVisible();
   const light=page.getByRole("button",{name:"ライト",exact:true});
+  const photo=page.locator(".scanTools label");
+  const number=page.locator("#scan-product-number");
   await expect(light).toBeVisible();
-  for(const [width,height] of [[320,568],[360,640],[375,667],[844,390]]){
+  for(const [width,height] of [[320,568],[360,640],[375,667],[390,844],[412,732],[844,390]]){
     await page.setViewportSize({width,height});
     await expect(light).toBeVisible();
     await expect.poll(()=>light.evaluate(element=>{
       const r=element.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
       return Boolean(hit&&element.contains(hit));
     })).toBe(true);
-    await light.click();await expect(light).toHaveAttribute("aria-pressed","true");
-    await light.click();await expect(light).toHaveAttribute("aria-pressed","false");
+    await expect.poll(()=>photo.evaluate(element=>{
+      const r=element.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+      return r.width>=44&&r.height>=44&&Boolean(hit&&element.contains(hit));
+    })).toBe(true);
+    const rect=await light.boundingBox();
+    await page.touchscreen.tap(rect!.x+rect!.width/2,rect!.y+rect!.height/2);
+    await expect(light).toHaveAttribute("aria-pressed","true");await expect(number).not.toBeFocused();
+    await light.tap();await expect(light).toHaveAttribute("aria-pressed","false");
+    const chooserPromise=page.waitForEvent("filechooser");
+    const photoRect=await photo.boundingBox();
+    await page.touchscreen.tap(photoRect!.x+photoRect!.width/2,photoRect!.y+photoRect!.height/2);
+    await (await chooserPromise).setFiles([]);
+    await expect(number).not.toBeFocused();
+    await expect(page.locator(".scanCart").getByRole("button",{name:"会計へ進む"})).toBeVisible();
     await page.screenshot({path:info.outputPath("scanner-"+width+".png")});
   }
 });

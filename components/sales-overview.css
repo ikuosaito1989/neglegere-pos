@@ -45,3 +45,5 @@ section.sales-overview { gap:10px; padding:12px; }
 .payment-qr-placeholder .payment-qr-unregistered { font-size:12px; padding:3px 9px; border-radius:999px; font-weight:700; color:var(--warning); background:var(--warning-bg); }
 .payment-qr-placeholder img { opacity:.35; }
 .payment-qr-placeholder p { color:var(--sub); font-size:13px; }
+
+.sales-export {scroll-margin-top:76px;}

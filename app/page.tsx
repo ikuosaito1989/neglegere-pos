@@ -46,6 +46,8 @@ import { Scanner } from "../components/scanner";
 import { Reports, Preferences,prepareReports,type PreparedReports } from "../components/reports";
 import { usePOS, fail } from "../lib/store";
 import { initializeCartDrafts, invalidateCartDrafts, useCartDrafts } from "../lib/cart-drafts";
+import { offlineCheckoutExpiredMessage } from "../lib/shared-offline";
+import { expiryGuidance } from "../components/offline-checkout-notice";
 import { canRegisterScannedProduct, currentRegistrationHandoff, type ProductRegistrationHandoff } from "../lib/product-registration";
 const HelpOverlay = dynamic(() => import("../components/help-overlay"), { ssr: false });
 const ManualOverlay = dynamic(() => import("../components/manual-overlay"), { ssr: false });
@@ -115,7 +117,7 @@ export default function App() {
   const consumeProductEntry=useCallback(()=>setCreateProductEntry(false),[setCreateProductEntry]);
   const [scanNew, setScanNew] = useState<ProductRegistrationHandoff>();
   const [productReturnView, setProductReturnView] = useState<ProductListView>();
-  const { active, error, archived, offline, syncError, syncingInitial, syncProgress,refreshing,account } = useShared();
+  const { active, error, archived, offline, syncError, syncingInitial, syncProgress,refreshing,account,offlineExpiryStatus } = useShared();
   const disabledTabs = offline && active ? offlineDisabledTabs :
     active?.role === "cashier" ? cashierDisabledTabs : allTabsEnabled;
   const [preparedReports,setPreparedReports]=useState<{data:PreparedReports;scope:string}>();
@@ -232,6 +234,12 @@ export default function App() {
         <DeviceStorageWarning preview={isPreview}/>
         <section>
           <p role="alert">{publicErrorMessage(error,"店舗データを読み込めませんでした。もう一度読み込んでください。")}</p>
+          {error===offlineCheckoutExpiredMessage && <>
+            <p>{expiryGuidance}</p>
+            {offlineExpiryStatus==="uncommitted" ? <p>カートの会計は未確定です。再接続後に元のカートと金額を確認してください。</p> : offlineExpiryStatus==="uncertain" ? <p>会計結果は未確認です。再接続後に同じ会計の結果を確認してください。</p> : null}
+            {pendingCount>0 && <p>クラウド保存結果は未確認です。新しく会計せず、再接続後に同じ会計の保存結果を確認してください。</p>}
+            <p>端末に保存したカートや会計は削除しません。</p>
+          </>}
           {pendingCount > 0 && <p>クラウド保存待ちの会計 {pendingCount} 件。会計データは端末に保存されています。元のアカウントで再接続してください。</p>}
           <button
             className="primary"

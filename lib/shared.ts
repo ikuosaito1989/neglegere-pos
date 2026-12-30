@@ -25,6 +25,9 @@ import { usePOS, notify } from "./store";
 import type { db as shopDatabase, Photo } from "./db";
 import {
   capturedTime,
+  offlineCheckoutExpiredMessage,
+  OfflineCheckoutExpiredError,
+  type OfflineCheckoutClock,
   checkoutReplayPayload,
   rejectCheckout,
   sessionHash,
@@ -101,6 +104,8 @@ export const useShared = create(() => ({
   refreshing: false,
   error: "",
   offline: false,
+  offlineCheckoutClock: undefined as OfflineCheckoutClock | undefined,
+  offlineExpiryStatus: undefined as "uncommitted" | "uncertain" | undefined,
   cachedCheckoutDiscounts:false,
   cachedCheckoutNotes: false,
   pendingCount: 0,
@@ -109,6 +114,16 @@ export const useShared = create(() => ({
   syncProgress: null as SharedSyncProgress | null,
   confirmationPaused:false,
 }));
+// A fresh tap must re-check the clock even if the preceding render was
+// suspended or its timer hasn't run. The durable authorization/proof checks
+// in resolveScope and stageCheckout remain the final authority.
+export function offlineCheckoutBlocked(state = useShared.getState(), now = Date.now()) {
+  if (!remoteId || !state.offline) return false;
+  if (!state.active || !state.offlineCheckoutClock) return true;
+  try { capturedTime(state.offlineCheckoutClock, now); return false; }
+  catch { return true; }
+}
+
 export async function canSwitchShared(recovery = false) {
   if (!remoteId) return true;
   if(recovery&&!useShared.getState().active)return true;
@@ -156,7 +171,7 @@ function assertRefreshScope(token:string,lifecycle:number){
   if(!currentScope(token))throw new SharedScopeError("店舗またはログイン状態が変更されました");
 }
 function blockSharedStorage(error=""){
-  useShared.setState({active:null,account:null,offline:false,error,syncingInitial:false,syncProgress:null,cachedCheckoutDiscounts:false,cachedCheckoutNotes:false});
+  useShared.setState({active:null,account:null,offline:false,error,syncingInitial:false,syncProgress:null,offlineCheckoutClock:undefined,offlineExpiryStatus:undefined,cachedCheckoutDiscounts:false,cachedCheckoutNotes:false});
 }
 export function sharedStorageReadInterrupted(){if(remoteId)blockSharedStorage();}
 export function sharedStorageReadFailed(error:unknown){
@@ -509,7 +524,8 @@ async function offlineCache(error: unknown, expectedToken?:string|null, lifecycl
     blockSharedStorage("店舗の権限を確認できません。再接続してください");
     return;
   }
-  const message = publicErrorMessage(error,"共有店舗に接続できませんでした");
+  let message = publicErrorMessage(error,"共有店舗に接続できませんでした");
+  let expiryStatus: "uncommitted" | "uncertain" | undefined;
   if (cache && token && cache.shop.id === remoteId &&
       cache.tokenHash === await sessionHash(token)&&roleMatches(cache.shop.role)) {
     guard();check?.assert();
@@ -522,6 +538,11 @@ async function offlineCache(error: unknown, expectedToken?:string|null, lifecycl
         active: cache.shop,
         account: null,
         offline: true,
+        offlineCheckoutClock: {
+          receivedAt: cache.receivedAt, serverTime: cache.serverTime,
+          grant: { issuedAt: cache.grant.issuedAt, expiresAt: cache.grant.expiresAt },
+        },
+        offlineExpiryStatus: undefined,
         cachedCheckoutDiscounts:cache.checkoutDiscounts===true,
         cachedCheckoutNotes: cache.checkoutNotes === true,
         pendingCount,
@@ -529,12 +550,32 @@ async function offlineCache(error: unknown, expectedToken?:string|null, lifecycl
         syncError: "",
       });
       return;
-    } catch {
-      // A stale authorization can never enable cached checkout.
+    } catch (cause) {
+      // A stale authorization can never enable cached checkout. Expiry is
+      // different from a failed network read: preserve the same draft and
+      // explain what can/cannot be confirmed. Only the matching actor/role
+      // draft can supply a status, and a committing/outbox sale is never
+      // described as uncommitted.
+      if (cause instanceof OfflineCheckoutExpiredError) {
+        message = offlineCheckoutExpiredMessage;
+        if (!currentScope(token) || localStorage.getItem(scopeBlockedKey()) || !roleMatches(cache.shop.role)) return;
+        try {
+          const scope = "actor:" + cache.grant.actor + ":" + cache.shop.role;
+          const readStatus = db.transaction("r", db.cartDrafts, db.pendingSales, db.sales, async () => {
+            const draft = await db.cartDrafts.get("active:" + scope);
+            if (!draft || draft.scope !== scope || !draft.cart.length) return undefined;
+            const [pending, sale] = await Promise.all([db.pendingSales.get(draft.checkoutId),db.sales.get(draft.checkoutId)]);
+            return draft.status !== "active" || draft.payment || pending || sale ? "uncertain" as const : "uncommitted" as const;
+          });
+          expiryStatus = await (check ? check.wait(readStatus) : readStatus);
+        } catch { /* No evidence of the payment result; retain uncertain wording. */ }
+        guard();check?.assert();
+        if (!currentScope(token) || localStorage.getItem(scopeBlockedKey()) || !roleMatches(cache.shop.role)) return;
+      }
     }
   }
   guard();check?.assert();
-  if(!pageLifecycleEnded(lifecycle))useShared.setState({ active: null, account: null, offline: true, cachedCheckoutNotes: false,cachedCheckoutDiscounts:false, pendingCount, error: message });
+  if(!pageLifecycleEnded(lifecycle))useShared.setState({ active: null, account: null, offline: true, offlineCheckoutClock:undefined, offlineExpiryStatus:expiryStatus, cachedCheckoutNotes: false,cachedCheckoutDiscounts:false, pendingCount, error: message });
 }
 
 let refreshEpoch=0;

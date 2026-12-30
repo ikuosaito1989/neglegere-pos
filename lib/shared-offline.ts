@@ -91,11 +91,20 @@ export async function sessionHash(token: string) {
     (value) => value.toString(16).padStart(2, "0"),
   ).join("");
 }
-export function capturedTime(cache: SharedCache, now = Date.now()) {
+// Share the exact same trusted-clock check between the durable checkout
+// and the UI. Never extend the signed grant using a client-side deadline.
+export type OfflineCheckoutClock = Pick<SharedCache, "receivedAt" | "serverTime"> & {
+  grant: Pick<OfflineGrant, "issuedAt" | "expiresAt">;
+};
+export const offlineCheckoutExpiredMessage = "オフライン会計の有効期限が切れました。再接続してください";
+export class OfflineCheckoutExpiredError extends Error {
+  constructor() { super(offlineCheckoutExpiredMessage); this.name = "OfflineCheckoutExpiredError"; }
+}
+export function capturedTime(cache: OfflineCheckoutClock, now = Date.now()) {
   const elapsed = now - cache.receivedAt;
   const serverTime = cache.serverTime ?? cache.grant.issuedAt;
   if (elapsed < -300000 || serverTime + Math.max(0, elapsed) > cache.grant.expiresAt)
-    throw Error("オフライン会計の有効期限が切れました。再接続してください");
+    throw new OfflineCheckoutExpiredError();
   return Math.max(cache.grant.issuedAt, serverTime + Math.max(0, elapsed));
 }
 export async function productProof(db: typeof shopDatabase, cache: SharedCache, id: string) {

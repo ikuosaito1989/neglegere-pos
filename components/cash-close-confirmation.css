@@ -1,0 +1,7 @@
+.confirmation-summary {display:grid;gap:6px;margin-top:10px;text-align:left;}
+.confirmation-summary > div {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 10px;border-radius:9px;background:var(--neutral-muted);}
+.confirmation-summary strong {text-align:right;overflow-wrap:anywhere;min-width:0;}
+.confirmation-summary [data-state="success"] {background:var(--success-bg);color:var(--success);}
+.confirmation-summary [data-state="warning"] {background:var(--warning-bg);color:var(--warning);}
+.confirmation-dialog:has(.confirmation-summary) {padding:16px;max-height:calc(100dvh - 20px);}
+.confirmation-dialog:has(.confirmation-summary) p {margin:9px 0 10px;}
