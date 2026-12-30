@@ -2,7 +2,9 @@ import {GuideArt} from "./guide-art";
 import {CashClosing,prepareCashClosing,type PreparedCashClosing} from "./cash-closing";
 import {readCashStatus,captureReportScope} from "../lib/report-read";
 import {returnDay} from "../lib/refunds";
-import {refresh} from "../lib/shared";
+import {refresh,offlineCheckoutBlocked} from "../lib/shared";
+import {OfflineCheckoutNotice,useOfflineCheckoutValidity} from "./offline-checkout-notice";
+import {OfflineCheckoutExpiredError,offlineCheckoutExpiredMessage} from "../lib/shared-offline";
 import { maskedErrorType } from "../lib/public-error";
 import { useUnsavedGuard } from "./unsaved-guard";
 import {detailTransition} from "../lib/detail-transition";
@@ -154,7 +156,8 @@ export function Register({
     }catch{return undefined;}
   },[preview,guideConfirmed,draftReady,visibleQuick?.scope.key,visibleQuick?.salesReadable])??visibleQuick?.firstStatus;
   const firstCheckout=guideConfirmed&&draftReady&&firstStatus?.key===visibleQuick?.scope.key&&firstStatus?.sales===0&&!firstStatus?.holds&&!firstStatus?.pending&&!cart.length&&!uncertainPayment;
-  const cartEditDisabled = !draftReady || Boolean(uncertainPayment);
+  const offlineValidity=useOfflineCheckoutValidity();
+  const cartEditDisabled = !draftReady || Boolean(uncertainPayment) || offlineValidity.blocked;
   const cartLocked = cartEditDisabled || draftBusy;
   const add = useCallback(async (p: Product, preference?:CartPreferenceScope) => {
     try {
@@ -214,9 +217,10 @@ export function Register({
   const received=method==="現金"?Number(paid):total;
   const valid=Boolean(calculation)&&(!cart.some(x=>x.discount)||discountsAvailable)&&(discountMode!=="percent"||discountsAvailable);
   function advancePayment() {
+    if (offlineCheckoutBlocked()) { notify(offlineCheckoutExpiredMessage); return; }
     if (cartLocked || adHocBlocked) return;
     const id=checkoutId,scope=useCartDrafts.getState().scope;
-    void prepareNavigation("checkout-payment",async()=>({qrs:await db.paymentQrs.toArray(),sound:await readSound()}),value=>{setPreparedPayment(value);set(true);scrollToPageTop();},()=>useCartDrafts.getState().scope===scope&&usePOS.getState().id===id&&usePOS.getState().cart.length>0).catch(fail);
+    void prepareNavigation("checkout-payment",async()=>({qrs:await db.paymentQrs.toArray(),sound:await readSound()}),value=>{setPreparedPayment(value);set(true);scrollToPageTop();},()=>!offlineCheckoutBlocked()&&useCartDrafts.getState().scope===scope&&usePOS.getState().id===id&&usePOS.getState().cart.length>0).catch(fail);
   }
   function openingCurrent(request:NonNullable<typeof openingRequest.current>){
     return useCartDrafts.getState().scope===request.scope&&usePOS.getState().id===request.cartId&&!!usePOS.getState().cart.length&&request.key==="pos.cash-opening-guide:"+db.name+":"+returnDay(Date.now());
@@ -227,6 +231,7 @@ export function Register({
     if(request&&openingCurrent(request)&&continuePayment){try{localStorage.setItem(request.key,"1");}catch{/* optional guide */}advancePayment();}
   }
   async function beginPayment() {
+    if (offlineCheckoutBlocked()) { notify(offlineCheckoutExpiredMessage); return; }
     if(cartLocked||adHocBlocked||openingBusy.current||openingNotice)return;
     const state=useShared.getState();
     const request={key:"pos.cash-opening-guide:"+db.name+":"+returnDay(Date.now()),cartId:checkoutId,scope:useCartDrafts.getState().scope,alreadySold:false};
@@ -255,6 +260,7 @@ export function Register({
     },()=>openingCurrent(request)).catch(fail).finally(()=>{openingBusy.current=false;});
   }
   async function finish(retry?: CartPayment) {
+    if (offlineCheckoutBlocked()) { notify(offlineCheckoutExpiredMessage); return; }
     if (busy || draftBusy || !draftReady || !valid || !cart.length || (!retry && (uncertainPayment || adHocBlocked))) return;
     lock(true);
     const stop = startLoading("会計を確定中…");
@@ -298,6 +304,11 @@ export function Register({
         const unresolved=Boolean(useCartDrafts.getState().payment);
         if(!unresolved){void detailTransition("back",()=>set(false));}
         fail(e,unresolved?"checkout-uncertain":"checkout-failed");
+      }else if(e instanceof OfflineCheckoutExpiredError){
+        // A fresh attempt can expire before staging. The durable cart
+        // retains its original ID; do not imply success or create a new sale.
+        notify(offlineCheckoutExpiredMessage);
+        void refresh().catch(()=>undefined);
       }else fail(e);
     } finally {
       stop();
@@ -328,7 +339,8 @@ export function Register({
         <section role="status" className="stack">
           <h2>会計結果の確認が必要です</h2>
           <p>前回の会計が保存されたか確認できません。新しく会計せず「会計結果を確認」を押してください。</p>
-          <Button disabled={busy || draftBusy || !draftReady} onClick={() => void finish(uncertainPayment)}>会計結果を確認</Button>
+          {offlineValidity.blocked && <OfflineCheckoutNotice validity={offlineValidity}/>}
+          <Button disabled={busy || draftBusy || !draftReady || offlineValidity.blocked} onClick={() => void finish(uncertainPayment)}>会計結果を確認</Button>
         </section>
       )}
       {!draftReady && !preview && <section><p>カートを確認中…</p><Button variant="outline" disabled={draftBusy} onClick={() => void initializeCartDrafts().catch(fail)}>読み込み直す</Button></section>}
@@ -340,6 +352,7 @@ export function Register({
             disabled={busy}
             onBack={() => set(false)}
           />
+          <OfflineCheckoutNotice validity={offlineValidity}/>
           <PaymentAmountEditor cart={cart} discount={discount} discountMode={discountMode} subtotal={subtotal} total={total}
             disabled={busy || cartLocked || !valid || !cart.length} />
           <dialog
@@ -416,6 +429,7 @@ export function Register({
           </Button>
         </section>
       )}
+      {!pay && !uncertainPayment && !receiptVisible && offlineValidity.blocked && <OfflineCheckoutNotice validity={offlineValidity}/>}
       <div className="split" style={(pay && (!uncertainPayment||busy))||receiptVisible ? { display: "none" } : undefined}>
         <div className="stack register-actions">
           <Scanner
@@ -558,7 +572,7 @@ export function Register({
           )}
           <div className={"paybar stack"+(cart.length?" checkout-sticky-cart":"")}>
             <div className="between">
-              <b>合計金額</b>
+              <span className="checkout-total-label"><b>合計金額</b>{cart.length>0&&<small>{units}点</small>}</span>
               {cart.length ? (
                 <input
                   aria-label="合計金額（円）"
