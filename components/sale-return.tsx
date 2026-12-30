@@ -10,7 +10,8 @@ import {
   returnDay,
   returnedQuantity,
 } from "../lib/refunds";
-import { returnProducts } from "../lib/sales";
+import { returnProducts, refreshRecordedRefund } from "../lib/sales";
+import { reportPublicError } from "../lib/public-error";
 import { fail, notify, yen } from "../lib/store";
 import { RefundSignEditor } from "./refund-sign-editor";
 import { canUseRefundSignature, captureRefundScope, assertRefundScope, refundScopeCurrent, type RefundScope } from "../lib/refund-scope";
@@ -46,6 +47,7 @@ export function SaleReturn({
   },[confirming]);
   const [restock, setRestock] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const [submitted, setSubmitted] = useState<{refund:Refund;signature?:string}>();
   const [signature,setSignature] = useState<string>();
   const [previewFailed,setPreviewFailed] = useState(false);
@@ -89,16 +91,21 @@ export function SaleReturn({
   );
 
   async function submit(refund: Refund) {
-    if(submitting.current || !scope || stale) return;
+    if(submitting.current || confirmed || !scope || stale) return;
     const pending = submitted ?? {refund,signature};
     submitting.current = true;
     setSubmitted(pending);
     setBusy(true);
     try {
       assertRefundScope(scope);
-      await withLoading("返品を登録中…", () => returnProducts(sale.id, pending.refund, pending.signature,scope));
-      notify("返品を登録しました");
-      close();
+      const result=await withLoading("返品を登録中…", () => returnProducts(sale.id, pending.refund, pending.signature,scope));
+      setConfirmed(true);
+      if(!refundScopeCurrent(scope))return;
+      if(result==="confirmed-pending"){
+        notify("返品は登録済みです。履歴の更新を確認してください。");
+        return;
+      }
+      finishConfirmed();
     } catch (error) {
       // Once a response was lost, a later rejection need not prove the first
       // request did not commit. Keep the original ID and signature immutable.
@@ -108,6 +115,21 @@ export function SaleReturn({
       submitting.current = false;
       setBusy(false);
     }
+  }
+  function finishConfirmed(){
+    // The transaction has completed. An unrelated scroll/close failure can
+    // never be interpreted as a rejected financial mutation.
+    try{close();}catch(error){reportPublicError(error);}
+    notify("返品を登録しました");
+  }
+  async function checkConfirmed(){
+    if(!scope||!submitted||submitting.current)return;
+    submitting.current=true;setBusy(true);
+    try{
+      if(await withLoading("返品履歴を確認中…",()=>refreshRecordedRefund(sale.id,submitted.refund,submitted.signature,scope)))finishConfirmed();
+      else notify("返品は登録済みです。履歴の更新を確認してください。");
+    }catch(error){reportPublicError(error);if(refundScopeCurrent(scope))notify("返品は登録済みです。履歴の更新を確認してください。");}
+    finally{submitting.current=false;setBusy(false);}
   }
 
   if (request)
@@ -166,8 +188,8 @@ export function SaleReturn({
           {editor && current && !stale && <RefundSignEditor session={editor} isCurrent={()=>!!scope && refundScopeCurrent(scope) && !!request && !submitted}
             onCancel={()=>setEditor(undefined)} onResult={image=>{setPreviewFailed(false);setSignature(image);setEditor(undefined);}}/>}
         </div>
-        {submitted && <p role="status">返品結果を確認中です。同じ内容で再試行してください。</p>}
-        <Button
+        {confirmed ? <p role="status">返品は登録済みです。再度返品せず履歴を確認してください。</p> : submitted && <p role="status">返品結果を確認中です。同じ内容で再試行してください。</p>}
+        {confirmed ? <Button disabled={busy||!current} onClick={()=>void checkConfirmed()}>履歴を確認</Button> : <Button
           disabled={
             busy || !current || stale ||
             !request.returnDate ||
@@ -181,7 +203,7 @@ export function SaleReturn({
           }
         >
           {yen(refundTotal(request))}の返品を確定
-        </Button>
+        </Button>}
         <Button
           variant="ghost"
           disabled={busy || !!submitted}

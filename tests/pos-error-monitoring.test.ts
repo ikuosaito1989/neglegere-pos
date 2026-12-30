@@ -61,6 +61,11 @@ describe("POS monitoring privacy", () => {
     expect(shouldReportHandledError(new TypeError("Failed to fetch"))).toBe(false);
     expect(shouldReportHandledError(new DOMException("private", "QuotaExceededError"))).toBe(true);
     expect(shouldReportHandledError(new TypeError("unexpected"))).toBe(true);
+    const premature=Object.assign(new Error(secret),{name:"PrematureCommitError"});
+    expect(shouldReportHandledError(premature)).toBe(true);
+    const clean=sanitizePosError({...dirty,exception:{values:[{type:premature.name,value:secret}]}});
+    expect(clean?.exception?.values?.[0]).toEqual({type:"PrematureCommitError",value:"POS PrematureCommitError (details withheld)"});
+    expect(JSON.stringify(clean)).not.toContain(secret);
   });
 });
 

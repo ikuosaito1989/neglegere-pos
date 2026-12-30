@@ -1,6 +1,6 @@
 import { updateReportIndex } from "./report-index";
 import { currentShopId, sharedDestination } from "./shops";
-import { remoteId, mutate, checkoutShared, useShared, type CheckoutAuthorization } from "../lib/shared";
+import { remoteId, mutate, checkoutShared, useShared, refresh, SharedNetworkError, type CheckoutAuthorization } from "../lib/shared";
 import {
   db,
   stamp,
@@ -21,7 +21,8 @@ import {
 } from "./refunds";
 import { assertTaxRateAvailable } from "./tax-rate";
 import { withCartWriteLock } from "./cart-drafts";
-import { assertRefundScope, type RefundScope } from "./refund-scope";
+import { assertRefundScope, refundScopeCurrent, type RefundScope } from "./refund-scope";
+import { reportPublicError } from "./public-error";
 import { signatureData } from "./refund-signature";
 import type { Line } from "./store";
 import { normalizeCheckoutNotes, type CheckoutNotes } from "./checkout-notes";
@@ -144,7 +145,24 @@ export function checkout(
     await db.cartDrafts.where("checkoutId").equals(id).delete();
   });
 }
-export function returnProducts(id: string, request: Refund, signature?: string, scope?: RefundScope) {
+/** Resolve only this refund, under the original authorized scope. Never
+ * use another store's cache or a matching amount as proof of completion. */
+export async function refundRecorded(id:string,request:Refund,signature:string|undefined,scope:RefundScope){
+  if(!refundScopeCurrent(scope))return false;
+  try{
+    const saved=(await db.sales.get(id))?.refunds?.find(row=>row.id===request.id);
+    return refundScopeCurrent(scope)&&!!saved&&saved.cancelledAt===undefined&&
+      saved.returnDate===request.returnDate&&saved.restock===request.restock&&
+      !!saved.signed===!!signature&&saved.lines.length===request.lines.length&&
+      request.lines.every(line=>saved.lines.some(row=>row.itemId===line.itemId&&row.quantity===line.quantity&&row.net===line.net));
+  }catch(error){reportPublicError(error);return false;}
+}
+export async function refreshRecordedRefund(id:string,request:Refund,signature:string|undefined,scope:RefundScope){
+  assertRefundScope(scope);
+  if(scope.store!==null)await refresh();
+  return refundRecorded(id,request,signature,scope);
+}
+export function returnProducts(id: string, request: Refund, signature?: string, scope?: RefundScope): Promise<void | "confirmed-pending"> {
   if (scope) assertRefundScope(scope);
   if (signature) signatureData.parse(signature);
   if (signature && !scope) throw Error("店舗を確認して署名し直してください");
@@ -160,10 +178,22 @@ export function returnProducts(id: string, request: Refund, signature?: string, 
       ...(signature ? {signature} : {}),
     };
     if (!scope || scope.store === null) return mutate("returnProducts", payload);
-    return mutate("returnProducts",payload,scope,()=>{
-      assertRefundScope(scope);
-      if(signature && !useShared.getState().account?.refundSignatures) throw Error("署名保存に対応していません");
-    });
+    return (async()=>{
+      try{
+        await mutate("returnProducts",payload,scope,()=>{
+          assertRefundScope(scope);
+          if(signature && !useShared.getState().account?.refundSignatures) throw Error("署名保存に対応していません");
+        });
+      }catch(error){
+        // A lost response can still have committed. The finally-read in
+        // mutate may already have recovered the exact same refund.
+        if(error instanceof SharedNetworkError&&await refundRecorded(id,request,signature,scope))return;
+        throw error;
+      }
+      // Server success is definitive; if the local history is not updated
+      // yet, do not let the user resubmit as a fresh refund.
+      if(!await refundRecorded(id,request,signature,scope)) return "confirmed-pending" as const;
+    })();
   }
   return withCartWriteLock(db.name,()=>db.transaction("rw",[db.products,db.sales,db.saleItems,db.refundSignatures,db.reportLedger,db.reportTotals],async () => {
     if (scope) assertRefundScope(scope);
