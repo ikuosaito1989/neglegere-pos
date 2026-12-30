@@ -38,7 +38,7 @@ test("sale history independent actions keep non-overlapping tap targets", async(
   await b("レジ").click();await b("商品一覧から追加").click();await page.getByText("合成商品",{exact:true}).click();
   await b("会計へ進む").click();
   const reminder=page.getByRole("dialog",{name:"本日の営業開始"});
-  if(await reminder.isVisible())await reminder.getByRole("button",{name:"今回は使わない"}).click();
+  await expect(reminder).toBeVisible();await reminder.getByRole("button",{name:"今回は使わない"}).click();
   await b("丁度").click();await b("会計を完了").click();
   await expect(page.getByText(/会計完了/).first()).toBeVisible();
   await b("売上").click();
