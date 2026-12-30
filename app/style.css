@@ -3,9 +3,6 @@
   /* Suppress only Safari/WebKit’s native tap flash; keep focus and press feedback. */
   -webkit-tap-highlight-color: transparent;
   color-scheme: light;
-  /* Never blend stale control colors during the first paint, theme setup or
-     restoration of the saved tab/product list. Press feedback is independent. */
-  --control-color-transition: 0ms;
   --app-width: 510px;
   --bg: #faf8f3;
   --paper: #fff;
@@ -69,9 +66,6 @@
 :root[data-pos-touch-focus] .guide-search:focus-within,
 :root[data-pos-touch-focus] .theme-options input:focus-visible + span {
   outline: none !important;
-}
-:root[data-pos-control-interacted] {
-  --control-color-transition: 140ms;
 }
 :root[data-theme="dark"] {
     color-scheme: dark;
@@ -361,7 +355,6 @@ input[type="checkbox"] {
   border-radius: 20px;
   padding: 3px;
   background: var(--control-off);
-  transition: background-color 160ms;
 }
 input[type="checkbox"]::before {
   content: "";
@@ -817,9 +810,9 @@ body > .scanner.active[data-full="true"] .scanCamera video {
 .scanSheet h2 {
   text-align: center;
 }
+/* Sheets may move in, but remain opaque at every frame. */
 @keyframes rise {
   from {
-    opacity: 0;
     transform: translateY(26px);
   }
 }
@@ -949,9 +942,7 @@ label:has(input[type="checkbox"]),
 :is(button, a, summary, input:is([type="button"], [type="submit"], [type="reset"]), [role="button"]):not(:disabled, [aria-disabled="true"]) {
   transition:
     scale 90ms ease-out,
-    filter 90ms ease-out,
-    background-color var(--control-color-transition),
-    color var(--control-color-transition);
+    filter 90ms ease-out;
 }
 :is(button, a, summary, input:is([type="button"], [type="submit"], [type="reset"]), [role="button"]):not(:disabled, [aria-disabled="true"]):is(:active, [data-pressed]) {
   scale: 0.95;
@@ -962,23 +953,12 @@ label:has(input[type="checkbox"]),
   min-width: 44px;
   min-height: 44px;
 }
-main > section,
-main > form,
-.product-list-layout,
-.stack > section {
-  animation: reveal 170ms ease-out;
-}
-@keyframes reveal {
-  from {
-    opacity: 0;
-  }
-}
+/* Do not animate the opacity of mounted pages, cards or lists. An ordinary
+   data refresh/save remount, or a freshly captured View Transition snapshot,
+   must be opaque from its first rendered frame. Only explicit navigation
+   and sheet movements animate geometry. Backdrops appear as one stable layer. */
 dialog[open] {
   animation: rise 200ms ease-out;
-}
-dialog[open]::backdrop,
-.scanBackdrop {
-  animation: reveal 180ms ease-out;
 }
 .quantity,
 .notification-toast svg {
@@ -993,7 +973,6 @@ dialog[open]::backdrop,
 html[data-theme="dark"] .notification-toast svg { color: var(--camera-accent); }
 @keyframes pop {
   from {
-    opacity: 0.4;
     scale: 0.8;
   }
   55% {
@@ -2389,6 +2368,10 @@ body[data-swiping="settle"] .back-preview {
 @media(prefers-reduced-motion:reduce){
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation-duration:0s!important;}
 }
+
+/* An interrupted snapshot must not fall back to the browser's default
+   cross-fade when the app has already removed its transition attributes. */
+:root:not([data-pos-detail-slide])::view-transition { display: none; }
 
 /* Only the visual snapshot animates; once the new DOM exists, allow a gesture to cancel the transition. */
 :root[data-pos-detail-ready]::view-transition { pointer-events:none; }

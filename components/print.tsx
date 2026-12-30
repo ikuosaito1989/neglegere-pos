@@ -26,7 +26,7 @@ import {remoteId,useShared} from "../lib/shared";
 import {db,type Product} from "../lib/db";
 import {useLiveQuery} from "dexie-react-hooks";
 export function Print({ products,onProducts,onManual }: { products: Product[];onProducts?:()=>void;onManual?:()=>void }) {
-  const confirmed=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&!s.offline&&!s.syncingInitial&&!s.refreshing&&!s.error&&!s.syncError&&!s.pendingCount));
+  const confirmed=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&!s.offline&&!s.syncingInitial&&!s.error&&!s.syncError&&!s.pendingCount));
   const cache=useLiveQuery(()=>remoteId?db.sharedSync.get("snapshot"):undefined);
   const [o, set] = useState(defaults),
     [counts, count] = useState<Record<string, number>>({}),
@@ -58,11 +58,24 @@ export function Print({ products,onProducts,onManual }: { products: Product[];on
     show(undefined);
     setPrintFile(undefined);
   }
-  function setPage(snapshot: PrintSnapshot, index: number, blob: Blob) {
-    const url = URL.createObjectURL(blob);
-    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
-    previewUrl.current = url;
-    show({ snapshot, index, blob, url });
+  async function readyPage(blob: Blob, signal: AbortSignal) {
+    const url=URL.createObjectURL(blob);
+    try {
+      const image=new Image(); image.src=url;
+      await image.decode();
+      signal.throwIfAborted();
+      return url;
+    } catch(error) {
+      URL.revokeObjectURL(url);
+      throw error;
+    }
+  }
+  function setPage(snapshot: PrintSnapshot, index: number, blob: Blob, url: string) {
+    const previous=previewUrl.current;
+    previewUrl.current=url;
+    show({snapshot,index,blob,url});
+    // The old frame may still be in use by the current React commit.
+    if(previous) requestAnimationFrame(()=>URL.revokeObjectURL(previous));
   }
   async function run(
     label: string,
@@ -81,9 +94,9 @@ export function Print({ products,onProducts,onManual }: { products: Product[];on
     } catch (e) {
       if (!controller.signal.aborted) fail(e);
     } finally {
-      loading.stop();
       operation.current = null;
-      wait(false);
+      flushSync(()=>wait(false));
+      loading.stop();
     }
   }
   async function prepare(save: boolean) {
@@ -184,8 +197,8 @@ export function Print({ products,onProducts,onManual }: { products: Product[];on
       if (next < 0 || next >= snapshot.pageCount) return;
       void run("プレビューを作成中…", async (signal) => {
         const page = await renderPrintPage(snapshot, next, signal);
-        signal.throwIfAborted();
-        flushSync(()=>setPage(snapshot, next, page));
+        const url=await readyPage(page,signal);
+        flushSync(()=>setPage(snapshot,next,page,url));
         scrollToPageTop();
       });
     }
@@ -466,13 +479,17 @@ export function Print({ products,onProducts,onManual }: { products: Product[];on
             void run("プレビューを作成中…", async (signal) => {
               const snapshot = await snapshotPrint(products, counts, o, signal);
               const page = await renderPrintPage(snapshot, 0, signal);
-              signal.throwIfAborted();
-              await detailTransition("forward",()=>{
-                if(signal.aborted)return;
-                setPage(snapshot, 0, page);
-                setPrintFile(undefined);
-                scrollToPageTop();
-              });
+              const url=await readyPage(page,signal);
+              try {
+                await detailTransition("forward",()=>{
+                  if(signal.aborted)return;
+                  setPage(snapshot,0,page,url);
+                  setPrintFile(undefined);
+                  scrollToPageTop();
+                });
+              } finally {
+                if(previewUrl.current!==url)URL.revokeObjectURL(url);
+              }
             })
           }
         >

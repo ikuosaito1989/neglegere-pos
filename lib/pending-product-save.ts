@@ -7,6 +7,17 @@ import {capturePageLifecycle,pageLifecycleEnded,isNavigationInterruption} from "
 
 export type PendingProductSave={id:string;store:string;tokenHash:string;actor?:string;role:"owner"|"staff";item:Product;edit:boolean;src?:string;createdAt:number};
 export class ProductSaveUncertain extends Error {constructor(){super("商品を保存したか確認できませんでした。入力内容は保持されています。商品保存結果を確認してください。");this.name="ProductSaveUncertain";}}
+// UI-only settlement evidence. Preserve the original error and durable
+// journal semantics; a definitive rejection can retire only its exact row.
+const rejectedJournals=new WeakMap<object,PendingProductSave>();
+export const definitivelyRejectedProductJournal=(error:unknown)=>
+  error&&typeof error==="object"?rejectedJournals.get(error):undefined;
+export function sameProductJournal(a:PendingProductSave,b:PendingProductSave){
+  return a.id===b.id&&a.store===b.store&&a.tokenHash===b.tokenHash&&a.actor===b.actor&&
+    a.role===b.role&&a.createdAt===b.createdAt&&a.edit===b.edit&&a.src===b.src&&
+    JSON.stringify(a.item)===JSON.stringify(b.item);
+}
+
 const writeScope=async()=>{
   const store=remoteId,token=localStorage.getItem("pos.session"),state=useShared.getState(),role=state.active?.role;
   if(logoutBlocked()||!store||!token||state.active?.id!==store||role!=="owner"&&role!=="staff"||state.offline||state.error||!navigator.onLine||localStorage.getItem(scopeBlockedKey()))throw Error("通信復旧まで会計以外の操作はできません");
@@ -45,6 +56,7 @@ export async function saveSharedProduct(item:Product,edit:boolean,src?:string){
     if(src)await ensureSharedProductImage(item.id,scope).catch(()=>undefined);
   }
   let sent=false,confirmed=false,published=false,readback=false;
+  let settled:PendingProductSave|undefined;
   try{
     await withSharedOperation(async()=>{
       if(!scope.current())throw new ProductSaveUncertain();
@@ -55,7 +67,7 @@ export async function saveSharedProduct(item:Product,edit:boolean,src?:string){
         const [snapshot,actual,photo,ref]=await db.transaction("r",db.sharedSync,db.products,db.productImages,db.sharedImageRefs,()=>Promise.all([db.sharedSync.get("snapshot"),db.products.get(item.id),src===undefined?undefined:db.productImages.get(item.id),src===undefined?undefined:db.sharedImageRefs.get(item.id)]));
         if(!snapshot||snapshot.shop.id!==scope.store||snapshot.shop.role!==scope.role||snapshot.tokenHash!==scope.tokenHash||(src!==undefined&&(snapshot.pendingImageIds?.includes(item.id)||ref?.pending===1)))throw new ProductSaveUncertain();
         if(matches(actual,item)&&(src===undefined||(photo?.src??"")===src)&&(!edit||actual?.updatedAt!==item.updatedAt)){
-          confirmed=true;published=true;await db.pendingProductSaves.delete(item.id);return;
+          confirmed=true;published=true;await db.pendingProductSaves.delete(item.id);settled=existing;return;
         }
         if(edit?actual?.updatedAt!==item.updatedAt:Boolean(actual))throw new ProductSaveUncertain();
       }
@@ -63,7 +75,8 @@ export async function saveSharedProduct(item:Product,edit:boolean,src?:string){
       if(!scope.current())throw new ProductSaveUncertain();
       // Durable record BEFORE dispatch: power loss, page suspension and missing
       // response are indistinguishable from a server commit. Preserve all fields.
-      await db.pendingProductSaves.put({id:item.id,store:scope.store,tokenHash:scope.tokenHash,actor:scope.actor,role:scope.role,item,edit,src,createdAt:existing?.createdAt??Date.now()});
+      const staged:PendingProductSave={id:item.id,store:scope.store,tokenHash:scope.tokenHash,actor:scope.actor,role:scope.role,item,edit,src,createdAt:existing?.createdAt??Date.now()};
+      await db.pendingProductSaves.put(staged);
       try{
         if(!scope.current())throw new ProductSaveUncertain();
         sent=true;
@@ -73,13 +86,17 @@ export async function saveSharedProduct(item:Product,edit:boolean,src?:string){
           const staged=await db.pendingProductSaves.get(item.id);
           if(!staged||!owned(staged,scope)||!scope.current())throw new ProductSaveUncertain();
           await db.pendingProductSaves.delete(item.id);
+          settled=staged;
         });
         readback=!published;
       }catch(error){
         if(confirmed||sent&&(error instanceof SharedNetworkError||isNavigationInterruption(error))||error instanceof ProductSaveUncertain)throw new ProductSaveUncertain();
         // A server business rejection is definitive for this request. A prior
         // unknown request may still be racing; keep its record unless confirmed.
-        if(!existing)await db.pendingProductSaves.delete(item.id);
+        if(!existing){
+          await db.pendingProductSaves.delete(item.id);
+          if(error&&typeof error==="object")rejectedJournals.set(error,staged);
+        }
         throw error;
       }
     });
@@ -103,10 +120,12 @@ export async function saveSharedProduct(item:Product,edit:boolean,src?:string){
           if(!staged||!owned(staged,scope))throw new ProductSaveUncertain();
           await db.pendingProductSaves.delete(item.id);
           if(!scope.current())throw new ProductSaveUncertain();
+          settled=staged;
         }));
       }catch{throw new ProductSaveUncertain();}
     }else if(sent)await refresh().catch(()=>undefined);
   }
+  return settled;
 }
 export async function confirmPendingProductSave(entry:PendingProductSave){return saveSharedProduct(entry.item,entry.edit,entry.src);}
 

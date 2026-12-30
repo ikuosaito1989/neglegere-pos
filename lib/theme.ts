@@ -17,19 +17,21 @@ export const themeInitialization = `
     };
     const apply = () => {
       const mode = root.dataset.themePreference;
-      root.dataset.theme = mode === "light" || mode === "dark"
+      root.dataset.theme = isLP() ? "light" : mode === "light" || mode === "dark"
         ? mode : dark.matches ? "dark" : "light";
       updateChrome();
     };
     const restore = () => {
+      const previous = root.dataset.themePreference;
       try {
         const mode = localStorage.getItem("pos.theme");
         root.dataset.themePreference = mode === "light" || mode === "dark" ? mode : "system";
       } catch {}
       apply();
+      if (previous !== root.dataset.themePreference) window.dispatchEvent(new Event("pos-theme-change"));
     };
     const observer = new MutationObserver(updateChrome);
-    observer.observe(document.head, { childList: true, subtree: true });
+    observer.observe(document.head, { childList: true, subtree: true, attributes: true, attributeFilter: ["content"] });
     document.addEventListener("DOMContentLoaded", updateChrome, { once: true });
     dark.addEventListener("change", apply);
     window.addEventListener("pos-theme-change", apply);

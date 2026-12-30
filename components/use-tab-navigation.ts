@@ -1,8 +1,7 @@
 import {guardUnsaved,hasUnsavedDrafts} from "../lib/unsaved-drafts";
-import {withoutDetailTransition,cancelPendingNavigation} from "../lib/detail-transition";
+import {withoutDetailTransition,cancelPendingNavigation,cancelDetailPresentation} from "../lib/detail-transition";
 import { flushSync } from "react-dom";
-import { animate } from "motion/mini";
-import { useRef, useState, useLayoutEffect, useSyncExternalStore, type TouchEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type TouchEvent } from "react";
 import { scrollToPageTop, clearDetailScroll, captureTabPosition, restoreTabPosition } from "../lib/scroll";
 import { useMenuDrag } from "./use-menu-drag";
 
@@ -22,7 +21,7 @@ function reduced() {
 const tabKey = "pos.tab";
 const subscribe = () => () => {};
 
-export function useTabNavigation(initial: number, count: number, disabled: number[],prepare?: (next:number,commit:()=>void)=>void) {
+export function useTabNavigation(initial: number, count: number, disabled: number[],prepare?: (next:number,commit:()=>void)=>void,canPreviewTab?:(next:number)=>boolean) {
   const saved = useSyncExternalStore(
     subscribe,
     () => {
@@ -53,7 +52,6 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
   const pane = useRef<HTMLElement>(null);
   const start = useRef<Gesture | null>(null);
   const timer = useRef<number | undefined>(undefined);
-  const fade = useRef(false);
 
   function clear() {
     window.clearTimeout(timer.current);
@@ -73,7 +71,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
         if(before?.()===false)return;
         history.current = [...history.current.filter((entry) => entry.tab !== tab), {tab,position}];
         clearDetailScroll();
-        fade.current = true;
+        cancelDetailPresentation();
         flushSync(()=>setTab(next));
         scrollToPageTop();
       };
@@ -86,17 +84,6 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     }
   }
   const menu = useMenuDrag(visit);
-  useLayoutEffect(() => {
-    const node = pane.current;
-    if (!node || !fade.current || reduced()) return;
-    fade.current = false;
-    const transition = animate(
-      node,
-      { opacity: [0.45, 1] },
-      { duration: 0.16, ease: "easeOut" },
-    );
-    return () => transition.cancel();
-  }, [tab]);
 
   function onTouchStart(event: TouchEvent<HTMLElement>) {
     if (timer.current !== undefined) return;
@@ -155,6 +142,9 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       if (
         reduced() ||
         g.protectDraft ||
+        // Do not slide to a loading placeholder. The same gesture can
+        // still commit through the normal destination-preparation path.
+        (!g.back && canPreviewTab && !canPreviewTab(g.destination)) ||
         document.fullscreenElement ||
         (g.back && g.back.dataset.back !== "screen")
       )
@@ -182,12 +172,19 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
         if (g.back.isConnected && !g.back.disabled) withoutDetailTransition(()=>g.back!.click());
       } else guardUnsaved(() => {
         cancelPendingNavigation();
-        const index=history.current.findLastIndex(entry=>entry.tab===g.destination);
-        const position=index<0?undefined:history.current[index].position;
-        if(index>=0)history.current.length=index;
-        clearDetailScroll();
-        flushSync(()=>setTab(g.destination));
-        restoreTabPosition(position);
+        const commitDestination=()=>{
+          const index=history.current.findLastIndex(entry=>entry.tab===g.destination);
+          const position=index<0?undefined:history.current[index].position;
+          if(index>=0)history.current.length=index;
+          clearDetailScroll();
+          cancelDetailPresentation();
+          flushSync(()=>setTab(g.destination));
+          restoreTabPosition(position);
+        };
+        // A visibly completed preview already has a destination payload.
+        // Otherwise retain the old view until normal preparation succeeds.
+        if(prepare&&(!g.moving||canPreviewTab?.(g.destination)===false))prepare(g.destination,commitDestination);
+        else commitDestination();
       });
     }
     if (!g.moving) return done();

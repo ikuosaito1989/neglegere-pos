@@ -9,6 +9,7 @@ import { RequiredMark,RequiredLegend } from "./required-field";
 import { formatProductNumber } from "../lib/product-number";
 import { Pencil,ReceiptText,ChevronRight,Printer,Share,X } from "lucide-react";
 import { useEffect,useLayoutEffect,useRef,useState } from "react";
+import { flushSync } from "react-dom";
 import { includedTax,saleLines } from "../lib/sales";
 import { type Line,yen,download } from "../lib/store";
 import { Button } from "./button";
@@ -75,10 +76,10 @@ export function ReceiptPreview({cart,subtotal,total,checkoutId,choice,onChoice,e
   let initial=defaultReceiptFields(receiptStoreName());
   try{current=captureReceiptScope();initial=await receiptDefault(current,receiptStoreName());if(!receiptScopeCurrent(current))return;}catch{current=undefined;}
   if(!dialog.current||dialog.current.open)return;
-  sampleOrigin.current=undefined;setScope(current);setOpened(true);setSampleDate(receiptDate(Date.now()));
   const starting=choice?.checkoutId===checkoutId&&receiptScopeCurrent(choice.scope)?choice.fields:initial;
-  baseline.current=JSON.stringify(starting);setFields(starting);
-  setSample(false);setError("");dialog.current.showModal();dialog.current.scrollTo(0,0);
+  flushSync(()=>{sampleOrigin.current=undefined;setScope(current);setOpened(true);setSampleDate(receiptDate(Date.now()));
+    baseline.current=JSON.stringify(starting);setFields(starting);setSample(false);setError("");});
+  dialog.current?.showModal();dialog.current?.scrollTo(0,0);
  }
  function submit(){try{if(!scope||!receiptScopeCurrent(scope))throw Error("店舗または接続状態を確認してください");onChoice({checkoutId,fields:receiptFields.parse(fields),scope});dialog.current?.close();}catch(e){if(isNavigationInterruption(e))return;reportPublicError(e);setError(publicErrorMessage(e,"発行者情報を確認してください"));}}
  const selected=choice?.checkoutId===checkoutId;
@@ -138,14 +139,15 @@ export function ReceiptIssuance({request,onClose}:{request:ReceiptRequest;onClos
   if(!fields||preparing.current||!valid)return;
   preparing.current=true;setBusy(true);setError("");
   const stop=startLoading("領収書PDFを作成中…","dialog");
+  let confirmed:ReceiptSnapshot|undefined;
   try{
    const result=await issueReceipt(request.scope,request.saleId,fields,id.current);
    if(!alive.current||!receiptScopeCurrent(request.scope))return;
-   setSnapshot(result);setIssued(true);setEditing(false);
+   confirmed=result;
    await yieldToBrowser();
-   const pdf=await receiptPdf(result,fields);if(alive.current&&receiptScopeCurrent(request.scope))setFile(pdf);
-  }catch(e){if(isNavigationInterruption(e))return;reportPublicError(e);if(alive.current)setError(publicErrorMessage(e,"領収書を作成できませんでした"));}
-  finally{stop();preparing.current=false;if(alive.current)setBusy(false);}
+   const pdf=await receiptPdf(result,fields);if(alive.current&&receiptScopeCurrent(request.scope))flushSync(()=>{setSnapshot(result);setIssued(true);setEditing(false);setFile(pdf);});
+  }catch(e){if(isNavigationInterruption(e))return;reportPublicError(e);if(alive.current&&receiptScopeCurrent(request.scope))flushSync(()=>{if(confirmed){setSnapshot(confirmed);setIssued(true);setEditing(false);}setError(publicErrorMessage(e,"領収書を作成できませんでした"));});}
+  finally{preparing.current=false;if(alive.current)flushSync(()=>setBusy(false));stop();}
  }
  function ensure(){if(!receiptScopeCurrent(request.scope)){setError("店舗を確認してください");return false;}return true;}
  async function share(){

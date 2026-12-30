@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { DeviceStorageWarning, DeviceStorageDialog, useStorageMonitoring } from "../components/device-storage";
 import { guardUnsaved } from "../lib/unsaved-drafts";
 import { confirmAction } from "../components/confirmation-dialog";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {flushSync} from "react-dom";
 import {AutomaticFirstGuide} from "../components/first-guide-auto";
 import { InstallGuide } from "../components/install-guide";
@@ -34,7 +34,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { db } from "../lib/db";
-import {useProductCatalog} from "../components/use-product-catalog";
+import {authorizedCatalogScope,prepareProductCatalog,useProductCatalog,type PreparedProductCatalog} from "../components/use-product-catalog";
 import {ProductReadingContext,useProductReadingPreparation} from "../components/product-reading-context";
 import type { Product } from "../lib/db";
 import { Products, type ProductListView } from "../components/products";
@@ -56,6 +56,7 @@ const icons = [Package, Barcode, ScanLine, ChartNoAxesColumn, Settings];
 const cashierDisabledTabs = [0, 1, 3];
 const offlineDisabledTabs = [0, 1, 3, 4];
 const allTabsEnabled: number[] = [];
+const tabScope=()=>db.name+":"+(localStorage.getItem("pos.session")??"")+":"+(useShared.getState().active?.role??"local");
 const subscribeToShop = () => () => {};
 export default function App() {
   useStorageMonitoring();
@@ -121,17 +122,27 @@ export default function App() {
   const disabledTabs = offline && active ? offlineDisabledTabs :
     active?.role === "cashier" ? cashierDisabledTabs : allTabsEnabled;
   const [preparedReports,setPreparedReports]=useState<{data:PreparedReports;scope:string}>();
-  const tabScope=()=>db.name+":"+(localStorage.getItem("pos.session")??"")+":"+(useShared.getState().active?.role??"local");
+  const [preparedCatalog,setPreparedCatalog]=useState<PreparedProductCatalog>();
+  const tabReadiness=useRef<{catalogScope?:string;quickScope?:string}>({});
   function prepareTab(next:number,commit:()=>void){
-    if(next!==3){setPreparedReports(undefined);commit();return;}
+    if(next<=1){
+      // Product and barcode tabs share the same mounted authorized catalog.
+      if(tabReadiness.current.catalogScope&&tabReadiness.current.catalogScope===authorizedCatalogScope()){setPreparedReports(undefined);commit();return;}
+      const scope=authorizedCatalogScope();
+      const current=()=>!!scope&&authorizedCatalogScope()===scope&&!useShared.getState().offline&&useShared.getState().active?.role!=="cashier";
+      void prepareNavigation("tab:catalog",prepareProductCatalog,data=>{setPreparedReports(undefined);setPreparedCatalog(data);commit();},current,false).catch(fail);
+      return;
+    }
+    if(next!==3){setPreparedCatalog(undefined);setPreparedReports(undefined);commit();return;}
     const scope=tabScope();
-    void prepareNavigation("tab:reports",()=>prepareReports(),data=>{setPreparedReports({data,scope});commit();},()=>tabScope()===scope&&!useShared.getState().offline,false).catch(fail);
+    void prepareNavigation("tab:reports",()=>prepareReports(),data=>{setPreparedCatalog(undefined);setPreparedReports({data,scope});commit();},()=>tabScope()===scope&&!useShared.getState().offline,false).catch(fail);
   }
   const { tab, restored, visit, gestures, preview, menu } = useTabNavigation(
     2,
     tabs.length,
     disabledTabs,
     prepareTab,
+    next=>next<=1?!!tabReadiness.current.catalogScope&&tabReadiness.current.catalogScope===authorizedCatalogScope():next===2?tabReadiness.current.quickScope===tabScope():next===4,
   );
   function openCloudSettings(){
     if(tab===4)guardUnsaved(()=>{flushSync(()=>{setSettingsAccountEntry(true);setSettingsMenuVisit(n=>n+1);});visit(4);});
@@ -162,10 +173,11 @@ export default function App() {
   const canReadCatalog=sharedId!==undefined&&(!sharedId||active?.id===sharedId);
   const catalogAllowed=canReadCatalog&&!external&&!(!sharedId&&archived);
   const catalogScreen=[0,1].includes(tab)||Boolean(preview&&[0,1].includes(preview.tab)&&!disabledTabs.includes(preview.tab));
-  const {products:loadedProducts,denied:catalogDenied}=useProductCatalog(catalogAllowed&&catalogScreen);
+  const {products:loadedProducts,denied:catalogDenied}=useProductCatalog(catalogAllowed&&catalogScreen,preparedCatalog);
   const products = loadedProducts ?? [];
   const readings=useProductReadingPreparation(loadedProducts,catalogAllowed&&catalogScreen);
   const preparedQuick = useQuickPreparation(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
+  useLayoutEffect(()=>{tabReadiness.current={catalogScope:loadedProducts!==undefined?authorizedCatalogScope():undefined,quickScope:preparedQuick!==undefined?tabScope():undefined};},[loadedProducts,preparedQuick,active?.id,active?.role,sharedId]);
   useReportWarm(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
   const cachedPendingCount=useShared(s=>s.pendingCount);
   const pendingCount = useLiveQuery(async()=>{

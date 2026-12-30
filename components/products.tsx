@@ -33,7 +33,9 @@ import {
 } from "../lib/db";
 import { localShopSelectionStamp } from "../lib/shops";
 import { notify, fail, productPrice, download } from "../lib/store";
-import {pendingProductSaves,confirmPendingProductSave,discardUncertainProductInput,ProductSaveUncertain} from "../lib/pending-product-save";
+import {confirmPendingProductSave,discardUncertainProductInput,ProductSaveUncertain,definitivelyRejectedProductJournal,type PendingProductSave} from "../lib/pending-product-save";
+import {usePendingProductSaveView} from "./use-pending-product-saves";
+import {flushSync} from "react-dom";
 import {recoverOperation} from "../lib/operation-recovery";
 import { importRows, productRows, exportRows, exportSharedProductCsv, previewImport, maxSharedCsvBytes } from "../lib/csv";
 import { Button } from "./button";
@@ -55,8 +57,15 @@ function ProductCodes({product}:{product:Product}) {
   return product.scanCode&&isRegistrationCodeText(product.scanCode)?<div className="product-code-chips"><span><Barcode size={14} aria-hidden="true"/>市販品バーコード</span></div>:null;
 }
 function ProductThumbImage({src}:{src:string}){
+  const [loaded,setLoaded]=useState(false);
   const [failed,setFailed]=useState(false);
-  return failed?<Package className="thumb p-4"/>:<img alt="" className="thumb" src={src} onError={()=>setFailed(true)}/>;
+  // Keep the correctly sized placeholder until the current image actually
+  // loads, instead of inserting an undecoded blank thumbnail for a frame.
+  return <span className="thumb" style={{position:"relative",display:"inline-grid",placeItems:"center"}}>
+    {!loaded&&<Package className="p-4" style={{width:"100%",height:"100%"}}/>}
+    {!failed&&<img alt="" className="thumb" src={src} onLoad={()=>setLoaded(true)} onError={()=>{setFailed(true);setLoaded(false);}}
+      style={{position:"absolute",inset:0,visibility:loaded?"visible":"hidden"}}/>}
+  </span>;
 }
 export function Thumb({ id }: { id: string }) {
   const img = useLiveQuery(() => db.productImages.get(id), [id]);
@@ -227,11 +236,10 @@ export function Products({
   const canBulkImport = useShared((state) => !remoteId || (state.account?.productBulkImport === true && state.active?.role !== "cashier" && !state.offline));
   const canSharedExport = useShared(canExportSharedProducts);
   const sharedExportReady = useShared(state => !state.pendingCount && !state.syncError);
-  const catalogConfirmed=useShared(state=>!remoteId||Boolean(state.active?.id===remoteId&&!state.offline&&!state.syncingInitial&&!state.refreshing&&!state.error&&!state.syncError&&!state.pendingCount));
+  const catalogConfirmed=useShared(state=>!remoteId||Boolean(state.active?.id===remoteId&&!state.offline&&!state.syncingInitial&&!state.error&&!state.syncError&&!state.pendingCount));
   const sharedSnapshot = useLiveQuery(() => remoteId ? db.sharedSync.get("snapshot") : undefined);
-  const [pendingSaveRevision,setPendingSaveRevision]=useState(0);
-  const pendingSavesRaw=useLiveQuery(()=>remoteId?pendingProductSaves().catch(()=>undefined):Promise.resolve([]),[remoteId,pendingSaveRevision]);
-  const pendingSaves=pendingSavesRaw??[];
+  const pendingSaveView=usePendingProductSaveView();
+  const pendingSaves=pendingSaveView.rows;
   const canScanProducts = useShared((state) => !remoteId || state.account?.productScanCodes === true);
   const [draft, set] = useState<Product>(),
     [edit, editing] = useState(false),
@@ -458,6 +466,8 @@ export function Products({
     const selection = localShopSelectionStamp();
     const session = selectedRemote ? localStorage.getItem("pos.session") : null;
     wait(true);
+    let operation:ReturnType<typeof pendingSaveView.begin>;
+    let stop: (()=>void)|undefined;
     try {
       if (!await confirmAction(`「${product.name}」を削除しますか？`)) return;
       if (db !== selectedDb || remoteId !== selectedRemote ||
@@ -468,16 +478,46 @@ export function Products({
       if (selectedRemote && (localStorage.getItem("pos.session") !== session || !navigator.onLine ||
         state.active?.id !== remoteId || state.active.role === "cashier" || state.offline || state.pendingCount))
         throw Error("店舗または権限を確認し、開き直してください");
-      await withLoading("商品を削除中…",()=>remove(product.id, product.updatedAt));
-      set(current => current?.id === product.id ? undefined : current);
-      notify("商品を削除しました");
+      operation=pendingSaveView.begin(product.id);
+      stop=startLoading("商品を削除中…");
+      const settled=await remove(product.id, product.updatedAt);
+      flushSync(()=>{
+        pendingSaveView.finish(operation,settled);
+        set(current=>current?.id===product.id?undefined:current);
+        notify("商品を削除しました");
+      });
     } catch (error) {
+      // Remove only the exact journal a definitive server rejection retired;
+      // genuine uncertainty stays available for explicit confirmation.
+      flushSync(()=>pendingSaveView.finish(operation,definitivelyRejectedProductJournal(error)));
       fail(error);
     } finally {
+      stop?.();
       wait(false);
     }
   }
-  const trulyEmpty=products.length===0&&catalogConfirmed&&(!remoteId||sharedSnapshot?.shop.id===remoteId)&&pendingSaves.length===0&&(!remoteId||pendingSavesRaw!==undefined);
+  async function confirmPending(entry:PendingProductSave){
+    if(busy)return;
+    const operation=pendingSaveView.capture(entry.id);
+    wait(true);
+    const stop=startLoading("商品保存結果を確認中…");
+    try{
+      const settled=await confirmPendingProductSave(entry);
+      flushSync(()=>{pendingSaveView.finish(operation,entry,settled);notify("商品保存結果を確認しました");});
+    }catch(error){fail(error);}
+    finally{stop();wait(false);}
+  }
+  async function discardPending(entry:PendingProductSave){
+    if(busy)return;
+    const operation=pendingSaveView.capture(entry.id);
+    wait(true);
+    try{
+      if(await discardUncertainProductInput(entry,current=>confirmAction((current?`共有店舗の現在の商品：${current.name} ・ ${productPrice(current.price,current.taxRate)}`:"共有店舗にこの商品IDは見つかりません。")+"\n保留中の入力だけを破棄しますか？ 共有店舗の商品は変更しません。通信遅延で後から反映される可能性があるため、再度商品一覧をご確認ください。")))
+        flushSync(()=>{pendingSaveView.finish(operation,entry);notify("保留入力を破棄しました");});
+    }catch(error){fail(error);}
+    finally{wait(false);}
+  }
+  const trulyEmpty=products.length===0&&catalogConfirmed&&(!remoteId||sharedSnapshot?.shop.id===remoteId)&&pendingSaves.length===0&&pendingSaveView.ready;
   if (!draft)
     return (
       <div className="product-list-layout">
@@ -485,7 +525,13 @@ export function Products({
           <Plus />
           商品を登録
         </Button>}
-        {!!pendingSaves.length&&<section className="stack" role="status"><h2>商品保存結果の確認が必要です</h2><p>保存結果が未確定の商品が {pendingSaves.length} 件あります。同じ商品番号・入力内容で結果を確認します。新規登録を繰り返さないでください。</p>{pendingSaves.map(entry=><div className="stack" key={entry.id}><strong>{entry.item.name}</strong><Button disabled={busy} onClick={()=>{wait(true);const stop=startLoading("商品保存結果を確認中…");void confirmPendingProductSave(entry).then(()=>{setPendingSaveRevision(n=>n+1);notify("商品保存結果を確認しました")}).catch(fail).finally(()=>{stop();wait(false)})}}>商品保存結果を確認</Button><Button variant="outline" disabled={busy} onClick={()=>{wait(true);void discardUncertainProductInput(entry,current=>confirmAction((current?`共有店舗の現在の商品：${current.name} ・ ${productPrice(current.price,current.taxRate)}`:"共有店舗にこの商品IDは見つかりません。")+"\n保留中の入力だけを破棄しますか？ 共有店舗の商品は変更しません。通信遅延で後から反映される可能性があるため、再度商品一覧をご確認ください。")).then(discarded=>{if(discarded){setPendingSaveRevision(n=>n+1);notify("保留入力を破棄しました")}}).catch(fail).finally(()=>wait(false))}}>現在の商品を確認して保留入力を破棄</Button></div>)}</section>}
+        {!!pendingSaves.length&&<section className="stack" role="status">
+          <h2>商品保存結果の確認が必要です</h2><p>保存結果が未確定の商品が {pendingSaves.length} 件あります。同じ商品番号・入力内容で結果を確認します。新規登録を繰り返さないでください。</p>
+          {pendingSaves.map(entry=><div className="stack" key={entry.id}><strong>{entry.item.name}</strong>
+            <Button disabled={busy} onClick={()=>void confirmPending(entry)}>商品保存結果を確認</Button>
+            <Button variant="outline" disabled={busy} onClick={()=>void discardPending(entry)}>現在の商品を確認して保留入力を破棄</Button>
+          </div>)}
+        </section>}
         <section ref={listSection} className="product-list-card">
         {products.length>0&&<small className="search-focus-hide">市販のバーコードも使えます。</small>}
         {trulyEmpty ? <div className="pos-empty-guide"><GuideArt name="first-guide/product"/><h2>まずは商品を登録しましょう</h2><p>商品名と価格を登録すると、レジや値札・QRコードで使えます。</p><Button type="button" onClick={()=>openFromList(blank())}><Plus/>商品を登録</Button></div> : <List
@@ -590,12 +636,13 @@ export function Products({
         e.preventDefault();
         if (busy) return;
         wait(true);
+        const operation=pendingSaveView.capture(p.id);
         const stop = startLoading("商品を保存中…");
         try {
           const f = new FormData(e.currentTarget);
           if (addingCategory && !String(f.get("newCategory")).trim())
             throw Error("カテゴリー名を入力してください");
-          await save(
+          const settled=await save(
             {
               ...p,
               name: String(f.get("name")),
@@ -611,14 +658,30 @@ export function Products({
             photoChanged.current && (!edit || src !== initialPhoto.current) ? src : undefined,
           );
           masterRequest.current++;
-          set(undefined);
-          notify("商品を保存しました");
+          // Commit the settled journal projection and list together, while
+          // the operation overlay is still active. The stale LiveQuery can
+          // never reveal the recovery card between these frames.
+          flushSync(()=>{
+            pendingSaveView.finish(operation,settled);
+            set(undefined);
+            notify("商品を保存しました");
+          });
         } catch (e) {
           if(e instanceof ProductSaveUncertain){
             const entry=await db.pendingProductSaves.get(p.id).catch(()=>undefined);
-            if(entry)recoverOperation(e,async()=>{await confirmPendingProductSave(entry);set(undefined);notify("商品保存結果を確認しました");});
+            if(entry)recoverOperation(e,async()=>{
+              const settled=await confirmPendingProductSave(entry);
+              flushSync(()=>{
+                pendingSaveView.finish(operation,entry,settled);
+                set(undefined);
+                notify("商品保存結果を確認しました");
+              });
+            });
             else fail(e);
-          }else fail(e);
+          }else{
+            pendingSaveView.finish(operation,definitivelyRejectedProductJournal(e));
+            fail(e);
+          }
         } finally {
           stop();
           wait(false);

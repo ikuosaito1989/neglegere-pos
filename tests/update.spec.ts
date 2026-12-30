@@ -30,6 +30,26 @@ test("会計中の更新保留と手動更新後の商品保持", async ({
   try {
     const address = server.address();
     if (!address || typeof address === "string") throw Error("ポート取得失敗");
+    // Hold only the post-activation cart lock. A real controllerchange
+    // should not release the applying UI while reload safety is checked.
+    await page.addInitScript(() => {
+      let activated = false;
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const original = navigator.locks?.request.bind(navigator.locks);
+      const state = { armed: false, blocked: false, release };
+      Object.assign(window, { updateHandoff: state });
+      navigator.serviceWorker.addEventListener("controllerchange", () => { if (state.armed) activated = true; });
+      if (original) {
+        navigator.locks.request = ((name: string, options: LockOptions, callback: LockGrantedCallback<unknown>) => {
+          if (activated && state.armed && name.startsWith("pos-cart-write:")) {
+            state.blocked = true;
+            return gate.then(() => original(name, options, callback));
+          }
+          return original(name, options, callback);
+        }) as LockManager["request"];
+      }
+    });
     await page.goto("http://127.0.0.1:" + address.port);
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
     const button = (name: string) =>
@@ -61,7 +81,17 @@ test("会計中の更新保留と手動更新後の商品保持", async ({
     await button("あとで").click();
     await button("設定").click();
     await button("今すぐ更新").click();
-    await Promise.all([page.waitForNavigation(), confirmation.getByRole("button", { name: "続ける" }).click()]);
+    const supportsLocks = await page.evaluate(() => !!navigator.locks);
+    await page.evaluate(() => { (window as unknown as {updateHandoff:{armed:boolean}}).updateHandoff.armed = true; });
+    const navigating = page.waitForNavigation();
+    await confirmation.getByRole("button", { name: "続ける" }).click();
+    if (supportsLocks) {
+      await expect.poll(() => page.evaluate(() => (window as unknown as {updateHandoff:{blocked:boolean}}).updateHandoff.blocked)).toBe(true);
+      await expect(button("更新中…")).toBeDisabled();
+      await expect(button("アップデートを確認")).toBeDisabled();
+      await page.evaluate(() => (window as unknown as {updateHandoff:{release:()=>void}}).updateHandoff.release());
+    }
+    await navigating;
     await button("商品").click();
     await expect(page.getByText("りんご")).toBeVisible();
   } finally {

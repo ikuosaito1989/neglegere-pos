@@ -1,10 +1,11 @@
-import {withLoading,useVisibleLoading} from "../lib/loading";
+import {withLoading,startLoading,useVisibleLoading} from "../lib/loading";
 import {LoadingOverlay} from "./loading-overlay";
 import { publicErrorMessage, reportPublicError } from "../lib/public-error";
 import { isNavigationInterruption } from "../lib/page-lifecycle";
 import { safeCartTotals } from "../lib/checkout-discounts";
 import { ChevronRight, Pause, X, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../lib/db";
 import { deleteHeldCart, holdActiveCart, previewHeldCart, resumeHeldCart, useCartDrafts, type ResumePlan } from "../lib/cart-drafts";
@@ -25,6 +26,7 @@ export function HoldCartButton({ disabled }: { disabled: boolean }) {
 
 export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume: () => void }) {
   const scope = useCartDrafts(state => state.scope);
+  const epoch = useCartDrafts(state => state.epoch);
   const changing = useCartDrafts(state => state.busy);
   const hasCart = usePOS(state => state.cart.length > 0);
   const records = useLiveQuery(async () => scope
@@ -35,6 +37,8 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
   const drag = useRef<{ x: number; y: number } | null>(null);
   const [plan, setPlan] = useState<ResumePlan>();
   const [working, setWorking] = useState(false);
+  const [opening,setOpening]=useState<{scope:string;epoch:number;hasCart:boolean;records:typeof records}>();
+  const displayed=working&&opening?.scope===scope&&opening.epoch===epoch?opening:undefined;
   const [problem, setProblem] = useState("");
   const visibleLoading=useVisibleLoading();
   const showProblem = (error: unknown) => {if(isNavigationInterruption(error))return;reportPublicError(error);setProblem(publicErrorMessage(error,"保留中の会計を確認できませんでした"));};
@@ -46,15 +50,15 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
   async function resume(mode: "empty" | "hold" | "discard") {
     if (!plan || working || changing) return;
     if (mode === "discard" && !await confirmAction("現在のカートを破棄して保留中の会計を再開しますか？")) return;
-    setWorking(true);
+    setOpening({scope,epoch,hasCart,records});setWorking(true);
     setProblem("");
+    const stop=startLoading("会計を再開中…","dialog");
     try {
-      await withLoading("会計を再開中…",()=>resumeHeldCart(plan, mode),"dialog");
-      close();
-      onResume();
+      await resumeHeldCart(plan,mode);
+      flushSync(()=>{close();onResume();});
       notify("保留中の会計を再開しました");
     } catch (error) { showProblem(error); }
-    finally { setWorking(false); }
+    finally { flushSync(()=>{setOpening(undefined);setWorking(false);});stop(); }
   }
   return <>
     <button type="button" className="held-carts-open line text-left" disabled={disabled} aria-haspopup="dialog"
@@ -92,13 +96,13 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
               <p>商品情報が変更されています。最新の価格・税率で再開し、値引きを解除します。</p>
               <ul className="held-carts-changes">{plan.changes.map((change, i) => <li key={i}>{change}</li>)}</ul>
             </>}
-            {hasCart ? <>
+            {(displayed?.hasCart??hasCart) ? <>
               <p>現在のカートをどうしますか？</p>
               <Button disabled={working || changing} onClick={() => void resume("hold")}>現在のカートを保留して再開</Button>
               <Button variant="outline" className="danger" disabled={working || changing} onClick={() => void resume("discard")}>現在のカートを破棄して再開</Button>
             </> : <Button disabled={working || changing} onClick={() => void resume("empty")}>{plan.changes.length ? "最新の内容で再開" : "再開する"}</Button>}
             <Button variant="ghost" onClick={() => setPlan(undefined)}>キャンセル</Button>
-          </> : records.length ? records.map(row => {
+          </> : (displayed?.records??records).length ? (displayed?.records??records).map(row => {
             const units = row.cart.reduce((n, item) => n + item.q, 0);
             const total = safeCartTotals(row.cart,row.discount,row.discountMode)?.total ?? 0;
             return <article key={row.id} className="held-cart-card">
@@ -106,22 +110,19 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
               <div className="between"><span>{units}点</span><strong>{yen(total)}</strong></div>
               <div className="row">
                 <Button disabled={working || changing} onClick={async () => {
-                  setWorking(true);
-    setProblem("");
+                  setOpening({scope,epoch,hasCart,records});setWorking(true);
+                  setProblem("");
+                  const stop=startLoading("保留中の会計を確認中…","dialog");
                   try {
-                    const {next,resumed}=await withLoading("保留中の会計を確認中…",async()=>{
-                      const next=await previewHeldCart(row.id);
-                      const resumed=!next.changes.length&&!hasCart;
-                      if(resumed)await resumeHeldCart(next,"empty");
-                      return {next,resumed};
-                    },"dialog");
+                    const next=await previewHeldCart(row.id);
+                    const resumed=!next.changes.length&&!hasCart;
+                    if(resumed)await resumeHeldCart(next,"empty");
                     if (resumed) {
-                      close();
-                      onResume();
+                      flushSync(()=>{close();onResume();});
                       notify("保留中の会計を再開しました");
                     } else setPlan(next);
                   } catch (error) { showProblem(error); }
-                  finally { setWorking(false); }
+                  finally { flushSync(()=>{setOpening(undefined);setWorking(false);});stop(); }
                 }}>再開</Button>
                 <Button variant="outline" className="danger" disabled={working || changing}
                   onClick={async () => {

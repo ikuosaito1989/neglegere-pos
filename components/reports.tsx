@@ -116,7 +116,7 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
   const [cashPrepared,setCashPrepared]=useState<PreparedCashClosing>();
   const canCloseCash=useShared(s=>!remoteId||(s.active?.role==="owner"&&s.account?.cashClosing));
   const scopeReady=useShared(s=>!remoteId||(s.active?.id===remoteId&&s.active?.role!=="cashier"&&!s.offline&&!s.error));
-  const completeHistory=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&!s.offline&&!s.syncingInitial&&!s.refreshing&&!s.syncError&&!s.pendingCount));
+  const completeHistory=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&!s.offline&&!s.syncingInitial&&!s.syncError&&!s.pendingCount));
   const [lastOverview,setLastOverview]=useState<{data:PreparedReports;scope:ReturnType<typeof captureReportScope>}>();
   const overviewReturn=useRef<(()=>boolean)|undefined>(undefined);
   const restoringOverview=useRef(false);
@@ -338,7 +338,7 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
             {receiptAvailable&&(s.void||hasRefunds)&&<small>取消・返品済みのため領収書は発行できません。</small>}
             {canReturn &&
               !s.void &&
-              hasRemaining &&
+              (hasRemaining || returnId === s.id) &&
               (returnId === s.id ? (
                 <SaleReturn
                   sale={s}
