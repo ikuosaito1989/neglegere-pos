@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import {trackAnalytics} from "../../lib/analytics";
 import { Play } from "lucide-react";
 
 const base = "/lp/video/cm-";
@@ -93,6 +94,7 @@ export function PromoVideo() {
         {loaded && ratio && !failed ? (
           <video key={ratio} ref={video} src={base + ratio + ".mp4"} poster={base + ratio + ".webp"}
             muted playsInline controls preload="metadata" aria-label="スマホレジ「ぽす」の紹介動画"
+            onPlay={()=>trackAnalytics("lp_video_play")}
             onError={() => { setFailed(true); setLoaded(false); }}>
             動画を再生できない場合は、下のリンクから開けます。
           </video>
@@ -110,7 +112,7 @@ export function PromoVideo() {
       </div>
       <div className="lp-promo-caption">
         <p>{failed ? "動画を読み込めませんでした。再生するか、下のリンクから開いてください。" : "約46秒・音声は再生コントロールからオンにできます。"}</p>
-        <a href={base+(ratio??"16x9")+".mp4"} target="_blank" rel="noopener">動画を別画面で見る ↗</a>
+        <a data-pos-analytics="lp-video" href={base+(ratio??"16x9")+".mp4"} target="_blank" rel="noopener">動画を別画面で見る ↗</a>
       </div>
     </section>
   );

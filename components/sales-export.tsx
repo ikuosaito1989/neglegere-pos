@@ -1,3 +1,4 @@
+import {trackAnalytics} from "../lib/analytics";
 import { useRef,useState,type RefObject } from "react";
 import { readReportPeriod } from "../lib/report-read";
 import { day } from "../lib/sales";
@@ -74,6 +75,7 @@ export function SalesExport({
           ? await reportPdf(name, period, table)
           : await reportCsvAsync(name === "売上明細表" && includeNotes ? salesDetailCsvTable(table, sales) : table);
       if(!scopeCurrent()||includeNotes&&remoteId&&(useShared.getState().offline||useShared.getState().error||!useShared.getState().account?.stores.some(store=>store.id===remoteId&&store.role===state.active?.role)))throw Error("店舗または権限を確認し、もう一度お試しください");
+      trackAnalytics("report_exported");
       download(
         blob,
         name + "_" + period.start + "_" + period.end + "." + format,

@@ -1,3 +1,4 @@
+import { AnalyticsConsent } from "../../components/analytics";
 import { Fragment } from "react";
 import { LegalLinks } from "../../components/legal-links";
 import type { Metadata, Viewport } from "next";
@@ -34,7 +35,7 @@ export const viewport: Viewport = {
 function Start({light = false, children = "無料ではじめる"}:{light?:boolean;children?:React.ReactNode}) {
   // Full navigation lets POS initialize its app-specific PWA and input handlers afresh.
   // eslint-disable-next-line @next/next/no-html-link-for-pages
-  return <a href="/" className={"lp-cta"+(light?" lp-cta-light":"")}>{children}<ArrowRight size={21} aria-hidden="true"/></a>;
+  return <a href="/" data-pos-analytics="lp-start" className={"lp-cta"+(light?" lp-cta-light":"")}>{children}<ArrowRight size={21} aria-hidden="true"/></a>;
 }
 
 const features = [
@@ -134,6 +135,7 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
+      <AnalyticsConsent landing />
       <PromoVideo />
       <section className="lp-section lp-features" id="features">
         <div className="lp-section-heading"><p className="lp-kicker">FEATURES</p><h2>売ることに、<br className="lp-mobile-break"/>もっと集中できる。</h2><p>お店の準備から会計、売上の記録まで。<br/>難しい設定は必要ありません。</p></div>
@@ -348,7 +350,7 @@ export default function LandingPage() {
     </main>
     <footer className="lp-footer">
       <a href="/lp/" aria-label="紹介ページの先頭"><Image src="/lp/brand.webp" unoptimized loading="lazy" width={94} height={64} alt="neglegere ぽす"/></a>
-      <p>© neglegere</p><nav aria-label="ご利用にあたって"><LegalLinks /><a href="https://neglegere.com">運営サイト</a></nav>
+      <p>© neglegere</p><nav aria-label="ご利用にあたって"><LegalLinks /><a href="/manual" data-pos-analytics="lp-manual">操作マニュアル</a><a href="https://neglegere.com">運営サイト</a></nav>
     </footer>
   </div>;
 }
