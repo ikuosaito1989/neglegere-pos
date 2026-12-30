@@ -4,9 +4,9 @@ import {returnDay} from "./refunds";
 export type JournalRate=0|1|8|10;
 export type JournalKind="sale"|"void"|"refund"|"refund-cancel";
 export type JournalPart={rate:JournalRate;gross:number;tax:number};
-export type JournalEvent={id:string;date:string;method:string;cash:boolean;kind:JournalKind;parts:JournalPart[]};
+export type JournalEvent={id:string;date:string;method:string;cash:boolean;kind:JournalKind;parts:JournalPart[];note?:string;transactionId?:string};
 export type JournalPeriod={start:string;end:string};
-export type JournalFormat="mf"|"freee"|"yayoi";
+export type JournalFormat="mf"|"freee"|"yayoi"|"generic";
 export type JournalMode="gross"|"net-included";
 export type JournalGranularity="transaction"|"daily";
 export type JournalAccount={account:string;sub:string};
@@ -40,7 +40,8 @@ export function journalEvents(sales:readonly Sale[],items:readonly Item[],period
       }
       const parts=[...grossByRate].sort(([a],[b])=>a-b).map(([rate,gross])=>({rate,gross,tax:taxOf(gross,rate)})).filter(p=>p.gross>0);
       if(parts.reduce((a,p)=>add(a,p.gross),0)!==expected)throw Error("売上明細と会計金額が一致しません。履歴を確認してください");
-      output.push({id,date,kind,cash,method,parts});
+      const note=kind==="sale"?[sale.memo,sale.discountReason?"値引き理由："+sale.discountReason:undefined].filter(Boolean).join("\n"):undefined;
+      output.push({id,date,kind,cash,method,parts,transactionId:"S-"+sale.id,...(note?{note}:{})});
     }
     const sold=rows.map(r=>({rate:r.taxRate,gross:r.net}));
     emit("sale",returnDay(sale.createdAt),"S-"+sale.id,sold,sale.total);
@@ -69,18 +70,18 @@ export const reversal=(kind:JournalKind)=>kind==="void"||kind==="refund";
 // Refund cancellations reverse the original return tax code, not a new sale.
 export const returnTax=(kind:JournalKind)=>kind!=="sale";
 export function journalDefaults(format:JournalFormat,mode:JournalMode="gross"):JournalSettings{
-  const sales=format==="mf"?["課売 (軽)8%","課売 10%"]:format==="freee"?["課税売上8%（軽）","課税売上10%"]:[
+  const sales=format==="mf"?["課売 (軽)8%","課売 10%"]:format==="freee"?["課税売上8%（軽）","課税売上10%"]:format==="generic"?["課税売上（軽減）8%","課税売上10%"]:[
     "課税売上"+(mode==="gross"?"込":"内")+"軽減8%","課税売上"+(mode==="gross"?"込":"内")+"10%"];
-  const refunds=format==="mf"?["課売-返還 (軽)8%","課売-返還 10%"]:format==="freee"?["課税売返8%（軽）","課税売返10%"]:[
+  const refunds=format==="mf"?["課売-返還 (軽)8%","課売-返還 10%"]:format==="freee"?["課税売返8%（軽）","課税売返10%"]:format==="generic"?["売上返品（軽減）8%","売上返品10%"]:[
     "課税売返"+(mode==="gross"?"込":"内")+"軽減8%","課税売返"+(mode==="gross"?"込":"内")+"10%"];
   return {format,mode,granularity:"transaction",taxExempt:false,encoding:format==="yayoi"?"sjis":"utf8",
     revenue:{account:"売上高",sub:""},refund:{account:"売上高",sub:""},settlements:{},
     // Unknown "tax unset" and future 1% provider code need explicit mapping.
-    tax:{0:{sale:"",refund:""},1:{sale:"",refund:""},8:{sale:sales[0],refund:refunds[0]},10:{sale:sales[1],refund:refunds[1]}}};
+    tax:{0:{sale:format==="generic"?"税設定なし（未分類）":"",refund:format==="generic"?"税設定なし（未分類）":""},1:{sale:format==="generic"?"課税売上1%":"",refund:format==="generic"?"売上返品1%":""},8:{sale:sales[0],refund:refunds[0]},10:{sale:sales[1],refund:refunds[1]}}};
 }
 export const defaultSettlement=(cash:boolean):JournalAccount=>({account:cash?"現金":"売掛金",sub:""});
 export type JournalSide={account:string;sub:string;taxCode:string;gross:number;tax:number};
-export type JournalEntry={id:string;date:string;kind:JournalKind;rows:{debit:JournalSide;credit:JournalSide;rate:JournalRate}[]};
+export type JournalEntry={id:string;date:string;kind:JournalKind;note?:string;transactionId?:string;rows:{debit:JournalSide;credit:JournalSide;rate:JournalRate}[]};
 function field(raw:string,max:number,required=true){
   const value=raw.trim();
   // Reject spreadsheet formula values rather than corrupt master identities.
@@ -94,7 +95,7 @@ export function journalEntries(events:readonly JournalEvent[],settings:JournalSe
       const key=JSON.stringify([e.date,e.kind,methodKey(e),part.rate]);
       const previous=map.get(key);
       if(previous){const p=previous.parts[0];p.gross=add(p.gross,part.gross);p.tax=add(p.tax,part.tax);}
-      else map.set(key,{...e,id:"D-"+e.date+"-"+e.kind+"-"+methodKey(e)+"-"+part.rate,parts:[{...part}]});
+      else map.set(key,{...e,id:"D-"+e.date+"-"+e.kind+"-"+methodKey(e)+"-"+part.rate,parts:[{...part}],note:undefined,transactionId:undefined});
     }return map;
   },new Map<string,JournalEvent>()).values()];
   return groups.flatMap(e=>{
@@ -107,7 +108,7 @@ export function journalEntries(events:readonly JournalEvent[],settings:JournalSe
       const b={...income,taxCode:code,gross:p.gross,tax:settings.taxExempt?0:p.tax};
       return reversal(e.kind)?{debit:b,credit:a,rate:p.rate}:{debit:a,credit:b,rate:p.rate};
     });
-    return [{id:e.id,date:e.date,kind:e.kind,rows}];
+    return [{id:e.id,date:e.date,kind:e.kind,rows,...(settings.format==="generic"?{transactionId:e.transactionId??e.id,...(e.note?{note:e.note}:{})}:{})}];
   });
 }
 export function journalSummary(events:readonly JournalEvent[]){

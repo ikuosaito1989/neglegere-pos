@@ -1,4 +1,5 @@
 import type {JournalEntry,JournalSettings,JournalSide} from "./accounting-journal";
+import {genericCsvRows,genericDefaults,type GenericCsvFormat} from "./generic-accounting-csv";
 
 const mfHeader=["取引No","取引日","借方勘定科目","借方補助科目","借方部門","借方取引先","借方税区分","借方インボイス","借方金額(円)","借方税額","貸方勘定科目","貸方補助科目","貸方部門","貸方取引先","貸方税区分","貸方インボイス","貸方金額(円)","貸方税額","摘要","仕訳メモ","タグ","MF仕訳タイプ","決算整理仕訳","作成日時","作成者","最終更新日時","最終更新者"];
 const freeeHeader=["[表題行]","日付","伝票番号","借方勘定科目","借方補助科目","借方金額","借方内税/外税","借方税額","借方税区分","貸方勘定科目","貸方補助科目","貸方金額","貸方内税/外税","貸方税額","貸方税区分","摘要"];
@@ -39,7 +40,8 @@ function yayoiSide(s:JournalSide):Field[]{
   if(s.gross>99_999_999_999||s.tax>99_999_999_999)throw Error("弥生の金額上限を超えています。会計単位で出力してください");
   return [yayoiField(s.account,24),yayoiField(s.sub,24),"",yayoiField(s.taxCode,32),s.gross,s.tax];
 }
-export function journalCsvRows(entries:readonly JournalEntry[],settings:JournalSettings):Field[][]{
+export function journalCsvRows(entries:readonly JournalEntry[],settings:JournalSettings,generic:GenericCsvFormat=genericDefaults()):Field[][]{
+  if(settings.format==="generic")return genericCsvRows(entries,generic);
   const result:Field[][]=settings.format==="mf"?[mfHeader]:settings.format==="freee"?[freeeHeader]:[];
   const used=new Set<number>();
   for(const e of entries){
@@ -63,7 +65,16 @@ export function journalCsvRows(entries:readonly JournalEntry[],settings:JournalS
   if(result.some(row=>row.length!==expected))throw Error("CSVの列数が合いません");
   return result;
 }
-export function accountingCsv(entries:readonly JournalEntry[],settings:JournalSettings){
-  const text=journalCsvRows(entries,settings).map(row=>row.map(quote).join(",")).join("\r\n")+"\r\n";
+export function accountingCsv(entries:readonly JournalEntry[],settings:JournalSettings,generic:GenericCsvFormat=genericDefaults()){
+  const rows=journalCsvRows(entries,settings,generic);
+  if(settings.format==="generic"){
+    const text=rows.map(row=>row.map(value=>typeof value==="number"?String(value):quote(value)).join(",")).join("\r\n")+(rows.length?"\r\n":"");
+    if(generic.encoding==="sjis"){
+      try{return new Blob([encodeAccountingSjis(text)],{type:"text/csv;charset=shift_jis"});}
+      catch{throw Error("Shift-JISで保存できない文字があります。列名・科目名を確認するかUTF-8を選んでください。");}
+    }
+    return new Blob([generic.encoding==="utf8-bom"?"\ufeff":"",text],{type:"text/csv;charset=utf-8"});
+  }
+  const text=rows.map(row=>row.map(quote).join(",")).join("\r\n")+"\r\n";
   return settings.encoding==="sjis"?new Blob([encodeAccountingSjis(text)],{type:"text/csv;charset=shift_jis"}):new Blob([text],{type:"text/csv;charset=utf-8"});
 }
