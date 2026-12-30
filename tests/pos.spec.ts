@@ -939,6 +939,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
     await expect(
       clean.getByRole("button", { name: "支店", exact: true }),
     ).toBeVisible();
+    await clean.getByRole("dialog",{name:"店舗を切り替える"}).getByRole("button",{name:"閉じる",exact:true}).click();
     await clean.getByRole("button", { name: "商品", exact: true }).click();
     await expect(clean.getByText("本店限定", { exact: true })).toBeVisible();
     await clean.locator(".shop-select").click();
