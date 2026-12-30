@@ -2750,7 +2750,9 @@ section[aria-label="カート"] > .between h2 .quantity,
 .cash-opening-guide::backdrop {background:#0005;}
 .cash-opening-guide h2 {margin:0;}
 .cash-opening-guide button {width:100%;min-height:48px;}
-@media (max-width: 660px) and (max-height: 820px), (max-width:1024px) and (max-height:480px) {
+/* Payment actions must remain reachable on tall phones too (390×844,
+   412×915), not only the older compact viewport sizes. */
+@media (max-width: 660px), (max-width:1024px) and (max-height:480px) {
   .checkout-sticky-cart,.payment-screen .checkout-sticky-action {position:fixed;inset-inline:0;bottom:calc(80px + env(safe-area-inset-bottom));width:min(calc(100% - 28px),482px)!important;margin-inline:auto;z-index:3;box-shadow:0 -2px 14px var(--shadow-color);background:var(--paper);border-radius:12px;padding:10px;}
   .payment-screen .checkout-sticky-action {background:var(--primary);color:var(--primary-text);}
   main:has(.checkout-sticky-cart) {padding-bottom:calc(220px + env(safe-area-inset-bottom));}
@@ -2758,8 +2760,11 @@ section[aria-label="カート"] > .between h2 .quantity,
   [data-ios-standalone] main:has(.checkout-sticky-cart) {padding-bottom:132px;}
   [data-ios-standalone] main:has(.payment-screen) {padding-bottom:76px;}
   body:has(.scanner.active) .checkout-sticky-cart {visibility:hidden;}
-
+  html:has(.checkout-sticky-cart),html:has(.checkout-sticky-action){scroll-padding-bottom:calc(160px + env(safe-area-inset-bottom));}
+  [data-ios-standalone] main:has(.checkout-sticky-cart),[data-ios-standalone] main:has(.checkout-sticky-action){scroll-padding-bottom:100px;}
 }
+.checkout-total-label {display:flex;align-items:baseline;flex-wrap:wrap;gap:6px;min-width:0;}
+.checkout-total-label small {white-space:nowrap;}
 
 nav button {font-size:clamp(12px,3vw,14px);}
 @media(max-width:660px) and (max-height:820px), (max-width:1024px) and (max-height:480px){

@@ -34,7 +34,9 @@ test("会計メモ・値引き理由は会計履歴とCSVへ保存、顧客表�
     }
     const final=elements[4];
     await expect(final).toBeVisible();
-    expect(await final.evaluate(el=>{
+    // The detail transition briefly owns the viewport; wait for the
+    // actual fixed action to receive hit tests rather than the animation.
+    await expect.poll(()=>final.evaluate(el=>{
       const receipt=el.closest(".payment-screen")?.querySelector(".payment-options");
       const ordered=receipt&&Boolean(receipt.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING);
       const position=getComputedStyle(el).position;
@@ -73,7 +75,7 @@ test("会計メモ・値引き理由は会計履歴とCSVへ保存、顧客表�
   await page.locator("summary").filter({hasText:"¥350"}).first().click();
   await expect(page.getByText("イベント割引",{exact:true})).toBeVisible();
   await expect(page.getByText(/商品についての補足🙂/)).toBeVisible();
-  await page.getByLabel("帳票").selectOption("売上明細表");
+  await page.getByLabel("帳票",{exact:true}).selectOption("売上明細表");
   const download=page.waitForEvent("download");await button("CSVを保存").click();
   const text=await readFile(await (await download).path(),"utf8");
   const parsed=Papa.parse<Record<string,string>>(text,{header:true,skipEmptyLines:true});

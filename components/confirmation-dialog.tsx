@@ -4,14 +4,15 @@ import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { Button } from "./button";
 
-type Confirmation = { discard?: boolean; message: string; resolve: (confirmed: boolean) => void };
+type ConfirmationOptions = { confirmLabel?:string;cancelLabel?:string;rows?:{label:string;amount:string;state?:"success"|"warning"}[] };
+type Confirmation = ConfirmationOptions & { discard?: boolean; message: string; resolve: (confirmed: boolean) => void };
 const useConfirmation = create<{ request: Confirmation | null }>(() => ({
   request: null,
 }));
 
-export function confirmAction(message: string): Promise<boolean> {
+export function confirmAction(message: string, options:ConfirmationOptions={}): Promise<boolean> {
   if (useConfirmation.getState().request) return Promise.resolve(false);
-  return new Promise((resolve) => useConfirmation.setState({ request: { message, resolve } }));
+  return new Promise((resolve) => useConfirmation.setState({ request: { ...options, message, resolve } }));
 }
 
 export function confirmDiscardChanges(): Promise<boolean> {
@@ -57,13 +58,14 @@ export function ConfirmationDialog() {
       onClose={()=>{if(expectedClose.current>0){expectedClose.current--;return;}settle(false);}}
     >
       <h2 id="confirmation-title" style={request?.discard?{justifyContent:"center",textAlign:"center"}:undefined}>{request?.discard ? "変更を破棄しますか？" : "確認"}</h2>
+      {request?.rows&&<div className="confirmation-summary">{request.rows.map(row=><div key={row.label} data-state={row.state}><span>{row.label}</span><strong>{row.amount}</strong></div>)}</div>}
       <p id="confirmation-message">{request?.message}</p>
       {request?.discard ? <>
         <Button key="continue-edit" autoFocus onClick={() => settle(false)}>編集を続ける</Button>
         <Button key="discard-edit" variant="outline" style={{color:"var(--red)",borderColor:"var(--red)"}} onClick={() => settle(true)}>破棄して戻る</Button>
       </> : <>
-        <Button onClick={() => settle(true)}>続ける</Button>
-        <Button autoFocus variant="outline" onClick={() => settle(false)}>キャンセル</Button>
+        <Button onClick={() => settle(true)}>{request?.confirmLabel??"続ける"}</Button>
+        <Button autoFocus variant="outline" onClick={() => settle(false)}>{request?.cancelLabel??"キャンセル"}</Button>
       </>}
     </dialog>
   );

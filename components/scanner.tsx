@@ -920,7 +920,7 @@ export function Scanner({
               {registration ? <>
                 <BenefitArt kind="barcode"/>
                 <span className="productScanText">
-                  <b>市販品のバーコード</b><small>読み取って商品名を探す</small>
+                  <b>市販品のバーコード</b><small>そのままレジで使えます</small>
                 </span><span className="product-scan-icon"><ScanLine size={23} aria-hidden="true"/></span>
               </> : <>
                 <span className="scanIllustration" aria-hidden="true">

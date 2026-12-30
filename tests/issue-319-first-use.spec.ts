@@ -13,6 +13,7 @@ test("初回空状態・カテゴリー候補・店舗名・レジの任意案�
   await page.screenshot({path:info.outputPath("print-empty.png")});
   await b("商品").click();await b("商品を登録").click();
   await expect(page.getByText("市販品のバーコード")).toBeVisible();
+  await expect(page.getByText("そのままレジで使えます",{exact:true})).toBeVisible();
   await page.getByLabel("商品名",{exact:true}).fill("合成クッキー");
   await page.getByLabel("価格（円）").fill("100");
   await page.getByLabel("カテゴリー",{exact:true}).selectOption("new");

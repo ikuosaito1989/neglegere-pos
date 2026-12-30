@@ -34,7 +34,7 @@ import { PaymentQrSettings } from "./payment-qr";
 import { useState,useRef,useEffect,useLayoutEffect } from "react";
 import { flushSync } from "react-dom";
 import { useLiveQuery } from "dexie-react-hooks";
-import { scrollToPageTop,rememberPageScrollPosition } from "../lib/scroll";
+import { scrollToPageTop,rememberPageScrollPosition,scrollToListStart } from "../lib/scroll";
 import { db,type Sale,type Item,type PaymentQr } from "../lib/db";
 import { backupDevice, restoreDevice } from "../lib/backup";
 import {
@@ -74,7 +74,7 @@ function HistoryPanel({initial,onBack,indexReady}:{initial:HistoryPage;onBack:()
     </IndexedPager>
   </section>;
 }
-function SummaryPanel({initial,onBack,today,indexReady,children}:{initial:PreparedSummary;onBack:()=>void;today:string;indexReady:boolean;children:React.ReactNode}){
+function SummaryPanel({initial,onBack,today,indexReady,children,exportButton,exportCard}:{initial:PreparedSummary;onBack:()=>void;today:string;indexReady:boolean;children:React.ReactNode;exportButton:React.ReactNode;exportCard:React.ReactNode}){
   const [mode,setMode]=useState(initial.mode);
   const [prepared,setPrepared]=useState(initial);
   const cache=useRef(prepared);
@@ -87,7 +87,7 @@ function SummaryPanel({initial,onBack,today,indexReady,children}:{initial:Prepar
     },scope.current,false).catch(fail);
   }
   return <div className="split">
-    <section><BackHeading title="売上の詳細" onBack={onBack}/></section>
+    <section><BackHeading title="売上の詳細" onBack={onBack}/>{exportButton}</section>
     <section>
       <h2>売上集計</h2>
       <select aria-label="集計方法" value={mode} onChange={e=>change(e.target.value)}>
@@ -98,11 +98,19 @@ function SummaryPanel({initial,onBack,today,indexReady,children}:{initial:Prepar
         <div key={i} className="line"><b className="flex-1">{r.label}</b><small>{r.count} 点</small><b>{yen(r.value)}</b></div>
       )}/>
     </section>
+    {exportCard}
     {children}
   </div>;
 }
 export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegister?:()=>void}={}) {
   const currentDay=useSalesDay();
+  const exportSection=useRef<HTMLElement>(null);
+  function openExport(){
+    // Keep ordinary chart/detail navigation unchanged. Jump directly to the
+    // existing report options, without adding a second export form or state.
+    exportSection.current?.focus({preventScroll:true});
+    if(exportSection.current)scrollToListStart(exportSection.current);
+  }
   const [history,setHistory]=useState<HistoryPage>();
   const [summary,setSummary]=useState<PreparedSummary>();
   const [cashPrepared,setCashPrepared]=useState<PreparedCashClosing>();
@@ -171,9 +179,10 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
       <SaleRows sales={result.sales} items={result.items}/>
       {result.count>5&&<Button variant="outline" onClick={openHistory}>すべて見る（{result.count}件）</Button>}
     </section>
-    <SalesExport today={currentDay}/>
   </>;
-  if(summary)return <SummaryPanel indexReady={indexReady} initial={summary} onBack={()=>{restoringOverview.current=true;setSummary(undefined);}} today={currentDay}>{lower}</SummaryPanel>;
+  const exportButton=<Button variant="outline" className="w-full justify-between" onClick={openExport}><span className="flex items-center gap-2"><FileText aria-hidden="true" size={18}/>帳票を出力する</span><ChevronRight aria-hidden="true" size={18}/></Button>;
+  const exportCard=<SalesExport today={currentDay} sectionRef={exportSection}/>;
+  if(summary)return <SummaryPanel indexReady={indexReady} initial={summary} onBack={()=>{restoringOverview.current=true;setSummary(undefined);}} today={currentDay} exportButton={exportButton} exportCard={exportCard}>{lower}</SummaryPanel>;
   const today=indexReady?result.days?.[6]:undefined;
   return <div className="split">
     <section className="sales-overview">
@@ -187,9 +196,11 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
         <span className="flex items-center gap-2"><Wallet aria-hidden="true"/>レジ締め</span>
         <span className="flex items-center gap-2 text-sm font-normal">{result.cash.open?"営業中":result.cash.last?.close&&returnDay(result.cash.last.close.at)===currentDay?"締め済み":"未実施"}<ChevronRight aria-hidden="true"/></span>
       </Button>}
+      {exportButton}
       {indexReady&&result.days&&<SalesTrend days={result.days}/>}
       <Button variant="outline" className="w-full justify-between" onClick={openDetail}>売上の詳細を見る <ChevronRight aria-hidden="true" size={18}/></Button>
     </section>
+    {exportCard}
     {lower}
   </div>;
 }

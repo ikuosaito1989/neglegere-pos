@@ -1,4 +1,4 @@
-import { useRef,useState } from "react";
+import { useRef,useState,type RefObject } from "react";
 import { readReportPeriod } from "../lib/report-read";
 import { day } from "../lib/sales";
 import {
@@ -17,9 +17,10 @@ import { localShopSelectionStamp } from "../lib/shops";
 import { remoteId, useShared } from "../lib/shared";
 
 export function SalesExport({
-  today,
+  today,sectionRef,
 }: {
   today: string;
+  sectionRef?:RefObject<HTMLElement|null>;
 }) {
   const [name, setName] = useState<ReportName>("売上報告書");
   const [mode, setMode] = useState("日次");
@@ -86,11 +87,12 @@ export function SalesExport({
   }
 
   return (
-    <section className="sales-export">
+    <section ref={sectionRef} tabIndex={-1} className="sales-export" aria-label="帳票出力">
       <h2>帳票出力</h2><small>売上の書類を保存・印刷できます。PDFは閲覧と印刷、CSVは表計算やデータ保存に使います。</small>
       <label>
         帳票
         <select
+          aria-label="帳票"
           value={name}
           onChange={(e) => setName(e.target.value as ReportName)}
         >

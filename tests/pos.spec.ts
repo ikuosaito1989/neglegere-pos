@@ -208,7 +208,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await expect(page.getByLabel("開始日")).toHaveValue(/\d{4}-\d{2}-\d{2}/);
   await page.getByLabel("集計期間").selectOption("月次");
   for (const report of ["売上報告書", "商品別売上表", "売上明細表"]) {
-    await page.getByLabel("帳票").selectOption(report);
+    await page.getByLabel("帳票",{exact:true}).selectOption(report);
     const csvFile = page.waitForEvent("download");
     await button("CSVを保存").click();
     const csvBytes = await readFile(await (await csvFile).path());
@@ -831,7 +831,7 @@ test("商品カテゴリーの追加、再利用、絞り込み", async ({ page 
   await expect(lines.locator("b")).toHaveText(["クッキー", "マフィン"]);
   await lines.nth(1).getByRole("button", { name: "増やす" }).click();
   await expect(lines.locator("b")).toHaveText(["クッキー", "マフィン"]);
-  await expect(lines.nth(1).locator(".quantity")).toHaveText("2");
+  await expect(lines.nth(1).locator(".cart-quantity-value")).toHaveText("2");
 });
 
 test("スキャン音の試聴と設定の保存", async ({ page }) => {
@@ -2046,7 +2046,7 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
   await expect(page.locator("main fieldset").getByText("2商品を選択中・5枚")).toBeVisible();
 });
 
-test("レジ締めの営業開始・現金照合・再起動・店舗切替", async ({ page, context }) => {
+test("レジ締めの営業開始・現金照合・再起動・店舗切替", async ({ page, context },info) => {
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -2079,7 +2079,16 @@ test("レジ締めの営業開始・現金照合・再起動・店舗切替", as
   await page.getByLabel("実際の現金残高（円）").fill("5240");
   await expect(page.getByText("¥-10", { exact: true })).toBeVisible();
   await button("レジ締めを確定する").click();
-  await page.getByRole("dialog", { name: "確認" }).getByRole("button", { name: "続ける" }).click();
+  const closeReview=page.getByRole("dialog", { name: "確認" });
+  await expect(closeReview).toContainText("計算上の現金");
+  await expect(closeReview).toContainText("¥5,250");
+  await expect(closeReview).toContainText("¥5,240");
+  await expect(closeReview).toContainText("¥-10");
+  await page.screenshot({path:info.outputPath("cash-close-review.png"),animations:"disabled"});
+  await closeReview.getByRole("button",{name:"戻って修正"}).click();
+  await expect(page.getByLabel("実際の現金残高（円）")).toHaveValue("5240");
+  await button("レジ締めを確定する").click();
+  await closeReview.getByRole("button", { name: "レジ締めを確定する" }).click();
   await expect(page.getByText("レジ締めが完了しました")).toBeVisible();
   await page.reload();
   await button("売上").click();
@@ -2712,7 +2721,7 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
       await page.reload();
       await page.getByRole("button", { name: /保留中の会計/ }).click();
       await page.getByRole("dialog", { name: "保留中の会計" }).getByRole("button", { name: "再開", exact: true }).click();
-      await expect(page.locator(".cart .quantity")).toHaveText("1");
+      await expect(page.locator(".cart .cart-quantity-value")).toHaveText("1");
     }
     await button("会計へ進む").click();
     await button("会計金額を変更").click();
@@ -4612,7 +4621,7 @@ test("保留中の会計を複数保存・再起動・再開・交換・削除�
   }
   await add();
   await button("増やす").click();
-  await expect(page.locator(".cart .quantity")).toHaveText("2");
+  await expect(page.locator(".cart .cart-quantity-value")).toHaveText("2");
   await page.getByLabel("値引き（円）").fill("10");
   await expect(page.getByRole("textbox", { name: "合計金額（円）" })).toHaveValue("190");
   await button("保留").click();
@@ -4632,7 +4641,7 @@ test("保留中の会計を複数保存・再起動・再開・交換・削除�
   expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
   await cards.nth(1).getByRole("button", { name: "再開", exact: true }).click();
   await expect(sheet).toBeHidden();
-  await expect(page.locator(".cart .quantity")).toHaveText("2");
+  await expect(page.locator(".cart .cart-quantity-value")).toHaveText("2");
   await expect(page.getByRole("textbox", { name: "合計金額（円）" })).toHaveValue("190");
   await opener.click();
   await cards.first().getByRole("button", { name: "再開", exact: true }).click();
@@ -4641,7 +4650,7 @@ test("保留中の会計を複数保存・再起動・再開・交換・削除�
   await cards.first().getByRole("button", { name: "再開", exact: true }).click();
   await sheet.getByRole("button", { name: "現在のカートを保留して再開", exact: true }).click();
   await expect(sheet).toBeHidden();
-  await expect(page.locator(".cart .quantity")).toHaveText("1");
+  await expect(page.locator(".cart .cart-quantity-value")).toHaveText("1");
   await opener.click();
   await cards.first().getByRole("button", { name: "削除", exact: true }).click();
   const confirm = page.getByRole("dialog", { name: "確認" });
@@ -4739,11 +4748,11 @@ test("保留中の会計の複数タブ競合は既存会計を上書きせず�
   await open(page).click();
   await open(other).click();
   await page.getByRole("dialog",{name:"保留中の会計"}).getByRole("button",{name:"再開",exact:true}).click();
-  await expect(page.locator(".cart .quantity")).toHaveText("1");
+  await expect(page.locator(".cart .cart-quantity-value")).toHaveText("1");
   await expect(other.getByRole("dialog",{name:"保留中の会計"}).locator(".held-cart-card")).toHaveCount(0);
   await other.getByRole("dialog",{name:"保留中の会計"}).getByRole("button",{name:"閉じる",exact:true}).last().click();
   await other.reload();
-  await expect(other.locator(".cart .quantity")).toHaveText("1");
+  await expect(other.locator(".cart .cart-quantity-value")).toHaveText("1");
   await btn("会計へ進む").click();
   await btn("丁度").click();
   await btn("会計を完了").click();
@@ -4829,7 +4838,7 @@ test("共有店舗はAPI通信切断中も保留から会計を再開し再起�
       await page.reload();
       await page.getByRole("button", { name: /保留中の会計/ }).click();
       await page.getByRole("dialog", { name: "保留中の会計" }).getByRole("button", { name: "再開", exact: true }).click();
-      await expect(page.locator(".cart .quantity")).toHaveText("1");
+      await expect(page.locator(".cart .cart-quantity-value")).toHaveText("1");
     }
     await button("会計へ進む").click();
     await button("会計金額を変更").click();
@@ -4916,7 +4925,7 @@ test("保留中の会計は共有店舗の利用者と権限が同じ時だけ�
   await expect(opener).toContainText("1");
   await opener.click();
   await page.getByRole("dialog",{name:"保留中の会計"}).getByRole("button",{name:"再開",exact:true}).click();
-  await expect(page.locator(".cart .quantity")).toHaveText("1");
+  await expect(page.locator(".cart .cart-quantity-value")).toHaveText("1");
   expect(checkoutCalls).toBe(0);
 });
 
