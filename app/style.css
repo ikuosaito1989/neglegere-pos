@@ -2828,6 +2828,8 @@ body > main[aria-label="売上"] { overflow-anchor: none; }
    increased text size and narrow screens can wrap without overlap. */
 .sale-history-entry {min-width:0;overflow-wrap:anywhere;}
 .sale-history-entry>.line>div {min-width:0;overflow-wrap:anywhere;}
+.sale-history-entry>.line>div:first-child {flex:1 1 auto;}
+.sale-history-entry>.line>div:last-child {flex:0 0 auto;max-width:50%;}
 .refund-history {display:grid;gap:12px;min-width:0;margin-top:16px;}
 .refund-history-entry {display:grid;gap:8px;min-width:0;border-bottom:1px solid var(--line);padding-bottom:12px;}
 .refund-history-entry>* {min-width:0;overflow-wrap:anywhere;}

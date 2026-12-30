@@ -58,13 +58,20 @@ test("返品履歴の在庫情報と署名閲覧・取消は各画面幅で独�
       });
       for(const entry of await entries.all())expect(await measure(entry)).toEqual({vertical:true,contained:true,buttons:true});
       for(const button of [sign(entries.nth(0)),cancel(entries.nth(0)),sign(entries.nth(1)),cancel(entries.nth(2))]){
-        await button.evaluate(node=>node.scrollIntoView({block:"center",inline:"nearest"}));
-        // The button's actual centre must receive clicks, not the sticky tab bar.
+        // Explicitly scroll the actual page pane, as a user can, then check
+        // the physical hit target. WebKit may otherwise leave an offscreen
+        // item below the sticky tabs when using native scrollIntoView.
         await expect.poll(()=>button.evaluate(node=>{
           const r=node.getBoundingClientRect();
           const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
-          return !!hit&&node.contains(hit);
-        })).toBe(true);
+          if(hit&&node.contains(hit))return true;
+          const pane=document.querySelector<HTMLElement>("body > main");
+          const target=(r.top+r.height/2)-window.innerHeight/2;
+          if(document.documentElement.hasAttribute("data-ios-standalone")&&pane)pane.scrollTop+=target;
+          else window.scrollBy(0,target);
+          return false;
+        }),{message:viewport.width+"×"+viewport.height+" "+scheme+" "+await button.textContent()}).toBe(true);
+        await button.click({trial:true});
       }
     }
   }
