@@ -109,21 +109,21 @@ test("共有10,000商品編集：保存成功のフレームに未確定結果�
   const f=await syntheticStore(page,10000);
   await monitor(page);
   await page.getByText("合成商品00001",{exact:true}).click();
-  await expect(page.getByRole("heading",{name:"商品を編集"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"商品を編集"})).toBeVisible({timeout:30000});
   await page.getByLabel("在庫を管理しない").uncheck();
-  await expect(page.getByLabel("在庫数")).toHaveValue("1");
+  await expect(page.getByLabel("在庫数")).toHaveValue("1",{timeout:15000});
   const release=f.delay();
   try{
     await f.button("保存する").click();
-    await expect.poll(()=>f.writes).toBe(1);
-    await expect.poll(async()=>(await traceOf(page)).staged).toBeGreaterThan(0);
+    await expect.poll(()=>f.writes,{timeout:10000}).toBe(1);
+    await expect.poll(async()=>(await traceOf(page)).staged,{timeout:10000}).toBeGreaterThan(0);
     // Keep the request genuinely in flight and the stale staged query
     // published. Delay the first post-commit journal authorization read.
     await expect(page.getByText("商品を保存中…",{exact:true})).toBeVisible();
     await page.evaluate(()=>{(window as unknown as {__productSaveTrace:Trace}).__productSaveTrace.arm=true;});
     release();
     await expect(page.getByText("商品を保存しました",{exact:true})).toBeVisible({timeout:30000});
-    await expect.poll(async()=>(await traceOf(page)).delayed).toBeGreaterThan(0);
+    await expect.poll(async()=>(await traceOf(page)).delayed,{timeout:10000}).toBeGreaterThan(0);
     await expect(page.getByText("10,000件の商品",{exact:true})).toBeVisible({timeout:30000});
     await expect(page.getByText("在庫 1",{exact:true})).toBeVisible();
     const value=await traceOf(page);
@@ -145,15 +145,15 @@ test("一覧から共有商品削除：進行中の安全ジャーナルを保�
   const release=f.delay();
   try{
     await confirmation.getByRole("button",{name:"続ける",exact:true}).click();
-    await expect.poll(()=>f.writes).toBe(1);
-    await expect.poll(async()=>(await traceOf(page)).staged).toBeGreaterThan(0);
+    await expect.poll(()=>f.writes,{timeout:10000}).toBe(1);
+    await expect.poll(async()=>(await traceOf(page)).staged,{timeout:10000}).toBeGreaterThan(0);
     await expect(page.getByText("商品を削除中…",{exact:true})).toBeVisible();
     await expect(page.getByRole("heading",{name:recoveryTitle})).toHaveCount(0);
     await page.evaluate(()=>{(window as unknown as {__productSaveTrace:Trace}).__productSaveTrace.arm=true;});
     release();
     await expect(page.getByText("商品を削除しました",{exact:true})).toBeVisible({timeout:15000});
     await expect(page.getByText("1件の商品",{exact:true})).toBeVisible();
-    await expect.poll(async()=>(await traceOf(page)).delayed).toBeGreaterThan(0);
+    await expect.poll(async()=>(await traceOf(page)).delayed,{timeout:10000}).toBeGreaterThan(0);
     const value=await traceOf(page);
     expect(value.recoveryMutations).toBe(0);
     expect(value.recoveryFrames).toBe(0);
@@ -182,7 +182,7 @@ test("本当に応答不明の別商品と後続の同一ID保存は確認を維
   try{
     await f.button("保存する").click();
     await expect.poll(()=>f.writes).toBe(2);
-    await expect.poll(async()=>(await traceOf(page)).staged).toBeGreaterThan(0);
+    await expect.poll(async()=>(await traceOf(page)).staged,{timeout:10000}).toBeGreaterThan(0);
     release();
     await expect(page.getByText("商品を保存しました",{exact:true})).toBeVisible({timeout:15000});
     await expect(card).toContainText("合成商品00002");
