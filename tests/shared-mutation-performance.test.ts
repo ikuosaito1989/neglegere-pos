@@ -264,4 +264,21 @@ it("未同期カートの支払明細が一致しても割引・メモの異な�
   await stageCheckout(database,activeCache,payload,true);
   expect(await database.cartDrafts.get(key)).toMatchObject(draft);
   expect(await database.pendingSales.get(payload.id)).toMatchObject({deferred:true,payload});
+  // Discount now matches but note alone is different; the same-ID recovery
+  // still cannot delete that draft. Exact matching notes allow cleanup.
+  await database.cartDrafts.put({...draft,discount:"0"});
+  await stageCheckout(database,activeCache,payload,true);
+  expect(await database.cartDrafts.get(key)).toBeDefined();
+  await database.cartDrafts.put({...draft,discount:"0",notes:{memo:"other memo"}});
+  await stageCheckout(database,activeCache,payload,true);
+  expect(await database.cartDrafts.get(key)).toBeUndefined();
+  expect((await database.products.get(product.id))?.stock).toBe(product.stock!-1);
+  // The reported offline failure is a zero-yen checkout after a full discount.
+  // Normalized blank memo must not prevent atomic finalization of that cart.
+  const free={...payload,id:"free",discount:product.price,paid:0,memo:undefined,discountReason:"値引き"};
+  await database.cartDrafts.put({...draft,checkoutId:free.id,discount:String(product.price),notes:{memo:" ",discountReason:"値引き"},payment:{paid:0,method:"現金",cashPayment:true}});
+  await stageCheckout(database,activeCache,free,true);
+  expect(await database.cartDrafts.get(key)).toBeUndefined();
+  expect(await database.pendingSales.get(free.id)).toMatchObject({deferred:true,payload:free});
+  expect((await database.products.get(product.id))?.stock).toBe(0);
 });
