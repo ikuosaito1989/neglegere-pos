@@ -2890,3 +2890,13 @@ dialog.shop-menu-panel[open]{animation:shop-sheet-in 180ms ease-out;}
 .shop-bar>.shop-menu{min-width:0;max-width:100%;flex:0 1 auto;}
 .shop-bar .shop-select{max-width:100%;min-width:0;width:100%;justify-content:flex-start;}
 .shop-bar .shop-select .truncate{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+/* Optional analytics lives in the ordinary flow, never a checkout overlay. */
+.analytics-consent{padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--paper);color:var(--ink);display:grid;gap:10px;font-size:14px;line-height:1.5}
+.analytics-consent-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.analytics-consent p,.analytics-consent small{margin:0;color:var(--sub)}
+.analytics-consent-actions{display:flex;gap:12px;flex-wrap:wrap}
+.analytics-consent-actions button{min-height:44px;flex:1;min-width:110px}
+.analytics-consent-toggle{min-height:44px;padding:0 8px;color:var(--brand-ink);font-size:13px;text-decoration:underline}
+.analytics-consent a{color:inherit;text-decoration:underline}
+.analytics-consent-lp{margin:14px auto;max-width:640px;width:calc(100% - 32px)}

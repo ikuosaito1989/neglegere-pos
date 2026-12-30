@@ -1,3 +1,4 @@
+import {trackAnalytics} from "../lib/analytics";
 import { useMemo,useState } from "react";
 import type { Product } from "../lib/db";
 import {createProductSearch} from "../lib/product-search";
@@ -29,7 +30,7 @@ export function useProductFilter(products: Product[],onFilterChange?:()=>void,en
         placeholder="商品名・カテゴリー・商品番号・コードで検索"
         type="search"
         value={query}
-        onValueChange={value=>{if(value!==query)onFilterChange?.();setQuery(value);}}
+        onValueChange={value=>{if(value.trim()&&!query.trim())trackAnalytics("product_search");if(value!==query)onFilterChange?.();setQuery(value);}}
         {...compositionEvents}
         onFocus={focusSearch} onBlur={()=>{compositionEvents.onBlur();blurSearch();}}
       />

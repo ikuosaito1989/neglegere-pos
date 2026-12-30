@@ -1,3 +1,4 @@
+import {AnalyticsConsent} from "./analytics";
 import {GuideArt} from "./guide-art";
 import {CloudStoreGuide} from "./cloud-store-guide";
 import {guardUnsaved} from "../lib/unsaved-drafts";
@@ -576,6 +577,7 @@ export function Preferences({ preview = false, onHelp, onManual,initialAccount=f
           <SettingRow title="お問い合わせ・運営" Icon={Info} disabled={preview} onClick={()=>open("contact")}/>
         </div>
       </div>
+      {!preview&&<AnalyticsConsent/>}
       {!preview&&firstGuide&&<FirstGuideDialog onDismiss={()=>setFirstGuide(false)}/>}
         <footer className="col-span-full py-3 text-center">
           <p>neglegere POS</p>

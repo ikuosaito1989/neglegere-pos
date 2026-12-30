@@ -1,3 +1,4 @@
+import {trackAnalytics} from "../lib/analytics";
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from "react";
 import {flushSync} from "react-dom";
 import {ChevronRight,FileSpreadsheet,X} from "lucide-react";
@@ -109,7 +110,7 @@ export function AccountingExport({today}:{today:string}){
           const existing=asHistory((await s.database.settings.get(historyId))?.name);
           const rows=[record,...existing].slice(0,100);await s.database.settings.put({...stamp(historyId),name:JSON.stringify(rows)});s.guard();return rows;
         });
-        s.guard();download(file,"ぽす_仕訳_"+settings.format+"_"+period.start+"_"+period.end+".csv");setHistory(next);notify("仕訳CSVを出力しました");
+        s.guard();trackAnalytics("report_exported");download(file,"ぽす_仕訳_"+settings.format+"_"+period.start+"_"+period.end+".csv");setHistory(next);notify("仕訳CSVを出力しました");
       },"dialog");
     }catch(e){failed(e);}finally{lock.current=false;setBusy(false);}
   }

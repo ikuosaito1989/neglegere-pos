@@ -1,3 +1,4 @@
+import {trackAnalytics} from "../lib/analytics";
 import {GuideArt} from "./guide-art";
 import { shareCancelled } from "../lib/invite";
 import { PrintPreviewImage } from "./print-preview-image";
@@ -109,7 +110,7 @@ export function Print({ products,onProducts,onManual }: { products: Product[];on
       const blob = await printPDF(preview.snapshot, signal, progress);
       signal.throwIfAborted();
       const file = new File([blob], "印刷.pdf", { type: "application/pdf" });
-      setPrintFile(file);
+      setPrintFile(file);trackAnalytics("labels_created");
       if (save) download(file, file.name);
       else notify("PDFを作成しました。もう一度印刷ボタンを押してください");
     });
@@ -162,6 +163,7 @@ export function Print({ products,onProducts,onManual }: { products: Product[];on
   async function print() {
     if (!preview || operation.current) return;
     if (preview.snapshot.options.paper.includes("L")) {
+      trackAnalytics("labels_created");
       if (appleStandalone)
         await share(
           new File([preview.blob], "印刷" + (preview.index + 1) + ".jpg", {
@@ -276,7 +278,7 @@ export function Print({ products,onProducts,onManual }: { products: Product[];on
         {jpeg && (
           <Button
             disabled={busy}
-            onClick={() => download(blob, "印刷" + (index + 1) + ".jpg")}
+            onClick={() => {trackAnalytics("labels_created");download(blob, "印刷" + (index + 1) + ".jpg");}}
           >
             JPEGを保存（{index + 1}）
           </Button>

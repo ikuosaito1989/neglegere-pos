@@ -1,4 +1,5 @@
 "use client";
+import {trackAnalytics} from "../lib/analytics";
 import { useCallback,useEffect,useLayoutEffect,useRef,useState } from "react";
 import { ArrowLeft, ArrowDown, BookOpen, Menu, SquarePen, Send, Download, Trash2 } from "lucide-react";
 import Link from "next/link";
@@ -99,6 +100,7 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
     const prior=turns.filter(t=>t.article||t.choices||t.unavailable||t.error);
     if(prior.length>=LIMIT){setStatus("新しいチャットを開いてください。");return;}
     const s=stamp.current,n=++generation.current,id=crypto.randomUUID();
+    trackAnalytics("ai_offline_used");
     locked.current=true;setBusy(true);setStatus("");if(document.documentElement.hasAttribute("data-pos-touch-focus"))input.current?.blur();setDraft("");startTurn(id);setAnimatedQuestion(id);setAnimatedReply(undefined);setTurns([...prior,{id,q}]);
     try{
       let result:LocalTurn={id,q,unavailable:true};

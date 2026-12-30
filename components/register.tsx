@@ -1,3 +1,4 @@
+import {trackAnalytics} from "../lib/analytics";
 import {GuideArt} from "./guide-art";
 import {CashClosing,prepareCashClosing,type PreparedCashClosing} from "./cash-closing";
 import {readCashStatus,captureReportScope} from "../lib/report-read";
@@ -348,6 +349,7 @@ export function Register({
       await checkoutCartDraft(payment, (draft, confirmed, authorization) => checkout(
         draft.checkoutId, draft.cart, Number(draft.discount), confirmed.paid, confirmed.method, confirmed.cashPayment, authorization, {discountMode:draft.discountMode,notes:draft.notes},
       ), retry ? undefined : qrPayment);
+      trackAnalytics("checkout_saved");
       if (sound) {
         try {
           playSound(audio.current, { ...sound, tone: "チャリン" });
