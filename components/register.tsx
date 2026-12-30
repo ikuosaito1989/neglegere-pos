@@ -110,7 +110,7 @@ export function Register({
   const [completed,setCompleted]=useState<{scope:string;epoch:number;total:number;change:number;cash:boolean;pending:boolean}>();
   const completedScope=useCartDrafts(state=>state.scope),completedEpoch=useCartDrafts(state=>state.epoch);
   const completion=completed?.scope===completedScope&&completed.epoch===completedEpoch&&!cart.length&&!checkoutId&&!manual&&!pay?completed:undefined;
-  useEffect(()=>{if(completed&&!completion)setCompleted(undefined);},[completed,completion]);
+  useEffect(()=>{if(completed&&!completion)queueMicrotask(()=>setCompleted(current=>current===completed?undefined:current));},[completed,completion]);
   const customerView = useRef<HTMLDialogElement>(null);
   const [preparedPayment,setPreparedPayment]=useState<{qrs:PaymentQr[];sound:ScanSound}>();
   const paymentQrs = useLiveQuery(() => db.paymentQrs.toArray()) ?? preparedPayment?.qrs??[];

@@ -31,10 +31,11 @@ type Snapshot={line:Line;cartId:string;scope:string;epoch:number;revision:string
 export function CartQuantityEditor({line,disabled}:{line:Line;disabled:boolean}){
   const id=useId(),dialog=useRef<HTMLDialogElement>(null),input=useRef<HTMLInputElement>(null);
   const snapshot=useRef<Snapshot|null>(null),working=useRef(false);
+  const [snapshotLine,setSnapshotLine]=useState<Line|null>(null);
   const [opened,setOpened]=useState(false),[draft,setDraft]=useState(String(line.q)),[problem,setProblem]=useState(""),[saving,setSaving]=useState(false);
   const cartId=usePOS(s=>s.id),scope=useCartDrafts(s=>s.scope),epoch=useCartDrafts(s=>s.epoch),revision=useCartDrafts(s=>s.revision);
   const cartDiscount=usePOS(s=>s.discount),discountMode=usePOS(s=>s.discountMode);
-  const current=snapshot.current?.line??line,limit=quantityLimit(current),parsed=parseQuantity(draft,limit);
+  const current=snapshotLine??line,limit=quantityLimit(current),parsed=parseQuantity(draft,limit);
   const lineDiscount=parsed===undefined?undefined:discountAt(current,parsed);
   const guard=useUnsavedGuard(()=>opened&&snapshot.current&&draft!==String(snapshot.current.line.q)?draft:undefined);
   function close(){if(!working.current)dialog.current?.close();}
@@ -42,7 +43,7 @@ export function CartQuantityEditor({line,disabled}:{line:Line;disabled:boolean})
     const state=useCartDrafts.getState(),pos=usePOS.getState();
     if(disabled||!state.ready||state.busy||state.payment||dialog.current?.open||!pos.cart.some(l=>l.p.id===line.p.id&&l.q===line.q))return;
     snapshot.current={line,cartId:pos.id,scope:state.scope,epoch:state.epoch,revision:state.revision};
-    flushSync(()=>{setDraft(String(line.q));setProblem("");setOpened(true);});
+    flushSync(()=>{setSnapshotLine(line);setDraft(String(line.q));setProblem("");setOpened(true);});
     dialog.current?.showModal();
     input.current?.focus({preventScroll:true});input.current?.select();
   }
@@ -107,7 +108,7 @@ export function CartQuantityEditor({line,disabled}:{line:Line;disabled:boolean})
     <Button type="button" size="icon" variant="ghost" className="cart-quantity-value"
       aria-label={line.p.name+"の数量を変更"} aria-haspopup="dialog" disabled={disabled} onClick={open}>{line.q}</Button>
     <dialog ref={dialog} className="payment-amount-editor cart-quantity-editor" aria-labelledby={id+"-title"}
-      onClose={()=>{snapshot.current=null;setOpened(false);setProblem("");}} onCancel={event=>{event.preventDefault();if(!working.current)guard(close);}}>
+      onClose={()=>{snapshot.current=null;setSnapshotLine(null);setOpened(false);setProblem("");}} onCancel={event=>{event.preventDefault();if(!working.current)guard(close);}}>
       {opened&&<div className="payment-amount-content">
         <div className="payment-amount-handle" aria-hidden="true"/>
         <div className="payment-amount-heading"><h2 id={id+"-title"}>数量を変更</h2><Button type="button" variant="ghost" size="icon" disabled={saving} aria-label="数量変更を閉じる" onClick={()=>guard(close)}><X aria-hidden="true"/></Button></div>
