@@ -264,6 +264,11 @@ test("外す操作の応答欠落後は対象者がいなくても一覧から�
   expect(writes).toBe(1);
 });
 
+// Synthetic cross-origin responses are routed by Playwright. Block the
+// production service worker in this fixture only; WebKit otherwise sends
+// a newly SW-controlled page's requests outside the interception.
+test.describe("スタッフ本人の店舗別表示名の共有APIモック",()=>{
+test.use({serviceWorkers:"block"});
 test("スタッフ本人の店舗別名・権限を確認し、再取得・店舗切替・退出後の認可を反映する",async({page,context})=>{
   test.setTimeout(90000);
   await page.setViewportSize({width:375,height:667});
@@ -426,4 +431,6 @@ test("保留からの新規会計はサーバー確定の担当者名を履歴�
   await button("CSVを保存").click();
   const csv=Papa.parse<Record<string,string>>(await readFile(await (await download).path(),"utf8"),{header:true,skipEmptyLines:true});
   expect(csv.data.map(row=>[row["商品名"],row["担当者"]])).toEqual([["過去会計商品","旧担当"],["新規会計商品","新担当"]]);
+});
+
 });
