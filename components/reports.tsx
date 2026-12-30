@@ -10,7 +10,7 @@ import {storeInfoScopeCurrent} from "../lib/store-info";
 import {cancelPendingNavigation} from "../lib/detail-transition";
 import { ReceiptIssuance,prepareReceipt,type ReceiptRequest } from "./receipt-preview";
 import { captureReceiptScope } from "../lib/receipts";
-import { MessageCircle, FileText, ShieldCheck } from "lucide-react";
+import { MessageCircle, FileText, ShieldCheck, CalendarDays, Package } from "lucide-react";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { startLoading, withLoading } from "../lib/loading";
@@ -25,13 +25,13 @@ import {
   returnedQuantity,
   returnDay,
 } from "../lib/refunds";
-import { remoteId, useShared } from "../lib/shared";
+import { remoteId, useShared, ownStaffStore, effectiveStaffDisplayName } from "../lib/shared";
 import release from "../version.json";
 import { BackHeading } from "./back-heading";
 import { SoundSettings } from "./sound-settings";
 import { ThemeSettings, useThemeLabel } from "./theme-settings";
 import { PaymentQrSettings } from "./payment-qr";
-import { useState,useRef,useEffect,useLayoutEffect } from "react";
+import { useState,useRef,useEffect,useLayoutEffect,useId } from "react";
 import { flushSync } from "react-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import { scrollToPageTop,rememberPageScrollPosition,scrollToListStart } from "../lib/scroll";
@@ -229,7 +229,7 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
           (item) => returnedQuantity(s, item.id) < item.quantity,
         );
         return (
-          <details key={s.id} open={preview || undefined}>
+          <details key={s.id} className="sale-history-entry" open={preview || undefined}>
             <summary>
               {new Date(s.createdAt).toLocaleString("ja-JP")}　{yen(s.total)}{" "}
               {s.void
@@ -258,60 +258,57 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
             )}
             {!!s.offlineStockReview && <p role="alert">在庫差異 {s.offlineStockReview} 点：実在庫を確認してください。</p>}
             {!!s.refunds?.length && (
-              <div>
+              <div className="refund-history">
                 <h3>返品履歴</h3>
                 <Paginated items={refundId ? (s.refunds ?? []).filter(r=>r.id===refundId) : s.refunds ?? []} label="返品履歴" render={(page) => page.map((refund) => (
                   <div
                     key={refund.id}
                     data-focused-refund={refundId===refund.id ? "" : undefined}
-                    className="border-b border-[var(--line)] py-3"
+                    className="refund-history-entry"
                   >
-                    <div className="between">
-                      <span>
-                        返品日{" "}
-                        {(
-                          refund.returnDate ?? day(refund.createdAt)
-                        ).replaceAll("-", "/")}
+                    <div className="refund-history-heading" data-cancelled={refund.cancelledAt !== undefined || undefined}>
+                      <span className="refund-history-date">
+                        <CalendarDays size={18} aria-hidden="true"/>
+                        <span>返品日{" "}{(refund.returnDate ?? day(refund.createdAt)).replaceAll("-", "/")}</span>
                       </span>
-                      <b
-                        className={
-                          refund.cancelledAt !== undefined ? "line-through" : ""
-                        }
-                      >
-                        返金 {yen(refundTotal(refund))}
-                      </b>
+                      <b className="refund-history-amount">返金 {yen(refundTotal(refund))}</b>
                     </div>
                     <small>
                       登録 {new Date(refund.createdAt).toLocaleString("ja-JP")}
                     </small>
-                    <Paginated items={refund.lines} label="返品明細" render={(page) => page.map((line) => (
-                      <div key={line.itemId}>
-                        {items.find((item) => item.id === line.itemId)?.name} ×{" "}
-                        {line.quantity}
-                      </div>
-                    ))} />
-                    {refund.signed && canReturn && <RefundSignPreview saleId={s.id} refundId={refund.id}/>}
+                    <div className="refund-history-lines">
+                      <Paginated items={refund.lines} label="返品明細" render={(page) => page.map((line) => (
+                        <div key={line.itemId}>
+                          {items.find((item) => item.id === line.itemId)?.name} ×{" "}
+                          {line.quantity}
+                        </div>
+                      ))} />
+                    </div>
                     {refund.cancelledAt !== undefined ? (
-                      <p>
+                      <p className="refund-history-cancelled">
                         返品取消済み　
                         {new Date(refund.cancelledAt).toLocaleString("ja-JP")}
                       </p>
                     ) : (
-                      <>
-                        <small>
-                          {refund.restock &&
+                      <small className="refund-history-stock">
+                        <Package size={18} aria-hidden="true"/>
+                        <span>{refund.restock &&
                           refund.lines.some((line) =>
                             items.some(
                               (item) => item.id === line.itemId && item.tracked,
                             ),
                           )
                             ? "在庫に戻しました"
-                            : "在庫の変更なし"}
-                        </small>
-                        {canReturn && !s.void && returnId !== s.id && (
+                            : "在庫の変更なし"}</span>
+                      </small>
+                    )}
+                    {canReturn && (refund.signed || (refund.cancelledAt === undefined && !s.void && returnId !== s.id)) && (
+                      <div className="refund-history-actions">
+                        {refund.signed && <RefundSignPreview saleId={s.id} refundId={refund.id}/>}
+                        {refund.cancelledAt === undefined && !s.void && returnId !== s.id && (
                           <Button
-                            variant="ghost"
-                            className="danger block"
+                            variant="outline"
+                            className="danger refund-history-cancel"
                             onClick={async () => {
                               const amount = yen(refundTotal(refund));
                               if (
@@ -331,7 +328,7 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
                             返品を取り消す
                           </Button>
                         )}
-                      </>
+                      </div>
                     )}
                   </div>
                 ))} />
@@ -388,10 +385,11 @@ type SettingPanel = "store" | "staff" | "join" | "account" | "payment" | "theme"
 function SettingRow({ title, Icon, value, onClick, disabled, href }: {
   title: string; Icon: typeof Store; value?: string; onClick?: () => void; disabled?: boolean; href?: string;
 }) {
-  const body = <><Icon size={21} aria-hidden="true" className="setting-row-icon" /><span className="setting-row-title">{title}</span>{value && <small>{value}</small>}<ChevronRight size={18} aria-hidden="true" className="setting-row-chevron" /></>;
+  const valueId=useId();
+  const body = <><Icon size={21} aria-hidden="true" className="setting-row-icon" /><span className="setting-row-title">{title}</span>{value && <small id={valueId} className="setting-row-value" title={value}>{value}</small>}<ChevronRight size={18} aria-hidden="true" className="setting-row-chevron" /></>;
   return href
-    ? <a className="setting-row" href={href} aria-label={title} onClick={onClick ? event => { if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault(); onClick(); } : undefined}>{body}</a>
-    : <button type="button" className="setting-row" aria-label={title} disabled={disabled} onClick={onClick}>{body}</button>;
+    ? <a className="setting-row" href={href} aria-label={title} aria-describedby={value?valueId:undefined} onClick={onClick ? event => { if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault(); onClick(); } : undefined}>{body}</a>
+    : <button type="button" className="setting-row" aria-label={title} aria-describedby={value?valueId:undefined} disabled={disabled} onClick={onClick}>{body}</button>;
 }
 
 function BackupSettings({onBack}: {onBack: () => void}) {
@@ -484,6 +482,9 @@ export function Preferences({ preview = false, onHelp, onManual,initialAccount=f
   const account = useShared(s => s.account);
   const activeRole = useShared(s => s.active?.role);
   const canManage = account?.owner === true && activeRole === "owner";
+  const staffStore=ownStaffStore(account,remoteId);
+  const ownName=staffStore&&staffStore.role===activeRole
+    ?effectiveStaffDisplayName(staffStore)??"未確認":undefined;
   const canJoin = account?.owner !== true;
   const profileReady = useShared(s => !remoteId || Boolean(s.account?.storeProfiles && !s.offline && !s.error));
   const hasSharedUsage = canSeeSharedStorageUsage(account);
@@ -544,7 +545,7 @@ export function Preferences({ preview = false, onHelp, onManual,initialAccount=f
           {admin && <SettingRow title="店舗情報" Icon={Store} value={!profileReady ? "要再接続" : undefined} disabled={preview || !profileReady} onClick={()=>open("store")}/>}
           {canManage && <SettingRow title="スタッフ・招待" Icon={Users} disabled={preview} onClick={()=>open("staff")}/>}
           {canJoin && <SettingRow title="店舗に参加する" Icon={UserRoundPlus} disabled={preview} onClick={()=>open("join")}/>}
-          <SettingRow title="アカウント管理" Icon={UserRound} disabled={preview} onClick={()=>open("account")}/>
+          <SettingRow title="アカウント管理" Icon={UserRound} value={preview?undefined:ownName} disabled={preview} onClick={()=>open("account")}/>
         </div>
       </div>
       {admin && <div className="settings-group" role="group" aria-label="レジ・決済">

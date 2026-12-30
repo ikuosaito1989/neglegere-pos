@@ -1,7 +1,8 @@
 import { assertSharedAvailable } from "./logout-state";
 import { create } from "zustand";
 import { isStorageQuotaError, noteStorageFailure } from "./device-storage";
-import { db, type Product } from "./db";
+import { db, type Product, type PaymentQr } from "./db";
+import { samePaymentMethod, PaymentMethodUnavailableError } from "./payment-methods";
 import { remoteId, SharedNetworkError, useShared, type CheckoutAuthorization } from "./shared";
 import { capturedTime, sessionHash } from "./shared-offline";
 import { usePOS, type Line } from "./store";
@@ -369,14 +370,14 @@ export function deleteHeldCart(id: string) {
     });
   });
 }
-export async function checkoutCartDraft(payment: CartPayment, execute: (draft: CartDraft, payment: CartPayment, authorization?: CheckoutAuthorization) => Promise<void>) {
+export async function checkoutCartDraft(payment: CartPayment, execute: (draft: CartDraft, payment: CartPayment, authorization?: CheckoutAuthorization) => Promise<void>, expectedQr?: PaymentQr) {
   return serialize(async () => {
     const scope = await resolveScope();
     const authorization = scope.store && scope.token && scope.role ? {store:scope.store, token:scope.token, role:scope.role, actor:scope.actor} : undefined;
     const hasLocks = typeof navigator !== "undefined" && Boolean(navigator.locks);
     const attempt = async () => {
     let retrying = false;
-    const draft = await db.transaction("rw", db.cartDrafts, db.products, async () => {
+    const draft = await db.transaction("rw", [db.cartDrafts, db.products, ...(expectedQr?[db.paymentQrs]:[])], async () => {
       const active = await currentActive(scope);
       if (!active?.cart.length) throw Error("カートを確認してください");
       if (active.status === "committing" && active.payment) {
@@ -387,6 +388,11 @@ export async function checkoutCartDraft(payment: CartPayment, execute: (draft: C
         await db.cartDrafts.put(retried);
         return retried;
       }
+      // For a new QR checkout, validate the exact selected image/name in
+      // the same transaction as staging the payment. A committing draft is
+      // handled above and always replays its original payment unchanged.
+      if (expectedQr && (!samePaymentMethod(await db.paymentQrs.get(expectedQr.id),expectedQr)||payment.cashPayment||payment.method!==expectedQr.name))
+        throw new PaymentMethodUnavailableError();
       checkValues(values(active));
       const latest = await latestLines(active);
       if (latest.changes.length) throw Error("商品価格・税率が変更されました。カートを確認してください");

@@ -39,6 +39,7 @@
   --danger-action-text: #fff;
   --accent-yellow-ink: #65492c;
   --camera-frame: #e2b957;
+  --checkout-camera-waiting: #328aff;
   --camera-found: #b6e5be55;
   --scan-paper: #f3eddf;
   --scan-ink: var(--ink);
@@ -1707,6 +1708,10 @@ body[data-swiping="settle"] .back-preview {
 .scanner.active:not(.registrationScanner) .target {
   aspect-ratio: 4 / 3;
 }
+.checkoutSearchFrame {
+  border-color: var(--checkout-camera-waiting);
+  transition: none;
+}
 .checkoutAim {
   opacity: 1;
   inset: 0 auto auto 0;
@@ -2463,27 +2468,27 @@ body[data-swiping="settle"] .back-preview {
 .line-discount-trigger { font-size:12px; color:var(--sub); background:transparent; border:0; padding:4px 0; text-decoration:underline; text-underline-offset:3px; text-align:left; min-height:28px; }
 .line-discount-trigger:disabled { opacity:.6; }
 
-/* Checkout: keep the payment action, amount and change visually distinct.
-   Everything stays in the existing scroll pane so a smaller phone or the
-   on-screen keyboard cannot cover controls with a floating footer. */
+/* Checkout: keep the amount and independent actions visually distinct.
+   The existing fixed mobile completion action is outside the normal flow;
+   keep comfortable card spacing and let the body scroll. */
 main:has(.cart) .payment-screen,
 .payment-screen {
-  gap: 3px;
-  padding: 7px 15px;
+  gap: 12px;
+  padding: 16px;
 }
 .payment-screen .payment-amount-summary {
-  padding: 0 0 4px;
+  padding: 16px;
   background: var(--neutral-muted);
-  border-radius: 10px;
+  border-radius: 14px;
   border-bottom: 1px solid var(--line);
 }
-.payment-screen .payment-amount-summary > p:first-child { line-height: 1.2; }
+.payment-screen .payment-amount-summary > p:first-child { line-height: 1.5; margin-bottom: 6px; }
 .payment-screen .payment-amount-line strong { font-size: clamp(1.6rem, 10.7vw, 2.6rem); line-height: 1.05; }
 .payment-method-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
   min-height: 44px;
   font-weight: 500;
 }
@@ -2500,20 +2505,21 @@ main:has(.cart) .payment-screen,
   font-weight: 700;
   text-overflow: ellipsis;
 }
-.payment-screen .payment-customer-flip { width: 100%; min-height: 44px; padding: 6px 10px; border-radius: 12px; }
+.payment-screen .payment-customer-flip { width: 100%; min-height: 50px; padding: 10px 12px; border-radius: 12px; }
+.payment-method-warning { color: var(--warning); }
 .payment-cash-card {
   background: color-mix(in srgb, var(--bg) 85%, var(--paper));
   border: 1px solid var(--line);
   border-radius: 14px;
-  padding: 6px 10px;
+  padding: 12px;
   display: grid;
-  gap: 4px;
+  gap: 10px;
 }
 .payment-received-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(90px, .98fr);
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 .payment-received-row > input {
   min-width: 0;
@@ -2521,43 +2527,43 @@ main:has(.cart) .payment-screen,
   background: var(--paper);
   text-align: right;
   font-weight: 700;
-  padding: 6px 10px;
+  padding: 8px 10px;
 }
-.payment-screen .cash-tender-buttons { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.payment-screen .cash-tender-buttons { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .payment-screen .cash-tender-buttons button {
   min-height: 44px;
   min-width: 0;
-  font-size: clamp(11px, 3.3vw, 13px);
-  padding: 4px 2px;
+  font-size: clamp(12px, 3.3vw, 14px);
+  padding: 8px 4px;
   border-radius: 10px;
 }
-.payment-change-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.payment-change-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .payment-change-row h2 { flex: none; font-size: 15px; }
-.payment-change-row .total { min-width: 0; font-size: clamp(22px, 7vw, 28px); text-align: end; line-height: 1.05; }
-.payment-options { display: flex; flex-direction: column; }
+.payment-change-row .total { min-width: 0; font-size: clamp(22px, 7vw, 28px); text-align: end; line-height: 1.2; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.payment-options { display: flex; flex-direction: column; margin-top: 4px; }
 .payment-screen .payment-option-row {
   width: 100%;
   display: flex;
   justify-content: flex-start;
   text-align: start;
-  gap: 7px;
-  min-height: 44px;
-  padding: 4px 2px;
+  gap: 10px;
+  min-height: 50px;
+  padding: 10px 4px;
   border-top: 1px solid var(--line);
   border-radius: 0;
   font-size: 14px;
   font-weight: 500;
 }
 .payment-option-row svg, .payment-option-row small, .payment-option-row .receipt-selected { flex: none; }
-.payment-option-label { min-width: 0; }
+.payment-option-label { min-width: 0; overflow-wrap: anywhere; }
 .payment-option-row small { color: var(--sub); font-size: 12px; }
 .payment-option-chevron { margin-inline-start: auto; }
 .payment-screen .payment-complete { width: 100%; min-height: 50px; }
 @media (max-width: 340px) {
   .payment-screen { padding-inline: 12px; }
-  .payment-screen .payment-option-row { gap: 4px; font-size: 13px; }
-  .payment-cash-card { padding-inline: 8px; }
-  .payment-screen .cash-tender-buttons { gap: 4px; }
+  .payment-screen .payment-option-row { gap: 8px; font-size: 13px; }
+  .payment-cash-card { padding-inline: 10px; }
+  .payment-screen .cash-tender-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* Product-code card groups the immutable number, the scanned barcode, and its
@@ -2718,9 +2724,9 @@ section[aria-label="カート"] > .between h2 .quantity,
 .accounting-summary,.accounting-account{display:grid;gap:10px;border:1px solid var(--line);padding:12px;border-radius:14px;min-width:0}.accounting-summary{background:var(--success-bg);color:var(--ink)}.accounting-export a{color:var(--brand-ink);text-decoration:underline}.accounting-preview-entry{border-top:1px solid var(--line);padding-top:8px}.accounting-preview-entry .between>span{min-width:0;overflow-wrap:anywhere}.accounting-export input,.accounting-export select{box-sizing:border-box;min-width:0;max-width:100%;}.accounting-export input[type=date],.accounting-export input[type=month]{appearance:none;width:100%;}
 /* At narrow mobile widths, show full quick-product amounts, not an ellipsis. */
 @media(max-width:359px){.quick-products-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
-.payment-screen .payment-amount-line{grid-template-columns:minmax(0,1fr) 44px;gap:6px}
-.payment-screen .payment-amount-line>span:first-child{display:none}
-.payment-screen .payment-amount-line strong{font-size:clamp(1.15rem,7.2vw,2.6rem);font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:normal;white-space:normal;}
+.payment-screen .payment-amount-line{grid-template-columns:44px minmax(0,1fr) 44px;gap:6px}
+.payment-screen .payment-amount-line strong{font-size:clamp(1.15rem,7.2vw,2.6rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;white-space:normal;line-height:1.2;}
+@media(max-width:359px){.payment-screen .payment-amount-line{grid-template-columns:minmax(0,1fr) 44px}.payment-screen .payment-amount-line>span:first-child{display:none}}
 
 /* First-use guides and compact product code labels. */
 .pos-empty-guide {display:grid;gap:12px;text-align:center;justify-items:center;padding:12px 0 20px;}
@@ -2755,6 +2761,9 @@ section[aria-label="カート"] > .between h2 .quantity,
 @media (max-width: 660px), (max-width:1024px) and (max-height:480px) {
   .checkout-sticky-cart,.payment-screen .checkout-sticky-action {position:fixed;inset-inline:0;bottom:calc(80px + env(safe-area-inset-bottom));width:min(calc(100% - 28px),482px)!important;margin-inline:auto;z-index:3;box-shadow:0 -2px 14px var(--shadow-color);background:var(--paper);border-radius:12px;padding:10px;}
   .payment-screen .checkout-sticky-action {background:var(--primary);color:var(--primary-text);}
+  /* A real opaque action area prevents text showing through under the fixed
+     completion button. The bottom scroll reserve keeps all content reachable. */
+  body > main:has(.payment-screen)::after {content:"";position:fixed;inset-inline:0;bottom:0;height:calc(138px + env(safe-area-inset-bottom));width:min(100%,var(--app-width));margin-inline:auto;background:var(--bg);z-index:2;}
   main:has(.checkout-sticky-cart) {padding-bottom:calc(220px + env(safe-area-inset-bottom));}
   main:has(.payment-screen) {padding-bottom:calc(164px + env(safe-area-inset-bottom));}
   [data-ios-standalone] main:has(.checkout-sticky-cart) {padding-bottom:132px;}
@@ -2824,6 +2833,27 @@ body > main[aria-label="売上"] { overflow-anchor: none; }
 .sale-history-actions{display:grid;gap:12px;margin-top:12px;}
 .sale-history-actions>button{width:100%;white-space:normal;}
 .sale-history-actions>button.danger {margin-top:4px;}
+/* Refund details: metadata and each action get separate rows; long names,
+   increased text size and narrow screens can wrap without overlap. */
+.sale-history-entry {min-width:0;overflow-wrap:anywhere;}
+.sale-history-entry>.line>div {min-width:0;overflow-wrap:anywhere;}
+.sale-history-entry>.line>div:first-child {flex:1 1 auto;}
+.sale-history-entry>.line>div:last-child {flex:0 0 auto;max-width:50%;}
+.refund-history {display:grid;gap:12px;min-width:0;margin-top:16px;}
+.refund-history-entry {display:grid;gap:8px;min-width:0;border-bottom:1px solid var(--line);padding-bottom:12px;}
+.refund-history-entry>* {min-width:0;overflow-wrap:anywhere;}
+.refund-history-heading {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:var(--bg);border-radius:12px;padding:10px 12px;}
+.refund-history-date,.refund-history-stock {display:flex;align-items:center;gap:8px;min-width:0;}
+.refund-history-date>svg,.refund-history-stock>svg,.refund-history-actions>button>svg {flex-shrink:0;}
+.refund-history-date>span,.refund-history-stock>span {min-width:0;overflow-wrap:anywhere;}
+.refund-history-amount {color:var(--success);margin-inline-start:auto;text-align:end;font-variant-numeric:tabular-nums;max-width:100%;}
+.refund-history-heading[data-cancelled] .refund-history-amount {text-decoration:line-through;color:var(--sub);}
+.refund-history-lines {display:grid;gap:6px;min-width:0;}
+.refund-history-actions {display:grid;gap:12px;padding-top:4px;min-width:0;}
+.refund-history-actions>button {width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;}
+.refund-history-actions>.refund-history-cancel {border-color:var(--red);color:var(--red);}
+.refund-history-cancelled {color:var(--sub);}
+
 .scanCart {gap:8px;}
 .quick-pin-row {gap:6px;}
 /* The sheet slides as one opaque surface, not a fading overlay. */
@@ -2848,7 +2878,6 @@ dialog.shop-menu-panel[open]{animation:shop-sheet-in 180ms ease-out;}
 .product-csv-actions>button,.product-csv-actions>input{display:flex;width:100%;margin-top:12px}
 .cart-header-actions{gap:8px;flex-wrap:wrap;}
 .print-zoom-controls{gap:8px}
-.payment-screen .cash-tender-buttons{gap:6px}
 .line-discount-trigger,.scanCodeRemove{min-height:44px}
 .install-guide button{min-height:44px}
 

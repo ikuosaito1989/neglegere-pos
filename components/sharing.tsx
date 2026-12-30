@@ -23,6 +23,7 @@ import { detailTransition } from "../lib/detail-transition";
 import {discardDetailScroll,scrollToPageTop} from "../lib/scroll";
 import { ChevronRight, ScanLine, ImageIcon, Keyboard, UserRoundPlus, UserRoundMinus, UsersRound, Store, Clock, Share, Download, Copy as CopyIcon, Laptop, Wallet, History, RefreshCw, X } from "lucide-react";
 import "./invitation.css";
+import "./staff-account.css";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { RoleGuide } from "./role-guide";
 import QR from "qrcode";
@@ -32,7 +33,7 @@ import { fromPhoto } from "./scan-tools";
 import {
   api,
   confirmedRoleKey,scopeBlockedKey,
-  labels,
+  labels, ownStaffStore, effectiveStaffDisplayName,
   refresh,refreshOwnerManagement,interruptStoreConfirmation,
   remoteId,
   selectShared,
@@ -714,6 +715,31 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     </>}
   </section>;
 }
+function StaffAccountDetails({account,active,onLeave,disabled}:{
+  account:Account;active:SharedShop|null;onLeave:(store:SharedShop)=>void;disabled:boolean;
+}){
+  const selected=ownStaffStore(account,remoteId);
+  const current=selected&&active?.id===selected.id&&active.role===selected.role?selected:undefined;
+  const currentName=effectiveStaffDisplayName(current);
+  const memberships=account.stores.filter(store=>store.role!=="owner");
+  return <div className="staff-account">
+    {current&&<div className="staff-account-current">
+      <span>{currentName?"あなたの名前":"参加時の名前"}</span>
+      <strong>{currentName??account.name??"未確認"}</strong>
+      {!currentName&&<small>この店舗での最新の名前は確認できません。</small>}
+      <small>{current.name} ・ {labels[current.role]}</small>
+    </div>}
+    <h3>参加している店舗</h3>
+    {!memberships.length&&<p className="muted">参加中の共有店舗はありません。</p>}
+    {memberships.map(store=><article key={store.id} className="staff-account-membership" aria-label={store.name}>
+      <div className="staff-account-membership-title"><strong>{store.name}</strong><span className="shop-storage-tag">{labels[store.role]}</span></div>
+      <dl><dt>店舗での名前</dt><dd>{effectiveStaffDisplayName(store)??"未確認"}</dd></dl>
+      <Button type="button" variant="outline" aria-label={store.name+" から退出"} disabled={disabled} onClick={()=>onLeave(store)}>この店舗から退出</Button>
+    </article>)}
+    {memberships.length>0&&<small>名前を変更する場合は各店舗の管理者にご相談ください。</small>}
+    <small>共有店舗は通信切断時に会計のみ一時継続できます。端末内の店舗は登録不要です。</small>
+  </div>;
+}
 export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" | "staff" | "join"; onBack?: () => void } = {}) {
   const { account: a, active, archived } = useShared();
   const [busy, setBusy] = useState(false);
@@ -842,6 +868,27 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
       database.close();
     }
   }
+  async function leave(store:SharedShop){
+    const token=localStorage.getItem("pos.session");
+    if(!token)return;
+    const current=()=>localStorage.getItem("pos.session")===token&&
+      useShared.getState().account?.owner===false&&useShared.getState().account?.stores.some(s=>s.id===store.id&&s.role===store.role);
+    const database=openShopDatabase(store.id,"remote");
+    try{
+      if(!current())return;
+      await assertNoCartDrafts(database);
+      if(!current()||!await confirmAction(store.name+" から退出しますか？"))return;
+      await withCartWriteLock(database.name,async()=>{
+        await assertNoCartDrafts(database);
+        if(!current())throw Error("店舗またはログイン状態が変更されました");
+        await api("leave",undefined,store.id,20000,undefined,token);
+        if(localStorage.getItem("pos.session")!==token)return;
+        if(remoteId===store.id)await selectShared(undefined,true);
+        else await refresh();
+      });
+    }catch(error){fail(error);}
+    finally{database.close();}
+  }
   return (
     <>
       {(panel === "all" || panel === "account") && <section>
@@ -859,41 +906,17 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
               </Button>
             </details>
           )}
-        <small>
+        {(!a||a.owner)&&<small>
           共有店舗は通信切断時に会計のみ一時継続できます。端末内の店舗は登録不要です。
-        </small>
+        </small>}
         {a ? (
           <>
-            <strong>{a.owner ? "管理者" : a.name}</strong>
+            {a.owner?<strong>管理者</strong>:<StaffAccountDetails account={a} active={active} onLeave={store=>void leave(store)} disabled={busy||signingIn}/>}
             {a.owner && !remoteId && !archived && (
               <CloudStoreGuide busy={busy} label={busy?"切り替え中…":"共有店舗に切り替える"} action={()=>{
                 setBusy(true);void share().catch(fail).finally(()=>setBusy(false));
               }}/>
             )}
-            {!a.owner &&
-              a.stores.map((s) => (
-                <Button
-                  key={s.id}
-                  variant="outline"
-                  onClick={async () => {
-                    const database = openShopDatabase(s.id, "remote");
-                    try {
-                      await assertNoCartDrafts(database);
-                      if (await confirmAction(s.name + " から退出しますか？")) {
-                        await withCartWriteLock(database.name, async () => {
-                          await assertNoCartDrafts(database);
-                          await api("leave", undefined, s.id);
-                          if (remoteId === s.id) await selectShared(undefined, true);
-                          else await refresh();
-                        });
-                      }
-                    } catch (error) { fail(error); }
-                    finally { database.close(); }
-                  }}
-                >
-                  {s.name} から退出
-                </Button>
-              ))}
             <Button
               variant="ghost"
               onClick={async () => {

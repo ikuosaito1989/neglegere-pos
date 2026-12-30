@@ -261,7 +261,7 @@ test("offline WASM decodes QR on worker", async ({ page, context }) => {
   expect(code).toMatch(/^P[A-F0-9]{16}$/);
   await expect(page.getByText(code)).toBeVisible();
 });
-test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る", async ({ page }) => {
+test("レジの青い大小枠・固定4:3範囲・QRとバーコードへの追従・再待機", async ({ page }) => {
   const { image } = await writeBarcode("4902102072618", { format: "EAN13", scale: 5, addQuietZones: true });
   if (!image) throw Error("missing barcode fixture");
   const bar = "data:image/png;base64," + Buffer.from(await image.arrayBuffer()).toString("base64");
@@ -269,6 +269,14 @@ test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る
     // Test stationary crop inside CSS fullscreen, independent of native
     // fullscreen viewport transition which is covered separately.
     Object.defineProperty(HTMLElement.prototype, "requestFullscreen", { value: undefined });
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (...args: unknown[]) {
+      if (args[0] instanceof ImageData && document.querySelector(".scanner.active")) {
+        document.body.dataset.scanCrop = args[0].width + "x" + args[0].height;
+        document.body.dataset.scanCropCount = String(Number(document.body.dataset.scanCropCount ?? 0) + 1);
+      }
+      Reflect.apply(post, this, args);
+    };
     const getUserMedia = async () => {
       const images = await Promise.all([qr, bar].map(async src => {
         const img = new Image(); img.src = src; await img.decode(); return img;
@@ -290,9 +298,10 @@ test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る
   await page.getByRole("button", { name: "QR・バーコードをスキャン", exact: true }).click();
   const panel = page.locator(".scanner[data-full=true]");
   const guide = panel.locator(".target");
+  const waiting = guide.locator(".searchFrame.checkoutSearchFrame");
   const frame = guide.locator(".checkoutAim");
-  await expect(frame).toBeVisible();
-  await expect(guide.locator(".searchFrame")).toHaveCount(0);
+  await expect(waiting).toBeVisible();
+  await expect(frame).toHaveCount(0);
   await expect(panel.locator("video")).toHaveAttribute("data-camera-ready", "");
   const fixed = await guide.boundingBox();
   if (!fixed) throw Error("missing guide bounds");
@@ -303,20 +312,67 @@ test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る
     return { x: b.x - p.x, y: b.y - p.y, width: b.width, height: b.height };
   });
   const fixedRelative = await relative();
-  await expect(frame).toHaveCSS("transition-property", /width/);
+  const crop = () => page.locator("body").getAttribute("data-scan-crop");
+  const waitForDecode = async () => {
+    const frameCount = Number(await page.locator("body").getAttribute("data-scan-crop-count") ?? 0);
+    await expect.poll(async () => Number(await page.locator("body").getAttribute("data-scan-crop-count"))).toBeGreaterThan(frameCount);
+  };
+  await expect(waiting).toHaveCSS("border-top-color", "rgb(50, 138, 255)");
+  await expect(waiting).toHaveCSS("animation-name", "focusBox");
+  await expect(waiting).toHaveCSS("animation-duration", "1s");
+  await expect(waiting).toHaveCSS("animation-iteration-count", "infinite");
+  await expect(waiting).toHaveCSS("animation-direction", "alternate");
+  const seek = (ms: number) => waiting.evaluate(async (el, ms) => {
+    const animation = el.getAnimations()[0];
+    animation.pause();
+    await animation.ready;
+    animation.currentTime = ms;
+    return el.getBoundingClientRect().width;
+  }, ms);
+  const small = await seek(0);
+  await waitForDecode();
+  const cropAtSmall = await crop();
+  expect(cropAtSmall).toMatch(/^\d+x\d+$/);
+  const large = await seek(1000);
+  await waitForDecode();
+  expect(await crop()).toBe(cropAtSmall);
+  expect(Math.abs(small / fixed.width - 0.556)).toBeLessThan(0.01);
+  expect(Math.abs(large / fixed.width - 1)).toBeLessThan(0.01);
+  expect(await relative()).toEqual(fixedRelative);
+  await waiting.evaluate(el => el.getAnimations()[0].play());
   for (const kind of ["qr", "bar"]) {
     await page.evaluate(kind => { document.body.dataset.frameCode = kind; }, kind);
     await expect(panel.getByText("未登録の商品コードです")).toBeVisible();
     await expect(frame).toHaveClass(/found/);
+    await expect(waiting).toHaveCount(0);
+    await expect(frame).toHaveCSS("animation-name", "none");
+    await expect(frame).toHaveCSS("transition-property", /width/);
     await expect.poll(async () => (await frame.boundingBox())!.width).toBeLessThan(fixed.width - 5);
     expect(await relative()).toEqual(fixedRelative);
     await page.evaluate(() => { delete document.body.dataset.frameCode; });
     await panel.getByRole("button", { name: "閉じる", exact: true }).click();
-    await expect(frame).not.toHaveClass(/found/);
-    await expect.poll(async () => Math.abs((await frame.boundingBox())!.width - fixed.width)).toBeLessThan(0.5);
+    await expect(frame).toHaveCount(0);
+    await expect(waiting).toHaveCount(1);
+    await expect(waiting).toHaveCSS("animation-name", "focusBox");
     expect(await relative()).toEqual(fixedRelative);
   }
-  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await expect(waiting).toHaveCSS("animation-name", "none");
+  await expect(waiting).toHaveCSS("transition-property", "none");
+  await expect(waiting).toHaveCSS("border-top-color", "rgb(50, 138, 255)");
+  for (const viewport of [{ width: 320, height: 568 }, { width: 667, height: 375 }, { width: 375, height: 667 }]) {
+    await page.setViewportSize(viewport);
+    await expect(panel.locator("video")).toHaveAttribute("data-camera-ready", "");
+    const fixed = await guide.boundingBox();
+    const stationary = await waiting.boundingBox();
+    expect(fixed!.width / fixed!.height).toBeCloseTo(4 / 3, 2);
+    expect(Math.abs(stationary!.width - fixed!.width)).toBeLessThan(0.5);
+    expect(await guide.locator("span").count()).toBe(1);
+    await waitForDecode();
+  }
+  await page.evaluate(() => { document.body.dataset.frameCode = "qr"; });
+  await expect(frame).toHaveClass(/found/);
+  await expect(waiting).toHaveCount(0);
   await expect(frame).toHaveCSS("transition-property", "none");
 });
 
@@ -4406,7 +4462,7 @@ test("お支払いの鉛筆で金額だけを変更し現金・領収書・反�
   await pencil.click();
   await input.fill("399");
   await button("変更を反映").click();
-  await page.getByLabel("支払い方法").selectOption("QR決済");
+  await page.getByLabel("支払い方法").selectOption("クレジットカード");
   await expect(page.getByLabel("お預かり（円）")).toHaveCount(0);
   await button("会計を完了").click();
   await expect(page.getByRole("status").filter({hasText:"会計完了"})).toBeVisible();
@@ -6252,29 +6308,44 @@ test("モバイルの会計・商品コードのコンパクト画面で従来�
   await button("丁度").click();
   await expect(received).toHaveValue("500");
   await expect(payment.locator(".payment-change-row")).toContainText("¥0");
-  for (const width of [375,320]) {
-    await page.setViewportSize({width,height:667});
+  for (const [width,height] of [[375,667],[320,568],[390,844],[412,915],[667,375],[768,1024]]) {
+    await page.setViewportSize({width,height});
+    await page.locator("main").evaluate(el=>el.scrollTo(0,0));
     await expect.poll(()=>payment.evaluate(el=>{
-      const rows=Array.from(el.querySelectorAll(".payment-method-row,.payment-customer-flip,.payment-cash-card,.payment-options,.payment-complete"));
+      const rows=Array.from(el.querySelectorAll(".payment-amount-summary,.payment-method-row,.payment-customer-flip,.payment-cash-card,.payment-options"));
       const box=el.getBoundingClientRect(), rects=rows.map(row=>row.getBoundingClientRect());
-      return rects.every((r,i)=>r.left>=box.left && r.right<=box.right && (!i||r.top>=rects[i-1].bottom-1))&&el.scrollWidth<=el.clientWidth+1;
+      return rects.every((r,i)=>r.left>=box.left-1 && r.right<=box.right+1 && (!i||r.top>=rects[i-1].bottom+10))&&el.scrollWidth<=el.clientWidth+1;
     })).toBe(true);
     await expect.poll(()=>cash.evaluate(el=>{
       const buttons=Array.from(el.querySelectorAll(".cash-tender-buttons button"),b=>b.getBoundingClientRect());
       const input=el.querySelector("input")!.getBoundingClientRect(), label=el.querySelector("label span")!.getBoundingClientRect();
-      return buttons.length===4 && buttons.every((r,i)=>r.width>=44&&r.height>=44&&Math.abs(r.top-buttons[0].top)<1&&(!i||r.left>=buttons[i-1].right)) && input.left>=label.right;
+      return buttons.length===4&&buttons.every((r,i)=>r.width>=44&&r.height>=44&&buttons.slice(0,i).every(prev=>Math.abs(prev.top-r.top)>1?r.top>=prev.bottom+6:r.left>=prev.right+6))&&input.left>=label.right+6;
     })).toBe(true);
     for (const row of await payment.locator(".payment-option-row,.payment-customer-flip,.payment-complete").all())
       expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // The CTA is fixed on narrow/landscape screens and must not occlude
+    // the information rows once scrolled into view.
+    if(width<=660||height<=480){
+      const hit=(locator:Locator)=>locator.evaluate(el=>{
+        const rect=el.getBoundingClientRect();
+        const target=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+        return !!target&&el.contains(target);
+      });
+      await expect.poll(()=>hit(button("会計を完了"))).toBe(true);
+      await payment.locator(".payment-option-row").last().scrollIntoViewIfNeeded();
+      await page.locator("main").evaluate(el=>el.scrollTo(0,el.scrollHeight));
+      await expect.poll(()=>hit(payment.locator(".payment-option-row").last())).toBe(true);
+      await expect.poll(()=>hit(button("会計を完了"))).toBe(true);
+    }
   }
+  await page.setViewportSize({width:390,height:844});
+  await shot("payment-current-light-390.png");
   await page.setViewportSize({width:375,height:667});
-  await page.locator("main").evaluate(el=>el.scrollTo(0,0));
-  await expect.poll(()=>payment.evaluate(el=>{
-    const complete=el.querySelector(".payment-complete")!.getBoundingClientRect();
-    const pane=el.closest("main")!.getBoundingClientRect();
-    return complete.bottom<=pane.bottom+1;
-  })).toBe(true);
   await shot("compact-payment.png");
+  await page.emulateMedia({colorScheme:"dark"});
+  await expect(payment).toBeVisible();
+  await shot("payment-current-dark-375.png");
+  await page.emulateMedia({colorScheme:"light"});
   await button("¥1,000").click();
   await expect(received).toHaveValue("1000");
   await expect(cash).toContainText("¥500");
@@ -6300,4 +6371,74 @@ test("モバイルの会計・商品コードのコンパクト画面で従来�
   await context.setOffline(true);
   await button("会計を完了").click();
   await expect(page.getByText(/会計完了/)).toBeVisible();
+});
+
+
+test("登録済みの決済QRだけ選択可能・別端末の変更時に会計を自動で切り替えない",async({page,context})=>{
+  test.setTimeout(90000);
+  const button=(p:Page,name:string)=>p.getByRole("button",{name,exact:true});
+  const methods=(p:Page)=>p.getByLabel("支払い方法");
+  const labels=()=>methods(page).locator("option:not([disabled])").allTextContents();
+  await page.goto("/");
+  await button(page,"商品").click();
+  await button(page,"商品を登録").click();
+  await page.getByLabel("商品名").fill("決済QR試験");
+  await page.getByLabel("価格（円）").fill("500");
+  await button(page,"保存する").click();
+  await button(page,"レジ").click();
+  await button(page,"商品一覧から追加").click();
+  await page.getByText("決済QR試験",{exact:true}).click();
+  await button(page,"会計へ進む").click();
+  await expect(methods(page)).toBeVisible();
+  await expect.poll(labels).toEqual(["現金","クレジットカード","その他"]);
+  const settings=async(p:Page)=>{await button(p,"設定").click();await button(p,"決済方法").click();};
+  await settings(page);
+  const qr=await QR.toBuffer("TEST ONLY QR PAYMENT");
+  const upload=async(p:Page,method:string,label:string)=>{
+    await p.getByRole("combobox",{name:"決済方法",exact:true}).selectOption(method);
+    await p.getByLabel("表示名").fill(label);
+    await p.getByLabel("QRコード画像").setInputFiles({name:"test-only.png",mimeType:"image/png",buffer:qr});
+    await button(p,"決済方法を保存").click();
+    await expect(p.getByText("決済方法を保存しました")).toBeVisible();
+  };
+  await upload(page,"PayPay","架空決済A");
+  await button(page,"レジ").click();await button(page,"会計へ進む").click();
+  await expect.poll(labels).toEqual(["現金","架空決済A","クレジットカード","その他"]);
+  await settings(page);
+  await upload(page,"楽天ペイ","架空決済B");
+  await button(page,"レジ").click();await button(page,"会計へ進む").click();
+  await expect.poll(labels).toEqual(["現金","架空決済A","架空決済B","クレジットカード","その他"]);
+  await methods(page).selectOption("PayPay");
+  await button(page,"お客さま向けに反転").click();
+  const customer=page.getByRole("dialog",{name:"お客さま向け会計表示"});
+  await expect(customer.getByAltText("架空決済Aの決済QRコード")).toBeVisible();
+  const other=await context.newPage();await other.goto("/");
+  await settings(other);
+  await other.getByRole("combobox",{name:"決済方法",exact:true}).selectOption("PayPay");
+  await other.getByLabel("表示名").fill("変更後決済A");
+  await button(other,"決済方法を保存").click();
+  await expect(other.getByText("決済方法を保存しました")).toBeVisible();
+  // Dexie's same-origin mutation notification updates the selected store.
+  await page.bringToFront();
+  await expect(customer).toBeHidden();
+  await expect(methods(page)).toHaveValue("");
+  await expect(button(page,"会計を完了")).toBeDisabled();
+  await expect(page.getByText("決済QRの設定が変わりました。お支払い方法を選び直してください。")).toBeVisible();
+  await methods(page).selectOption("PayPay");
+  await expect(button(page,"会計を完了")).toBeEnabled();
+  await other.bringToFront();
+  await button(other,"画像を外す").click();await button(other,"決済方法を保存").click();
+  await page.bringToFront();
+  await expect.poll(labels).toEqual(["現金","架空決済B","クレジットカード","その他"]);
+  await expect(methods(page)).toHaveValue("");
+  await expect(button(page,"会計を完了")).toBeDisabled();
+  await other.close();
+  await methods(page).selectOption("楽天ペイ");
+  await context.setOffline(true);
+  await button(page,"会計を完了").click();
+  await expect(page.getByRole("status").filter({hasText:"会計完了"})).toBeVisible();
+  expect(await page.evaluate(()=>new Promise<string[]>((resolve,reject)=>{
+    const open=indexedDB.open("neglegere-pos");open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{const req=open.result.transaction("sales","readonly").objectStore("sales").getAll();req.onsuccess=()=>{open.result.close();resolve(req.result.map(row=>row.method))};req.onerror=()=>reject(req.error);};
+  }))).toEqual(["架空決済B"]);
 });

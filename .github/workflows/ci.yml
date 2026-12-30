@@ -9,67 +9,170 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      mode: ${{ steps.scope.outputs.mode }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout source
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Determine LP-only fast path
+      - name: Confirm source identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" == "$GITHUB_SHA"
+          echo "Checked out tree: $(git rev-parse 'HEAD^{tree}')"
+      - name: Determine CI scope
         id: scope
         shell: bash
         env:
-          EVENT_NAME: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           base=""
-          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             base="$PR_BASE"
-          elif [[ "$EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
-            # Compare from the last verified production deployment, not the
-            # previous push. A failed/skipped core release must never hitchhike.
+          elif [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+            # Last verified publication, not the previous arbitrary push.
             base=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-pos.yml/runs" \
               -f branch=main -f status=success -F per_page=1 \
               --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)
           fi
+
           lp_only=false
+          mode=full
+          reason="Full CI: no trusted matching verification."
           if [[ "$base" =~ ^[0-9a-f]{40}$ ]]; then
-            detector=$(mktemp --suffix=.mjs)
-            trap 'rm -f "$detector"' EXIT
-            # Use the already-verified base's classifier, not PR code.
-            if git show "$base:scripts/ci-scope.mjs" > "$detector"; then
-              result=$(node "$detector" "$base" "$GITHUB_SHA" || true)
-              if [[ "$result" == "true" ]]; then lp_only=true; fi
+            temporary=$(mktemp -d)
+            trap 'rm -rf "$temporary"' EXIT
+            # Never run a PR's proposed CI classifier.
+            if git show "$base:scripts/ci-scope.mjs" > "$temporary/scope.mjs"; then
+              lp_result=$(node "$temporary/scope.mjs" "$base" "$GITHUB_SHA" || true)
+              if [[ "$lp_result" == "true" ]]; then lp_only=true; fi
+            fi
+            if [[ "$GITHUB_EVENT_NAME" == "pull_request" && "$lp_only" == "true" ]]; then
+              mode=lp
+              reason="LP presentation/assets only."
+            elif [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+              # First policy rollout, direct/forced push, failed/changed/partial
+              # verification and uncertain API results all keep full CI.
+              if git show "$base:scripts/ci-reuse.mjs" > "$temporary/reuse.mjs" 2>/dev/null; then
+                decision=$(node "$temporary/reuse.mjs" "$lp_only" || true)
+                candidate=$(jq -er '.mode | select(. == "full" or . == "lp" or . == "shadow" or . == "reuse")' <<< "$decision" 2>/dev/null || true)
+                if [[ -n "$candidate" ]]; then
+                  mode="$candidate"
+                  reason=$(jq -er '.reason | strings' <<< "$decision" 2>/dev/null || true)
+                fi
+              else
+                reason="First reuse-policy rollout or missing previously deployed policy; full CI."
+              fi
             fi
           fi
-          echo "lp_only=$lp_only" >> "$GITHUB_OUTPUT"
-          if [[ "$lp_only" == "true" ]]; then
-            echo "LP presentation/assets only: skipping full test suite. Production build and public verification remain required." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Full POS CI required." >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - uses: actions/setup-node@v4
-        if: steps.scope.outputs.lp_only != 'true'
+
+          skip_full=false
+          if [[ "$mode" == "lp" || "$mode" == "reuse" ]]; then skip_full=true; fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "skip_full=$skip_full" >> "$GITHUB_OUTPUT"
+          printf 'POS CI mode: %s. %s\n' "$mode" "$reason" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Production build and public verification remain required." >> "$GITHUB_STEP_SUMMARY"
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        if: steps.scope.outputs.skip_full != 'true'
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-        if: steps.scope.outputs.lp_only != 'true'
-      - run: node --check verify-deploy.mjs
-        if: steps.scope.outputs.lp_only != 'true'
-      - run: node --test tests/wrangler-version.test.mjs tests/ci-scope.test.mjs
-        if: steps.scope.outputs.lp_only != 'true'
-      - run: npm run check
-        if: steps.scope.outputs.lp_only != 'true'
-      - run: npm run lint
-        if: steps.scope.outputs.lp_only != 'true'
-      - run: npm test
-        if: steps.scope.outputs.lp_only != 'true'
-      - run: npm run build
-        if: steps.scope.outputs.lp_only != 'true'
-      - run: npx playwright install --with-deps chromium
-        if: steps.scope.outputs.lp_only != 'true'
-      - run: npm run e2e
-        if: steps.scope.outputs.lp_only != 'true'
-      - run: npm run worker
-        if: steps.scope.outputs.lp_only != 'true'
+      - name: Install dependencies
+        run: npm ci
+        if: steps.scope.outputs.skip_full != 'true'
+      - name: Check deploy verifier
+        run: node --check verify-deploy.mjs
+        if: steps.scope.outputs.skip_full != 'true'
+      - name: Test CI policy
+        run: node --test tests/wrangler-version.test.mjs tests/ci-scope.test.mjs tests/ci-reuse.test.mjs
+        if: steps.scope.outputs.skip_full != 'true'
+      - name: Type check
+        run: npm run check
+        if: steps.scope.outputs.skip_full != 'true'
+      - name: Lint
+        run: npm run lint
+        if: steps.scope.outputs.skip_full != 'true'
+      - name: Unit tests
+        run: npm test
+        if: steps.scope.outputs.skip_full != 'true'
+      - name: Build
+        run: npm run build
+        if: steps.scope.outputs.skip_full != 'true'
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+        if: steps.scope.outputs.skip_full != 'true'
+      - name: Browser tests
+        run: npm run e2e
+        if: steps.scope.outputs.skip_full != 'true'
+      - name: Worker build
+        run: npm run worker
+        if: steps.scope.outputs.skip_full != 'true'
+      # The previous successful *public deployment* is queried on the next push.
+      # These named steps are server-recorded results, not a PR-controlled flag.
+      - name: Confirm shadow candidate
+        if: steps.scope.outputs.mode == 'shadow'
+        run: echo "Full main CI passed in shadow mode."
+      - name: Confirm reused CI
+        if: steps.scope.outputs.mode == 'reuse'
+        run: echo "The trusted prior full verification matched this exact tree."
+      - name: Confirm LP-only scope
+        if: steps.scope.outputs.mode == 'lp'
+        run: echo "LP-only verification; not a full CI result."
+  attest:
+    # Isolated fresh hosted runner. No npm install, package scripts, tests,
+    # PR executable or PR-provided output is run in this job.
+    if: github.event_name == 'pull_request' && github.repository == 'ikuosaito1989/neglegere-pos' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.id == github.event.repository.id
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record tested tree
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          REPOSITORY_ID: ${{ github.event.repository.id }}
+          VERIFIED_SCOPE: ${{ needs.verify.outputs.mode }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" == "$GITHUB_SHA"
+          export TESTED_TREE="$(git rev-parse 'HEAD^{tree}')"
+          node --input-type=module - <<'JS'
+          import { writeFileSync } from "node:fs";
+          import { join } from "node:path";
+          const e = process.env;
+          const hash = /^[a-f0-9]{40}$/;
+          const id = key => {
+            const value = Number(e[key]);
+            if (!Number.isSafeInteger(value) || value < 1) throw new Error("invalid CI identity");
+            return value;
+          };
+          if (![e.GITHUB_SHA, e.TESTED_TREE, e.PR_HEAD, e.PR_BASE].every(v => hash.test(v || "")) ||
+              !["full", "lp"].includes(e.VERIFIED_SCOPE) ||
+              e.GITHUB_REF !== "refs/pull/" + id("PR_NUMBER") + "/merge") throw new Error("invalid CI source");
+          const proof = {
+            schema: 1, repositoryId: id("REPOSITORY_ID"), pr: id("PR_NUMBER"),
+            run: id("GITHUB_RUN_ID"), attempt: id("GITHUB_RUN_ATTEMPT"),
+            head: e.PR_HEAD, base: e.PR_BASE, source: e.GITHUB_SHA,
+            tree: e.TESTED_TREE, scope: e.VERIFIED_SCOPE
+          };
+          writeFileSync(join(e.RUNNER_TEMP, "ci-evidence.json"), JSON.stringify(proof), {flag:"wx"});
+          console.log("Recorded exact checkout tree: " + proof.tree);
+          JS
+      - name: Upload CI evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-ci-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-evidence.json
+          if-no-files-found: error
+          retention-days: 7
