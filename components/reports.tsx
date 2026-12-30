@@ -31,7 +31,7 @@ import { BackHeading } from "./back-heading";
 import { SoundSettings } from "./sound-settings";
 import { ThemeSettings, useThemeLabel } from "./theme-settings";
 import { PaymentQrSettings } from "./payment-qr";
-import { useState,useRef,useEffect,useLayoutEffect } from "react";
+import { useState,useRef,useEffect,useLayoutEffect,useId } from "react";
 import { flushSync } from "react-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import { scrollToPageTop,rememberPageScrollPosition,scrollToListStart } from "../lib/scroll";
@@ -388,10 +388,11 @@ type SettingPanel = "store" | "staff" | "join" | "account" | "payment" | "theme"
 function SettingRow({ title, Icon, value, onClick, disabled, href }: {
   title: string; Icon: typeof Store; value?: string; onClick?: () => void; disabled?: boolean; href?: string;
 }) {
-  const body = <><Icon size={21} aria-hidden="true" className="setting-row-icon" /><span className="setting-row-title">{title}</span>{value && <small className="setting-row-value" title={value}>{value}</small>}<ChevronRight size={18} aria-hidden="true" className="setting-row-chevron" /></>;
+  const valueId=useId();
+  const body = <><Icon size={21} aria-hidden="true" className="setting-row-icon" /><span className="setting-row-title">{title}</span>{value && <small id={valueId} className="setting-row-value" title={value}>{value}</small>}<ChevronRight size={18} aria-hidden="true" className="setting-row-chevron" /></>;
   return href
-    ? <a className="setting-row" href={href} aria-label={title} aria-description={value} onClick={onClick ? event => { if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault(); onClick(); } : undefined}>{body}</a>
-    : <button type="button" className="setting-row" aria-label={title} aria-description={value} disabled={disabled} onClick={onClick}>{body}</button>;
+    ? <a className="setting-row" href={href} aria-label={title} aria-describedby={value?valueId:undefined} onClick={onClick ? event => { if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault(); onClick(); } : undefined}>{body}</a>
+    : <button type="button" className="setting-row" aria-label={title} aria-describedby={value?valueId:undefined} disabled={disabled} onClick={onClick}>{body}</button>;
 }
 
 function BackupSettings({onBack}: {onBack: () => void}) {
