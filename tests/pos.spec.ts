@@ -3299,7 +3299,27 @@ test("商品一覧の実タッチ横スワイプは削除ボタンだけを表�
     await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
     for (const fraction of [.25, .5, 1])
       await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx * fraction, y: y + dy * fraction }] });
+    // End the vertical drag without a fling. The following test gesture
+    // is a separate deliberate swipe, not a tap used to arrest momentum.
+    if (dy !== 0) {
+      await page.waitForTimeout(350);
+      await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx, y: y + dy }] });
+    }
     await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    if (dy !== 0) {
+      await row.evaluate(node => new Promise<void>(resolve => {
+        let top = node.getBoundingClientRect().top;
+        let stableSince = performance.now();
+        function frame(now: number) {
+          const next = node.getBoundingClientRect().top;
+          if (Math.abs(next - top) > .1) stableSince = now;
+          top = next;
+          if (now - stableSince >= 250) resolve();
+          else requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+      }));
+    }
   }
   await swipe(first, -12, 0);
   await expect(page.locator(".product-swipe-row[data-open]")).toHaveCount(0);
