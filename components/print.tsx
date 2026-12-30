@@ -24,7 +24,7 @@ import { download, fail, notify } from "../lib/store";
 import {remoteId,useShared} from "../lib/shared";
 import {db,type Product} from "../lib/db";
 import {useLiveQuery} from "dexie-react-hooks";
-export function Print({ products,onProducts }: { products: Product[];onProducts?:()=>void }) {
+export function Print({ products,onProducts,onManual }: { products: Product[];onProducts?:()=>void;onManual?:()=>void }) {
   const confirmed=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&!s.offline&&!s.syncingInitial&&!s.refreshing&&!s.error&&!s.syncError&&!s.pendingCount));
   const cache=useLiveQuery(()=>remoteId?db.sharedSync.get("snapshot"):undefined);
   const [o, set] = useState(defaults),
@@ -270,7 +270,7 @@ export function Print({ products,onProducts }: { products: Product[];onProducts?
       </section>
     );
   }
-  if(!products.length) return <section className="pos-empty-guide">{confirmed&&(!remoteId||cache?.shop.id===remoteId)?<><img src="/empty-guide/label.svg" alt=""/><h2>値札・QRコードを作りましょう</h2><p>商品を登録すると、値札や商品一覧を印刷できます。市販のバーコードや商品一覧からの会計なら印刷は不要です。</p>{onProducts&&<Button onClick={onProducts}>商品を登録する</Button>}<a href="/manual">値札の作り方を見る</a></>:<p role="status">表示できる商品がありません。店舗のデータを確認してください。</p>}</section>;
+  if(!products.length) return <section className="pos-empty-guide">{confirmed&&(!remoteId||cache?.shop.id===remoteId)?<><img src="/empty-guide/label.svg" alt=""/><h2>値札・QRコードを作りましょう</h2><p>商品を登録すると、値札や商品一覧を印刷できます。市販のバーコードや商品一覧からの会計なら印刷は不要です。</p>{onProducts&&<Button onClick={onProducts}>商品を登録する</Button>}<Button variant="ghost" type="button" onClick={onManual} disabled={!onManual}>値札の作り方を見る</Button></>:<p role="status">表示できる商品がありません。店舗のデータを確認してください。</p>}</section>;
   return (
     <div className="split">
       <section>

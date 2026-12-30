@@ -3775,7 +3775,7 @@ test("商品写真の背景編集は明示選択まで元画像を保持し、�
   const original = await photo.getAttribute("src");
   expect(requests).toBe(0);
   const dialog=page.getByRole("dialog",{name:"背景を編集"});
-  const inner=page.frameLocator('iframe[title="商品画像の背景エディター"]');
+  const inner=page.frameLocator('iframe[title="商品画像の背景編集"]');
   const open = async () => {
     await button("背景を変更").click();
     await expect(dialog).toBeVisible();
@@ -3786,7 +3786,7 @@ test("商品写真の背景編集は明示選択まで元画像を保持し、�
   await open();
   await inner.getByRole("button",{name:"stale",exact:true}).click();
   await page.evaluate(() => {
-    const frame = document.querySelector<HTMLIFrameElement>('iframe[title="商品画像の背景エディター"]')!;
+    const frame = document.querySelector<HTMLIFrameElement>('iframe[title="商品画像の背景編集"]')!;
     const session = new URLSearchParams(new URL(frame.src).hash.slice(1)).get("session");
     const data = {type:"pos-background:cancel",version:1,session};
     window.dispatchEvent(new MessageEvent("message",{origin:"https://evil.invalid",source:frame.contentWindow,data}));
@@ -3910,7 +3910,7 @@ test("共有店舗の背景編集は店舗・権限・通信の有効範囲に�
   await button("背景を変更").click();
   const dialog=page.getByRole("dialog",{name:"背景を編集"});
   await expect(dialog).toBeVisible();
-  await expect(page.frameLocator('iframe[title="商品画像の背景エディター"]').locator("body")).toHaveText("ready");
+  await expect(page.frameLocator('iframe[title="商品画像の背景編集"]').locator("body")).toHaveText("ready");
   await page.evaluate(()=>{
     localStorage.setItem("pos.session","other-user");
     // Real cross-tab actor change delivers a storage event.
@@ -4129,7 +4129,7 @@ test("iOS PWAの背景編集は見出しと44px閉じるボタンを保ちiframe
     await expect(dialog.getByRole("heading", { name: "背景を編集" })).toBeVisible();
     await expect(close).toBeVisible();
     await expect(dialog.locator("iframe")).toBeVisible();
-    await expect(page.frameLocator('iframe[title="商品画像の背景エディター"]').locator("#ready")).toHaveText("ready");
+    await expect(page.frameLocator('iframe[title="商品画像の背景編集"]').locator("#ready")).toHaveText("ready");
     await expect(dialog.getByRole("button", { name:"この画像を使う" })).toHaveCount(0);
     await expect(dialog.getByRole("button", { name:"キャンセル" })).toHaveCount(0);
     await expect(close).toHaveCSS("-webkit-tap-highlight-color", "rgba(0, 0, 0, 0)");
@@ -4825,7 +4825,7 @@ test("共有店舗はAPI通信切断中も保留から会計を再開し再起�
   expect(await sharedRows(page, store.id, "cartDrafts")).toHaveLength(0);
   expect(saved.size).toBe(1);
   reachable = true;
-  await button("同期を確認").click();
+  await button("クラウド保存を確認").click();
   await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);
   await expect(page.getByText("クラウド保存待ちの会計 2 件", { exact: true })).toHaveCount(0);
   await expect(button("売上")).toBeEnabled();
@@ -5393,6 +5393,9 @@ test("領収書は希望時だけ発行、売上履歴から再発行できる",
  expect(drawn).toContain("明細レシート");
  expect(doc.getPage(0).getWidth()).toBeCloseTo(595.28);
  await issue.getByRole("button",{name:"閉じる",exact:true}).click();
+ await b("次の会計へ").click();
+ await expect(b("商品一覧から追加")).toBeVisible();
+ await expect(issue).toHaveCount(0);
  await b("売上").click();
  const history=page.getByText("売上履歴",{exact:true}).locator("..");
  await history.locator("details > summary").first().click();await b("領収書を発行・再発行").first().click();

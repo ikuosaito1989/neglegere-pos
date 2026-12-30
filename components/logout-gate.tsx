@@ -31,10 +31,10 @@ export function LogoutGate({children}:{children:ReactNode}){
     catch{/* Keep the protected state visible and do not discard any record. */}
     finally{setBusy(false);}
   }
-  const text=marker?.issue==="protected"?"未同期の会計・保留・未確定の保存が見つかりました。データを保護して処理を停止しています。元のアカウントで処理を確認してください。":
+  const text=marker?.issue==="protected"?"クラウド保存待ちの会計・保留・保存結果を確認できない操作が見つかりました。データを保護して処理を停止しています。元のアカウントで処理を確認してください。":
     marker?.issue==="account"?"ログイン状態が変わりました。別の画面を閉じてから確認してください。":
     marker?.issue==="retry"?"ログアウトの完了を確認できませんでした。通信を確認し、別の画面を閉じて再試行してください。":
-    marker?.phase==="checking"?"すべての共有店舗に未同期の会計・保留・未確定の保存がないか確認しています。":
+    marker?.phase==="checking"?"すべての共有店舗にクラウド保存待ちの会計・保留・保存結果を確認できない操作がないか確認しています。":
     marker?.phase==="revoking"?"ログアウトを確認しています。":
     marker?.phase==="cleanup"?"この端末に保存された共有店舗のデータを削除しています。":
     "安全のため処理の確認が終わるまで共有店舗を利用できません。";

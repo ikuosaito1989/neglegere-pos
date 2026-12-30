@@ -9,7 +9,7 @@ import { isStorageQuotaError, noteStorageSuccess } from "../lib/device-storage";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { ReceiptPreview, ReceiptIssuance,prepareReceipt, type ReceiptChoice, type ReceiptRequest } from "./receipt-preview";
-import { receiptScopeCurrent } from "../lib/receipts";
+import { receiptScopeCurrent,receiptIdentityCurrent } from "../lib/receipts";
 import { safeCartTotals, lineDiscounts, discountLines, discountYen, type DiscountMode } from "../lib/checkout-discounts";
 import { LineDiscountEditor } from "./line-discount-editor";
 import { PaymentAmountEditor } from "./payment-amount-editor";
@@ -85,6 +85,8 @@ export function Register({
   const [cashOpening,setCashOpening]=useState<PreparedCashClosing>();
 
   const receiptAvailable=useShared(s=>!remoteId||Boolean(s.account?.receipts&&!s.offline&&!s.error));
+  const receiptVisible=receiptDone&&receiptIdentityCurrent(receiptDone.choice.scope)?receiptDone:undefined;
+  useEffect(()=>{if(receiptDone&&!receiptVisible)queueMicrotask(()=>setReceiptDone(current=>current===receiptDone?undefined:current));},[receiptDone,receiptVisible]);
   const [pay, set] = useState(false),
     [paid, cash] = useState(""),
     [method, choose] = useState("現金"),
@@ -315,10 +317,10 @@ export function Register({
         <h2>本日の営業開始がまだです</h2><p>レジ締めを利用する場合は、お釣り用の現金を先に登録しましょう。</p>{openingPriorSales&&<p>営業開始前に行った会計は、今回のレジ締めの集計対象にはなりません。</p>}<Button onClick={startCashOpening}>営業を開始する</Button><Button variant="outline" onClick={()=>dismissOpening(true)}>今回は使わない</Button><small>任意の機能です。使わなくても会計できます。</small>
       </dialog>
       {receiptRequest&&<ReceiptIssuance key={receiptRequest.saleId} request={receiptRequest} onClose={()=>setReceiptRequest(undefined)}/>}
-      {receiptDone&&!busy&&<section role="status" className="checkout-receipt-done stack">
-        <CheckCircle2 size={44} aria-hidden="true"/><h2>{receiptDone.pending?"会計を端末に保存しました":"会計完了"}</h2>
-        {receiptDone.cash&&<p>お釣り <strong>{yen(receiptDone.change)}</strong></p>}
-        {receiptDone.pending?<p>クラウド保存後、売上履歴から領収書を発行できます。</p>:!receiptScopeCurrent(receiptDone.choice.scope)?<p>領収書は店舗と権限を確認してから売上履歴で発行してください。</p>:<Button disabled={Boolean(receiptRequest)} onClick={()=>{if(receiptOpening.current||!receiptScopeCurrent(receiptDone.choice.scope))return;receiptOpening.current=true;void prepareReceipt({saleId:receiptDone.choice.checkoutId,fields:receiptDone.choice.fields,scope:receiptDone.choice.scope},setReceiptRequest).catch(()=>notify("会計は完了しました。領収書は売上履歴から発行してください")).finally(()=>{receiptOpening.current=false;});}}>領収書を発行</Button>}
+      {receiptVisible&&!busy&&<section role="status" className="checkout-receipt-done stack">
+        <CheckCircle2 size={44} aria-hidden="true"/><h2>{receiptVisible.pending?"会計を端末に保存しました":"会計完了"}</h2>
+        {receiptVisible.cash&&<p>お釣り <strong>{yen(receiptVisible.change)}</strong></p>}
+        {receiptVisible.pending?<p>クラウド保存後、売上履歴から領収書を発行できます。</p>:!receiptScopeCurrent(receiptVisible.choice.scope)?<p>領収書は店舗と権限を確認してから売上履歴で発行してください。</p>:<Button disabled={Boolean(receiptRequest)} onClick={()=>{if(receiptOpening.current||!receiptScopeCurrent(receiptVisible.choice.scope))return;receiptOpening.current=true;void prepareReceipt({saleId:receiptVisible.choice.checkoutId,fields:receiptVisible.choice.fields,scope:receiptVisible.choice.scope},setReceiptRequest).catch(()=>notify("会計は完了しました。領収書は売上履歴から発行してください")).finally(()=>{receiptOpening.current=false;});}}>領収書を発行</Button>}
         <Button variant="outline" onClick={()=>{setReceiptDone(undefined);setReceiptRequest(undefined);scrollToPageTop();}}>次の会計へ</Button>
       </section>}
       {uncertainPayment && (
@@ -413,7 +415,7 @@ export function Register({
           </Button>
         </section>
       )}
-      <div className="split" style={(pay && !uncertainPayment)||receiptDone ? { display: "none" } : undefined}>
+      <div className="split" style={(pay && !uncertainPayment)||receiptVisible ? { display: "none" } : undefined}>
         <div className="stack register-actions">
           <Scanner
             total={valid ? yen(total) : "値引き超過"}

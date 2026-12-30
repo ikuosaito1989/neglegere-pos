@@ -316,7 +316,7 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
   await expect(page.getByText("返品の操作案内")).toBeVisible();
   await ask("今日の売上は？");
   if(role==="cashier"){
-    await expect(page.getByText(/店舗権限を確認して/)).toBeVisible();
+    await expect(page.getByText(/使える機能を確認して/)).toBeVisible();
     expect(checks).toBe(0);return;
   }
   await expect(page.getByText(/純売上.*0円/)).toBeVisible();
@@ -331,7 +331,7 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
   await ask("他店の在庫を教えて");
   await expect(page.getByText(/店舗の集計は/)).toBeVisible();
   await ask("今月の売れ筋");
-  await expect(page.getByText(/店舗権限を確認して/)).toBeVisible();
+  await expect(page.getByText(/使える機能を確認して/)).toBeVisible();
   await expect(page.getByText(/純売上/)).toHaveCount(0);
 });
 
@@ -480,7 +480,7 @@ test("確認待ちの集計は店舗版変更後に実行せず、AIも再呼出
   await expect(page.getByText(/1日の売上.*最も高かった日と、その金額を知りたいですか/)).toBeVisible();
   version=2;
   await input.fill("そう");await send.click();
-  await expect(page.getByText(/店舗権限を確認してください。元の質問をもう一度/)).toBeVisible();
+  await expect(page.getByText(/使える機能を確認してください。元の質問をもう一度/)).toBeVisible();
   expect(asks).toBe(1);
 });
 

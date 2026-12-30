@@ -504,7 +504,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     const role=remove?null:chosen==="staff"||chosen==="cashier"?chosen:undefined;
     const target=members.find(member=>member.staff===staff);
     if(!target||!token||!currentOwner(token)||mutationLock.current||!navigator.onLine||useShared.getState().offline||role===undefined||(!remove&&role===expectedRole)||(expectedRole!=="staff"&&expectedRole!=="cashier"))return;
-    if(useShared.getState().pendingCount){notify("未同期の会計を同期してから操作してください");return;}
+    if(useShared.getState().pendingCount){notify("会計がクラウドに保存されてから操作してください。");return;}
     mutationLock.current=true;setRoleBusy(true);setRoleError("");
     const valid=()=>currentOwner(token)&&useShared.getState().account?.members.some(member=>member.store===store.id&&member.staff===staff&&member.role===expectedRole);
     let durable:PendingMemberAccess|undefined;
@@ -774,7 +774,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     stop();
     if (
       !await confirmAction(
-        `「${name}」を共有店舗に切り替えますか？\n\n商品・在庫・写真・売上・決済QRをクラウドへ引き継ぎます。元の店舗データも共有前のバックアップとして保存できます。\n\n通信切断時は最後に取得した商品で会計を一時継続でき、復旧時に同期します。商品編集や管理にはインターネット接続が必要です。`,
+        `「${name}」を共有店舗に切り替えますか？\n\n商品・在庫・写真・売上・決済QRをクラウドへ引き継ぎます。元の店舗データも共有前のバックアップとして保存できます。\n\n通信切断時は最後に取得した商品で会計を一時継続でき、通信が戻るとクラウドに保存します。商品編集や管理にはインターネット接続が必要です。`,
       )
     )
       return;
@@ -902,7 +902,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
                 try {
                   const approval=await confirmDiscardApproval();
                   if(!approval)return;
-                  if (await confirmAction("ログアウトしますか？この端末の全共有店舗の同期済みデータを削除します。端末内店舗やクラウドの原本は削除しません。スタッフの再参加には再招待が必要です。")&&approval()) {
+                  if (await confirmAction("ログアウトしますか？この端末に保存した全共有店舗のデータの控えを削除します。端末内店舗やクラウドの原本は削除しません。スタッフの再参加には再招待が必要です。")&&approval()) {
                     await sharedLogout(true);
                   }
                 } catch (error) { fail(error); }
@@ -915,7 +915,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
                 <summary>アカウントの退会</summary>
                 <p>Neglegere共通アカウントを退会すると、所有するすべての共有店舗を廃止し、他のサービスでもログインできなくなります。スタッフのアクセスと招待も停止します。</p>
                 <p>受付の30日後から売上や受領サインを含む店舗データの削除を開始します。スタッフ本人だけが閲覧できる店舗のクラウドAI履歴も対象です。</p>
-                <p>事前にスタッフへ連絡し、全端末で会計と保留を片付け、未同期会計がゼロになったことを確認してください。帳簿や必要な履歴を各自で保存してください。退会後は同期できません。</p>
+                <p>事前にスタッフへ連絡し、全端末で会計と保留を片付け、クラウド保存待ちの会計がゼロになったことを確認してください。帳簿や必要な履歴を各自で保存してください。退会後はクラウドに保存できません。</p>
                 <p>端末内店舗や保存済みファイルは残ります。他の利用者のデータもある端末では、サイトデータを一括で消さないでください。</p>
                 <Button asChild variant="outline">
                   <a href="https://neglegere.com/me/settings" target="_blank" rel="noopener noreferrer">退会手続きへ</a>

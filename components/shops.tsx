@@ -147,7 +147,7 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
           <ChevronDown size={16} aria-hidden="true" />
         </summary>
         <section className="shop-menu-panel" aria-label="店舗一覧">
-          {remoteId && (offline || pendingCount > 0) ? <p>同期完了後に店舗を切り替えられます。</p> : <>
+          {remoteId && (offline || pendingCount > 0) ? <p>最新の店舗データの確認・保存が完了すると店舗を切り替えられます。</p> : <>
           {account && account.stores.length > 0 && (
             <>
               <small>共有店舗 · クラウド保存</small>
@@ -263,6 +263,7 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
               店舗名 <RequiredMark />
               <input
                 name="shop"
+                aria-label="店舗名"
                 required
                 aria-describedby="shop-name-hint"
                 defaultValue={mode === "rename" ? active?.name : ""}

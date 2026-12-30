@@ -96,12 +96,12 @@ export default function App() {
       history.back();
     }
   }
-  function openManual(){
+  function openManual(article?:string){
     if(manualClosing.current||history.state?.posManual||history.state?.posAiHelp)return;
     const scope=tabScope();
     // Same URL: opening documentation never tears down a mounted cart/form.
     void prepareNavigation("manual",()=>import("../components/manual-overlay"),()=>{
-      history.pushState({...history.state,posManual:true,guideDepth:0,guideY:0,guideView:{q:""}},"",location.href);
+      history.pushState({...history.state,posManual:true,guideDepth:0,guideY:0,guideView:{q:"",...(article?{article}:{})}},"",location.href);
       setManualMounted(true);setManualOpen(true);
     },()=>tabScope()===scope&&!history.state?.posAiHelp&&!history.state?.posManual,false).catch(fail);
   }
@@ -268,7 +268,7 @@ export default function App() {
             <p>クラウド保存待ちの会計 {pendingCount} 件</p>
             {syncError ? <p role="alert">{publicErrorMessage(syncError,"会計を同期できませんでした").replace(/。$/,"")}。会計データは端末に保存されています。</p> :
               <small>会計は端末に保存されています。通信が戻ると自動でクラウドに保存されます。</small>}
-            <button type="button" onClick={() => void refresh().catch(() => undefined)}>同期を確認</button>
+            <button type="button" onClick={() => void refresh().catch(() => undefined)}>クラウド保存を確認</button>
           </section>
         )}
         {index<=1 && loadedProducts===undefined ? catalogDenied ? (
@@ -282,7 +282,7 @@ export default function App() {
             previewView={isPreview && tab === 0 ? productReturnView : undefined}
             onReturnView={isPreview ? undefined : setProductReturnView} />
         ) : index === 1 ? (
-          <Print products={products} onProducts={isPreview?undefined:()=>visit(0,()=>setCreateProductEntry(true))}/>
+          <Print products={products} onProducts={isPreview?undefined:()=>visit(0,()=>setCreateProductEntry(true))} onManual={isPreview?undefined:()=>openManual("labels")}/>
         ) : index === 2 ? (
           <Register
             preview={isPreview}
@@ -300,7 +300,7 @@ export default function App() {
         ) : index === 3 ? (
           <Reports onRegister={isPreview?undefined:()=>visit(2)} prepared={!isPreview&&preparedReports&&preparedReports.scope===tabScope()?preparedReports.data:undefined}/>
         ) : (
-          <Preferences initialAccount={settingsAccountEntry} onAccountOpened={consumeAccountEntry} key={db.name + ":" + (active?.role ?? "local") + ":" + settingsMenuVisit + ":" + (isPreview ? "preview" : "live")} preview={isPreview} onHelp={isPreview ? undefined : openHelp} onManual={isPreview ? undefined : openManual} />
+          <Preferences initialAccount={settingsAccountEntry} onAccountOpened={consumeAccountEntry} key={db.name + ":" + (active?.role ?? "local") + ":" + settingsMenuVisit + ":" + (isPreview ? "preview" : "live")} preview={isPreview} onHelp={isPreview ? undefined : openHelp} onManual={isPreview ? undefined : ()=>openManual()} />
         )}
       </>
     );

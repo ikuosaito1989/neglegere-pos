@@ -33,16 +33,16 @@ export function RefundSignPreview({saleId,refundId}:{saleId:string;refundId:stri
         const current=captureRefundScope();
         void prepareNavigation("refund-sign:"+saleId+":"+refundId,async()=>{
           const signature=current.store?(await api<{signature:string|null}>("refundSignature",{saleId,refundId},current.store,20000,current)).signature:(await db.refundSignatures.get([saleId,refundId]))?.signature;
-          if(!signature)return {error:"受領サインが見つかりません（V01）。"};
+          if(!signature)return {error:"受領サインが見つかりません。"};
           const parsed=signatureData.safeParse(signature);
-          return parsed.success?{image:parsed.data}:{error:"保存済みの受領サインの形式を確認できません（V02）。"};
+          return parsed.success?{image:parsed.data}:{error:"保存済みの受領サインを読み込めませんでした。"};
         },value=>{setLoaded(false);setImage(value.image);setError(value.error??"");setScope(current);},()=>refundScopeCurrent(current),false).catch(()=>fail(Error("受領サインを取得できませんでした（V01）。")));
       }catch(error){fail(error);}
     }}><PenLine aria-hidden="true" size={16}/>署名済み・受領サインを見る</Button>
     {scope && createPortal(<dialog className="refund-sign-view" aria-label="受領サイン" ref={dialog} onCancel={e=>{e.preventDefault();close();}}>
       <div className="between"><h2>受領サイン</h2><Button size="icon" variant="ghost" aria-label="閉じる" onClick={close}><X aria-hidden="true"/></Button></div>
       {remoteId && <span className="refund-sign-privacy"><LockKeyhole size={15} aria-hidden="true"/>管理者のみ閲覧</span>}
-      {image ? (displayFailed ? <><p role="alert">この端末で受領サインの画像を表示できません（V03）。署名の記録は保持されています。</p><Button variant="outline" onClick={()=>{setLoaded(false);setDisplayFailed(false);}}>再表示</Button></> : <img className="refund-sign-preview" alt="記録された受領サイン" src={image} onLoad={()=>setLoaded(true)} onError={()=>{setLoaded(false);setDisplayFailed(true);}}/>) : error ? <p role="alert">{error}</p> : <p role="status">読み込み中…</p>}
+      {image ? (displayFailed ? <><p role="alert">この端末で受領サインの画像を表示できません。署名の記録は保持されています。</p><details><summary>サポート用の番号</summary>V03</details><Button variant="outline" onClick={()=>{setLoaded(false);setDisplayFailed(false);}}>再表示</Button></> : <img className="refund-sign-preview" alt="記録された受領サイン" src={image} onLoad={()=>setLoaded(true)} onError={()=>{setLoaded(false);setDisplayFailed(true);}}/>) : error ? <p role="alert">{error}</p> : <p role="status">読み込み中…</p>}
       {loaded&&!displayFailed&&image&&<span className="refund-sign-saved"><CheckCircle2 size={17} aria-hidden="true"/>保存済みのサイン</span>}
       <Button onClick={close}>閉じる</Button>
     </dialog>,document.body)}

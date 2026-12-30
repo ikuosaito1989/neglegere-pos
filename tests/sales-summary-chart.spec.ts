@@ -102,14 +102,23 @@ test("五つの集計グラフは一覧と同じJST純売上・返品・取消�
   await expect(chart(page,"税率別").getByRole("img")).toHaveAttribute("aria-label",/税設定なし、¥3,700、1点/);
   await expect(chart(page,"税率別").getByRole("img")).toHaveAttribute("aria-label",/10%、¥1,000、3点/);
   await expect(chart(page,"税率別").getByRole("img")).toHaveAttribute("aria-label",/8%、¥650、2点/);
-  for(const width of [320,375,390,1280]){
-    await page.setViewportSize({width,height:667});
+  for(const [width,height] of [[320,568],[360,640],[375,667],[390,844],[412,915],[430,932],[844,390],[768,1024],[1024,768],[1280,800],[1440,900]]){
+    await page.setViewportSize({width,height});
     for(const name of ["日別","月別","商品別","支払い別","税率別"]){
       await mode(page).selectOption(name);
       await expect(chart(page,name)).toBeVisible();
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       const region=chart(page,name);
       expect(await region.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
+      if(name==="日別"||name==="月別"){
+        const controls=region.locator(".summary-chart-period-controls");
+        await expect.poll(()=>controls.evaluate(el=>{
+          const input=el.querySelector("input"),buttons=el.querySelectorAll("button");
+          if(!input||buttons.length!==2)return false;
+          const date=input.getBoundingClientRect(),left=buttons[0].getBoundingClientRect(),right=buttons[1].getBoundingClientRect();
+          return date.left>=left.right+1&&date.right<=right.left-1&&left.width>=43&&right.width>=43;
+        })).toBe(true);
+      }
     }
   }
   await mode(page).selectOption("日別");

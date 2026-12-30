@@ -147,14 +147,14 @@ test("LPは上部の重複CTAを除き、栗色・生成りと実画面で機能
  await expect(page.locator(".lp-extras")).toContainText("事業者"); // FAQ also explains merchant QR provenance; card itself must name the external service condition.
  await expect(page.locator(".lp-extras")).toContainText("手書き");
  await expect(page.locator(".lp-extras")).toContainText("会計後は領収書を発行・印刷できます。");
- await expect(page.locator(".lp-assurance")).toContainText("認証期限内");
+ await expect(page.locator(".lp-assurance")).toContainText("ログインの有効期間内");
  const security=page.locator(".lp-security");
  await expect(security.getByRole("heading",{name:"会員登録不要"})).toBeVisible();
  await expect(security).toContainText("Googleログイン");
- await expect(security).toContainText("通信をHTTPSで保護");
+ await expect(security).toContainText("通信内容を暗号化して保護");
  await expect(security).toContainText("決済資金やクレジットカード情報を預からず");
  await expect(security).not.toContainText(/Cloudflare/i);
- await expect(security.locator(".lp-security-grid article")).toHaveCount(5);
+ await expect(security.locator(".lp-security-grid article")).toHaveCount(6);
  const extra=page.locator(".lp-extras"), cards=extra.locator(".lp-extra");
  await expect(cards).toHaveCount(3);
  for(const width of [320,375,390,768,1024,1440]){

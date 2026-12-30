@@ -102,6 +102,10 @@ for(const standalone of [true,false])test(`ページ切替と新規/戻る位置
   const printTop=await rootY(page);
   await pick.click();
   const dialog=page.getByRole("dialog",{name:"印刷する商品"});
+  await dialog.getByRole("button",{name:"戻る",exact:true}).click();
+  await expect(dialog).not.toBeVisible();
+  await restored(page,printTop);
+  await pick.click();
   const inner=()=>dialog.locator(".print-picker-results").evaluate(el=>el.scrollTop);
   await dialog.getByRole("button",{name:"次へ",exact:true}).click();
   await expect(dialog).toContainText("2 / 3 ページ");
@@ -113,7 +117,8 @@ for(const standalone of [true,false])test(`ページ切替と新規/戻る位置
   await expect.poll(inner).toBeLessThanOrEqual(1);
   await dialog.getByRole("button",{name:"決定",exact:true}).click();
   await expect(dialog).not.toBeVisible();
-  await restored(page,printTop);
+  // 決定は新しい設定結果を表示する。キャンセル/明示的な戻るとは異なり先頭。
+  await rootTop(page);
   // A new tab always starts at top; no earlier sales/print offset survives.
   await button(page,"設定").click();
   await rootTop(page);

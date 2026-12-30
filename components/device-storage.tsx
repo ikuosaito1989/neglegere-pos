@@ -54,7 +54,7 @@ export function DeviceStorageDialog(){
     {mode==="details"?<>
       <h2 id="device-storage-dialog-title">端末の保存状況</h2>
       <StorageValues/>
-      <p>空き容量を確保するか、端末内店舗は先にバックアップを保存してください。未同期の会計がある場合は、この端末の「ぽす」のデータやアプリを削除しないでください。</p>
+      <p>空き容量を確保するか、端末内店舗は先にバックアップを保存してください。クラウド保存待ちの会計がある場合は、この端末の「ぽす」のデータやアプリを削除しないでください。</p>
       <Button variant="outline" onClick={()=>void refreshDeviceStorage()}>保存状況を確認し直す</Button>
       <Button onClick={close}>閉じる</Button>
     </>:<>

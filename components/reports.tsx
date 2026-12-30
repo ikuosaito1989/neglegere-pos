@@ -109,6 +109,7 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
   const scopeReady=useShared(s=>!remoteId||(s.active?.id===remoteId&&s.active?.role!=="cashier"&&!s.offline&&!s.error));
   const completeHistory=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&!s.offline&&!s.syncingInitial&&!s.refreshing&&!s.syncError&&!s.pendingCount));
   const cache=useRef(prepared);
+  const cacheScope=useRef<ReturnType<typeof captureReportScope>|undefined>(undefined);
   const progress=useLiveQuery(async()=>{
     if(!scopeReady)return undefined;
     const scope=captureReportScope();if(!scope.current())return undefined;
@@ -117,8 +118,14 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
   },[scopeReady]);
   const indexReady=progress?.ready??Boolean(prepared?.revision);
   const result=useLiveQuery(async()=>{
-    if(!currentDay||history||cashPrepared||!scopeReady)return undefined;
-    const next=await readOverview(currentDay,cache.current,indexReady);cache.current=next;return next;
+    if(!currentDay||!scopeReady)return undefined;
+    const scope=captureReportScope();if(!scope.current())return undefined;
+    // Retain the authorized overview while a detail is open, without rereading
+    // it or leaving an empty layout when Back restores the prior scroll.
+    if(history||cashPrepared)return cacheScope.current?.current()?cache.current:prepared;
+    const next=await readOverview(currentDay,cacheScope.current?.current()?cache.current:prepared,indexReady);
+    if(!scope.current())return undefined;
+    cache.current=next;cacheScope.current=scope;return next;
   },[currentDay,!!history,!!cashPrepared,scopeReady,indexReady])??(prepared?.day===currentDay?prepared:undefined);
   function openHistory(){
     const scope=captureReportScope();
@@ -129,8 +136,8 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
     void prepareNavigation("report-detail",()=>readReportSummary("日別"),data=>{setSummary(data);scrollToPageTop();},scope.current).catch(fail);
   }
   if(!scopeReady||!currentDay)return null;
-  if(cashPrepared&&canCloseCash)return <CashClosing prepared={cashPrepared} onBack={()=>{setCashPrepared(undefined);scrollToPageTop();}}/>;
-  if(history)return <HistoryPanel indexReady={indexReady} initial={history} onBack={()=>{setHistory(undefined);scrollToPageTop();}}/>;
+  if(cashPrepared&&canCloseCash)return <CashClosing prepared={cashPrepared} onBack={()=>{setCashPrepared(undefined);}}/>;
+  if(history)return <HistoryPanel indexReady={indexReady} initial={history} onBack={()=>{setHistory(undefined);}}/>;
   if(!result||result.day!==currentDay)return null;
   const lower=<>
     <section>
@@ -146,12 +153,12 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
     </section>
     <SalesExport today={currentDay}/>
   </>;
-  if(summary)return <SummaryPanel indexReady={indexReady} initial={summary} onBack={()=>{setSummary(undefined);scrollToPageTop();}} today={currentDay}>{lower}</SummaryPanel>;
+  if(summary)return <SummaryPanel indexReady={indexReady} initial={summary} onBack={()=>{setSummary(undefined);}} today={currentDay}>{lower}</SummaryPanel>;
   const today=indexReady?result.days?.[6]:undefined;
   return <div className="split">
     <section className="sales-overview">
       <h2>本日の売上</h2>
-      {result.count===0&&indexReady&&completeHistory&&<div className="pos-empty-guide"><img src="/empty-guide/sales.svg" alt=""/><h2>売上はここで確認できます</h2><p>会計を完了すると、売上・履歴・グラフ・帳票を自動で確認できます。</p>{onRegister&&<Button onClick={onRegister}>レジへ移動</Button>}</div>}
+      {result.count===0&&indexReady&&completeHistory&&<div className="pos-empty-guide"><img src="/empty-guide/sales.svg" alt=""/><small>イラストは表示例です</small><h2>売上はここで確認できます</h2><p>会計を完了すると、売上・履歴・グラフ・帳票を自動で確認できます。</p>{onRegister&&<Button onClick={onRegister}>レジへ移動</Button>}</div>}
       {today?<div className="between"><strong className="total">{yen(today.value)}</strong>{today.transactions} 件</div>:<p role="status" className="muted">売上を集計しています{result.count? "（"+Math.min(100,Math.floor((progress?.processed??0)*100/result.count))+"%）":""}</p>}
       {canCloseCash&&<Button variant="outline" className="w-full justify-between" onClick={()=>{
         const scope=captureReportScope();
@@ -216,7 +223,7 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
             {canViewInternalNotes && s.memo && <div className="whitespace-pre-wrap break-words"><b>会計メモ</b><p>{s.memo}</p></div>}
             {canViewInternalNotes && s.discountReason && <div className="whitespace-pre-wrap break-words"><b>値引き理由</b><p>{s.discountReason}</p></div>}
             {s.offlineSyncedAt !== undefined && (
-              <p>オフライン会計 ・ 同期 {new Date(s.offlineSyncedAt).toLocaleString("ja-JP")}。締め済みの履歴には後から反映されないため、必要に応じて現金残高を確認してください。</p>
+              <p>オフライン会計 ・ クラウド保存 {new Date(s.offlineSyncedAt).toLocaleString("ja-JP")}。締め済みの履歴には後から反映されないため、必要に応じて現金残高を確認してください。</p>
             )}
             {!!s.offlineStockReview && <p role="alert">在庫差異 {s.offlineStockReview} 点：実在庫を確認してください。</p>}
             {!!s.refunds?.length && (
