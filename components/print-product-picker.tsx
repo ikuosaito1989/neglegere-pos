@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type PointerEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type RefObject, type PointerEvent } from "react";
 import { ChevronLeft, Package, Minus, Plus, Search } from "lucide-react";
 import type { Product } from "../lib/db";
 import { productPrice } from "../lib/store";
@@ -8,6 +8,9 @@ import { ClearableInput } from "./clearable-input";
 import { formatProductNumber } from "../lib/product-number";
 import { sortProducts, productSortOptions, type ProductSort } from "../lib/product-sort";
 import { createProductSearch } from "../lib/product-search";
+import {readingAliases,useProductReadings} from "./product-reading-context";
+import {SearchFocusHeader,SearchFilterSheet,SearchFilterButton,useSearchFocus} from "./search-focus";
+import {useProductSearchQuery} from "./product-search-query";
 import { copyCount } from "../lib/print";
 import "./print-product-picker.css";
 
@@ -80,20 +83,14 @@ export function PrintProductPicker({
   }
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [query, setQuery] = useState("");
-  const [committedQuery,setCommittedQuery]=useState("");
-  const deferredQuery=useDeferredValue(committedQuery);
-  const composing=useRef(false);
-  const queryPending=query!==deferredQuery;
-  function changeQuery(value:string){
-    setQuery(value);
-    if(!composing.current)setCommittedQuery(value);
-  }
-  function finishComposition(value:string){
-    composing.current=false;setQuery(value);setCommittedQuery(value);
-  }
+  const {effectiveQuery:deferredQuery,pending:queryPending,compositionEvents}=useProductSearchQuery(query);
+  const {active:searchActive,finish:finishSearch,onFocus:focusSearch,onBlur:blurSearch,attribute:searchAttribute}=useSearchFocus(true,dialog);
+  const readings=useProductReadings();
+  function changeQuery(value:string){setQuery(value);}
   const [category, setCategory] = useState("all");
   const [dateFilter, setDateFilter] = useState<DateFilter>("all");
   const [sort, setSort] = useState<ProductSort|"relevance">("relevance");
+  const [filterDraft,setFilterDraft]=useState<{category:string;date:DateFilter;sort:ProductSort|"relevance";selected:boolean}>();
   const [bulkCount, setBulkCount] = useState("1");
   const bulkDialog = useRef<HTMLDialogElement>(null);
   const bulkTitle = useId();
@@ -120,7 +117,7 @@ export function PrintProductPicker({
   // Index only the already authorized current-store catalogue. Filters and
   // copy quantities never rebuild the search index; replacing the catalogue
   // creates a fresh index and no IndexedDB/model/network requests are needed.
-  const productSearch=useMemo(()=>createProductSearch(products),[products]);
+  const productSearch=useMemo(()=>createProductSearch(products,readingAliases(readings)),[products,readings]);
   const groups=useMemo(()=>productSearch.searchGroups(deferredQuery),[productSearch,deferredQuery]);
   const filterKey = JSON.stringify([deferredQuery, category, dateFilter, sort, selectedOnly, nowDay]);
   const filtered = useMemo(() => {
@@ -147,6 +144,12 @@ export function PrintProductPicker({
     }
     return { selectedCount, selectedLength };
   }, [products, counts]);
+  const draftCount=useMemo(()=>{
+    if(!filterDraft)return 0;
+    const [from,until]=printRegistrationRange(nowDay*PRINT_DAY-PRINT_JST,filterDraft.date);
+    return groups.flat().reduce((sum,p)=>sum+Number((filterDraft.category==="all"||filterDraft.category==="category:"+p.category)
+      &&(p.createdAt>=from&&p.createdAt<until)&&(!filterDraft.selected||copyCount(counts[p.id])>0)),0);
+  },[filterDraft,groups,counts,nowDay]);
   const hasUnselected = visible.some(p => copyCount(counts[p.id]) === 0);
   const hasSelected = visible.some(p => copyCount(counts[p.id]) > 0);
   const setCount = (id: string, value: number) => {
@@ -178,7 +181,8 @@ export function PrintProductPicker({
   return (
     <dialog
       ref={dialog}
-      className="print-product-picker"
+      className="print-product-picker search-focus-surface"
+      data-search-focus={searchAttribute}
       aria-labelledby={title}
       onPointerDownCapture={onPointerDown}
       onPointerMoveCapture={onPointerMove}
@@ -187,29 +191,28 @@ export function PrintProductPicker({
       onLostPointerCapture={(event) => {
         if (event.target === gesture.current?.target && event.pointerId === gesture.current.id) gesture.current = null;
       }}
-      onClose={() => { gesture.current = null; if(composing.current)finishComposition(query); }}
+      onClose={() => { gesture.current = null; compositionEvents.onBlur();finishSearch(); }}
     >
-      <div className="print-picker-controls print-picker-compact" tabIndex={-1}
+      <div className="print-picker-controls print-picker-compact search-focus-controls" tabIndex={-1}
         ref={container => container?.setAttribute("autofocus", "")}>
-        <div className="print-picker-heading">
+        <SearchFocusHeader title="印刷する商品を検索" finish={finishSearch}/>
+        <div className="print-picker-heading search-focus-hide">
           <Button type="button" size="icon" variant="ghost" aria-label="戻る" onClick={close}><ChevronLeft /></Button>
           <h2 id={title}>印刷する商品</h2>
         </div>
-        <small className="print-picker-total">全{products.length.toLocaleString("ja-JP")}商品</small>
+        <small className="print-picker-total search-focus-hide">全{products.length.toLocaleString("ja-JP")}商品</small>
         <div className="print-picker-search">
           <Search aria-hidden="true" size={18}/>
           <ClearableInput aria-label="商品検索" placeholder="商品名・商品番号・バーコード・カテゴリ"
-            type="search" value={query} onValueChange={changeQuery} loading={committedQuery!==deferredQuery}
-            onCompositionStart={()=>{composing.current=true;}}
-            onCompositionEnd={event=>finishComposition(event.currentTarget.value)}
-            onBlur={event=>{if(composing.current)finishComposition(event.currentTarget.value);}}/>
+            type="search" value={query} onValueChange={changeQuery} {...compositionEvents}
+            onFocus={focusSearch} onBlur={()=>{compositionEvents.onBlur();blurSearch();}}/>
         </div>
-        <div className="print-picker-date" role="group" aria-label="登録日で絞り込む">
+        <div className="print-picker-date search-focus-hide" role="group" aria-label="登録日で絞り込む">
           {([["all","すべて"],["today","今日登録"],["week","直近7日"]] as const).map(([value,label]) =>
             <Button key={value} type="button" variant="outline" aria-pressed={dateFilter===value}
               onClick={()=>setDateFilter(value)}>{label}</Button>)}
         </div>
-        <div className="print-picker-filters">
+        <div className="print-picker-filters search-focus-hide">
           <select aria-label="カテゴリーで絞り込む" value={category} onChange={e=>setCategory(e.target.value)}>
             <option value="all">すべてのカテゴリー</option>
             <option value="category:">カテゴリーなし</option>
@@ -220,19 +223,22 @@ export function PrintProductPicker({
             {productSortOptions.map(([value,label])=><option key={value} value={value}>{label}</option>)}
           </select>
         </div>
-        <div className="print-picker-tabs" role="group" aria-label="選択済み商品の絞り込み">
+        <div className="print-picker-tabs search-focus-hide" role="group" aria-label="選択済み商品の絞り込み">
           <Button type="button" variant="ghost" aria-pressed={!selectedOnly} onClick={()=>setSelectedOnly(false)}>すべて</Button>
           <Button type="button" variant="ghost" aria-pressed={selectedOnly} onClick={()=>setSelectedOnly(true)}>選択済み（{selectedCount.toLocaleString("ja-JP")}）</Button>
         </div>
+        {searchActive&&<div className="search-list-toolbar"><small aria-live="polite">{visible.length.toLocaleString("ja-JP")}件の商品</small>
+          <SearchFilterButton active={category!=="all"||dateFilter!=="all"||sort!=="relevance"||selectedOnly}
+            onClick={()=>{finishSearch();setFilterDraft({category,date:dateFilter,sort,selected:selectedOnly});}}/></div>}
         <div className="print-picker-resultbar">
-          <small aria-live="polite">絞り込み結果 {visible.length.toLocaleString("ja-JP")}件</small>
+          <small className="search-focus-hide" aria-live="polite">絞り込み結果 {visible.length.toLocaleString("ja-JP")}件</small>
           <div className="print-picker-bulk-links">
             {hasUnselected && <Button type="button" variant="ghost" disabled={queryPending} aria-label={"表示対象をすべて選択（"+visible.length.toLocaleString("ja-JP")+"件）"} onClick={()=>bulkSelect(true)}>{visible.length.toLocaleString("ja-JP")}件を一括選択</Button>}
             {hasSelected && <Button type="button" variant="ghost" disabled={queryPending} aria-label={"表示対象をすべて解除（"+visible.length.toLocaleString("ja-JP")+"件）"} onClick={()=>bulkSelect(false)}>{visible.length.toLocaleString("ja-JP")}件を一括解除</Button>}
           </div>
         </div>
       </div>
-      <div className="print-picker-results" inert={queryPending} aria-busy={queryPending||undefined}>
+      <div className="print-picker-results search-focus-results" inert={queryPending} aria-busy={queryPending||undefined}>
         {!visible.length && <p>該当する商品はありません。</p>}
         <Paginated key={filterKey} items={visible} label="印刷する商品" render={page=>page.map(p=>{
           const copies=copyCount(counts[p.id]);
@@ -255,13 +261,30 @@ export function PrintProductPicker({
           </div>;
         })}/>
       </div>
-      <footer className="print-picker-footer">
+      <footer className="print-picker-footer search-focus-hide">
         <div className="print-picker-summary">
           <strong aria-live="polite">{selectedCount}商品を選択中{!catalog&&"・"+selectedLength+"枚"}</strong>
           {!catalog&&<Button type="button" variant="outline" disabled={!selectedCount} onClick={()=>{setBulkCount("1");bulkDialog.current?.showModal()}}>一括枚数</Button>}
         </div>
         <Button type="button" onClick={close}>決定</Button>
       </footer>
+      {filterDraft&&<SearchFilterSheet count={draftCount.toLocaleString("ja-JP")+"件の商品を表示"}
+        apply={()=>{setCategory(filterDraft.category);setDateFilter(filterDraft.date);setSort(filterDraft.sort);setSelectedOnly(filterDraft.selected);setFilterDraft(undefined);}}
+        close={()=>setFilterDraft(undefined)} reset={()=>setFilterDraft({category:"all",date:"all",sort:"relevance",selected:false})}>
+        <label>登録日で絞り込む<select aria-label="登録日で絞り込む" value={filterDraft.date} onChange={e=>setFilterDraft(d=>d&&({...d,date:e.target.value as DateFilter}))}>
+          <option value="all">すべて</option><option value="today">今日登録</option><option value="week">直近7日</option>
+        </select></label>
+        <label>カテゴリー<select aria-label="カテゴリーで絞り込む" value={filterDraft.category} onChange={e=>setFilterDraft(d=>d&&({...d,category:e.target.value}))}>
+          <option value="all">すべてのカテゴリー</option><option value="category:">カテゴリーなし</option>
+          {categories.map(name=><option key={name} value={"category:"+name}>{name}</option>)}
+        </select></label>
+        <label>並び替え<select aria-label="印刷商品の並び順" value={filterDraft.sort} onChange={e=>setFilterDraft(d=>d&&({...d,sort:e.target.value as ProductSort|"relevance"}))}>
+          <option value="relevance">検索順</option>{productSortOptions.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+        </select></label>
+        <label>選択済み商品の絞り込み<select value={filterDraft.selected?"selected":"all"} onChange={e=>setFilterDraft(d=>d&&({...d,selected:e.target.value==="selected"}))}>
+          <option value="all">すべて</option><option value="selected">選択済み</option>
+        </select></label>
+      </SearchFilterSheet>}
       {!catalog&&<dialog ref={bulkDialog} className="print-picker-bulk-dialog" aria-labelledby={bulkTitle}>
         <h2 id={bulkTitle}>一括枚数</h2>
         <p>現在選択している{selectedCount}商品すべての枚数を設定します（1〜500枚）。</p>

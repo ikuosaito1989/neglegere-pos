@@ -67,7 +67,12 @@ for(const mode of [
   const q=guide(page).getByRole("searchbox",{name:"機能名・操作で検索"});
   await q.fill("CSV");
   const article=guide(page).getByRole("link",{name:/商品CSVを一括で取り込む/});
-  await article.scrollIntoViewIfNeeded();await article.click();
+  // Wait for the actual search results, not the matching article from the
+  // preceding category list. Locator.click scrolls and retries if a deferred
+  // result replaces the DOM before actionability is reached.
+  await expect(guide(page).getByRole("heading",{name:/検索結果/})).toBeVisible();
+  await expect(guide(page).locator(".search-focus-results")).not.toHaveAttribute("aria-busy","true");
+  await article.click();
   await expect(guide(page).getByRole("heading",{name:"商品CSVを一括で取り込む"})).toBeVisible();
   await page.goBack();await expect(q).toHaveValue("CSV");
   await page.goBack();await atRoot(page);

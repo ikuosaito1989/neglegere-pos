@@ -18,13 +18,13 @@ export type Message = {
 };
 type Session = { viewer: string; nonce: string };
 type Loaded = Thread & { scope?: string; messages: Message[] };
-type Request = (body: object) => Promise<Response>;
-async function call<T>(request: Request, s: Session, body: object): Promise<T> {
+type Request = (body: object,signal?:AbortSignal) => Promise<Response>;
+async function call<T>(request: Request, s: Session, body: object,signal?:AbortSignal): Promise<T> {
   const response = await request({
     ...body,
     ...s,
     local: remoteId ? undefined : currentShopId,
-  });
+  },signal);
   if (!response.ok) throw Error(String(response.status));
   return response.json();
 }
@@ -200,15 +200,15 @@ export function useThreads(
     begin,
     fresh,
     shop: remoteId ? (shop ?? "共有店舗") : "個人用",
-    load: async (search: string, offset: number) => {
+    load: async (search: string, offset: number, signal?:AbortSignal) => {
       const s = current.current;
       if (!s) throw Error();
       const page = await call<Page & { scope?: string }>(request, s, {
         thread: "list",
         search,
         offset,
-      });
-      if (s !== current.current || document.hidden) throw Error();
+      },signal);
+      if (signal?.aborted||s !== current.current || document.hidden) throw Error();
       if (page.scope) {
         identity();
         bind(s.nonce, page.scope);

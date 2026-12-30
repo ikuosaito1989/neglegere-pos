@@ -147,7 +147,7 @@ function rowsText(rows:Bucket[],plan:ToolAnalysisPlan,heading:string){
  if(plan.order==="natural"&&rows.length>limit)answer+="\nほか"+(rows.length-limit)+"件";
  return answer;
 }
-export function aggregateTool(plan:ToolAnalysisPlan,sales:Sale[],items:Item[],products:Product[],now=Date.now(),targets:DetailTarget[]=[]){
+export function aggregateTool(plan:ToolAnalysisPlan,sales:Sale[],items:Item[],products:Product[],now=Date.now(),targets:DetailTarget[]=[],historicalMatches?:readonly string[]){
  if(plan.action==="product-info"){
    const matched=products.filter(p=>!p.deleted&&nameKey(p.name)===nameKey(plan.product));
    if(matched.length!==1)return "商品を特定できませんでした。登録した商品名で確認してください。";
@@ -172,7 +172,8 @@ export function aggregateTool(plan:ToolAnalysisPlan,sales:Sale[],items:Item[],pr
  const matching=new Set<string>();
  if(plan.product){
   for(const p of products)if(nameKey(p.name)===nameKey(plan.product))matching.add(p.id);
-  for(const i of items)if(nameKey(i.name)===nameKey(plan.product))matching.add(i.productId);
+  if(historicalMatches){for(const id of historicalMatches)matching.add(id);}
+  else for(const i of items)if(nameKey(i.name)===nameKey(plan.product))matching.add(i.productId);
   if(matching.size!==1)return "商品を特定できませんでした。登録した商品名で確認してください。";
  }
  const productId=matching.values().next().value as string|undefined;

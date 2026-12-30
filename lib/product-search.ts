@@ -9,7 +9,7 @@ export function normalizeSearchText(value: string) {
     .trim().replace(/\s+/gu, " ");
 }
 
-type Entry<T> = { row: T; text: string[]; codes: string[] };
+type Entry<T> = { row: T; text: string[]; codes: string[]; readings?:string[] };
 type Search<T> = {
   search: (query: string) => T[];
   searchGroups: (query: string) => T[][];
@@ -48,6 +48,7 @@ function createSearch<T>(
   rows: readonly T[],
   getText: (row: T) => readonly string[],
   getCodes: (row: T) => readonly string[] = () => [],
+  getReadings?: (row:T)=>readonly string[],
 ): Search<T> {
   // Store only search fields and references to the caller's rows. No image/memo
   // copies, persistent index, network, AI, or module-level cache.
@@ -68,12 +69,13 @@ function createSearch<T>(
       row,
       text: getText(row).map(textValue).filter(Boolean),
       codes: getCodes(row).filter(Boolean).map(normalizeSearchText),
+      readings:getReadings?.(row).map(textValue).filter(Boolean),
     }));
   }
   function searchGroups(query: string): T[][] {
     const term = normalizeSearchText(query);
     if (!term) return [[...rows]];
-    const groups: T[][] = [[], [], [], []];
+    const groups: T[][] = getReadings?[[],[],[],[],[],[],[]]:[[], [], [], []];
     entries ??= prepare();
     const literal = new Set<Entry<T>>();
     let codeMatch = false;
@@ -89,6 +91,15 @@ function createSearch<T>(
       if (rank >= 0) {
         literal.add(entry);
         groups[rank].push(entry.row);
+      }
+    }
+    // Original names and exact code hits always precede derived readings.
+    // Readings are literal kana matches only, never approximate codes.
+    if(getReadings&&!codeMatch&&/^[\p{Script=Hiragana}ー ]+$/u.test(term)){
+      for(const entry of entries){
+        if(literal.has(entry)||!entry.readings?.length)continue;
+        const rank=entry.readings.includes(term)?3:entry.readings.some(v=>v.startsWith(term))?4:entry.readings.some(v=>v.includes(term))?5:-1;
+        if(rank>=0){groups[rank].push(entry.row);literal.add(entry);}
       }
     }
     const budget = fuzzyBudget(query, term);
@@ -132,7 +143,7 @@ function createSearch<T>(
       for (const entry of candidates) {
         if (!seen.has(entry)) {
           seen.add(entry);
-          groups[3].push(entry.row);
+          groups[groups.length-1].push(entry.row);
         }
       }
     }
@@ -155,11 +166,11 @@ type ProductFields = {
 };
 
 /** Product names/categories can be near matches; ID/JAN/number never can. */
-export function createProductSearch<T extends ProductFields>(products: readonly T[]) {
+export function createProductSearch<T extends ProductFields>(products: readonly T[],getReadings?: (row:T)=>readonly string[]) {
   return createSearch(products, p => [p.name, p.category], p => {
     const padded = formatProductNumber(p.productNumber);
     const raw = p.productNumber?.toString() ?? "";
     return [p.id, p.scanCode ?? "", raw, raw && "No." + raw,
       ...(padded !== raw ? [padded, "No." + padded] : [])];
-  });
+  },getReadings);
 }

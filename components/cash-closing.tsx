@@ -4,18 +4,17 @@ import { useState, useRef } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../lib/db";
 import {
-  reconcile,
   type CashAction,
   type CashSummary,
 } from "../lib/cash-model";
-import { changeCash } from "../lib/cash";
+import { readCashPage, changeCash } from "../lib/cash";
 import { remoteId, useShared } from "../lib/shared";
 import { fail, notify, yen } from "../lib/store";
 import { withLoading } from "../lib/loading";
 import { confirmAction } from "./confirmation-dialog";
 import { BackHeading } from "./back-heading";
 import { Button } from "./button";
-import { Paginated } from "./paginated";
+import { IndexedPager } from "./indexed-pager";
 
 const date = (time: number) => new Date(time).toLocaleString("ja-JP");
 const money = (text: string) => (text.trim() === "" ? NaN : Number(text));
@@ -46,27 +45,14 @@ function Balance({
   );
 }
 
-export async function prepareCashClosing(){
-  const database=db;return database.transaction("r",database.sales,database.cashSessions,database.cashMovements,async()=>({sales:await database.sales.toArray(),sessions:await database.cashSessions.orderBy("openedAt").reverse().toArray(),movements:await database.cashMovements.toArray()}));
-}
+export function prepareCashClosing(){return readCashPage(0);}
 export type PreparedCashClosing=Awaited<ReturnType<typeof prepareCashClosing>>;
 export function CashClosing({ onBack,prepared }: { onBack: () => void;prepared?:PreparedCashClosing }) {
   const { active: shop, account, offline } = useShared();
   const pending = useLiveQuery(() => db.pendingSales.count()) ?? 0;
   const unavailable = !!remoteId && (offline || pending > 0);
-  const data = useLiveQuery(() =>
-    db.transaction(
-      "r",
-      db.sales,
-      db.cashSessions,
-      db.cashMovements,
-      async () => ({
-        sales: await db.sales.toArray(),
-        sessions: await db.cashSessions.orderBy("openedAt").reverse().toArray(),
-        movements: await db.cashMovements.toArray(),
-      }),
-    ),
-  )??prepared;
+  const [page,setPage]=useState(0);
+  const data = useLiveQuery(()=>readCashPage(page),[page])??prepared;
   const [opening, setOpening] = useState("");
   const [actual, setActual] = useState("");
   const [operator, setOperator] = useState("");
@@ -91,8 +77,8 @@ export function CashClosing({ onBack,prepared }: { onBack: () => void;prepared?:
   }
   if (!data || (remoteId && (shop?.role !== "owner" || !account?.cashClosing)))
     return null;
-  const session = data.sessions.find((entry) => !entry.close);
-  const summary = session && reconcile(session, data.movements, data.sales);
+  const session = data.active;
+  const summary = data.summary;
   const name = remoteId ? "管理者" : operator.trim();
   async function run(action: CashAction, message: string) {
     if (busy || !name || unavailable) return;
@@ -285,11 +271,8 @@ export function CashClosing({ onBack,prepared }: { onBack: () => void;prepared?:
         </div>
       )}
       <h3>レジ締め履歴</h3>
-      <Paginated
-        items={data.sessions.filter((session) => session.close)}
-        label="締め履歴"
-        render={(page) =>
-          page.map((session) => (
+      <IndexedPager label="締め履歴" count={data.count} page={data.page} pending={data.requested!==page} go={setPage}>
+          {data.sessions.filter(session=>session.close).map((session) => (
             <details key={session.id}>
               <summary>
                 {date(session.close!.at)}　過不足{" "}
@@ -323,9 +306,8 @@ export function CashClosing({ onBack,prepared }: { onBack: () => void;prepared?:
                   </p>
                 ))}
             </details>
-          ))
-        }
-      />
+          ))}
+      </IndexedPager>
     </section>
   );
 }

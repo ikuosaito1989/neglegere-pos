@@ -23,7 +23,9 @@ async function seed(page:Page) {
     const req=indexedDB.open("neglegere-pos");
     req.onerror=()=>reject(req.error);
     req.onsuccess=()=>{
-      const db=req.result,tx=db.transaction(["products","sales","saleItems"],"readwrite");
+      const db=req.result,tx=db.transaction(["products","sales","saleItems","reportTotals","reportLedger"],"readwrite");
+      // Synthetic native writes bypass application projection hooks.
+      tx.objectStore("reportTotals").clear();tx.objectStore("reportLedger").clear();
       tx.oncomplete=()=>{db.close();resolve()};tx.onabort=()=>{db.close();reject(tx.error)};
       const now=Date.now();
       for(let i=1;i<=47;i++){
@@ -220,7 +222,9 @@ test("カート・締め履歴・返品各ページと返品確認の段階遷�
     const req=indexedDB.open("neglegere-pos");
     req.onerror=()=>reject(req.error);
     req.onsuccess=()=>{
-      const db=req.result,tx=db.transaction(["products","sales","saleItems","cashSessions","cartDrafts"],"readwrite");
+      const db=req.result,tx=db.transaction(["products","sales","saleItems","cashSessions","cartDrafts","reportTotals","reportLedger"],"readwrite");
+      // Synthetic native writes bypass application projection hooks.
+      tx.objectStore("reportTotals").clear();tx.objectStore("reportLedger").clear();
       tx.onabort=()=>{db.close();reject(tx.error)};tx.oncomplete=()=>{db.close();resolve()};
       const now=Date.now(),products=tx.objectStore("products").getAll();
       products.onsuccess=()=>tx.objectStore("cartDrafts").put({id:"active:local:neglegere-pos",scope:"local:neglegere-pos",status:"active",checkoutId:crypto.randomUUID(),revision:crypto.randomUUID(),createdAt:now,updatedAt:now,cart:products.result.slice(0,25).map(p=>({p,q:1})),discount:"",discountMode:"yen"});

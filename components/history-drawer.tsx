@@ -1,5 +1,6 @@
 import {useUnsavedGuard} from "./unsaved-guard";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import {SearchFocusHeader,useSearchFocus} from "./search-focus";
 import type { ChatModel } from "./ai-chat-model";
 import {
   BookOpen,
@@ -49,7 +50,7 @@ export function HistoryDrawer({
   switchModel?:(model:ChatModel)=>void;
   canCreate?:boolean;
   current?: string;
-  load: (search: string, offset: number) => Promise<Page>;
+  load: (search: string, offset: number,signal?:AbortSignal) => Promise<Page>;
   select: (id?: string) => Promise<void>;
   modify: (t: Thread, title?: string) => Promise<void>;
   close: () => void;
@@ -65,20 +66,33 @@ export function HistoryDrawer({
   const originalTitle=useRef("");
   const guard=useUnsavedGuard(()=>menu&&mode==="rename"&&title!==originalTitle.current?JSON.stringify([menu,title]):undefined);
   const sequence = useRef(0);
+  const abort=useRef<AbortController>(undefined);
+  const [loadingSearch,setLoadingSearch]=useState(false);
+  const [ime,setIme]=useState(false);
+  const {attach,active:searchActive,finish:finishSearch,onFocus:focusSearch,onBlur:blurSearch,attribute:searchAttribute}=useSearchFocus();
+  const attachFocus=attach;
+  const setDialogRef=useCallback((node:HTMLDialogElement|null)=>{ref.current=node;attachFocus(node);},[attachFocus]);
   async function list(search: string, offset = 0) {
     const n = ++sequence.current;
+    abort.current?.abort();
+    const request=new AbortController();
+    abort.current=request;
     fail("");
-    if (!offset) setPage(undefined);
+    setLoadingSearch(true);
     try {
-      const p = await load(search, offset);
-      if (n === sequence.current)
+      const p = await load(search, offset,request.signal);
+      if (n === sequence.current&&!request.signal.aborted)
         setPage((old) => ({
           ...p,
           threads: offset ? [...(old?.threads ?? []), ...p.threads] : p.threads,
         }));
     } catch {
-      if (n === sequence.current)
+      if (n === sequence.current&&!request.signal.aborted) {
+        setPage(undefined);
         fail("履歴を取得できません。接続と権限を確認してください。");
+      }
+    } finally {
+      if(n===sequence.current&&!request.signal.aborted)setLoadingSearch(false);
     }
   }
   const first = useRef(() => list(""));
@@ -86,16 +100,20 @@ export function HistoryDrawer({
     const el = ref.current!;
     el.showModal();
     void first.current();
-    return () => el.close();
+    return () => {abort.current?.abort();sequence.current++;el.close();};
   }, []);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const composing=useRef(false);
-  function search(value:string) {
+  function search(value:string,final=false) {
     setQuery(value);
     choose(undefined);
     sequence.current++;
+    abort.current?.abort();
     clearTimeout(timer.current);
-    if(!composing.current)timer.current=setTimeout(()=>void list(value),250);
+    setLoadingSearch(true);
+    // Local history responds to every input; cloud typing uses a short
+    // debounce and cancels prior fetches. Both prevent stale row actions.
+    if(model==="local"||final)void list(value);
+    else timer.current=setTimeout(()=>void list(value),130);
   }
   useLayoutEffect(() => () => clearTimeout(timer.current), []);
   async function run(fn: () => Promise<void>) {
@@ -111,11 +129,12 @@ export function HistoryDrawer({
   }
   return (
     <dialog
-      className="thread-drawer"
-      ref={ref}
+      className="thread-drawer search-focus-surface" data-search-focus={searchAttribute}
+      ref={setDialogRef}
       aria-label="チャット履歴"
       onCancel={(e) => {
         e.preventDefault();
+        if(searchActive){finishSearch();return;}
         if (!busy) guard(close);
       }}
       onClick={(e) => {
@@ -127,21 +146,22 @@ export function HistoryDrawer({
           guard(close);
       }}
     >
-      <div className="thread-cap">
+      <SearchFocusHeader title="チャット履歴を検索" finish={finishSearch}/>
+      <div className="thread-cap search-focus-hide">
         <b>チャット履歴</b>
         <button aria-label="履歴を閉じる" disabled={busy} onClick={()=>guard(close)}>
           <X />
         </button>
       </div>
       <button
-        className="thread-create"
+        className="thread-create search-focus-hide"
         disabled={busy||!canCreate}
         onClick={() => guard(()=>void run(() => select()))}
       >
         <Plus size={20} />
         新しいチャット
       </button>
-      {model&&switchModel&&<div className="chat-history-models" aria-label="履歴のモデル">{(["luna","local"] as const).map(m=><button key={m} type="button" aria-pressed={m===model} disabled={busy} onClick={()=>{if(m!==model)guard(()=>switchModel(m));}}>{m==="luna"?"クラウドAI":"オフラインAI"}</button>)}</div>}
+      {model&&switchModel&&<div className="chat-history-models search-focus-hide" aria-label="履歴のモデル">{(["luna","local"] as const).map(m=><button key={m} type="button" aria-pressed={m===model} disabled={busy} onClick={()=>{if(m!==model)guard(()=>switchModel(m));}}>{m==="luna"?"クラウドAI":"オフラインAI"}</button>)}</div>}
       <label>
         <Search size={18} />
         <input
@@ -151,19 +171,22 @@ export function HistoryDrawer({
           disabled={busy}
           placeholder="履歴を検索"
           aria-label="履歴を検索"
-          onCompositionStart={()=>{composing.current=true;sequence.current++;clearTimeout(timer.current);}}
-          onCompositionEnd={e=>{composing.current=false;const v=e.currentTarget.value;guard(()=>search(v));}}
+          onFocus={focusSearch} onBlur={blurSearch}
+          onCompositionStart={()=>setIme(true)}
+          onCompositionEnd={e=>{setIme(false);const v=e.currentTarget.value;guard(()=>search(v,true));}}
           onChange={(e) => {
             const v = e.target.value;
             guard(()=>search(v));
           }}
         />
+        {query&&<button type="button" aria-label="履歴検索をクリア" onClick={()=>guard(()=>{setIme(false);search("",true);})}><X size={16}/></button>}
       </label>
-      <strong>
+      <strong className="search-focus-hide">
         <Store size={17} />
         {shop} の会話
       </strong>
-      <div className="thread-results">
+      {loadingSearch&&page&&<small role="status">検索中…</small>}
+      <div className="thread-results search-focus-results" inert={loadingSearch||ime} aria-busy={loadingSearch||ime||undefined}>
         {error && <p role="alert">{error}</p>}
         {!page && !error && <p role="status">読み込み中…</p>}
         {page?.locked && (
@@ -258,11 +281,11 @@ export function HistoryDrawer({
           </button>
         )}
       </div>
-      <a href="/manual" target="_blank" rel="noopener noreferrer">
+      <a className="search-focus-hide" href="/manual" target="_blank" rel="noopener noreferrer">
         <BookOpen size={19} />
         操作マニュアル
       </a>
-      <small>履歴は質問した本人のみ閲覧できます</small>
+      <small className="search-focus-hide">履歴は質問した本人のみ閲覧できます</small>
     </dialog>
   );
 }

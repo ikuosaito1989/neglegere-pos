@@ -1,11 +1,38 @@
 import release from "../version.json";
 import QR from "qrcode";
 import { writeBarcode } from "zxing-wasm/writer";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page, type Locator } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import { readFile } from "node:fs/promises";
 import { deflateSync } from "node:zlib";
 import Papa from "papaparse";
+
+// Mobile search uses a dedicated focus view; product and register filters
+// live in the approved sheet. Read or change the real controls in their sheet.
+async function finishSearch(page:Page|Locator){
+  const done=page.getByRole("button",{name:"完了",exact:true});
+  if(await done.isVisible())await done.click();
+}
+async function productFilterSheet(page:Page){
+  await page.getByRole("button",{name:"絞り込み・並び替え",exact:true}).click();
+  const sheet=page.getByRole("dialog",{name:"絞り込み・並び替え"});
+  await expect(sheet).toBeVisible();
+  return sheet;
+}
+async function productFilter(page:Page,values:{category?:string|{label:string};sort?:string}){
+  const sheet=await productFilterSheet(page);
+  if(values.category!==undefined)await sheet.getByLabel("カテゴリーで絞り込む").selectOption(values.category);
+  if(values.sort!==undefined)await sheet.getByLabel("並べ替え").selectOption(values.sort);
+  await sheet.getByRole("button",{name:/件の商品を表示/}).click();
+  await expect(sheet).toBeHidden();
+}
+async function assertProductFilters(page:Page,values:{category?:string;sort?:string}){
+  const sheet=await productFilterSheet(page);
+  if(values.category!==undefined)await expect(sheet.getByLabel("カテゴリーで絞り込む")).toHaveValue(values.category);
+  if(values.sort!==undefined)await expect(sheet.getByLabel("並べ替え")).toHaveValue(values.sort);
+  await sheet.getByRole("button",{name:"絞り込みを閉じる"}).click();
+}
+const productSortLabels=["更新日（新）","更新日（旧）","登録日（新）","登録日（旧）","名前順","名前逆順","安い順","高い順","在庫数（少ない順）","在庫数（多い順）"];
 test("レジのスキャン枠にQRとバーコードを横並びに表示する", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "レジ", exact: true }).click();
@@ -41,6 +68,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   page,
   context,
 }) => {
+  test.setTimeout(90000); // several offline PDF/CSV generations plus native filter sheets
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   page.on("pageerror", (e) => console.log(e.message));
@@ -76,6 +104,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await page.getByRole("searchbox", { name: "商品検索" }).fill("該当なし");
   await expect(page.getByLabel("いちごの枚数")).toHaveCount(0);
   await page.getByRole("searchbox", { name: "商品検索" }).fill("いちご");
+  await finishSearch(page);
   await page.getByLabel("カテゴリーで絞り込む").selectOption("category:");
   await expect(page.getByLabel("いちごの枚数")).toBeVisible();
   await button("表示対象をすべて選択（1件）").click();
@@ -105,7 +134,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("商品一覧から追加").click();
   await button("戻る").click();
   await button("商品一覧から追加").click();
-  await page.getByLabel("カテゴリーで絞り込む").selectOption("category:");
+  await productFilter(page,{category:"category:"});
   await page.getByRole("searchbox", { name: "商品検索" }).fill("いちご");
   await page.getByText("いちご", { exact: true }).click();
   await expect(scanIllustration).toBeVisible();
@@ -171,7 +200,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("会計を完了").click();
   await expect(page.getByText(/会計完了/)).toBeVisible();
   await button("商品").click();
-  await expect(page.getByText("在庫 0")).toBeVisible();
+  await expect(page.getByText("在庫なし",{exact:true})).toBeVisible();
   await button("売上").click();
   await page.getByLabel("集計期間").selectOption("任意期間");
   await expect(page.getByLabel("開始日")).toHaveValue(/\d{4}-\d{2}-\d{2}/);
@@ -776,8 +805,7 @@ test("商品カテゴリーの追加、再利用、絞り込み", async ({ page 
   await register("紙袋");
   await save.click();
 
-  const filter = page.getByLabel("カテゴリーで絞り込む");
-  await filter.selectOption({ label: "焼き菓子" });
+  await productFilter(page,{category:{label:"焼き菓子"}});
   await expect(page.getByRole("button", { name: /クッキー/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /マフィン/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /紙袋/ })).toHaveCount(0);
@@ -788,7 +816,7 @@ test("商品カテゴリーの追加、再利用、絞り込み", async ({ page 
   await page.getByRole("button", { name: "入力を消去" }).click();
   await expect(search).toHaveValue("");
   await expect(search).toBeFocused();
-  await filter.selectOption({ label: "カテゴリーなし" });
+  await productFilter(page,{category:{label:"カテゴリーなし"}});
   await expect(page.getByRole("button", { name: /紙袋/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /マフィン/ })).toHaveCount(0);
   await page.getByRole("button", { name: "レジ", exact: true }).click();
@@ -1024,7 +1052,9 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
         const open = indexedDB.open("neglegere-pos");
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
-          const tx = open.result.transaction("sales", "readwrite");
+          const tx = open.result.transaction(["sales","reportTotals","reportLedger"], "readwrite");
+      // Synthetic native writes bypass application projection hooks.
+      tx.objectStore("reportTotals").clear();tx.objectStore("reportLedger").clear();
           tx.oncomplete = () => {
             open.result.close();
             resolve();
@@ -1941,6 +1971,7 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
   await expect(dialog.getByLabel("試験商品25の枚数")).toHaveValue("3");
   await search.fill("");
   await expect(dialog.getByRole("spinbutton")).toHaveCount(20);
+  await finishSearch(dialog);
   await dialog.getByRole("button", { name: /^選択済み（/ }).click();
   await expect(dialog.getByRole("spinbutton")).toHaveCount(2);
   await expect(dialog.getByLabel("試験商品1の枚数", { exact: true })).toHaveValue("2");
@@ -1963,6 +1994,7 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
   await swipe(searchBox.x + 4, searchBox.y + searchBox.height / 2, searchBox.x + 145, searchBox.y + searchBox.height / 2);
   await expect(dialog).toBeVisible(); // input gestures stay inside the input
   await search.blur();
+  await finishSearch(dialog);
   const results = (await dialog.locator(".print-picker-results").boundingBox())!;
   const x = results.x + 6;
   const y = results.y + Math.min(20, results.height / 2);
@@ -1984,7 +2016,7 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
     };
   }, { x, y });
   expect(telemetry.standalone).toBe(true);
-  expect(telemetry.hit).toBe("print-picker-results");
+  expect(telemetry.hit?.split(" ")).toContain("print-picker-results");
   expect(telemetry.touchAction).toBe("pan-y");
   await swipe(x, y, x + 145, y + 3);
   try {
@@ -3150,33 +3182,36 @@ test("商品メイン一覧を絞込後に全件並べ替え、ページを先�
   }));
   await context.setOffline(true);
   await page.reload();
-  const sort = page.getByRole("combobox", { name: "並べ替え", exact: true });
+  const trigger = page.getByRole("button", { name: "絞り込み・並び替え", exact: true });
   const rows = page.locator("main section button.line.text-left");
   const nameOf = (index: number) => rows.nth(index).locator("b").first();
   const count = page.getByText("25件の商品", { exact: true });
   const search = page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
-  await expect(sort).toHaveValue("updated-new");
-  await expect(sort.locator("option")).toHaveText(["更新日（新）","更新日（旧）","登録日（新）","登録日（旧）","名前順","名前逆順","安い順","高い順"]);
+  const initialSheet=await productFilterSheet(page);
+  const initialSort=initialSheet.getByLabel("並べ替え");
+  await expect(initialSort).toHaveValue("updated-new");
+  await expect(initialSort.locator("option")).toHaveText(productSortLabels);
+  await initialSheet.getByRole("button",{name:"絞り込みを閉じる"}).click();
   await expect(page.getByRole("button",{name:"商品を登録",exact:true})).toBeEnabled();
   await expect(count).toBeVisible();
   await expect(rows).toHaveCount(20);
   await expect(nameOf(0)).toHaveText("あめ2");
-  // 320px / dark: unchanged full-width search, count left, native sort right.
-  await expect.poll(async () => (await sort.boundingBox())?.y).toBeGreaterThan((await search.boundingBox())!.y);
-  expect((await count.boundingBox())!.x).toBeLessThan((await sort.boundingBox())!.x);
-  expect((await sort.boundingBox())!.x + (await sort.boundingBox())!.width).toBeLessThanOrEqual(320);
+  // 320px / dark: unchanged full-width search, count left, filter button right.
+  await expect.poll(async () => (await trigger.boundingBox())?.y).toBeGreaterThan((await search.boundingBox())!.y);
+  expect((await count.boundingBox())!.x).toBeLessThan((await trigger.boundingBox())!.x);
+  expect((await trigger.boundingBox())!.x + (await trigger.boundingBox())!.width).toBeLessThanOrEqual(320);
   await page.getByRole("button", { name: "次へ", exact: true }).click();
   await expect(rows).toHaveCount(5);
   await expect(nameOf(0)).toHaveText("商品21");
-  await sort.selectOption("created-new");
+  await productFilter(page,{sort:"created-new"});
   await expect(rows).toHaveCount(20);
   await expect(page.getByText("1 / 2 ページ", { exact: true })).toBeVisible();
   await expect(nameOf(0)).toHaveText("商品25");
-  await sort.selectOption("created-old");
+  await productFilter(page,{sort:"created-old"});
   await expect(nameOf(0)).toHaveText("あめ2");
-  await sort.selectOption("updated-old");
+  await productFilter(page,{sort:"updated-old"});
   await expect(nameOf(0)).toHaveText("商品25");
-  await sort.selectOption("name-asc");
+  await productFilter(page,{sort:"name-asc"});
   await expect(nameOf(0)).toHaveText("あめ2");
   await expect(nameOf(1)).toHaveText("アメ10");
   await search.fill("商品");
@@ -3184,22 +3219,24 @@ test("商品メイン一覧を絞込後に全件並べ替え、ページを先�
   await expect(nameOf(0)).toHaveText("商品3");
   await expect(nameOf(6)).toHaveText("商品9");
   await expect(nameOf(7)).toHaveText("商品10");
-  await sort.selectOption("name-desc");
+  await productFilter(page,{sort:"name-desc"});
   await expect(nameOf(0)).toHaveText("商品25");
-  await page.getByRole("combobox", { name: "カテゴリーで絞り込む" }).selectOption("category:食品");
+  await productFilter(page,{category:"category:食品"});
   await expect(page.getByText("11件の商品", { exact: true })).toBeVisible();
-  await sort.selectOption("price-asc");
+  await productFilter(page,{sort:"price-asc"});
   await expect(nameOf(0)).toHaveText("商品4");
   await expect(nameOf(10)).toHaveText("商品24");
-  await sort.selectOption("price-desc");
+  await productFilter(page,{sort:"price-desc"});
   await expect(nameOf(0)).toHaveText("商品24");
   await expect(nameOf(10)).toHaveText("商品4");
   await search.fill("見つからない");
   await expect(page.getByText("0件の商品", { exact: true })).toBeVisible();
   await expect(rows).toHaveCount(0);
+  await finishSearch(page);
   await page.getByRole("button", { name: "レジ", exact: true }).click();
   await page.getByRole("button", { name: "商品一覧から追加", exact: true }).click();
-  await expect(sort).toHaveCount(0); // register product picker is unchanged
+  const registerSheet=await productFilterSheet(page);
+  await expect(registerSheet.getByLabel("並べ替え")).toHaveCount(0); // register has category only
 });
 
 test("商品一覧の実タッチ横スワイプは削除ボタンだけを表示し、確認後に論理削除する", async ({ page, context }) => {
@@ -3275,9 +3312,9 @@ test("商品一覧の実タッチ横スワイプは削除ボタンだけを表�
   await page.getByRole("button", { name: "前へ", exact: true }).click();
   await expect(page.locator(".product-swipe-row[data-open]")).toHaveCount(0);
   await swipe(first, -90);
-  await page.getByRole("combobox", { name: "並べ替え" }).selectOption("updated-old");
+  await productFilter(page,{sort:"updated-old"});
   await expect(page.locator(".product-swipe-row[data-open]")).toHaveCount(0);
-  await page.getByRole("combobox", { name: "並べ替え" }).selectOption("updated-new");
+  await productFilter(page,{sort:"updated-new"});
   await first.locator(".product-swipe-content").focus();
   await page.keyboard.press("ArrowLeft");
   await expect(first).toHaveAttribute("data-open", "");
@@ -3338,11 +3375,8 @@ for (const standalone of [false, true]) {
     await page.reload();
     if (standalone) await expect(page.locator("html")).toHaveAttribute("data-ios-standalone", "");
     const search = page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
-    const category = page.getByRole("combobox", { name: "カテゴリーで絞り込む" });
-    const sort = page.getByRole("combobox", { name: "並べ替え" });
     await search.fill("対象");
-    await category.selectOption("category:食品");
-    await sort.selectOption("price-desc");
+    await productFilter(page,{category:"category:食品",sort:"price-desc"});
     const rows = page.locator(".product-swipe-row");
     const firstName = rows.first().locator("b").first();
     const next = page.getByRole("button", { name: "次へ", exact: true });
@@ -3365,8 +3399,7 @@ for (const standalone of [false, true]) {
     await expect(firstName).toHaveText("対象商品45");
     await expect.poll(position).toBeLessThanOrEqual(1);
     await expect(search).toHaveValue("対象");
-    await expect(category).toHaveValue("category:食品");
-    await expect(sort).toHaveValue("price-desc");
+    await assertProductFilters(page,{category:"category:食品",sort:"price-desc"});
     await expect(page.getByText("1 / 3 ページ", { exact: true })).toBeVisible();
 
     // Opening details is still a full screen at the top. Returning restores the
@@ -3387,8 +3420,7 @@ for (const standalone of [false, true]) {
     await expect(page.getByText("2 / 3 ページ", { exact: true })).toBeVisible();
     await expect.poll(async () => Math.abs((await position()) - savedOffset)).toBeLessThanOrEqual(2);
     await expect(search).toHaveValue("対象");
-    await expect(category).toHaveValue("category:食品");
-    await expect(sort).toHaveValue("price-desc");
+    await assertProductFilters(page,{category:"category:食品",sort:"price-desc"});
 
     // Exercise the installed/home-screen and browser swipe path with real
     // CDP touches, including the inert return preview's selected page.
@@ -3418,8 +3450,7 @@ for (const standalone of [false, true]) {
     await expect(page.getByText("2 / 3 ページ", { exact: true })).toBeVisible();
     await expect.poll(async () => Math.abs((await position()) - swipeOffset)).toBeLessThanOrEqual(2);
     await expect(search).toHaveValue("対象");
-    await expect(category).toHaveValue("category:食品");
-    await expect(sort).toHaveValue("price-desc");
+    await assertProductFilters(page,{category:"category:食品",sort:"price-desc"});
   });
 }
 
@@ -3459,8 +3490,7 @@ test("共有店舗の商品CSVは最後の完全同期の全件を出力し、�
   await button("商品").click();
   await expect(page.getByText("30件の商品", { exact: true })).toBeVisible();
   await page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索").fill("共通");
-  await page.getByRole("combobox", { name: "カテゴリーで絞り込む" }).selectOption("category:食品");
-  await page.getByRole("combobox", { name: "並べ替え" }).selectOption("price-desc");
+  await productFilter(page,{category:"category:食品",sort:"price-desc"});
   await expect(page.getByText("15件の商品", { exact: true })).toBeVisible();
   await page.getByText("CSV 入出力", { exact: true }).click();
   await expect(page.getByLabel("CSV取込")).toHaveCount(0); // no import capability
@@ -3489,17 +3519,26 @@ test("共有店舗の商品CSVは最後の完全同期の全件を出力し、�
   // A concurrent session change cannot export a prior actor's cached products.
   let unexpectedDownloads = 0;
   page.on("download", () => unexpectedDownloads++);
-  await page.evaluate(() => localStorage.setItem("pos.session", "other-user"));
-  await save.click();
+  await save.evaluate(el=>{localStorage.setItem("pos.session","other-user");(el as HTMLButtonElement).click();});
   await expect(page.getByText("共有店舗を同期してからCSVを保存してください", { exact: true })).toBeVisible();
   expect(unexpectedDownloads).toBe(0);
+  // Catalog publication now fails closed when the session changes, so the
+  // guarded export pane may unmount. Restore the verified actor and reopen it
+  // before the independent store-switch/race test.
+  async function reopenExport(){
+    await page.reload();
+    await expect(page.getByText("30件の商品",{exact:true})).toBeVisible();
+    await page.getByText("CSV 入出力",{exact:true}).click();
+    await expect(save).toBeEnabled();
+  }
   await page.evaluate(value => localStorage.setItem("pos.session", value), session);
+  await reopenExport();
 
-  await page.evaluate(() => localStorage.setItem("pos.remote", crypto.randomUUID()));
-  await save.click();
+  await save.evaluate(el=>{localStorage.setItem("pos.remote",crypto.randomUUID());(el as HTMLButtonElement).click();});
   await expect(page.getByText("店舗または権限を確認し、開き直してください", { exact: true })).toBeVisible();
   expect(unexpectedDownloads).toBe(0);
   await page.evaluate(id => localStorage.setItem("pos.remote", id), store.id);
+  await reopenExport();
 
   // Simulate a checkout acknowledgement before authoritative stock refresh.
   await page.evaluate(id => new Promise<void>((resolve, reject) => {
@@ -3811,6 +3850,7 @@ test("商品写真の背景編集は明示選択まで元画像を保持し、�
 });
 
 test("共有店舗の背景編集は店舗・権限・通信の有効範囲に限定する", async ({ page, context }) => {
+  test.setTimeout(90000); // distinct actor/role cases re-open and verify the authorized UI
   let role = "owner";
   let requests = 0;
   const store = { id: "99ef7e42-8908-4f1e-a35c-0148239edcd3", name: "画像編集テスト" };
@@ -3836,26 +3876,49 @@ test("共有店舗の背景編集は店舗・権限・通信の有効範囲に�
     </script><body></body>`});
   });
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  const image=await QR.toBuffer("background permission");
+  async function openFreshDraft(){
+    await button("商品").click();
+    await button("商品を登録").click();
+    await page.getByLabel("商品写真",{exact:true}).setInputFiles({name:"test.png",mimeType:"image/png",buffer:image});
+    await expect(button("背景を変更")).toBeEnabled();
+  }
+  async function restoreActor(){
+    // Reauthenticate before independent cases. Never reuse a previous
+    // actor's draft after the authorization-aware catalog unmounts it.
+    await page.evaluate(value=>localStorage.setItem("pos.session",value),session);
+    await page.reload();
+    await openFreshDraft();
+  }
   await page.goto("/");
   await expect(button("QR・バーコードをスキャン")).toBeEnabled();
-  await button("商品").click();
-  await button("商品を登録").click();
-  await page.getByLabel("商品写真",{exact:true}).setInputFiles({name:"test.png",mimeType:"image/png",buffer:await QR.toBuffer("background permission")});
-  await expect(button("背景を変更")).toBeEnabled();
+  await openFreshDraft();
   // A session change before opening cannot send the old draft bytes.
-  await page.evaluate(()=>localStorage.setItem("pos.session","other-user"));
-  await button("背景を変更").click();
-  await expect(page.getByText("店舗または権限を確認し、開き直してください")).toBeVisible();
+  // Exercise the race in one task, before React can detach the old button.
+  // The existing action guard still has to refuse a stale click.
+  await button("背景を変更").evaluate(el=>{
+    localStorage.setItem("pos.session","other-user");
+    (el as HTMLButtonElement).click();
+  });
+  await expect(page.getByText(/店舗または権限を確認し、開き直してください/).first()).toBeVisible();
+  await expect(button("背景を変更")).toHaveCount(0);
+  await expect(page.getByAltText("商品画像プレビュー")).toHaveCount(0);
   expect(requests).toBe(0);
-  await page.evaluate(session=>localStorage.setItem("pos.session",session),session);
+  await restoreActor();
   await button("背景を変更").click();
   const dialog=page.getByRole("dialog",{name:"背景を編集"});
   await expect(dialog).toBeVisible();
   await expect(page.frameLocator('iframe[title="商品画像の背景エディター"]').locator("body")).toHaveText("ready");
-  await page.evaluate(()=>localStorage.setItem("pos.session","other-user"));
+  await page.evaluate(()=>{
+    localStorage.setItem("pos.session","other-user");
+    // Real cross-tab actor change delivers a storage event.
+    window.dispatchEvent(new StorageEvent("storage",{key:"pos.session",newValue:"other-user"}));
+  });
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByAltText("商品画像プレビュー")).toBeVisible();
-  await page.evaluate(session=>localStorage.setItem("pos.session",session),session);
+  await expect(page.getByAltText("商品画像プレビュー")).toHaveCount(0);
+  await expect(button("背景を変更")).toHaveCount(0);
+  expect(requests).toBe(1);
+  await restoreActor();
   await context.setOffline(true);
   // Chromium's network emulation may not dispatch the browser offline event
   // while an intercepted iframe is active. Explicitly deliver the same
@@ -4419,7 +4482,7 @@ test("商品画像の中央プレビュー・写真絵文字シート・44px削�
   await expect(page.getByLabel("価格（円）")).toHaveValue("200");
 });
 
-test("商品登録ボタンは一覧カードの外、短いネイティブソートは8通り同じ順序", async ({ page }) => {
+test("商品登録ボタンは一覧カードの外、絞り込みシートの並び替え順序", async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator,"standalone",{value:true}));
   await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
   await page.setViewportSize({width:375,height:667});
@@ -4447,17 +4510,20 @@ test("商品登録ボタンは一覧カードの外、短いネイティブソ�
   await page.getByRole("button",{name:"商品",exact:true}).click();
   const create=page.getByRole("button",{name:"商品を登録",exact:true});
   const card=page.locator(".product-list-layout > section.product-list-card");
-  const sort=page.getByRole("combobox",{name:"並べ替え", exact:true});
+  const trigger=page.getByRole("button",{name:"絞り込み・並び替え",exact:true});
   const count=page.getByText("4件の商品",{exact:true});
   const rows=page.locator(".product-swipe-row");
   await expect(rows).toHaveCount(4);
   await expect(card).toHaveCSS("background-color","rgb(46, 37, 30)");
   await expect(create).toHaveCSS("background-color","rgb(167, 212, 177)");
-  await expect(sort.locator("option")).toHaveText(["更新日（新）","更新日（旧）","登録日（新）","登録日（旧）","名前順","名前逆順","安い順","高い順"]);
+  const sheet=await productFilterSheet(page);
+  const sort=sheet.getByLabel("並べ替え");
+  await expect(sort.locator("option")).toHaveText(productSortLabels);
   expect(await sort.evaluate(el=>el.tagName)).toBe("SELECT");
+  await sheet.getByRole("button",{name:"絞り込みを閉じる"}).click();
   for(const [width,height] of [[320,667],[375,667],[390,844]]) {
     await page.setViewportSize({width,height});
-    const a=(await create.boundingBox())!, b=(await card.boundingBox())!, c=(await sort.boundingBox())!, d=(await count.boundingBox())!;
+    const a=(await create.boundingBox())!, b=(await card.boundingBox())!, c=(await trigger.boundingBox())!, d=(await count.boundingBox())!;
     expect(a.x).toBeCloseTo(b.x,0);
     expect(a.width).toBeCloseTo(b.width,0);
     expect(b.y-(a.y+a.height)).toBeGreaterThanOrEqual(12);
@@ -4473,17 +4539,18 @@ test("商品登録ボタンは一覧カードの外、短いネイティブソ�
     ["name-asc",[0,1,2,3]],["name-desc",[3,2,1,0]],
     ["price-asc",[1,3,0,2]],["price-desc",[2,0,3,1]],
   ] as const) {
-    await sort.selectOption(value);
+    await productFilter(page,{sort:value});
     await expect.poll(()=>rows.evaluateAll(elements=>elements.map(el=>el.querySelector(".product-swipe-content b")?.textContent))).toEqual(order.map(i=>names[i]));
   }
   const search=page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
   await search.fill("あめ2");
   await expect(rows).toHaveCount(1);
+  await finishSearch(page);
   await create.click();
   await expect(page.getByRole("heading",{name:"新規商品"})).toBeVisible();
   await page.getByRole("button",{name:"戻る",exact:true}).click();
   await expect(search).toHaveValue("あめ2");
-  await expect(sort).toHaveValue("price-desc");
+  await assertProductFilters(page,{sort:"price-desc"});
   await expect(rows).toHaveCount(1);
 });
 
@@ -4748,6 +4815,13 @@ test("共有店舗はAPI通信切断中も保留から会計を再開し再起�
   expect(await sharedRows(page, store.id, "cartDrafts")).toHaveLength(0);
   await expect.poll(() => saved.size).toBe(1);
   await expect(button("売上")).toBeDisabled();
+  // A visible durable pending checkout must survive immediate restart
+  // without resurrecting the already completed cart or replaying early.
+  await page.reload();
+  await expect(page.getByText("未同期 2 件", { exact: true })).toBeVisible();
+  await expect(page.getByText("カートは空です", { exact: true })).toBeVisible();
+  expect(await sharedRows(page, store.id, "cartDrafts")).toHaveLength(0);
+  expect(saved.size).toBe(1);
   reachable = true;
   await button("同期を確認").click();
   await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);

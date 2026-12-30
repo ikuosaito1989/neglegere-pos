@@ -9,7 +9,9 @@ async function seed(page:Page){
   const req=indexedDB.open("neglegere-pos");
   req.onerror=()=>reject(req.error);
   req.onsuccess=()=>{
-   const tx=req.result.transaction(["products","sales","saleItems"],"readwrite");
+   const tx=req.result.transaction(["products","sales","saleItems","reportTotals","reportLedger"],"readwrite");
+      // Synthetic native writes bypass application projection hooks.
+      tx.objectStore("reportTotals").clear();tx.objectStore("reportLedger").clear();
    tx.oncomplete=()=>{req.result.close();resolve()};
    tx.onabort=()=>reject(tx.error);
    const now=Date.now();
@@ -145,7 +147,9 @@ test("レジの初回・再入場は1万件でも売れ筋カードと商品写�
   const req=indexedDB.open("neglegere-pos");
   req.onerror=()=>reject(req.error);
   req.onsuccess=()=>{
-   const tx=req.result.transaction(["products","sales","saleItems","productImages"],"readwrite");
+   const tx=req.result.transaction(["products","sales","saleItems","productImages","reportTotals","reportLedger"],"readwrite");
+      // Synthetic native writes bypass application projection hooks.
+      tx.objectStore("reportTotals").clear();tx.objectStore("reportLedger").clear();
    tx.oncomplete=()=>{req.result.close();resolve()};
    tx.onabort=()=>reject(tx.error);
    const now=Date.now();

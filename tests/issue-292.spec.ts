@@ -144,7 +144,9 @@ test("B配色：今日が返品による負の売上でも茶色に上書きせ�
  await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
    const req=indexedDB.open("neglegere-pos");req.onerror=()=>reject(req.error);
    req.onsuccess=()=>{
-     const db=req.result,tx=db.transaction(["sales","saleItems"],"readwrite"),createdAt=Date.parse("2026-12-28T11:00:00Z");
+     const db=req.result,tx=db.transaction(["sales","saleItems","reportTotals","reportLedger"],"readwrite"),createdAt=Date.parse("2026-12-28T11:00:00Z");
+      // Synthetic native writes bypass application projection hooks.
+      tx.objectStore("reportTotals").clear();tx.objectStore("reportLedger").clear();
      tx.oncomplete=()=>{db.close();resolve()};tx.onabort=()=>reject(tx.error);
      tx.objectStore("sales").add({id:"sample",createdAt,updatedAt:createdAt,total:1200,paid:1200,discount:0,method:"現金",void:false,refunds:[{id:"sample-return",createdAt:Date.parse("2026-12-29T15:10:00Z"),returnDate:"2026-12-30",restock:false,lines:[{itemId:"sample-item",quantity:1,net:1200}]}]});
      tx.objectStore("saleItems").add({id:"sample-item",saleId:"sample",productId:"P0000000000000001",name:"合成品",price:1200,quantity:1,net:1200,taxRate:0,tracked:false,createdAt,updatedAt:createdAt});

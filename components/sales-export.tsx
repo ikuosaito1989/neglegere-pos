@@ -1,5 +1,5 @@
 import { useRef,useState } from "react";
-import type { Item, Sale } from "../lib/db";
+import { readReportPeriod } from "../lib/report-read";
 import { day } from "../lib/sales";
 import {
   reportCsvAsync,
@@ -16,12 +16,8 @@ import { localShopSelectionStamp } from "../lib/shops";
 import { remoteId, useShared } from "../lib/shared";
 
 export function SalesExport({
-  sales,
-  items,
   today,
 }: {
-  sales: Sale[];
-  items: Item[];
   today: string;
 }) {
   const [name, setName] = useState<ReportName>("売上報告書");
@@ -68,6 +64,8 @@ export function SalesExport({
       await yieldToBrowser();
       if(!scopeCurrent())throw Error("店舗または権限を確認し、もう一度お試しください");
       const includeNotes = !remoteId || Boolean(state.active && state.active.role !== "cashier" && !state.offline && !state.error && state.account?.stores.some(store => store.id === remoteId && store.role === state.active?.role));
+      const {sales,items}=await readReportPeriod(period.start,period.end);
+      if(!scopeCurrent())throw Error("店舗または権限を確認し、もう一度お試しください");
       const table = salesDocuments(sales, items, period)[name];
       const blob =
         format === "pdf"

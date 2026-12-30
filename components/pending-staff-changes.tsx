@@ -2,7 +2,7 @@ import {useLiveQuery} from "dexie-react-hooks";
 import {useState} from "react";
 import {captureSettingsOwner,listPendingMemberSettings,readPendingSettings,clearPendingSettings,isMemberSettings,SettingsSaveUncertain,type PendingMemberSettings} from "../lib/pending-settings-save";
 import {verifyAndResolveMember,verifyMemberSettings,type MemberVerification} from "../lib/member-settings-save";
-import {refresh,useShared} from "../lib/shared";
+import {useShared} from "../lib/shared";
 import {notify} from "../lib/store";
 import {recoverOperation} from "../lib/operation-recovery";
 import {confirmAction} from "./confirmation-dialog";
@@ -28,10 +28,10 @@ export function PendingStaffChanges({store}:{store:string}){
       const result=await verifyMemberSettings(current,scope);
       await clearPendingSettings(current,scope);
       notify(result==="applied"?"保存結果を確認しました":"未確認の入力を破棄しました");
-      void refresh().catch(()=>undefined);return;
+      return;
     }
     const result=await verifyAndResolveMember(current,scope);
-    if(result==="applied"){notify("保存結果を確認しました");void refresh().catch(()=>undefined);}
+    if(result==="applied"){notify("保存結果を確認しました");}
     else setStatus(previous=>({...previous,[current.operationId]:result}));
   }
   async function run(row:PendingMemberSettings,discard=false){

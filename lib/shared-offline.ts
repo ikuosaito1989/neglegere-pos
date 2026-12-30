@@ -1,6 +1,7 @@
 import type { db as shopDatabase, Photo } from "./db";
 import type { SharedShop } from "./shared";
-import type { DiscountSpec } from "./checkout-discounts";
+import { safeCartTotals, type DiscountSpec } from "./checkout-discounts";
+import { normalizeCheckoutNotes } from "./checkout-notes";
 import { assertTaxRateAvailable } from "./tax-rate";
 
 export type CheckoutPayload = {
@@ -21,6 +22,8 @@ export type OfflineGrant = {
   expiresAt: number;
   proofs: Record<string, string>;
 };
+export type SharedProof = { id: string; proof: string };
+export type SharedImageReference = Omit<Photo, "src"> & { pending: 0 | 1; sha256?: string };
 export type SharedCache = {
   id: "catalog";
   shop: SharedShop;
@@ -31,6 +34,8 @@ export type SharedCache = {
   serverTime?: number;
   checkoutDiscounts?:true;
   grant: OfflineGrant;
+  // New clients use one IndexedDB record per product, no full map clone.
+  indexedProofs?: true;
 };
 export type SharedSync = {
   id: "snapshot";
@@ -39,8 +44,12 @@ export type SharedSync = {
   tokenHash: string;
   version: number;
   cursor?: string;
+  // Highest locally acknowledged mutation, never used as cursor.
+  mutationVersion?: number;
   imageRefs?: Omit<Photo, "src">[];
   pendingImageIds?: string[];
+  // New clients use indexed SharedImageReference records instead.
+  indexedImages?: true;
   // Strict online checkout may be an idempotent receipt replay. Request EVERY
   // optimistically touched product authoritatively even at an unchanged version.
   dirtyProductIds?: string[];
@@ -89,6 +98,40 @@ export function capturedTime(cache: SharedCache, now = Date.now()) {
     throw Error("オフライン会計の有効期限が切れました。再接続してください");
   return Math.max(cache.grant.issuedAt, serverTime + Math.max(0, elapsed));
 }
+export async function productProof(db: typeof shopDatabase, cache: SharedCache, id: string) {
+  return cache.indexedProofs ? (await db.sharedProofs.get(id))?.proof : cache.grant.proofs[id];
+}
+
+// A durably deferred sale is locally complete. Remove only the exact
+// committing draft in its authenticated actor/role scope, in the very same
+// transaction that persists the outbox and optimistic stock. A stale active
+// draft from another checkout/account, or a held cart, is never touched.
+async function settleDeferredDraft(db:typeof shopDatabase,cache:SharedCache,payload:CheckoutPayload,guard?:()=>void){
+  const scope="actor:"+cache.grant.actor+":"+cache.shop.role,key="active:"+scope;
+  guard?.();
+  const draft=await db.cartDrafts.get(key);
+  if(!draft||draft.scope!==scope||draft.checkoutId!==payload.id||draft.status!=="committing"||
+     draft.payment?.paid!==payload.paid||draft.payment.method!==payload.method||draft.payment.cashPayment!==payload.cashPayment||
+     draft.cart.length!==payload.lines.length||draft.cart.some((line,i)=>{
+       const other=payload.lines[i];
+       return line.p.id!==other.id||line.p.price!==other.price||line.p.taxRate!==other.taxRate||line.q!==other.quantity||
+         JSON.stringify(line.discount??null)!==JSON.stringify(other.discount??null);
+     }))return;
+  // Committing drafts are frozen by cart-drafts.ts (retry changes only the
+  // lease/revision), but additionally verify normalized checkout values so
+  // even a malformed legacy draft cannot be mistaken for the accepted sale.
+  const mode=draft.discountMode??"yen",value=Number(draft.discount);
+  const totals=safeCartTotals(draft.cart,value,mode),extended=mode==="percent"||draft.cart.some(line=>line.discount!==undefined);
+  if(!totals||totals.discount!==payload.discount||extended!==Boolean(payload.cartDiscount)||
+     (extended&&(payload.cartDiscount?.mode!==mode||payload.cartDiscount.value!==value)))return;
+  try{
+    const notes=normalizeCheckoutNotes(draft.notes);
+    if(notes?.memo!==payload.memo||notes?.discountReason!==payload.discountReason)return;
+  }catch{return;}
+  guard?.();
+  await db.cartDrafts.delete(key);
+}
+
 export async function stageCheckout(
   db: typeof shopDatabase,
   cache: SharedCache,
@@ -98,7 +141,7 @@ export async function stageCheckout(
   assertScope?: () => void,
 ) {
   if(payload.lines.some(line=>line.adHoc)) throw Error("未登録商品は共有店舗でオンライン会計のみ利用できます");
-  return db.transaction("rw", db.products, db.pendingSales, db.sharedSync, async () => {
+  return db.transaction("rw", [db.products, db.pendingSales, db.sharedSync, db.sharedProofs, db.sharedCache, db.cartDrafts], async () => {
     assertScope?.();
     const original = await db.pendingSales.get(payload.id);
     assertScope?.();
@@ -106,8 +149,15 @@ export async function stageCheckout(
       if (original.actor !== cache.grant.actor || original.store !== cache.shop.id ||
           JSON.stringify({ ...original.payload, taxRateOne: undefined }) !== JSON.stringify({ ...payload, taxRateOne: undefined }))
         throw Error("同じ会計IDの内容が異なります");
+      if(original.deferred)await settleDeferredDraft(db,cache,payload,assertScope);
+      assertScope?.();
       return { entry: original, created: false };
     }
+    // Cache/proof table is a single atomic grant; do not read if another tab
+    // renewed or replaced the grant between authorization and this transaction.
+    const currentCache = await db.sharedCache.get("catalog");
+    if (cache.indexedProofs && (!currentCache?.indexedProofs || currentCache.tokenHash!==cache.tokenHash || currentCache.shop.id!==cache.shop.id || currentCache.shop.role!==cache.shop.role || currentCache.grant.actor!==cache.grant.actor || currentCache.grant.issuedAt!==cache.grant.issuedAt || currentCache.grant.expiresAt!==cache.grant.expiresAt))
+      throw Error("再接続して商品マスタを取得してください");
     const capturedAt = capturedTime(cache);
     for (const line of payload.lines) assertTaxRateAvailable(line.taxRate, capturedAt);
     const lines: PendingCheckout["offline"]["lines"] = [];
@@ -115,7 +165,7 @@ export async function stageCheckout(
       throw Error("商品明細が重複しています");
     for (const line of payload.lines) {
       const current = await db.products.get(line.id);
-      const proof = cache.grant.proofs[line.id];
+      const proof = await productProof(db, cache, line.id);
       if (!current || current.deleted || !proof ||
           current.price !== line.price || (current.taxRate ?? 0) !== line.taxRate ||
           (names && current.name !== names[line.id]))
@@ -156,6 +206,7 @@ export async function stageCheckout(
       });
     }
     await db.pendingSales.add(entry);
+    if(deferred)await settleDeferredDraft(db,cache,payload,assertScope);
     assertScope?.();
     return { entry, created: true };
   });

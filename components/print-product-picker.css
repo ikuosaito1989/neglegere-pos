@@ -67,3 +67,9 @@
 .print-picker-product input[type="checkbox"]:checked::before {
   transform:translateY(-1px) rotate(45deg) scale(1);
 }
+@media(max-width:600px){
+  .print-product-picker[data-search-focus] .print-picker-compact{max-height:none;padding:0;overflow:visible}
+  .print-product-picker[data-search-focus] .print-picker-results{padding:0 0 8px}
+  .print-product-picker[data-search-focus] .print-picker-resultbar{min-height:0}
+  .print-product-picker[data-search-focus] .print-picker-bulk-links{width:100%}
+}

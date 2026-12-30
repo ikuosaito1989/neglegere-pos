@@ -34,11 +34,14 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { db } from "../lib/db";
+import {useProductCatalog} from "../components/use-product-catalog";
+import {ProductReadingContext,useProductReadingPreparation} from "../components/product-reading-context";
 import type { Product } from "../lib/db";
 import { Products, type ProductListView } from "../components/products";
 import { Print } from "../components/print";
 import { Register } from "../components/register";
 import { useQuickPreparation } from "../components/use-quick-preparation";
+import { useReportWarm } from "../components/use-report-warm";
 import { Scanner } from "../components/scanner";
 import { Reports, Preferences,prepareReports,type PreparedReports } from "../components/reports";
 import { usePOS, fail } from "../lib/store";
@@ -147,19 +150,13 @@ export default function App() {
   const canRefresh = Boolean(sharedId && !external && !shopLoading);
   usePullToRefresh(gestures.ref, canRefresh, tab);
   const canReadCatalog=sharedId!==undefined&&(!sharedId||active?.id===sharedId);
-  const loadedProducts = useLiveQuery(async()=>{
-    if(!canReadCatalog)return undefined;
-    let interrupted=false;
-    try{
-      const rows=await retryIdbRead(()=>db.products.orderBy("updatedAt").reverse().filter(p=>!p.deleted).toArray(),()=>{
-        if(sharedId){interrupted=true;sharedStorageReadInterrupted();}
-      });
-      if(interrupted){void refresh().catch(()=>undefined);return undefined;}
-      return rows;
-    }catch(error){if(sharedId){sharedStorageReadFailed(error);return undefined;}throw error;}
-  },[canReadCatalog,sharedId,active?.role]);
+  const catalogAllowed=canReadCatalog&&!external&&!(!sharedId&&archived);
+  const catalogScreen=[0,1].includes(tab)||Boolean(preview&&[0,1].includes(preview.tab)&&!disabledTabs.includes(preview.tab));
+  const {products:loadedProducts,denied:catalogDenied}=useProductCatalog(catalogAllowed&&catalogScreen);
   const products = loadedProducts ?? [];
+  const readings=useProductReadingPreparation(loadedProducts,catalogAllowed&&catalogScreen);
   const preparedQuick = useQuickPreparation(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
+  useReportWarm(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
   const cachedPendingCount=useShared(s=>s.pendingCount);
   const pendingCount = useLiveQuery(async()=>{
     if(!canReadCatalog||!sharedId)return undefined;
@@ -266,7 +263,12 @@ export default function App() {
             <button type="button" onClick={() => void refresh().catch(() => undefined)}>同期を確認</button>
           </section>
         )}
-        {index === 0 ? (
+        {index<=1 && loadedProducts===undefined ? catalogDenied ? (
+          <section className="stack" role="alert" aria-label="店舗の確認が必要">
+            <p>店舗または権限を確認し、開き直してください。</p>
+            <button type="button" className="primary" onClick={()=>window.location.reload()}>開き直す</button>
+          </section>
+        ) : <section role="status" aria-label="商品一覧を読み込み中"><p>商品を読み込み中…</p></section> : index === 0 ? (
           <Products products={products} initialEdit={isPreview ? undefined : scanEdit} onEditOpened={setScanEdit}
             initialRegistration={isPreview ? undefined : scanNew} onRegistrationOpened={setScanNew}
             previewView={isPreview && tab === 0 ? productReturnView : undefined}
@@ -276,9 +278,8 @@ export default function App() {
         ) : index === 2 ? (
           <Register
             preview={isPreview}
-            products={products}
+            catalogAllowed={catalogAllowed}
             preparedQuick={preparedQuick}
-            catalogReady={loadedProducts !== undefined}
             onCreateProduct={!isPreview && canRegisterScannedProduct() ? (handoff) => {
               if (!currentRegistrationHandoff(handoff)) return;
               visit(0,()=>{if(!currentRegistrationHandoff(handoff))return false;setScanEdit(undefined);setScanNew(handoff);});
@@ -296,7 +297,7 @@ export default function App() {
     );
   }
   return (
-    <>
+    <ProductReadingContext.Provider value={readings}>
       <header inert={blocked}>
         <div>
           <a
@@ -384,11 +385,11 @@ export default function App() {
         </div>
       </nav>
       <AutomaticFirstGuide authorized={sharedId!==undefined&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}
-        ready={sharedId!==undefined&&loadedProducts!==undefined&&!blocked&&!navigationPending&&!external&&!helpOpen&&!manualOpen&&!syncingInitial&&!refreshing&&(!sharedId||!syncError)&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}/>
+        ready={sharedId!==undefined&&(!catalogScreen||loadedProducts!==undefined)&&(tab!==2||preparedQuick!==undefined)&&!blocked&&!navigationPending&&!external&&!helpOpen&&!manualOpen&&!syncingInitial&&!refreshing&&(!sharedId||!syncError)&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}/>
       <DeviceStorageDialog/>
       <OperationRecovery/>
       {helpMounted && (!sharedId || active?.id===sharedId) && <HelpOverlay open={helpOpen} close={closeHelp} />}
       {manualMounted && <ManualOverlay open={manualOpen} close={closeManual} />}
-    </>
+    </ProductReadingContext.Provider>
   );
 }

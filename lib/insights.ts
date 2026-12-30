@@ -1,5 +1,5 @@
 import { assertSharedAvailable } from "./logout-state";
-import { lookup, type Lookup, type DetailTarget } from "./store-questions";
+import { lookup, lookupRange, type Lookup, type DetailTarget } from "./store-questions";
 import { executeStoreQuery, QUERY_MAX_ROWS } from "./query-runtime";
 import type { StoreQuery } from "./store-query";
 import type { QueryPresentation } from "./query-presentation";
@@ -10,7 +10,9 @@ import { day } from "./sales";
 import { salesDocuments } from "./sales-documents";
 import { remoteId, useShared } from "./shared";
 import { sessionHash } from "./shared-offline";
-import { reconcile } from "./cash-model";
+import { reconcileTotals } from "./cash-model";
+import { readOpenCash } from "./report-read";
+import { ensureReportIndex, readPeriodRows, historicalProductIds } from "./report-index";
 
 export const prompts = [
   "今日の売上",
@@ -180,6 +182,8 @@ export function identity() {
     offline ||
     error ||
     pendingCount ||
+    localStorage.getItem("pos.sharedScopeBlocked:"+remoteId) ||
+    (localStorage.getItem("pos.sharedConfirmedRole:"+remoteId)!==null&&localStorage.getItem("pos.sharedConfirmedRole:"+remoteId)!==active?.role) ||
     active?.id !== remoteId ||
     !["owner", "staff"].includes(active.role) ||
     !account?.stores.some((s) => s.id === remoteId && s.role === active.role)
@@ -214,36 +218,33 @@ export async function permission(nonce: string, action: object) {
     throw Error();
   return grant;
 }
-async function withSnapshot<T>(version:number,cash:boolean,read:()=>Promise<T>){
-  const {token,role,store}=identity(),digest=await sessionHash(token);
-  return db.transaction(
-    "r",
-    [
-      db.sharedSync,
-      db.pendingSales,
-      db.sharedImports,
-      db.products,
-      db.sales,
-      db.saleItems,
-      ...(cash ? [db.cashSessions, db.cashMovements] : []),
-    ],
-    async () => {
-      const snap = await db.sharedSync.get("snapshot");
-      if (
-        !snap ||
-        snap.shop.id !== store ||
-        snap.shop.role !== role ||
-        snap.tokenHash !== digest ||
-        snap.version !== version ||
-        snap.dirtyProductIds?.length ||
-        (await db.pendingSales.count()) ||
-        (await db.sharedImports.count()) ||
-        identity().token !== token
-      )
-        throw Error();
-      return read();
-    },
-  );
+async function withSnapshot<T>(version:number,cash:boolean,read:()=>Promise<T>,indexed=false){
+  const {token,role,store}=identity(),digest=await sessionHash(token), database=db;
+  const guard=()=>{
+    const current=identity();
+    if(database!==db||current.token!==token||current.role!==role||current.store!==store)throw Error();
+  };
+  const validate=async()=>{
+    guard();
+    const snap=await database.sharedSync.get("snapshot");
+    if(!snap||snap.shop.id!==store||snap.shop.role!==role||snap.tokenHash!==digest||snap.version!==version||
+       snap.dirtyProductIds?.length||await database.pendingSales.count()||await database.sharedImports.count())throw Error();
+    guard();
+  };
+  const tables=[database.sharedSync,database.pendingSales,database.sharedImports];
+  if(indexed){
+    await database.transaction("r",tables,validate);
+    await ensureReportIndex(database,guard);
+  }
+  return database.transaction("r",[
+    ...tables,database.products,database.sales,database.saleItems,
+    ...(cash?[database.cashSessions,database.cashMovements]:[]),
+    ...(indexed?[database.reportTotals,database.reportLedger]:[]),
+  ],async()=>{
+    await validate();
+    const result=await read();
+    guard();return result;
+  });
 }
 
 export type DetailData = {product:Product} | {sale:Sale;items:Item[];refundId?:string};
@@ -262,37 +263,46 @@ export function readDetail(target:DetailTarget,version:number){
 }
 
 export async function readInsight(query: RegExpExecArray | Lookup, version: number,targets:DetailTarget[]=[]) {
-  const {role}=identity();
+  const {role}=identity(),now=Date.now();
   const cash = Array.isArray(query) && query[2] === "レジ締め";
-  if (cash && (role !== "owner" || !useShared.getState().account?.cashClosing))
-    throw Error();
+  if (cash && (role !== "owner" || !useShared.getState().account?.cashClosing))throw Error();
+  const stock="kind" in query ? query.kind==="stock" : query[2].startsWith("在庫");
+  const latest="kind" in query&&query.kind==="latest";
+  const indexed=!stock&&!latest;
   return withSnapshot(version,cash,async()=>{
-      if (cash) {
-        const open = (await db.cashSessions.toArray()).find((s) => !s.close);
-        return open
-          ? "営業中の現金理論残高 " +
-              yen(
-                reconcile(
-                  open,
-                  await db.cashMovements.toArray(),
-                  await db.sales.toArray(),
-                ).expected,
-              )
-          : "開いているレジはありません。";
+    if(cash){
+      const open=await readOpenCash(db),totals=await db.reportTotals.get("global");
+      if(!totals?.ready)throw Error("レジ締めを読み直してください");
+      return open?"営業中の現金理論残高 "+yen(reconcileTotals(open,await db.cashMovements.where("sessionId").equals(open.id).toArray(),totals.cash).expected):"開いているレジはありません。";
+    }
+    if("kind" in query){
+      if(query.kind==="stock")return lookup(query,[],[],await db.products.toArray(),now,targets);
+      if(query.kind==="latest"){
+        // Original reduction traversed primary-key order and retained the
+        // first of simultaneous checkouts.
+        const last=await db.sales.orderBy("createdAt").last();
+        const first=last?await db.sales.where("createdAt").equals(last.createdAt).first():undefined;
+        return lookup(query,first?[first]:[],[],[],now,targets);
       }
-      if ("kind" in query) {
-        if (query.kind === "stock") return lookup(query, [], [], await db.products.toArray(),Date.now(),targets);
-        return lookup(query, await db.sales.toArray(), await db.saleItems.toArray(), query.kind==="popular"?await db.products.toArray():[],Date.now(),targets);
-      }
-      const stock = query[2].startsWith("在庫");
-      return analyze(
-        query,
-        await db.products.toArray(),
-        stock ? [] : await db.sales.toArray(),
-        stock ? [] : await db.saleItems.toArray(),new Date(),targets,
-      );
-    },
-  );
+      const range=lookupRange(query,now);
+      if(!range)return lookup(query,[],[],[],now,targets);
+      const {sales,items}=await readPeriodRows(db,range[0],range[1],false,true,QUERY_MAX_ROWS);
+      const products=query.kind==="popular"?(await db.products.bulkGet([...new Set(items.map(item=>item.productId))])).filter((row):row is Product=>!!row):[];
+      return lookup(query,sales,items,products,now,targets);
+    }
+    const kind=query[2],period=query[1],date=new Date(now);
+    const needsProducts=stock||["発注候補","売れ筋","ランキング","販売数下位"].includes(kind);
+    const products=needsProducts?await db.products.toArray():[];
+    if(stock)return analyze(query,products,[],[],date,targets);
+    const offset=(month:number,d:number)=>day(new Date(date.getFullYear(),date.getMonth()+month,d).getTime());
+    const today=offset(0,date.getDate());
+    const [start,end]=kind==="先月比"?[offset(-1,1),today]:
+      kind==="発注候補"?[offset(0,date.getDate()-27),today]:
+      period==="昨日"?[offset(0,date.getDate()-1),offset(0,date.getDate()-1)]:
+      period==="今日"?[today,today]:period==="先月"?[offset(-1,1),offset(0,0)]:[offset(0,1),today];
+    const rows=await readPeriodRows(db,start,end,true,true,QUERY_MAX_ROWS);
+    return analyze(query,products,rows.sales,rows.items,date,targets);
+  },indexed);
 }
 
 export async function readToolInsight(plan:ToolAnalysisPlan,version:number,targets:DetailTarget[]=[]){
@@ -310,26 +320,52 @@ export async function readToolInsight(plan:ToolAnalysisPlan,version:number,targe
     return readInsight({kind:"refund",period:labels[plan.period],range:[range.start,range.end],from:plan.from,to:plan.to},version,targets);
   }
   if(plan.action!=="inventory"&&plan.action!=="product-info"&&plan.action!=="aggregate")throw Error();
-  return withSnapshot(version,false,async()=>aggregateTool(plan,plan.action!=="aggregate"?[]:await db.sales.toArray(),plan.action!=="aggregate"?[]:await db.saleItems.toArray(),await db.products.toArray(),Date.now(),targets));
+  const now=Date.now(),indexed=plan.action==="aggregate";
+  return withSnapshot(version,false,async()=>{
+    if(!indexed)return aggregateTool(plan,[],[],await db.products.toArray(),now,targets);
+    const range=toolRange(plan,now);
+    if(!range)return aggregateTool(plan,[],[],[],now,targets);
+    const first=Date.parse(range.start+"T00:00:00Z"),last=Date.parse(range.end+"T00:00:00Z");
+    const start=plan.comparison==="previous-period"?new Date(first-(last-first+86400000)).toISOString().slice(0,10):range.start;
+    const rows=await readPeriodRows(db,start,range.end,false,true,QUERY_MAX_ROWS);
+    // All products are necessary only for inventory/explicit name resolution
+    // or inclusion of unsold registration rows. Otherwise load candidate IDs.
+    const products=plan.product||plan.includeEmpty&&plan.group==="product"?await db.products.toArray():
+      plan.group==="product"?(await db.products.bulkGet([...new Set(rows.items.map(item=>item.productId))])).filter((row):row is Product=>!!row):[];
+    const aliases=plan.product?await historicalProductIds(db,plan.product):undefined;
+    return aggregateTool(plan,rows.sales,rows.items,products,now,targets,aliases);
+  },indexed);
 }
 
 
 // Only the currently authorized, complete shared-store snapshot is queried.
 export async function readStoreQuery(query:StoreQuery,version:number,targets:DetailTarget[]=[],onPresentation?:(result:QueryPresentation)=>void){
+  const products=query.from==="products";
+  const items=query.from==="sale_lines";
+  // Allowed date filters are ANDed. Use an inclusive superset for strict
+  // inequalities; the existing validated query evaluator filters exactly.
+  let start="0000-01-01",end="9999-12-31",bounded=false;
+  if(!products)for(const condition of query.where){
+    if(condition.field!=="date"||!/^\d{4}-\d{2}-\d{2}$/.test(condition.value))continue;
+    const v=condition.value;
+    if(["eq","gt","gte"].includes(condition.op)){start=v>start?v:start;bounded=true;}
+    if(["eq","lt","lte"].includes(condition.op)){end=v<end?v:end;bounded=true;}
+  }
   return withSnapshot(version,false,async()=>{
-    const products=query.from==="products";
-    const sales=!products;
-    const items=query.from==="sale_lines";
-    if ((products&&await db.products.count()>QUERY_MAX_ROWS)||
-        (sales&&await db.sales.count()>QUERY_MAX_ROWS)||
-        (items&&await db.saleItems.count()>QUERY_MAX_ROWS))
-      return "データ量が集計の安全上限を超えたため回答できません。";
     try{
+      if(bounded){
+        const rows=await readPeriodRows(db,start,end,false,items,QUERY_MAX_ROWS);
+        return executeStoreQuery(query,[],rows.sales,rows.items,targets,onPresentation);
+      }
+      if((products&&await db.products.count()>QUERY_MAX_ROWS)||
+         (!products&&await db.sales.count()>QUERY_MAX_ROWS)||
+         (items&&await db.saleItems.count()>QUERY_MAX_ROWS))
+        return "データ量が集計の安全上限を超えたため回答できません。";
       return executeStoreQuery(query,products?await db.products.toArray():[],
-        sales?await db.sales.toArray():[],items?await db.saleItems.toArray():[],targets,onPresentation);
+        !products?await db.sales.toArray():[],items?await db.saleItems.toArray():[],targets,onPresentation);
     }catch{
       targets.length=0;
       return "クエリを安全かつ正確に実行できなかったため、回答できません。";
     }
-  });
+  },bounded);
 }

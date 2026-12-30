@@ -1,9 +1,9 @@
-import { db, stamp, type Item, type Sale } from "./db";
+import { db, stamp, type Product, type Item, type Sale } from "./db";
 import { verifiedCartPreferenceScope, type CartPreferenceScope } from "./cart-drafts";
 import { useShared } from "./shared";
 import { quickProductPins, quickProductWindow, rankQuickProducts, QUICK_PRODUCT_LIMIT } from "./quick-product-ranking";
 
-function key(scope: CartPreferenceScope) {
+export function quickPinsKey(scope: CartPreferenceScope) {
   // Each database already belongs to exactly one shop. Shared settings are
   // additionally scoped to the verified actor/session and role, without secrets.
   return "quick-product-pins-v1" + (scope.store ? ":" + scope.key : "");
@@ -38,6 +38,7 @@ export async function readQuickSelection(): Promise<{
   ranked: boolean;
   // Keep the 3 image payloads in the prepared snapshot (no extra image read on mount).
   images: Record<string, string>;
+  products:Product[];
   day: string;
   catalogVersion: number;
   salesReadable: boolean;
@@ -50,9 +51,9 @@ export async function readQuickSelection(): Promise<{
   const tables = readSales ? [db.products, db.settings, db.sales, db.saleItems, db.productImages] : [db.products, db.settings, db.productImages];
   const result = await db.transaction("r", tables, async () => {
     scope.verify();
-    const products = await db.products.filter(p => !p.deleted).toArray();
-    const catalog = new Set(products.map(p => p.id));
-    const pins = parsePins((await db.settings.get(key(scope)))?.name).filter(id => catalog.has(id));
+    const savedPins=parsePins((await db.settings.get(quickPinsKey(scope)))?.name);
+    const pinned=(await db.products.bulkGet(savedPins)).filter((p):p is Product=>Boolean(p&&!p.deleted));
+    const pins=savedPins.filter(id=>pinned.some(p=>p.id===id));
     let sales: Sale[] = [];
     let items: Item[] = [];
     if (readSales && salesAllowed(scope)) {
@@ -69,12 +70,34 @@ export async function readQuickSelection(): Promise<{
     }
     scope.verify();
     if (readSales && !salesAllowed(scope)) throw Error("店舗の閲覧権限が変更されました");
-    const ranking = rankQuickProducts(products,pins,sales,items,now);
+    // A rank can only select sold/returned candidates, pinned products, and
+    // the first eligible registration fallback. No duplicate catalog read.
+    const eligible=(p:Product)=>!p.deleted&&(p.stock===null||p.stock>0);
+    let fallback:Product[];
+    const [count,numbered]=await Promise.all([db.products.count(),db.products.orderBy("[createdAt+productNumber]").count()]);
+    if(count===numbered){
+      fallback=await db.products.orderBy("[createdAt+productNumber]").filter(eligible).limit(QUICK_PRODUCT_LIMIT).toArray();
+    }else{
+      // Old unnumbered rows are still ordered by createdAt, number, ID as
+      // before. Include the boundary timestamp to resolve ties correctly.
+      fallback=await db.products.orderBy("createdAt").filter(eligible).limit(QUICK_PRODUCT_LIMIT).toArray();
+      if(fallback.length===QUICK_PRODUCT_LIMIT){
+        const tied=await db.products.where("createdAt").equals(fallback[fallback.length-1].createdAt).filter(eligible).toArray();
+        for(const row of tied)fallback.push(row);
+      }
+    }
+    const candidates=new Map([...pinned,...fallback].map(p=>[p.id,p]));
+    const ids=[...new Set(items.filter(row=>!row.adHoc).map(row=>row.productId))].filter(id=>!candidates.has(id));
+    for(let start=0;start<ids.length;start+=500){
+      const rows=await db.products.bulkGet(ids.slice(start,start+500));
+      for(const row of rows)if(row)candidates.set(row.id,row);
+    }
+    const ranking = rankQuickProducts([...candidates.values()],pins,sales,items,now);
     const photos = await db.productImages.bulkGet(ranking.ids);
-    return { pins, ...ranking, images: Object.fromEntries(photos.filter(photo => photo !== undefined).map(photo => [photo.id, photo.src])) };
+    return { pins, ...ranking, products:ranking.ids.map(id=>candidates.get(id)).filter((p):p is Product=>Boolean(p)), images: Object.fromEntries(photos.filter(photo => photo !== undefined).map(photo => [photo.id, photo.src])) };
   });
   scope.verify();
-  if (readSales !== salesAllowed(scope) || catalogVersion !== useShared.getState().catalogVersion || window.lastDay !== quickProductWindow(Date.now()).lastDay) throw Error("店舗データを読み直してください");
+  if (readSales !== salesAllowed(scope) || window.lastDay !== quickProductWindow(Date.now()).lastDay) throw Error("店舗データを読み直してください");
   return { scope, ...result, day: window.lastDay, catalogVersion, salesReadable: readSales };
 }
 
@@ -92,7 +115,6 @@ export function quickSelectionMayDisplay(selection: QuickSelection) {
 export function quickPreparationCurrent(selection: QuickSelection, day = quickProductWindow(Date.now()).lastDay) {
   return quickSelectionMayDisplay(selection) &&
     selection.salesReadable === salesAllowed(selection.scope) &&
-    selection.catalogVersion === useShared.getState().catalogVersion &&
     selection.day === day;
 }
 
@@ -105,7 +127,7 @@ export async function saveQuickPins(scope: CartPreferenceScope, input: string[])
     if(!quickPinsEditable(scope)) throw Error("店舗と通信状況を確認してください");
     const products = await db.products.bulkGet(pins);
     if(products.some(p=>!p||p.deleted)) throw Error("商品一覧が変更されました");
-    const id = key(scope);
+    const id = quickPinsKey(scope);
     const old = await db.settings.get(id);
     const row = { ...(old ?? stamp(id)), updatedAt: Date.now(), name: JSON.stringify(pins) };
     if(!quickPinsEditable(scope)) throw Error("店舗と通信状況を確認してください");

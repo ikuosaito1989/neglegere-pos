@@ -9,7 +9,9 @@ async function seed(page:Page) {
   await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
     const open=indexedDB.open("neglegere-pos"); open.onerror=()=>reject(open.error);
     open.onsuccess=()=>{
-      const db=open.result,tx=db.transaction(["sales","saleItems"],"readwrite");
+      const db=open.result,tx=db.transaction(["sales","saleItems","reportTotals","reportLedger"],"readwrite");
+      // Synthetic native writes bypass application projection hooks.
+      tx.objectStore("reportTotals").clear();tx.objectStore("reportLedger").clear();
       tx.oncomplete=()=>{db.close();resolve()}; tx.onabort=()=>reject(tx.error);
       for(const [id,date,total,voided] of [
         ["today","2026-12-28T15:00:00Z",600,false],

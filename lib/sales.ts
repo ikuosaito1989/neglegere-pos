@@ -1,5 +1,6 @@
+import { updateReportIndex } from "./report-index";
 import { currentShopId, sharedDestination } from "./shops";
-import { remoteId, mutate, checkoutShared, api, withSharedOperation, refresh, useShared, type CheckoutAuthorization } from "../lib/shared";
+import { remoteId, mutate, checkoutShared, useShared, type CheckoutAuthorization } from "../lib/shared";
 import {
   db,
   stamp,
@@ -41,7 +42,7 @@ export function saleLines(cart: Line[], gross: number, total: number) {
 export type CheckoutOptions = {discountMode?: DiscountMode;notes?:CheckoutNotes};
 
 const atomic = (run: () => Promise<void>) =>
-  db.transaction("rw", db.products, db.sales, db.saleItems, db.cartDrafts, run);
+  db.transaction("rw", [db.products, db.sales, db.saleItems, db.cartDrafts, db.reportLedger, db.reportTotals], run);
 export function checkout(
   id: string,
   cart: Line[],
@@ -139,6 +140,7 @@ export function checkout(
         }),
       );
     }
+    await updateReportIndex(db,[id]);
     await db.cartDrafts.where("checkoutId").equals(id).delete();
   });
 }
@@ -158,13 +160,12 @@ export function returnProducts(id: string, request: Refund, signature?: string, 
       ...(signature ? {signature} : {}),
     };
     if (!scope || scope.store === null) return mutate("returnProducts", payload);
-    return withSharedOperation(async () => {
+    return mutate("returnProducts",payload,scope,()=>{
       assertRefundScope(scope);
       if(signature && !useShared.getState().account?.refundSignatures) throw Error("署名保存に対応していません");
-      await api("returnProducts",payload,scope.store,20000,scope);
-    }).finally(()=>refresh().catch(()=>undefined));
+    });
   }
-  return withCartWriteLock(db.name,()=>db.transaction("rw",db.products,db.sales,db.saleItems,db.refundSignatures,async () => {
+  return withCartWriteLock(db.name,()=>db.transaction("rw",[db.products,db.sales,db.saleItems,db.refundSignatures,db.reportLedger,db.reportTotals],async () => {
     if (scope) assertRefundScope(scope);
     if (sharedDestination(currentShopId))
       throw Error("部分返品は端末内の店舗で利用できます");
@@ -234,6 +235,7 @@ export function returnProducts(id: string, request: Refund, signature?: string, 
         ],
       }),
     );
+    await updateReportIndex(db,[id]);
     if (signature) await db.refundSignatures.add({saleId:id,refundId:request.id,signature});
     if (scope) assertRefundScope(scope);
   }));
@@ -275,6 +277,7 @@ export function cancelRefund(saleId: string, refundId: string) {
     entry.cancelledAt = now;
     original.updatedAt = now;
     await db.sales.put(original);
+    await updateReportIndex(db,[saleId]);
   }));
 }
 
@@ -301,21 +304,24 @@ export function cancel(id: string) {
       });
     }
     await db.sales.update(id, { void: true, updatedAt: Date.now() });
+    await updateReportIndex(db,[id]);
   }));
 }
 export const day = (t: number) => new Date(t).toLocaleDateString("sv-SE");
+export type SummaryMap=Map<string,{label:string;count:number;value:number}>;
 export function summarize(sales: Sale[], items: Item[], mode: string, dateOf = day) {
-  const map = new Map<
-    string,
-    { label: string; count: number; value: number }
-  >();
+  const map:SummaryMap=new Map();
+  summarizeBatch(map,sales,items,mode,dateOf);
+  return finishSummary(map,mode);
+}
+export function summarizeBatch(map:SummaryMap,sales:Sale[],items:Item[],mode:string,dateOf=day,phase:"all"|"sale"|"refund"="all"){
   const active = new Map(sales.filter((s) => !s.void).map((s) => [s.id, s]));
   const movements = [
-    ...items.flatMap((line) => {
+    ...(phase==="refund"?[]:items.flatMap((line) => {
       const sale = active.get(line.saleId);
       return sale ? [{ line, sale, date: dateOf(sale.createdAt), sign: 1 }] : [];
-    }),
-    ...refundMovements(sales, items).flatMap(
+    })),
+    ...(phase==="sale"?[]:refundMovements(sales, items).flatMap(
       ({ items, sale, time, returnDate }) =>
         items.map((line) => ({
           line,
@@ -323,7 +329,7 @@ export function summarize(sales: Sale[], items: Item[], mode: string, dateOf = d
           date: returnDate ?? dateOf(time),
           sign: -1,
         })),
-    ),
+    )),
   ];
   for (const { line: l, sale: s, date, sign } of movements) {
     const key =
@@ -350,6 +356,8 @@ export function summarize(sales: Sale[], items: Item[], mode: string, dateOf = d
     row.value += sign * l.net;
     map.set(key, row);
   }
+}
+export function finishSummary(map:SummaryMap,mode:string){
   const rows = [...map.values()];
   // IndexedDB item IDs and refund movements do not imply chronological order.
   // ISO date/month labels sort lexicographically, before UI pagination.

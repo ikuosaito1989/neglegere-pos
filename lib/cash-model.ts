@@ -8,6 +8,7 @@ const totals = z.object({
   returns: money,
   returnCancellations: money,
 });
+export type CashTotals = z.infer<typeof totals>;
 const summary = totals.extend({
   deposits: money,
   withdrawals: money,
@@ -90,8 +91,13 @@ export function reconcile(
   movements: CashMovement[],
   sales: CashSale[],
 ): CashSummary {
+  if(session.close)return session.close.summary;
+  return reconcileTotals(session, movements, cashTotals(sales));
+}
+
+export function reconcileTotals(session:CashSession,movements:CashMovement[],current:CashTotals):CashSummary {
   if (session.close) return session.close.summary;
-  const current = cashTotals(sales);
+  current=totals.parse(current);
   const cashSales = current.sales - session.baseline.sales;
   const returns = current.returns - session.baseline.returns;
   const returnCancellations =
@@ -127,6 +133,12 @@ export function applyCashAction(
   operator: string,
   now: number,
 ) {
+  return applyCashActionTotals(sessions,movements,()=>cashTotals(sales),input,operator,now);
+}
+
+// Supply the exact cumulative cash totals instead of re-reading every sale.
+// Lazy supplier keeps idempotent retries independent of later totals.
+export function applyCashActionTotals(sessions:CashSession[], movements:CashMovement[], current:()=>CashTotals, input:CashAction, operator:string, now:number,lastTime?:number){
   const action = cashAction.parse(input);
   const by = actor.parse(operator);
   const active = sessions.find((session) => !session.close);
@@ -146,11 +158,11 @@ export function applyCashAction(
         openedAt: sessions.reduce(
           (latest, session) =>
             Math.max(latest, session.close?.at ?? session.openedAt),
-          now,
+          Math.max(now,lastTime??0),
         ),
         openedBy: by,
         opening: action.opening,
-        baseline: cashTotals(sales),
+        baseline: totals.parse(current()),
       }),
     );
     return;
@@ -181,7 +193,7 @@ export function applyCashAction(
       }),
     );
     // Check safe-integer totals before committing.
-    reconcile(active, movements, sales);
+    reconcileTotals(active,movements,current());
     return;
   }
   const prior = sessions.find((session) => session.id === action.sessionId);
@@ -195,7 +207,7 @@ export function applyCashAction(
     return;
   }
   if (!active || active.id !== action.sessionId) return conflict();
-  const result = reconcile(active, movements, sales);
+  const result = reconcileTotals(active,movements,current());
   if (JSON.stringify(result) !== JSON.stringify(action.expected))
     throw Error(
       "現金残高が更新されました。実残高と理論残高を確認し直してください",
