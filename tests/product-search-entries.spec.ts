@@ -7,7 +7,7 @@ async function filter(page:Page,name:string,value:string){
   await b(page,"絞り込み・並び替え").click();
   const sheet=page.getByRole("dialog",{name:"絞り込み・並び替え"});
   await sheet.getByLabel(name).selectOption(value);
-  await sheet.getByRole("button",{name:/件の商品を表示/}).click();
+  await sheet.getByRole("button",{name:/件の商品を表示|条件を適用/}).click();
 }
 async function finish(page:Page){
   const done=b(page,"完了");

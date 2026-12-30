@@ -1,6 +1,9 @@
 import { deriveReading, parseReadingDictionary, type ReadingFields } from "./product-readings";
 
 let dictionary:Promise<Map<string,string>>|undefined;
+// Repeated names/categories are common in neighbouring batches. The bounded
+// memo is private to this worker (which the caller terminates on scope change).
+const memo=new Map<string,string[]>();
 function loadDictionary(){
   if(!dictionary)dictionary=(async()=>{
     const response=await fetch("/readings/ipadic-readings-v1.txt.gz");
@@ -13,7 +16,7 @@ function loadDictionary(){
 self.addEventListener("message",async(event:MessageEvent<{id:number,products:ReadingFields[]}>)=>{
   const {id,products}=event.data;
   try{
-    const words=await loadDictionary(), memo=new Map<string,string[]>();
+    const words=await loadDictionary();
     if(products.length>500)throw Error("読み仮名バッチが大きすぎます");
     const rows=products.map(p=>deriveReading(p,words,memo));
     self.postMessage({id,rows});

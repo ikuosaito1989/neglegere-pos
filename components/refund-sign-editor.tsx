@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { Button } from "./button";
-import { LoadingOverlay } from "./loading-overlay";
+import { DelayedLoadingOverlay } from "./loading-overlay";
 import { signatureMessage, signatureOrigin, signatureUrl, validateSignatureResult, chooseSignatureTransport, signatureRejectCode, type SignatureTransport, type SignatureRejectCode } from "../lib/refund-signature";
 
 const attemptPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -90,7 +90,7 @@ export function RefundSignEditor({session,isCurrent,onCancel,onResult}:{
     </div>}
     <div className="background-editor-body">
       {phase!=="error" && <iframe title="Neglegere 署名エディター" ref={frame} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer"/>}
-      {(phase==="connecting" || phase==="checking") && <div className="background-editor-wait"><LoadingOverlay label={phase==="connecting"?"署名画面を読み込み中…":"署名を確認中…"}/></div>}
+      {(phase==="connecting" || phase==="checking") && <div className="background-editor-wait"><DelayedLoadingOverlay label={phase==="connecting"?"署名画面を読み込み中…":"署名を確認中…"}/></div>}
       {childToolbar && phase==="checking" && <Button className="refund-sign-check-cancel" variant="ghost" size="icon" aria-label="受領サインを閉じる" onClick={onCancel}><X aria-hidden="true"/></Button>}
       {phase==="editing" && diagnostic && !byteTransport && <small role="status" className="refund-sign-retry-code">署名画像：{diagnostic}</small>}
       {phase==="error" && <p role="alert" className="background-editor-error">署名画面を利用できません{diagnostic ? "（"+diagnostic+"）" : ""}。閉じて署名なしの返品を続けることもできます。</p>}

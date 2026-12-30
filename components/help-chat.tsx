@@ -298,7 +298,7 @@ export default function HelpChat({
         set(prev=>prev.flatMap(m=>m.id===id?[{...m,error:"通信・店舗データの保存状況・ログイン状態と使える機能を確認してください。元の質問をもう一度送ってください。"}]:m.private?[]:[m]));
         return;
       }
-      const response=await requestCloudHelp({question:protectedQuestion.text,id,version:await version(),mode:"query",analysisNonce:nonce,
+      const response=await requestCloudHelp({question:protectedQuestion.text,id,version:await version(),mode:"query-v2",analysisNonce:nonce,
         ...(context?{context}:{}),...(history.length?{history}:{})});
       if(response.status===401){
         auth("login");

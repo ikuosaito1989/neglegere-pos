@@ -1,18 +1,21 @@
 import { assertSharedAvailable } from "./logout-state";
 import { lookup, lookupRange, type Lookup, type DetailTarget } from "./store-questions";
-import { executeStoreQuery, QUERY_MAX_ROWS } from "./query-runtime";
-import type { StoreQuery } from "./store-query";
+import { executeStoreQuery, QUERY_MAX_ROWS, type QuerySupplement } from "./query-runtime";
+import {queryRequiresOwner,usesQueryField,type StoreQuery} from "./store-query";
 import type { QueryPresentation } from "./query-presentation";
 import { aggregateTool, toolRange } from "./tool-aggregate";
 import type { ToolAnalysisPlan } from "./tool-analysis-plan";
 import { db, type Product, type Sale, type Item } from "./db";
 import { day } from "./sales";
 import { salesDocuments } from "./sales-documents";
-import { remoteId, useShared } from "./shared";
+import { remoteId, useShared, api, type Account } from "./shared";
 import { sessionHash } from "./shared-offline";
 import { reconcileTotals } from "./cash-model";
 import { readOpenCash } from "./report-read";
 import { ensureReportIndex, readPeriodRows, historicalProductIds } from "./report-index";
+import {z} from "zod";
+import {profileAddress,storeProfileRecord} from "./store-profile-model";
+
 
 export const prompts = [
   "今日の売上",
@@ -198,7 +201,7 @@ export async function permission(nonce: string, action: object) {
     credentials: "include",
     cache: "no-store",
     redirect: "error",
-    headers: { "Content-Type": "application/json", "X-Pos-Session": token },
+    headers: { "Content-Type": "application/json", "X-Pos-Session": token, "X-Pos-Store":store },
     body: JSON.stringify({ ...action, nonce, store }),
     signal: AbortSignal.timeout("question" in action ? 20000 : 6000),
   });
@@ -206,7 +209,7 @@ export async function permission(nonce: string, action: object) {
   if (!r.ok) throw Error();
   const grant = await r.json();
   const current = identity();
-  if (current.token !== token || current.role !== role) throw Error();
+  if (current.token !== token || current.role !== role || current.store!==store) throw Error();
   if (grant.updated === true && role === "owner" && "staff" in action)
     return grant;
   if (role === "staff" && /^[a-f0-9]{16}$/.test(grant.code)) return grant;
@@ -218,7 +221,7 @@ export async function permission(nonce: string, action: object) {
     throw Error();
   return grant;
 }
-async function withSnapshot<T>(version:number,cash:boolean,read:()=>Promise<T>,indexed=false){
+async function withSnapshot<T>(version:number,cash:boolean,read:()=>Promise<T>,indexed=false,extraTables:(typeof db.categories|typeof db.paymentQrs|typeof db.productImages|typeof db.sharedImageRefs)[]=[]){
   const {token,role,store}=identity(),digest=await sessionHash(token), database=db;
   const guard=()=>{
     const current=identity();
@@ -228,17 +231,17 @@ async function withSnapshot<T>(version:number,cash:boolean,read:()=>Promise<T>,i
     guard();
     const snap=await database.sharedSync.get("snapshot");
     if(!snap||snap.shop.id!==store||snap.shop.role!==role||snap.tokenHash!==digest||snap.version!==version||
-       snap.dirtyProductIds?.length||await database.pendingSales.count()||await database.sharedImports.count())throw Error();
+       snap.dirtyProductIds?.length||await database.pendingSales.count()||await database.sharedImports.count()||await database.pendingProductSaves.count()||await database.pendingSettingsSaves.count())throw Error();
     guard();
   };
-  const tables=[database.sharedSync,database.pendingSales,database.sharedImports];
+  const tables=[database.sharedSync,database.pendingSales,database.sharedImports,database.pendingProductSaves,database.pendingSettingsSaves];
   if(indexed){
     await database.transaction("r",tables,validate);
     await ensureReportIndex(database,guard);
   }
   return database.transaction("r",[
     ...tables,database.products,database.sales,database.saleItems,
-    ...(cash?[database.cashSessions,database.cashMovements]:[]),
+    ...(cash?[database.cashSessions,database.cashMovements]:[]),...extraTables,
     ...(indexed?[database.reportTotals,database.reportLedger]:[]),
   ],async()=>{
     await validate();
@@ -339,33 +342,125 @@ export async function readToolInsight(plan:ToolAnalysisPlan,version:number,targe
 
 
 // Only the currently authorized, complete shared-store snapshot is queried.
-export async function readStoreQuery(query:StoreQuery,version:number,targets:DetailTarget[]=[],onPresentation?:(result:QueryPresentation)=>void){
-  const products=query.from==="products";
+const receiptHistorySchema=z.array(z.object({issuedAt:z.iso.datetime(),saleAt:z.iso.datetime(),total:z.int().nonnegative()}).strict()).max(10000).transform(rows=>rows.map(row=>({...row,issuedAt:Date.parse(row.issuedAt),saleAt:Date.parse(row.saleAt)})));
+const storageUsageSchema=z.object({
+  store:z.uuid(),databaseBytes:z.int().nonnegative().nullable(),databaseAtLeast:z.boolean(),
+  imageBytes:z.int().nonnegative().nullable(),imageAtLeast:z.boolean(),
+  measuredAt:z.iso.datetime()
+});
+function requiresField(q:StoreQuery,fields:string[]){return fields.some(f=>usesQueryField(q,f));}
+export async function readStoreQuery(query:StoreQuery,version:number,targets:DetailTarget[]=[],onPresentation?:(result:QueryPresentation)=>void,authorization?:{nonce:string;scope:string}){
+  const {token,store,role}=identity();
+  if(role==="cashier"||queryRequiresOwner(query)&&role!=="owner")throw Error("管理者のみ確認できます");
+  const account=useShared.getState().account!;
+  const cash=query.from==="cash_sessions"||query.from==="cash_movements";
+  if(cash&&!account.cashClosing || query.from==="receipt_history"&&!account.receipts ||
+    ["products","sale_lines"].includes(query.from)&&requiresField(query,["cost","gross_profit","cost_rate","gross_margin_rate"])&&!account.productDetails)
+    return "この機能のデータを確認できないため回答できません。";
+  const guard=()=>{const current=identity();if(current.token!==token||current.store!==store||current.role!==role)throw Error();};
+  const extra:QuerySupplement={};
+  // Reads requiring network I/O are outside the IndexedDB transaction. They
+  // remain same-store, read-only, authenticated and checked again against the
+  // complete snapshot. No result or record data is included in model requests.
+  if(query.from==="receipt_history" || query.from==="store_status"){
+    await withSnapshot(version,false,async()=>{});
+    if(query.from==="receipt_history"){
+      if(!authorization)throw Error();
+      const grant=await permission(authorization.nonce,{insight:"receipts",version});
+      if(grant.scope!==authorization.scope||grant.version!==version||grant.role!==role)throw Error();
+      if(grant.tooMany===true)return "領収書の発行履歴が集計の安全上限を超えたため回答できません。";
+      extra.receiptHistory=receiptHistorySchema.parse(grant.records);
+    }else{
+      const state=useShared.getState(),active=state.active!;
+      const members=requiresField(query,["member_count"])?await api<Account>("account",undefined,store,10000,undefined,token):state.account!;
+      guard();if(!members.stores.some(row=>row.id===store&&row.role===role))throw Error();
+      const fields=active.id===store?members.members.filter(m=>m.store===store):[];
+      extra.storeStatus={name:active.name,role,memberCount:role==="owner"?fields.length:null,pendingCount:state.pendingCount,
+        databaseBytes:null,imageBytes:null,databaseAtLeast:null,imageAtLeast:null,addressConfigured:null,phoneConfigured:null,taxRegistrationConfigured:null};
+      if(requiresField(query,["data_bytes","image_bytes","data_at_least","image_at_least"])){
+        if(role!=="owner"||!account.storageUsage)throw Error();
+        const measured=storageUsageSchema.parse(await api("storageUsage",undefined,store,15000,undefined,token));
+        guard();if(measured.store!==store)throw Error();
+        Object.assign(extra.storeStatus!,{databaseBytes:measured.databaseBytes,imageBytes:measured.imageBytes,databaseAtLeast:measured.databaseAtLeast,imageAtLeast:measured.imageAtLeast});
+      }
+      if(requiresField(query,["address_configured","phone_configured","tax_registration_configured"])){
+        if(!account.storeProfiles)throw Error();
+        const record=storeProfileRecord.parse(await api("storeProfile",{op:"get"},store,10000,undefined,token));
+        guard();Object.assign(extra.storeStatus!,{addressConfigured:!!profileAddress(record.profile),phoneConfigured:!!record.profile.phone,taxRegistrationConfigured:!!record.profile.registration});
+      }
+    }
+    guard();
+  }
+  if(query.from==="staff_members"){
+    if(role!=="owner")throw Error();
+    await withSnapshot(version,false,async()=>{});
+    const roster=await api<Account>("account",undefined,store,10000,undefined,token);
+    guard();if(!roster.stores.some(row=>row.id===store&&row.role===role))throw Error();
+    extra.staffMembers=roster.members.filter(m=>m.store===store&&(m.role==="staff"||m.role==="cashier")).map(m=>({name:m.name,role:m.role as "staff"|"cashier"}));
+  }
+  const products=query.from==="products"||query.from==="categories";
   const items=query.from==="sale_lines";
-  // Allowed date filters are ANDed. Use an inclusive superset for strict
-  // inequalities; the existing validated query evaluator filters exactly.
+  const sales=["sales","sale_lines","refunds"].includes(query.from);
+  // Allowed date filters on the original sale-event views can use the report
+  // index. Refunds (including cancelled ones) must read the actual records.
   let start="0000-01-01",end="9999-12-31",bounded=false;
-  if(!products)for(const condition of query.where){
+  if(query.from==="sales"||query.from==="sale_lines")for(const condition of query.where){
     if(condition.field!=="date"||!/^\d{4}-\d{2}-\d{2}$/.test(condition.value))continue;
     const v=condition.value;
     if(["eq","gt","gte"].includes(condition.op)){start=v>start?v:start;bounded=true;}
     if(["eq","lt","lte"].includes(condition.op)){end=v<end?v:end;bounded=true;}
   }
-  return withSnapshot(version,false,async()=>{
+  const imageRegistration=query.from==="products"&&usesQueryField(query,"image_registered");
+  const extraTables=query.from==="categories"?[db.categories]:query.from==="payment_methods"?[db.paymentQrs]:imageRegistration?[db.sharedImageRefs,db.productImages]:[];
+  return withSnapshot(version,cash,async()=>{
     try{
+      guard();
       if(bounded){
         const rows=await readPeriodRows(db,start,end,false,items,QUERY_MAX_ROWS);
-        return executeStoreQuery(query,[],rows.sales,rows.items,targets,onPresentation);
+        return executeStoreQuery(query,[],rows.sales,rows.items,targets,onPresentation,extra);
       }
-      if((products&&await db.products.count()>QUERY_MAX_ROWS)||
-         (!products&&await db.sales.count()>QUERY_MAX_ROWS)||
-         (items&&await db.saleItems.count()>QUERY_MAX_ROWS))
-        return "データ量が集計の安全上限を超えたため回答できません。";
-      return executeStoreQuery(query,products?await db.products.toArray():[],
-        !products?await db.sales.toArray():[],items?await db.saleItems.toArray():[],targets,onPresentation);
+      const limitError="データ量が集計の安全上限を超えたため回答できません。";
+      if((products&&await db.products.count()>QUERY_MAX_ROWS)||(sales&&await db.sales.count()>QUERY_MAX_ROWS)||
+        (items&&await db.saleItems.count()>QUERY_MAX_ROWS))return limitError;
+      if(imageRegistration){
+        // A committed indexed snapshot has the authoritative image references
+        // even while JPEG downloads are pending. Legacy complete snapshots have
+        // image records. Read just their primary keys, not binary data.
+        const snapshot=await db.sharedSync.get("snapshot");
+        if(!snapshot)throw Error();
+        extra.productImageIds=await readImageRegistrationIds(db,!!snapshot.indexedImages);
+      }
+      if(query.from==="cash_sessions"){
+        if(await db.cashSessions.count()>QUERY_MAX_ROWS)return limitError;
+        extra.cashSessions=await db.cashSessions.toArray();
+      }
+      if(query.from==="cash_movements"){
+        if(await db.cashMovements.count()>QUERY_MAX_ROWS)return limitError;
+        extra.cashMovements=await db.cashMovements.toArray();
+      }
+      if(query.from==="categories"){
+        if(await db.categories.count()>QUERY_MAX_ROWS)return limitError;
+        extra.categories=await db.categories.toArray();
+      }
+      if(query.from==="payment_methods"){
+        if(await db.paymentQrs.count()>10000)return limitError;
+        extra.paymentMethods=[];
+        // Project only method metadata; do not retain image bytes.
+        await db.paymentQrs.each(({name,createdAt,updatedAt})=>extra.paymentMethods!.push({name,createdAt,updatedAt}));
+      }
+      guard();
+      return executeStoreQuery(query,products?await db.products.toArray():[],sales?await db.sales.toArray():[],
+        items?await db.saleItems.toArray():[],targets,onPresentation,extra);
     }catch{
       targets.length=0;
       return "クエリを安全かつ正確に実行できなかったため、回答できません。";
     }
-  },bounded);
+  },bounded,extraTables);
+}
+
+/** Read only primary keys, safe inside the authorized snapshot transaction. */
+export async function readImageRegistrationIds(database:typeof db,indexedImages:boolean){
+  const table=indexedImages?database.sharedImageRefs:database.productImages;
+  if(await table.count()>QUERY_MAX_ROWS)throw Error("query-limit");
+  return new Set(await table.toCollection().primaryKeys());
 }

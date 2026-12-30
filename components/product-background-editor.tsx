@@ -2,7 +2,7 @@ import { useLayoutEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { Button } from "./button";
-import { LoadingOverlay } from "./loading-overlay";
+import { DelayedLoadingOverlay } from "./loading-overlay";
 import { backgroundEditorOrigin, backgroundEditorUrl, editorMessage, validateEditorImage, type BackgroundEditorSession } from "../lib/background-editor";
 
 export function ProductBackgroundEditor({ value, isCurrent, onCancel, onApply }: {
@@ -93,7 +93,7 @@ export function ProductBackgroundEditor({ value, isCurrent, onCancel, onApply }:
             sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" />
         )}
         {(phase === "connecting" || phase === "checking") && (
-          <div className="background-editor-wait"><LoadingOverlay label={phase === "connecting" ? "背景編集画面を開いています…" : "編集画像を確認中…"} /></div>
+          <div className="background-editor-wait"><DelayedLoadingOverlay label={phase === "connecting" ? "背景編集画面を開いています…" : "編集画像を確認中…"} /></div>
         )}
 
         {phase === "error" && <p role="alert" className="background-editor-error">{error}</p>}

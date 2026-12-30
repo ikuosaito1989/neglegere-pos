@@ -9,6 +9,11 @@ export function normalizeSearchText(value: string) {
     .trim().replace(/\s+/gu, " ");
 }
 
+/** The derived-reading column participates only in kana search. */
+export function queryUsesReadings(query:string){
+  return /^[\p{Script=Hiragana}ー ]+$/u.test(normalizeSearchText(query));
+}
+
 type Entry<T> = { row: T; text: string[]; codes: string[]; readings?:string[] };
 type Search<T> = {
   search: (query: string) => T[];
@@ -95,7 +100,7 @@ function createSearch<T>(
     }
     // Original names and exact code hits always precede derived readings.
     // Readings are literal kana matches only, never approximate codes.
-    if(getReadings&&!codeMatch&&/^[\p{Script=Hiragana}ー ]+$/u.test(term)){
+    if(getReadings&&!codeMatch&&queryUsesReadings(term)){
       for(const entry of entries){
         if(literal.has(entry)||!entry.readings?.length)continue;
         const rank=entry.readings.includes(term)?3:entry.readings.some(v=>v.startsWith(term))?4:entry.readings.some(v=>v.includes(term))?5:-1;

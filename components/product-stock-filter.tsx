@@ -15,12 +15,12 @@ export function matchesStock(product:Pick<Product,"stock">,filter:StockFilter){
 export function matchesProductFilter(p:Product,filter:ProductFilters){
   return (filter.category===undefined||p.category===filter.category)&&matchesStock(p,filter.stock);
 }
-export function ProductStockFilterSheet({initial,categories,products,apply,close}:{
-  initial:ProductFilters;categories:string[];products:Product[];apply:(filters:ProductFilters)=>void;close:()=>void;
+export function ProductStockFilterSheet({initial,categories,products,apply,close,searchIncomplete=false}:{
+  initial:ProductFilters;categories:string[];products:Product[];searchIncomplete?:boolean;apply:(filters:ProductFilters)=>void;close:()=>void;
 }){
   const [draft,setDraft]=useState(initial);
   const count=useMemo(()=>products.reduce((sum,p)=>sum+Number(matchesProductFilter(p,draft)),0),[products,draft.category,draft.stock]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <SearchFilterSheet count={count.toLocaleString("ja-JP")+"件の商品を表示"} apply={()=>apply(draft)} reset={()=>setDraft(defaultProductFilters)} close={close}>
+  return <SearchFilterSheet count={searchIncomplete?"条件を適用":count.toLocaleString("ja-JP")+"件の商品を表示"} apply={()=>apply(draft)} reset={()=>setDraft(defaultProductFilters)} close={close}>
     <label>カテゴリー<select aria-label="カテゴリーで絞り込む" value={draft.category===undefined?"all":"category:"+draft.category} onChange={e=>setDraft(d=>({...d,category:e.target.value==="all"?undefined:e.target.value.slice(9)}))}>
       <option value="all">すべてのカテゴリー</option><option value="category:">カテゴリーなし</option>
       {categories.map(name=><option key={name} value={"category:"+name}>{name}</option>)}

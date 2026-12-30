@@ -2692,11 +2692,19 @@ section[aria-label="カート"] > .between h2 .quantity,
 .contact-settings-rows .setting-row-chevron { color:var(--ink); opacity:1; }
 
 /* Read-only transition preparation, never the initial sync or save overlay. */
-.navigation-preparation-overlay{position:fixed;inset:0 0 calc(78px + env(safe-area-inset-bottom)) 0;z-index:35;display:grid;place-items:center;padding:16px;background:color-mix(in srgb,var(--bg) 62%,transparent);}
-.navigation-preparation-card{display:flex;align-items:center;gap:12px;padding:16px 18px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
-.navigation-preparation-card svg{color:var(--brand-ink)}
-.navigation-preparation-card button{min-height:44px;background:transparent;color:var(--brand-ink);border:0;padding:8px 12px;}
-@media(prefers-reduced-motion:no-preference){.navigation-preparation-card svg{animation:spin .8s linear infinite}}
+.loading-overlay.navigation-preparation-overlay{
+  inset:0 0 calc(78px + env(safe-area-inset-bottom)) 0;
+  z-index:35;
+}
+/* Short/rotated screens retain the same brand without clipping Cancel. */
+.loading-content{max-height:100%;overflow:auto;align-content:center;}
+.loading-content button{min-height:44px;min-width:96px;}
+@media(max-height:520px){
+  .loading-content{gap:10px;}
+  .loading-content .pos-logo{width:min(36vw,116px);}
+  .loading-title{font-size:18px;}
+}
+
 
 .operation-recovery-dialog{position:fixed;max-width:min(100vw,510px);width:100%;height:100%;max-height:100%;border:0;background:var(--bg);color:var(--ink);margin:auto;padding:calc(20px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom));overflow:auto;}
 .operation-recovery-dialog[open]{display:grid;place-items:center;}
@@ -2739,9 +2747,24 @@ section[aria-label="カート"] > .between h2 .quantity,
 .cash-opening-guide::backdrop {background:#0005;}
 .cash-opening-guide h2 {margin:0;}
 .cash-opening-guide button {width:100%;min-height:48px;}
+/* On wider viewports, keep the final checkout action in its normal card
+   position when it fits. Sticky bottom only lifts it above the fixed
+   navigation when the payment form exceeds the available viewport. The
+   ordinary card layout, cart entry, and existing mobile footer are unchanged. */
+.payment-screen .payment-completion-action {
+  position:sticky;
+  bottom:calc(80px + env(safe-area-inset-bottom));
+  z-index:3;
+  flex:none;
+  background:var(--paper);
+  border-radius:12px;
+}
+html:has(.payment-screen){scroll-padding-bottom:calc(144px + env(safe-area-inset-bottom));}
+
 /* Payment actions must remain reachable on tall phones too (390×844,
    412×915), not only the older compact viewport sizes. */
 @media (max-width: 660px), (max-width:1024px) and (max-height:480px) {
+  .payment-screen .payment-completion-action{display:contents;position:static;}
   .checkout-sticky-cart,.payment-screen .checkout-sticky-action {position:fixed;inset-inline:0;bottom:calc(80px + env(safe-area-inset-bottom));width:min(calc(100% - 28px),482px)!important;margin-inline:auto;z-index:3;box-shadow:0 -2px 14px var(--shadow-color);background:var(--paper);border-radius:12px;padding:10px;}
   .payment-screen .checkout-sticky-action {background:var(--primary);color:var(--primary-text);}
   /* A real opaque action area prevents text showing through under the fixed

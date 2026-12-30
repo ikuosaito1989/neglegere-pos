@@ -97,6 +97,8 @@ test("全共有店舗の1万件キャッシュ・認証履歴を削除し、別�
       };
     });
     localStorage.setItem("pos.receiptIssuer.neglegere-pos.local","local-data");
+    localStorage.setItem("pos.lastPayment.local:"+JSON.stringify(["neglegere-pos","local:neglegere-pos"]),JSON.stringify({id:"その他"}));
+    localStorage.setItem("pos.lastPayment.shared:"+JSON.stringify(["neglegere-pos-remote-"+storeB,"actor:old:cashier"]),JSON.stringify({id:"クレジットカード"}));
     localStorage.setItem("pos.receiptIssuer.neglegere-pos-remote-"+storeB+".hash","remote-data");
     localStorage.setItem("pos.sharedScopeBlocked:"+storeB,"old");
     localStorage.setItem("pos.sharedConfirmedRole:"+storeB,"cashier");
@@ -127,8 +129,10 @@ test("全共有店舗の1万件キャッシュ・認証履歴を削除し、別�
     remote:localStorage.getItem("pos.receiptIssuer.neglegere-pos-remote-"+storeB+".hash"),
     blocked:localStorage.getItem("pos.sharedScopeBlocked:"+storeB),
     role:localStorage.getItem("pos.sharedConfirmedRole:"+storeB),
+    localPayment:localStorage.getItem("pos.lastPayment.local:"+JSON.stringify(["neglegere-pos","local:neglegere-pos"])),
+    sharedPayment:localStorage.getItem("pos.lastPayment.shared:"+JSON.stringify(["neglegere-pos-remote-"+storeB,"actor:old:cashier"])),
   }),{storeB});
-  expect(keys).toEqual({local:"local-data",remote:null,blocked:null,role:null});
+  expect(keys).toEqual({local:"local-data",remote:null,blocked:null,role:null,localPayment:JSON.stringify({id:"その他"}),sharedPayment:null});
   await page.evaluate(({storeB,tokenB})=>{localStorage.setItem("pos.session",tokenB);localStorage.setItem("pos.remote",storeB);},{storeB,tokenB});
   await page.reload();await expect(page.locator(".shop-select")).toContainText("合成共有B");
   await expect(btn(page,"商品")).toBeDisabled();

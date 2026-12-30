@@ -21,7 +21,8 @@ import "./register-quantity.css";
 import { CheckoutNotesEditor } from "./checkout-notes";
 import {prepareNavigation} from "../lib/navigation-preparation";
 import { startLoading } from "../lib/loading";
-import {authorizedCatalogScope,prepareProductCatalog,useProductCatalog,type PreparedProductCatalog} from "./use-product-catalog";
+import {DelayedLoadingOverlay} from "./loading-overlay";
+import {authorizedCatalogScope,prepareProductCatalog,useProductCatalog} from "./use-product-catalog";
 import {useProductReadingPreparation} from "./product-reading-context";
 import { useProductFilter } from "./product-filter";
 import { BackHeading } from "./back-heading";
@@ -31,6 +32,7 @@ import { scrollToPageTop, clearDetailScroll } from "../lib/scroll";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PaymentQrCard } from "./payment-qr";
 import { paymentMethodChoices, isBuiltinPaymentMethod, samePaymentMethod, PaymentMethodUnavailableError } from "../lib/payment-methods";
+import { initialPaymentChoice } from "../lib/last-payment-method";
 import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -48,7 +50,7 @@ import { Scanner } from "./scanner";
 import type { ProductRegistrationHandoff } from "../lib/product-registration";
 import { List } from "./products";
 import { usePOS, notify, fail, productPrice, yen } from "../lib/store";
-import { checkoutCartDraft, discardActiveCart, initializeCartDrafts, mutateCartDraft, mutateCartDraftForProduct, useCartDrafts, type CartValues, type CartPreferenceScope, type CartPayment } from "../lib/cart-drafts";
+import { checkoutCartDraft, discardActiveCart, initializeCartDrafts, mutateCartDraft, mutateCartDraftForProduct, useCartDrafts, verifiedPaymentPreferenceScope, type CartValues, type CartPreferenceScope, type CartPayment } from "../lib/cart-drafts";
 import { QuickProductCard, QuickPinEditor } from "./quick-products";
 import { readQuickSelection, saveQuickPins, quickPinsEditable, quickSelectionMayDisplay, type QuickSelection } from "../lib/quick-products";
 import { HeldCarts, HoldCartButton } from "./cart-holds";
@@ -60,6 +62,7 @@ import { checkout } from "../lib/sales";
 import { remoteId, useShared } from "../lib/shared";
 const EMPTY_PRODUCTS:Product[]=[];
 const EMPTY_PAYMENT_QRS:PaymentQr[]=[];
+type PaymentSession={scope:string;epoch:number;checkoutId:string;initialMethod:string};
 type CheckoutPresentation = {
   scope:string;epoch:number;cart:Line[];checkoutId:string;
   subtotal:number;total:number;discount:string;discountMode:DiscountMode;
@@ -104,28 +107,43 @@ export function Register({
     [paid, cash] = useState(""),
     [method, choose] = useState("現金"),
     [selectedQr,setSelectedQr] = useState<PaymentQr>(),
+    [paymentSession,setPaymentSession] = useState<PaymentSession>(),
     [busy, lock] = useState(false),
     [manual, toggle] = useState(false), [editPins,setEditPins]=useState(false);
-  const [preparedCatalog,setPreparedCatalog]=useState<PreparedProductCatalog>();
-  const {products:loadedProducts,denied:catalogDenied}=useProductCatalog(catalogAllowed&&manual&&!preview,manual?preparedCatalog:undefined);
+  const {products:loadedProducts,denied:catalogDenied}=useProductCatalog(catalogAllowed&&manual&&!preview);
   const products=loadedProducts??EMPTY_PRODUCTS;
   const readings=useProductReadingPreparation(loadedProducts,catalogAllowed&&manual&&!preview);
-  const { filtered, controls, filterKey,searchPending,searchAttach,searchAttribute,finishSearch } = useProductFilter(products,()=>setManualList(undefined),manual&&!preview,readings);
+  const { filtered, controls, filterKey,searchPending,readingStatus,searchAttach,searchAttribute,finishSearch } = useProductFilter(products,()=>setManualList(undefined),manual&&!preview,readings);
   // The ranking is frozen for this register visit; the app prepares a fresh
   // snapshot before the next visit. Only an explicit save or completed checkout
   // refreshes the current ordering (security changes take precedence).
   const [quick,setQuick]=useState<QuickSelection|null|undefined>(preparedQuick);
-  // Payment input survives returning to the cart, but not leaving this screen.
-  useUnsavedGuard(()=>!preview&&cart.length>0&&!busy&&(paid!==""||method!=="現金"||receiptChoice?.checkoutId===checkoutId)?JSON.stringify([paid,method,receiptChoice?.checkoutId===checkoutId?receiptChoice.fields:null]):undefined);
   const pinProtection=useRef<(action:()=>void)=>void>(action=>action());
   const cartSection = useRef<HTMLElement>(null);
   const [completed,setCompleted]=useState<{scope:string;epoch:number;total:number;change:number;cash:boolean;pending:boolean}>();
   const completedScope=useCartDrafts(state=>state.scope),completedEpoch=useCartDrafts(state=>state.epoch);
+  const paymentSessionCurrent=Boolean(paymentSession&&paymentSession.scope===completedScope&&paymentSession.epoch===completedEpoch&&paymentSession.checkoutId===checkoutId);
+  // Returning to the same cart keeps input. An inherited default is not an
+  // edit, and a different cart/actor must never inherit transient inputs.
+  useUnsavedGuard(()=>!preview&&paymentSessionCurrent&&cart.length>0&&!busy&&(paid!==""||method!==paymentSession?.initialMethod||receiptChoice?.checkoutId===checkoutId)?JSON.stringify([paid,method,receiptChoice?.checkoutId===checkoutId?receiptChoice.fields:null]):undefined);
   const completion=completed?.scope===completedScope&&completed.epoch===completedEpoch&&!cart.length&&!checkoutId&&!manual&&!pay?completed:undefined;
   useEffect(()=>{if(completed&&!completion)queueMicrotask(()=>setCompleted(current=>current===completed?undefined:current));},[completed,completion]);
   const customerView = useRef<HTMLDialogElement>(null);
-  const [preparedPayment,setPreparedPayment]=useState<{qrs:PaymentQr[];sound:ScanSound}>();
-  const paymentQrs = useLiveQuery(() => db.paymentQrs.toArray()) ?? preparedPayment?.qrs??EMPTY_PAYMENT_QRS;
+  const [preparedPayment,setPreparedPayment]=useState<{qrs:PaymentQr[];sound:ScanSound;scope:CartPreferenceScope}>();
+  const livePaymentQrs=useLiveQuery(async()=>{
+    if(!preparedPayment)return undefined;
+    try{
+      preparedPayment.scope.verify();
+      const rows=await db.paymentQrs.toArray();
+      preparedPayment.scope.verify();
+      return {prepared:preparedPayment,rows};
+    }catch{return {prepared:preparedPayment,rows:EMPTY_PAYMENT_QRS};}
+  },[preparedPayment,completedScope,completedEpoch]);
+  // Opening the payment screen uses the exact prepared options, atomically
+  // with its default. Ignore the previous live-query result on re-entry.
+  let paymentOptionsAuthorized=false;
+  try{preparedPayment?.scope.verify();paymentOptionsAuthorized=!!preparedPayment;}catch{/* An old scope may not publish a previously loaded QR. */}
+  const paymentQrs = !paymentOptionsAuthorized?EMPTY_PAYMENT_QRS:livePaymentQrs?.prepared===preparedPayment&&livePaymentQrs ? livePaymentQrs.rows : preparedPayment?.qrs??EMPTY_PAYMENT_QRS;
   const sound = useLiveQuery(readSound)??preparedPayment?.sound;
   const audio = useRef<AudioContext | null>(null);
   useEffect(
@@ -158,6 +176,10 @@ export function Register({
   const checkoutLock=useRef(false);
   const ownCheckout=busy&&checkoutOpening&&checkoutOpening.scope===completedScope&&checkoutOpening.epoch===completedEpoch&&draftReady?checkoutOpening:undefined;
   const shownUncertainPayment=ownCheckout?ownCheckout.retry:uncertainPayment;
+  if(!busy&&paymentSession&&!paymentSessionCurrent){
+    setPaymentSession(undefined);setPreparedPayment(undefined);
+    cash("");choose("現金");setSelectedQr(undefined);setReceiptChoice(undefined);set(false);
+  }
   const safeFrozen=quick&&quickSelectionMayDisplay(quick)?quick:undefined;
   const unsafeFrozen=Boolean(quick&&!safeFrozen);
   const candidate=preparedQuick&&quickSelectionMayDisplay(preparedQuick)?preparedQuick:undefined;
@@ -248,8 +270,30 @@ export function Register({
   function advancePayment() {
     if (offlineCheckoutBlocked()) { notify(offlineCheckoutExpiredMessage); return; }
     if (cartLocked || adHocBlocked) return;
-    const id=checkoutId,scope=useCartDrafts.getState().scope;
-    void prepareNavigation("checkout-payment",async()=>({qrs:await db.paymentQrs.toArray(),sound:await readSound()}),value=>{setPreparedPayment(value);set(true);scrollToPageTop();},()=>!offlineCheckoutBlocked()&&useCartDrafts.getState().scope===scope&&usePOS.getState().id===id&&usePOS.getState().cart.length>0).catch(fail);
+    const id=checkoutId,{scope,epoch,resumed}=useCartDrafts.getState();
+    const sameCart=paymentSessionCurrent;
+    void prepareNavigation("checkout-payment",async()=>{
+      const authorized=await verifiedPaymentPreferenceScope();
+      const [qrs,sound]=await Promise.all([db.paymentQrs.toArray(),readSound()]);
+      // Held carts retain their existing cash/re-entry behavior rather than
+      // using the most recent other customer's method. An uncertain payment
+      // never enters this path (cartLocked above and again at commit).
+      const initial=sameCart||resumed?{id:"現金",qr:undefined}:await initialPaymentChoice({database:db.name,key:authorized.key,shared:!!authorized.store,verify:authorized.verify},qrs);
+      authorized.verify();
+      return {qrs,sound,scope:authorized,initial};
+    },value=>{
+      value.scope.verify();
+      setPreparedPayment(value);
+      if(!sameCart){
+        cash("");choose(value.initial.id);setSelectedQr(value.initial.qr);
+        setReceiptChoice(undefined);
+        setPaymentSession({scope,epoch,checkoutId:id,initialMethod:value.initial.id});
+      }
+      set(true);scrollToPageTop();
+    },()=>{
+      const state=useCartDrafts.getState();
+      return !offlineCheckoutBlocked()&&state.ready&&!state.payment&&state.epoch===epoch&&state.scope===scope&&usePOS.getState().id===id&&usePOS.getState().cart.length>0;
+    }).catch(fail);
   }
   function openingCurrent(request:NonNullable<typeof openingRequest.current>){
     return useCartDrafts.getState().scope===request.scope&&usePOS.getState().id===request.cartId&&!!usePOS.getState().cart.length&&request.key==="pos.cash-opening-guide:"+db.name+":"+returnDay(Date.now());
@@ -321,7 +365,7 @@ export function Register({
       const current=completedIdentity.scope===useCartDrafts.getState().scope&&completedIdentity.epoch===useCartDrafts.getState().epoch;
       clearDetailScroll();
       flushSync(()=>{
-        cash("");choose("現金");setSelectedQr(undefined);setCartPage(0);
+        cash("");choose("現金");setSelectedQr(undefined);setPaymentSession(undefined);setPreparedPayment(undefined);setCartPage(0);
         set(false);toggle(false);setEditPins(false);setReceiptChoice(undefined);
         setCompleted(!chosen&&current?{...completedIdentity,total,change:payment.paid-total,cash:payment.cashPayment,pending}:undefined);
         // A confirmed sale never triggers automatic receipt work.
@@ -465,9 +509,9 @@ export function Register({
             {checkoutNotesAvailable && <CheckoutNotesEditor disabled={busy || cartLocked || !cart.length}/>}
             <ReceiptPreview cart={paymentView.cart} subtotal={paymentView.subtotal} total={paymentView.total} checkoutId={paymentView.checkoutId} choice={receiptChoice} onChoice={setReceiptChoice} enabled={receiptAvailable&&!busy&&!cartLocked&&valid&&!!cart.length}/>
           </div>
-          <Button className="payment-complete checkout-sticky-action" disabled={busy || cartLocked || adHocBlocked || !valid || !cart.length || !methodAvailable || received < total} onClick={() => void finish()}>
+          <div className="payment-completion-action"><Button className="payment-complete checkout-sticky-action" disabled={busy || cartLocked || adHocBlocked || !valid || !cart.length || !methodAvailable || received < total} onClick={() => void finish()}>
             会計を完了
-          </Button>
+          </Button></div>
         </section>
       )}
       {!pay && !uncertainPayment && !receiptVisible && offlineValidity.blocked && <OfflineCheckoutNotice validity={offlineValidity}/>}
@@ -490,12 +534,12 @@ export function Register({
             <QuickProductCard selection={visibleQuick} loading={!visibleQuick&&(unsafeFrozen||quick===null)} loadingFailed={preparedQuick===null} cart={cart} disabled={cartLocked}
               open={()=>{
                 const scope=authorizedCatalogScope();
-                void prepareNavigation("register:catalog",prepareProductCatalog,data=>{setPreparedCatalog(data);setManualList(undefined);setEditPins(false);toggle(true);},()=>!!scope&&authorizedCatalogScope()===scope&&!manual).catch(fail);
+                void prepareNavigation("register:catalog",prepareProductCatalog,()=>{setManualList(undefined);setEditPins(false);toggle(true);},()=>!!scope&&authorizedCatalogScope()===scope&&!manual).catch(fail);
               }} add={p=>void quickAdd(p)}/>
           ) : (
             <section ref={searchAttach} className="search-focus-surface" data-search-focus={searchAttribute}>
               <div className="search-focus-hide"><BackHeading title={editPins?"固定商品を編集":"商品一覧"} protect={action=>editPins?pinProtection.current(action):action()} onBack={() => editPins?setEditPins(false):toggle(false)} /></div>
-              {loadedProducts===undefined?(catalogDenied?<p role="alert">店舗または権限を確認し、開き直してください。</p>:<p role="status">商品を読み込み中…</p>):products.length>0&&controls}
+              {loadedProducts===undefined?(catalogDenied?<p role="alert">店舗または権限を確認し、開き直してください。</p>:<DelayedLoadingOverlay navigation label="商品を読み込んでいます…" cancel={()=>toggle(false)}/>):products.length>0&&controls}
               <div className="search-focus-results">
               {loadedProducts===undefined?null:editPins&&visibleQuick ? <QuickPinEditor products={products} filtered={filtered} initial={visibleQuick.pins} filterKey={filterKey}
                 disabled={cartLocked||searchPending||!quickPinsEditable(visibleQuick.scope)} save={savePins} cancel={()=>void detailTransition("back",()=>setEditPins(false))} guardBridgeRef={pinProtection}/> : <>
@@ -511,13 +555,13 @@ export function Register({
                   }}
                 />
               ) : (
-                !searchPending&&<p>{products.length?"該当する商品はありません。":"下の「商品」から商品を登録してください。"}</p>
+                !searchPending&&readingStatus==="ready"&&<p>{products.length?"該当する商品はありません。":"下の「商品」から商品を登録してください。"}</p>
               )}</div></>}
               </div>
             </section>
           )}
           <AdHocItemEntry disabled={cartLocked} add={addAdHoc}/>
-          <HeldCarts disabled={cartLocked} onResume={() => { clearDetailScroll();setCartPage(0);cash(""); choose("現金"); set(false); toggle(false); setEditPins(false); scrollToPageTop(); }} />
+          <HeldCarts disabled={cartLocked} onResume={() => { clearDetailScroll();setCartPage(0);cash(""); choose("現金");setSelectedQr(undefined);setPaymentSession(undefined);setPreparedPayment(undefined);setReceiptChoice(undefined); set(false); toggle(false); setEditPins(false); scrollToPageTop(); }} />
         </div>
         <section ref={cartSection} tabIndex={-1} aria-label="カート">
           <div className="between">

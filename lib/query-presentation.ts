@@ -1,4 +1,4 @@
-import { queryColumn, type StoreQuery } from "./store-query";
+import { queryColumn, queryTitles, type StoreQuery } from "./store-query";
 
 // View-only result description. Canonical answer strings remain unchanged for
 // older clients and server-side history. Never send this to the model or API.
@@ -9,7 +9,7 @@ export type QueryPresentation = {
   details: string;
 };
 
-const titles = ["登録商品（現在）", "会計・返品・取消", "商品別取引明細"];
+const titles = Object.values(queryTitles);
 const fieldNames: Record<string, string> = {
   name: "商品名", price: "税込販売価格", stock: "在庫数",
   category: "カテゴリー", created_date: "登録日", updated_date: "更新日", date: "計上日", month: "計上月",
@@ -23,7 +23,7 @@ const fieldNames: Record<string, string> = {
 function friendlyColumn(q: StoreQuery, index: number) {
   const { field, aggregate } = q.select[index];
   if (field === "*") return q.from === "products" ? "商品数" :
-    q.from === "sales" ? "取引件数（会計・返品・取消）" : "商品明細件数";
+    q.from === "sales" ? "取引件数（会計・返品・取消）" : q.from==="sale_lines"?"商品明細件数":"件数";
   const title = fieldNames[field] ?? queryColumn(q.from, field)!.label;
   if (aggregate === "none") return title;
   if (aggregate === "sum") return /^(net_amount|sale_amount|refund_amount|checkout_count|refund_count|net_quantity|sale_quantity|refund_quantity)$/.test(field)
@@ -53,11 +53,11 @@ function scopeLabel(q: StoreQuery) {
   const range = start <= end ? rangeLabel(start, end) : "";
   if (range) return range + (dates.length === q.where.length ? "" : "（指定条件）");
   if (q.where.length) return "指定条件";
-  return q.from === "products" ? "現在の登録商品" : "全期間";
+  return q.from === "products" ? "現在の登録商品" : ["categories","payment_methods","staff_members","store_status"].includes(q.from)?"現在の店舗":"全期間";
 }
 // Describe a validated query rather than guessing the user's intent from words.
 export function presentQueryConfirmation(q: StoreQuery): string {
-  const source = q.from === "products" ? "現在の登録商品" : q.from === "sales" ? "売上・返品・取消" : "商品別の取引明細";
+  const source = q.from === "products" ? "現在の登録商品" : q.from === "sales" ? "売上・返品・取消" : q.from==="sale_lines"?"商品別の取引明細":queryTitles[q.from];
   const dates = q.where.filter(f => f.field === "date");
   const scope = scopeLabel(q);
   const range = dates.length && (scope !== "指定条件") ? scope.replace("（指定条件）", "") : "";
@@ -94,6 +94,14 @@ export function presentQueryResult(
   const scope = scopeLabel(q);
   const names = q.select.map((_, i) => friendlyColumn(q, i));
   const result = { rows: rows.map(r => r.join(" ／ ")), notes, details };
+  // A factual closing-date lookup is not a navigation manual. Explain the
+  // actual records directly, including the honest empty state and cap.
+  const closingDates=q.from==="cash_sessions"&&q.select.length===1&&
+    q.select[0].field==="close_date"&&q.select[0].aggregate==="none"&&
+    q.where.some(f=>f.field==="status"&&f.op==="eq"&&f.value==="closed")&&
+    q.where.every(f=>f.field==="status"||f.field==="close_date"&&f.op==="not_null");
+  if(closingDates)return { ...result, lead:rows.length?"レジ締めを実施した日は、次のとおりです。":"レジ締めを実施した記録はありません。" };
+
   if (!rows.length) return { ...result, lead: scope + "に該当する結果はありませんでした。" };
   if (rows.length === 1 && rows[0].length === 1 && (q.select[0].aggregate !== "none" || queryColumn(q.from, q.select[0].field)?.type === "number") && !notes.some(n => /ほか\d+件/.test(n))) {
     const value = rows[0][0];
@@ -144,7 +152,7 @@ export function presentStoredQueryAnswer(answer: string): QueryPresentation | un
     "返品・取消金額合計": "返品・取消金額",
     "現在庫": "在庫数",
     "現在の税込販売価格": "税込販売価格",
-    "件数": source === titles[0] ? "商品数" : "取引明細件数",
+    "件数": source === queryTitles.products ? "商品数" : "取引明細件数",
   } as Record<string, string>)[selection];
   const table = ({
     "日本時間の計上日・純売上合計": ["日本時間の計上日", "純売上合計", "純売上"],
@@ -156,7 +164,7 @@ export function presentStoredQueryAnswer(answer: string): QueryPresentation | un
   if (!name && !table) return;
   const details = [first.line];
   if (first.tie) notes.push(first.tie);
-  let scope = source === titles[0] ? "現在の登録商品" : "全期間";
+  let scope = source === queryTitles.products ? "現在の登録商品" : "全期間";
   if (lines[0]?.startsWith("条件：")) {
     const { line, tie } = withoutTie(lines[0]);
     const date = "日本時間の計上日";
