@@ -1,3 +1,4 @@
+import {captureDetailScroll} from "./scroll";
 import {create} from "zustand";
 import {loadingDelay} from "./loading";
 import {flushSync} from "react-dom";
@@ -31,6 +32,8 @@ if(typeof window!=="undefined"){
 export async function prepareNavigation<T>(key:string,read:(signal:AbortSignal)=>Promise<T>,commit:(value:T)=>void,current:()=>boolean,slide=true):Promise<boolean>{
   if(pending?.key===key)return false;
   cancelNavigationPreparation();
+  // Capture the origin before an async preparation overlay can change page/focus geometry.
+  const capturedScroll=slide?captureDetailScroll("forward"):undefined;
   const lifecycle=capturePageLifecycle();
   const controller=new AbortController();
   const entry:Pending={key,controller,focus:document.activeElement,timer:setTimeout(()=>{if(pending===entry)useNavigationPreparation.setState({visible:true});},loadingDelay),deadline:setTimeout(()=>controller.abort("timeout"),25000)};
@@ -45,7 +48,7 @@ export async function prepareNavigation<T>(key:string,read:(signal:AbortSignal)=
     flushSync(()=>useNavigationPreparation.setState({visible:false}));
     let committed=false;
     const apply=()=>{if(valid()){commit(value);committed=true;}};
-    if(slide)await detailTransition("forward",apply);else apply();
+    if(slide)await detailTransition("forward",apply,{capturedScroll});else apply();
     return committed;
   }catch(error){
     if(controller.signal.aborted&&controller.signal.reason!=="timeout"||pending!==entry||pageLifecycleEnded(lifecycle)||!current())return false;

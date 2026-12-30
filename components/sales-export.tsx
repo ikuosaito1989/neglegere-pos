@@ -11,6 +11,7 @@ import {
 import { withLoading,yieldToBrowser } from "../lib/loading";
 import { reportPdf } from "../lib/report-pdf";
 import { download, fail } from "../lib/store";
+import { AccountingExport } from "./accounting-export";
 import { Button } from "./button";
 import { localShopSelectionStamp } from "../lib/shops";
 import { remoteId, useShared } from "../lib/shared";
@@ -164,6 +165,7 @@ export function SalesExport({
         </Button>
       </div>
       {busy && <p aria-live="polite">帳票を作成中…</p>}
+      <AccountingExport today={today}/>
     </section>
   );
 }
