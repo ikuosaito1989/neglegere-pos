@@ -76,7 +76,9 @@ export type Account = {
   accountHelpUsage?: boolean;
   owner: boolean;
   name: string;
-  stores: SharedShop[];
+  // The server's store-local effective name belongs to this account only.
+  // Optional for compatibility with an older account API.
+  stores: (SharedShop & {displayName?:string})[];
   members: { staff: string; role: Role; name: string; store: string; nameRevision?: number }[];
   invitations: {
     id: string;
@@ -86,6 +88,13 @@ export type Account = {
     revoked: number;
   }[];
 };
+export function ownStaffStore(account:Account|null,store:string|null) {
+  return account&&!account.owner&&store?account.stores.find(item=>item.id===store&&item.role!=="owner"):undefined;
+}
+export function effectiveStaffDisplayName(shop:Account["stores"][number]|undefined) {
+  const name=shop?.displayName;
+  return typeof name==="string"&&name.trim()?name:undefined;
+}
 function readSharedSelection() {
   if (typeof window === "undefined" || logoutBlocked()) return null;
   const saved = localStorage.getItem("pos.remote");
@@ -698,6 +707,9 @@ async function applyRead(
     } else if(!result.delta) {
       await db.sharedImageRefs.clear();check?.touch("snapshot-save");
     }
+    // Staff display names are account metadata, not a credential or cached
+    // offline identity. Persist only the original shop identity fields.
+    const cacheShop:SharedShop={id:shop.id,name:shop.name,role:shop.role,...(shop.source!==undefined?{source:shop.source}:{})};
     if (result.offlineGrant) {
       if (result.delta) {
         // Renewal reissues proofs for the entire catalog while keeping
@@ -710,7 +722,7 @@ async function applyRead(
       const removed=[...(result.deleted?.products??[]),...((result.data.products??[]) as {id:string;deleted?:boolean}[]).filter(product=>product.deleted).map(product=>product.id)];
       const grant=await applyProofRows(db,oldCache,result.offlineGrant,!result.delta||Boolean(result.grantRenewed),removed,assertScope,()=>check?.touch("snapshot-save"),Boolean(oldCache&&sameScope(oldCache,shop,tokenHash)&&oldCache.grant.actor===result.offlineGrant.actor));
       const cache:SharedCache={
-        id:"catalog",shop,tokenHash,checkoutNotes:checkoutNotes?true:undefined,
+        id:"catalog",shop:cacheShop,tokenHash,checkoutNotes:checkoutNotes?true:undefined,
         receivedAt:result.serverTime===undefined?Date.now():request.startedAt,
         serverTime:result.serverTime,checkoutDiscounts:checkoutDiscounts?true:undefined,
         grant,indexedProofs:true,
@@ -719,7 +731,7 @@ async function applyRead(
     }else {await db.sharedCache.delete("catalog");await db.sharedProofs.clear();}
 
     const snapshot: SharedSync = {
-      id: "snapshot", revision: crypto.randomUUID(), shop, tokenHash,
+      id: "snapshot", revision: crypto.randomUUID(), shop:cacheShop, tokenHash,
       version: result.version, cursor: result.cursor, ...(imageRefs!==undefined?{indexedImages:true as const}:{}),
     };
     await db.sharedSync.put(snapshot);

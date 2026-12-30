@@ -25,7 +25,7 @@ import {
   returnedQuantity,
   returnDay,
 } from "../lib/refunds";
-import { remoteId, useShared } from "../lib/shared";
+import { remoteId, useShared, ownStaffStore, effectiveStaffDisplayName } from "../lib/shared";
 import release from "../version.json";
 import { BackHeading } from "./back-heading";
 import { SoundSettings } from "./sound-settings";
@@ -388,10 +388,10 @@ type SettingPanel = "store" | "staff" | "join" | "account" | "payment" | "theme"
 function SettingRow({ title, Icon, value, onClick, disabled, href }: {
   title: string; Icon: typeof Store; value?: string; onClick?: () => void; disabled?: boolean; href?: string;
 }) {
-  const body = <><Icon size={21} aria-hidden="true" className="setting-row-icon" /><span className="setting-row-title">{title}</span>{value && <small>{value}</small>}<ChevronRight size={18} aria-hidden="true" className="setting-row-chevron" /></>;
+  const body = <><Icon size={21} aria-hidden="true" className="setting-row-icon" /><span className="setting-row-title">{title}</span>{value && <small className="setting-row-value" title={value}>{value}</small>}<ChevronRight size={18} aria-hidden="true" className="setting-row-chevron" /></>;
   return href
-    ? <a className="setting-row" href={href} aria-label={title} onClick={onClick ? event => { if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault(); onClick(); } : undefined}>{body}</a>
-    : <button type="button" className="setting-row" aria-label={title} disabled={disabled} onClick={onClick}>{body}</button>;
+    ? <a className="setting-row" href={href} aria-label={title} aria-description={value} onClick={onClick ? event => { if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault(); onClick(); } : undefined}>{body}</a>
+    : <button type="button" className="setting-row" aria-label={title} aria-description={value} disabled={disabled} onClick={onClick}>{body}</button>;
 }
 
 function BackupSettings({onBack}: {onBack: () => void}) {
@@ -484,6 +484,9 @@ export function Preferences({ preview = false, onHelp, onManual,initialAccount=f
   const account = useShared(s => s.account);
   const activeRole = useShared(s => s.active?.role);
   const canManage = account?.owner === true && activeRole === "owner";
+  const staffStore=ownStaffStore(account,remoteId);
+  const ownName=staffStore&&staffStore.role===activeRole
+    ?effectiveStaffDisplayName(staffStore)??"未確認":undefined;
   const canJoin = account?.owner !== true;
   const profileReady = useShared(s => !remoteId || Boolean(s.account?.storeProfiles && !s.offline && !s.error));
   const hasSharedUsage = canSeeSharedStorageUsage(account);
@@ -544,7 +547,7 @@ export function Preferences({ preview = false, onHelp, onManual,initialAccount=f
           {admin && <SettingRow title="店舗情報" Icon={Store} value={!profileReady ? "要再接続" : undefined} disabled={preview || !profileReady} onClick={()=>open("store")}/>}
           {canManage && <SettingRow title="スタッフ・招待" Icon={Users} disabled={preview} onClick={()=>open("staff")}/>}
           {canJoin && <SettingRow title="店舗に参加する" Icon={UserRoundPlus} disabled={preview} onClick={()=>open("join")}/>}
-          <SettingRow title="アカウント管理" Icon={UserRound} disabled={preview} onClick={()=>open("account")}/>
+          <SettingRow title="アカウント管理" Icon={UserRound} value={preview?undefined:ownName} disabled={preview} onClick={()=>open("account")}/>
         </div>
       </div>
       {admin && <div className="settings-group" role="group" aria-label="レジ・決済">
