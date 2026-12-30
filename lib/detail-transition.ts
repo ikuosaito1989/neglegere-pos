@@ -34,12 +34,12 @@ export function withoutDetailTransition(action:()=>void){
 
 /** Presentation only: never put persistence, camera permission, or network
  * requests inside the callback. The callback is guaranteed to run once. */
-export async function detailTransition(direction:Direction,update:()=>void,options:{scroll?:boolean;backSteps?:number}={}){
+export async function detailTransition(direction:Direction,update:()=>void,options:{scroll?:boolean;backSteps?:number;capturedScroll?:ReturnType<typeof captureDetailScroll>}={}){
   if(typeof document==="undefined"){update();return;}
   if(direction==="back")cancelPendingNavigation();
   const root=document.documentElement;
   interruptDetail(root);
-  const scroll=options.scroll===false?undefined:captureDetailScroll(direction,options.backSteps);
+  const scroll=options.scroll===false?undefined:options.capturedScroll??captureDetailScroll(direction,options.backSteps);
   const commit=()=>scroll?scroll(()=>flushSync(update)):flushSync(update);
   if(suppressed||reduced()||document.body.hasAttribute("data-swiping")||
     document.querySelector(".scanner.active")||!document.querySelector("body > main")||
@@ -58,14 +58,17 @@ export async function detailTransition(direction:Direction,update:()=>void,optio
   try { transition=document.startViewTransition(apply); }
   catch { try{apply();}finally{clearDetail(root);}return; }
   const entry={apply,transition};active=entry;
-  const cancel=()=>{if(active===entry&&applied)transition.skipTransition();};
+  let interacted=false;
+  const cancel=()=>{if(active===entry&&applied){interacted=true;transition.skipTransition();}};
   window.addEventListener("pointerdown",cancel,{capture:true,passive:true});
   window.addEventListener("touchstart",cancel,{capture:true,passive:true});
+  window.addEventListener("wheel",cancel,{capture:true,passive:true});
   void transition.ready.catch(()=>undefined);
   void transition.finished.catch(()=>undefined).finally(()=>{
     window.removeEventListener("pointerdown",cancel,true);
     window.removeEventListener("touchstart",cancel,true);
-    if(active===entry){active=undefined;clearDetail(root);}
+    window.removeEventListener("wheel",cancel,true);
+    if(active===entry){active=undefined;clearDetail(root);if(!interacted)scroll?.after();}
   });
   await transition.updateCallbackDone;
 }
