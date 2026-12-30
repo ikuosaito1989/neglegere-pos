@@ -1,0 +1,35 @@
+
+Running 1 test using 1 worker
+
+(node:19) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+[1/1] tests/pos324-product-repro.spec.ts:46:1 › 共有の写真なし新規商品2件と同名拒否の直後一覧更新
+  1) tests/pos324-product-repro.spec.ts:46:1 › 共有の写真なし新規商品2件と同名拒否の直後一覧更新 ───────────────────────────
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByText('合成新規商品1', { exact: true })
+    Expected: visible
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByText('合成新規商品1', { exact: true }) with timeout 5000ms
+      - waiting for getByText('合成新規商品1', { exact: true })
+
+
+      60 |   await expect.poll(read).toContain(name);
+      61 |   await expect(f.button("商品を登録")).toBeVisible();
+    > 62 |   await expect(page.getByText(name,{exact:true})).toBeVisible({timeout:5000});
+         |                                                   ^
+      63 |   console.log(JSON.stringify({name,server:f.rows.size,local:await read(),visible:true}));
+      64 |  }
+      65 |  await make("合成新規商品1");
+        at tests/pos324-product-repro.spec.ts:62:51
+
+    Error Context: ../test-results-webkit/tests-pos324-product-repro-共有の写真なし新規商品2件と同名拒否の直後一覧更新/error-context.md
+
+
+  1 failed
+    tests/pos324-product-repro.spec.ts:46:1 › 共有の写真なし新規商品2件と同名拒否の直後一覧更新 ────────────────────────────

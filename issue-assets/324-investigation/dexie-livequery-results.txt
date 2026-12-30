@@ -1,0 +1,89 @@
+{
+  "engine": "chromium",
+  "result": [
+    {
+      "variant": "local",
+      "values": [
+        0,
+        1
+      ],
+      "calls": 2,
+      "direct": 1,
+      "errors": []
+    },
+    {
+      "variant": "shared-native-await",
+      "values": [
+        0,
+        1
+      ],
+      "calls": 2,
+      "direct": 1,
+      "errors": []
+    },
+    {
+      "variant": "shared-Dexie-wrapped",
+      "values": [
+        0,
+        1
+      ],
+      "calls": 2,
+      "direct": 1,
+      "errors": []
+    },
+    {
+      "variant": "shared-hash-before-query",
+      "values": [
+        0,
+        1
+      ],
+      "calls": 2,
+      "direct": 1,
+      "errors": []
+    }
+  ]
+}
+{
+  "engine": "webkit",
+  "result": [
+    {
+      "variant": "local",
+      "values": [
+        0,
+        1
+      ],
+      "calls": 2,
+      "direct": 1,
+      "errors": []
+    },
+    {
+      "variant": "shared-native-await",
+      "values": [
+        0
+      ],
+      "calls": 1,
+      "direct": 1,
+      "errors": []
+    },
+    {
+      "variant": "shared-Dexie-wrapped",
+      "values": [
+        0,
+        1
+      ],
+      "calls": 2,
+      "direct": 1,
+      "errors": []
+    },
+    {
+      "variant": "shared-hash-before-query",
+      "values": [
+        0,
+        1
+      ],
+      "calls": 2,
+      "direct": 1,
+      "errors": []
+    }
+  ]
+}

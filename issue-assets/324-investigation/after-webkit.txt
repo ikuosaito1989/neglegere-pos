@@ -1,0 +1,17 @@
+
+Running 1 test using 1 worker
+
+(node:18) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+[1/1] tests/pos324-product-repro.spec.ts:46:1 › 共有の写真なし新規商品2件と同名拒否の直後一覧更新
+tests/pos324-product-repro.spec.ts:46:1 › 共有の写真なし新規商品2件と同名拒否の直後一覧更新
+{"name":"合成新規商品1","server":1,"local":["合成新規商品1"],"visible":true}
+
+{"name":"合成新規商品2","server":2,"local":["合成新規商品1","合成新規商品2"],"visible":true}
+
+{"name":"合成新規商品3","server":3,"local":["合成新規商品1","合成新規商品3","合成新規商品2"],"visible":true}
+
+duplicate rejected with expected message [ '合成新規商品1', '合成新規商品3', '合成新規商品2' ]
+
+  1 passed (20.7s)
