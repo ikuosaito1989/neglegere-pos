@@ -4375,7 +4375,7 @@ test("お支払いの鉛筆で金額だけを変更し現金・領収書・反�
   await button("売上").click();
   await expect(page.getByText("¥399",{exact:true}).first()).toBeVisible();
   await button("商品").click();
-  for (const rate of rates) await expect(page.getByRole("button",{name:new RegExp("^商品"+rate+" No[.]\\d+\\s+在庫 4 QR ¥100(?: 税込)?$")})).toBeVisible();
+  for (const rate of rates) await expect(page.getByRole("button",{name:new RegExp("^商品"+rate+" No[.]\\d+\\s+在庫 4 ¥100(?: 税込)?$")})).toBeVisible();
 });
 
 test("商品画像の中央プレビュー・写真絵文字シート・44px削除は下書きだけを編集する", async ({ page }) => {

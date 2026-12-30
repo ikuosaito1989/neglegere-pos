@@ -2803,9 +2803,9 @@ body > main[aria-label="売上"] { overflow-anchor: none; }
 .shop-sheet-list button {display:flex;justify-content:flex-start;gap:8px;min-width:0;width:100%;text-align:left;white-space:normal;padding:10px;}
 .shop-sheet-list .shop-listed-name {flex:1;min-width:0;overflow-wrap:anywhere;}
 .shop-sheet-list .shop-storage-tag,.shop-sheet-list svg {flex:none;}
-.shop-sheet-content footer {display:grid;gap:8px;padding:12px 16px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--line);}
-.shop-sheet-content footer button {width:100%;}
-@media(max-height:420px){.shop-sheet-content footer{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));padding:6px 12px max(6px,env(safe-area-inset-bottom));}.shop-sheet-content header{padding:4px 12px;}}
+.shop-sheet-content .shop-sheet-footer {display:grid;gap:8px;padding:12px 16px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--line);}
+.shop-sheet-content .shop-sheet-footer button {width:100%;}
+@media(max-height:420px){.shop-sheet-content .shop-sheet-footer{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));padding:6px 12px max(6px,env(safe-area-inset-bottom));}.shop-sheet-content header{padding:4px 12px;}}
 .cloud-store-guide .cloud-benefits {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
 .cloud-store-guide .cloud-benefits li{display:grid;justify-items:center;align-content:start;gap:8px;text-align:center;line-height:1.35;font-size:12px;overflow-wrap:anywhere;}
 .cloud-benefit-art {display:flex;align-items:center;justify-content:center;position:relative;width:100%;aspect-ratio:1.4;border-radius:12px;color:var(--brand-ink);background:var(--neutral-muted);}
@@ -2846,3 +2846,7 @@ dialog.shop-menu-panel[open]{animation:shop-sheet-in 180ms ease-out;}
 .payment-screen .cash-tender-buttons{gap:6px}
 .line-discount-trigger,.scanCodeRemove{min-height:44px}
 .install-guide button{min-height:44px}
+
+.shop-bar>.shop-menu{min-width:0;max-width:100%;flex:0 1 auto;}
+.shop-bar .shop-select{max-width:100%;min-width:0;width:100%;justify-content:flex-start;}
+.shop-bar .shop-select .truncate{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}

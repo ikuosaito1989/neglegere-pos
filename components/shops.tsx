@@ -121,7 +121,7 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
     <>
     <div className="shop-bar">
       <div className="shop-menu">
-        <button type="button" className="shop-select" aria-haspopup="dialog" onClick={()=>menu.current?.showModal()}>
+        <button type="button" className="shop-select" aria-label={"店舗を切り替える："+(active?.name??"店舗を選択")+(shared?" ・ "+labels[shared.role]:"")} aria-haspopup="dialog" onClick={()=>menu.current?.showModal()}>
           <Store size={18} aria-hidden="true" />
           <span className="truncate">
             {active?.name ?? "店舗を選択"}
@@ -168,7 +168,7 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
           ))}
           </> }
           </div>
-          {!(remoteId&&(offline||pendingCount>0))&&<footer>
+          {!(remoteId&&(offline||pendingCount>0))&&<div className="shop-sheet-footer">
           {!remoteId&&!archived&&(!account||account.owner)&&onCloud&&<Button variant="ghost" onClick={()=>{menu.current?.close();onCloud();}}><CloudCheck size={18}/>クラウド保存について</Button>}
           {active && (!remoteId || (shared?.role === "owner" && account?.canManageStores)) && (
             <Button
@@ -193,7 +193,7 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
               端末に店舗を追加
             </Button>
           )}
-          </footer>}
+          </div>}
           </div>
         </dialog>
       </div>
