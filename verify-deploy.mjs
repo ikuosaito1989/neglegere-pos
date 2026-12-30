@@ -63,7 +63,11 @@ async function verify() {
   // Limit concurrent reads; no API calls, account data or authentication.
   for (let offset = 0; offset < paths.length; offset += 6) {
     await Promise.all(paths.slice(offset, offset + 6).map(async (path) => {
-      const response = await get(path);
+      // Workers Static Assets canonicalizes the .html file to its extensionless URL.
+      // Fetch the canonical path without following arbitrary redirects, and keep
+      // hashing against the original local asset.
+      const publicPath = path === "/analytics-frame.html" ? "/analytics-frame" : path;
+      const response = await get(publicPath);
       const digest = hash(Buffer.from(await response.arrayBuffer()));
       if (digest !== expected.get(path)) throw new Error(path + " SHA-256 mismatch");
     }));
