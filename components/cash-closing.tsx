@@ -8,9 +8,10 @@ import {
   type CashSummary,
 } from "../lib/cash-model";
 import { readCashPage, changeCash } from "../lib/cash";
-import { remoteId, useShared } from "../lib/shared";
+import { remoteId, refresh, useShared } from "../lib/shared";
 import { fail, notify, yen } from "../lib/store";
-import { withLoading } from "../lib/loading";
+import { flushSync } from "react-dom";
+import { startLoading } from "../lib/loading";
 import { confirmAction } from "./confirmation-dialog";
 import { BackHeading } from "./back-heading";
 import { Button } from "./button";
@@ -55,7 +56,8 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
   const pending = useLiveQuery(() => db.pendingSales.count()) ?? 0;
   const unavailable = !!remoteId && (offline || pending > 0);
   const [page,setPage]=useState(0);
-  const data = useLiveQuery(()=>readCashPage(page),[page])??prepared;
+  const [revision,setRevision]=useState(0);
+  const data = useLiveQuery(()=>readCashPage(page),[page,revision])??prepared;
   const [opening, setOpening] = useState("");
   const [actual, setActual] = useState("");
   const [operator, setOperator] = useState("");
@@ -64,16 +66,25 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
   const [direction, setDirection] = useState<"deposit" | "withdrawal">(
     "deposit",
   );
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  const [awaitingProjection,setAwaitingProjection]=useState(false);
+  const [projectionDelayed,setProjectionDelayed]=useState(false);
+  const pendingOverlay=useRef<{stop:()=>void;timer:ReturnType<typeof setTimeout>}|undefined>(undefined);
+  function releaseProjection(){const pending=pendingOverlay.current;if(!pending)return;pendingOverlay.current=undefined;clearTimeout(pending.timer);pending.stop();}
+  const busy=working||awaitingProjection;
   const running=useRef(false),confirmingClose=useRef(false),mounted=useRef(false);
-  useLayoutEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
-  const scrollAfter=useRef<{kind:"open"|"close";id:string}|undefined>(undefined);
+  useLayoutEffect(()=>{mounted.current=true;return()=>{mounted.current=false;releaseProjection();};},[]);
+  const scrollAfter=useRef<{kind:"open"|"close"|"movement";id:string}|undefined>(undefined);
   useLayoutEffect(()=>{
-    const next=scrollAfter.current;if(!next||busy||!data)return;
-    if(next.kind==="open"?data.active?.id===next.id:!data.active||data.active.id!==next.id){
-      scrollAfter.current=undefined;scrollToPageTop();
+    const next=scrollAfter.current;if(!next||working||!data)return;
+    if(next.kind==="open"?data.active?.id===next.id:next.kind==="movement"?data.movements.some(move=>move.id===next.id):!data.active||data.active.id!==next.id){
+      scrollAfter.current=undefined;running.current=false;setAwaitingProjection(false);setProjectionDelayed(false);releaseProjection();
+      if(next.kind==="open")setOpening("");
+      if(next.kind==="close")setActual("");
+      if(next.kind==="movement"){setAmount("");setNote("");}
+      else scrollToPageTop();
     }
-  },[data,busy]);
+  },[data,working]);
   const savedOperator=useRef("");
   const savedDirection=useRef<"deposit"|"withdrawal">("deposit");
   const sessionOpen=Boolean(data?.sessions.some(entry=>!entry.close));
@@ -95,23 +106,32 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
   async function run(action: CashAction, message: string) {
     if (running.current || busy || !name || unavailable) return;
     running.current=true;setBusy(true);
+    const stop=startLoading("レジ締めを保存中…");
     try {
-      await withLoading("レジ締めを保存中…", () => changeCash(action, name));
-      retry.current = null;
+      await changeCash(action, name);
+      retry.current=null;
       savedOperator.current=operator;
-      if (action.kind === "open") {scrollAfter.current={kind:"open",id:action.id};setOpening("");}
+      if (action.kind === "open") {scrollAfter.current={kind:"open",id:action.id};}
       if (action.kind === "movement") {
-        setAmount("");
-        setNote("");
+        scrollAfter.current={kind:"movement",id:action.id};
         savedDirection.current=direction;
       }
-      if (action.kind === "close") {scrollAfter.current={kind:"close",id:action.sessionId};setActual("");}
+      if (action.kind === "close") {scrollAfter.current={kind:"close",id:action.sessionId};}
+      setAwaitingProjection(true);
       notify(message);
-      if(action.kind==="open")onOpened?.();
+
     } catch (error) {
       fail(error);
     } finally {
-      running.current=false;setBusy(false);
+      if(scrollAfter.current&&mounted.current){
+        // Hold the existing overlay until the confirmed row is reflected by
+        // the live read. Never enable another write using the old input.
+        pendingOverlay.current={stop,timer:setTimeout(()=>{releaseProjection();if(mounted.current)setProjectionDelayed(true);},1800)};
+        flushSync(()=>{setRevision(value=>value+1);setBusy(false);});
+        if(action.kind==="open")onOpened?.();
+      }else{
+        running.current=false;flushSync(()=>setBusy(false));stop();
+      }
     }
   }
   return (
@@ -122,6 +142,7 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
       </p>
       {remoteId && <p>共有店舗のレジ締め前に、別端末も含めて全端末でクラウド保存待ちの会計が0件になったことを確認してください。通信切断中の別端末の会計は、この端末からは把握できません。</p>}
       {unavailable && <p role="alert">クラウド保存待ちの会計があります。保存完了後にレジ締めを行ってください。</p>}
+      {awaitingProjection&&!working&&projectionDelayed&&<div role="status" className="stack"><p>保存済みです。画面の更新を確認してください。</p><Button variant="outline" onClick={()=>void (async()=>{try{if(remoteId)await refresh();setRevision(value=>value+1);}catch(error){fail(error);}})()}>履歴を読み直す</Button></div>}
       <RequiredLegend />
       {!remoteId && (
         <label>
@@ -129,7 +150,7 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
           <input
             required
             maxLength={100}
-            value={operator}
+            disabled={busy} value={operator}
             onChange={(e) => setOperator(e.target.value)}
           />
         </label>
@@ -139,6 +160,7 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
           className="stack"
           onSubmit={(e) => {
             e.preventDefault();
+            if(running.current||busy||!name||unavailable)return;
             const value = money(opening);
             void run(
               {
@@ -158,7 +180,7 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
               inputMode="numeric"
               min="0"
               step="1"
-              value={opening}
+              disabled={busy} value={opening}
               onChange={(e) => setOpening(e.target.value)}
             />
           </label>
@@ -183,6 +205,7 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
             className="stack"
             onSubmit={(e) => {
               e.preventDefault();
+              if(running.current||busy||!name||unavailable)return;
               const value = money(amount);
               void run(
                 {
@@ -203,7 +226,7 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
             <label>
               区分
               <select
-                value={direction}
+                disabled={busy} value={direction}
                 onChange={(e) =>
                   setDirection(
                     e.target.value === "deposit" ? "deposit" : "withdrawal",
@@ -222,7 +245,7 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
                 inputMode="numeric"
                 min="1"
                 step="1"
-                value={amount}
+                disabled={busy} value={amount}
                 onChange={(e) => setAmount(e.target.value)}
               />
             </label>
@@ -230,7 +253,7 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
               メモ
               <input
                 maxLength={100}
-                value={note}
+                disabled={busy} value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
             </label>
@@ -280,7 +303,7 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
                 inputMode="numeric"
                 min="0"
                 step="1"
-                value={actual}
+                disabled={busy} value={actual}
                 onChange={(e) => setActual(e.target.value)}
               />
             </label>

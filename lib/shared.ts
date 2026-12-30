@@ -5,6 +5,7 @@ import {isTransientIdbError, retryIdbRead, sharedStorageMessage, syncReason} fro
 import { publicErrorMessage, reportPublicError } from "./public-error";
 import {capturePageLifecycle,pageLifecycleEnded,isNavigationInterruption,isInterruptedNetworkRead} from "./page-lifecycle";
 import {confirmDiscardApproval,authorizedReload} from "./unsaved-drafts";
+import {cancelPendingNavigation,cancelDetailPresentation} from "./detail-transition";
 import { isStorageQuotaError, noteStorageFailure } from "./device-storage";
 import { assertTaxRateAvailable } from "./tax-rate";
 import {
@@ -123,6 +124,14 @@ export const useShared = create(() => ({
   syncProgress: null as SharedSyncProgress | null,
   confirmationPaused:false,
 }));
+// A revoked/invalidated scope can be discovered in this same document by an
+// asynchronous account/read response, without a cross-window storage event.
+// Discard any obsolete viewport snapshot and staged navigation before paint.
+if(typeof window!=="undefined")useShared.subscribe((next,previous)=>{
+  if(previous.active&&(next.active?.id!==previous.active.id||next.active.role!==previous.active.role)){
+    cancelPendingNavigation();cancelDetailPresentation();
+  }
+});
 // A fresh tap must re-check the clock even if the preceding render was
 // suspended or its timer hasn't run. The durable authorization/proof checks
 // in resolveScope and stageCheckout remain the final authority.
@@ -669,7 +678,13 @@ async function applyRead(
     const oldCache = await db.sharedCache.get("catalog");
     const same = sameScope(previous, shop, tokenHash);
     if(same && previous && result.version<Math.max(previous.version,previous.mutationVersion??previous.version))return;
-    const reportIds=result.delta?await affectedReportSaleIds(db,result.data,result.deleted):[];
+    const reportIds=new Set(result.delta?await affectedReportSaleIds(db,result.data,result.deleted):[]);
+    const reportChange=(tableName:string)=>(before:unknown,after:unknown)=>{
+      const key=tableName==="sales"?"id":"saleId";
+      for(const row of [before,after])if(row&&typeof row==="object"){
+        const id=(row as Record<string,unknown>)[key];if(typeof id==="string")reportIds.add(id);
+      }
+    };
     const imageRefs = result.productImageRefs ??
       (result.delta && (previous?.indexedImages||previous?.imageRefs) ? [] : undefined);
     // Shared signatures are never stored in the synchronized IndexedDB cache.
@@ -681,8 +696,12 @@ async function applyRead(
     for (const table of dataTables(db)) {
       assertScope();
       if (table.name === "productImages" && imageRefs !== undefined) continue;
-      if(!result.delta&&same&&table.name==="products"){
-        await reconcileFullRows(table,result.data.products??[],assertScope,()=>check?.touch("snapshot-save"));
+      if(!result.delta&&same&&table.name!=="productImages"){
+        // Identical authoritative full reads must not tear down valid rows
+        // or invalidate already-visible report totals. Reconcile business
+        // rows atomically; update only the affected sale/item parents.
+        const changes=table.name==="sales"||table.name==="saleItems"?reportChange(table.name):undefined;
+        await reconcileFullRows(table,result.data[table.name]??[],assertScope,()=>check?.touch("snapshot-save"),true,changes);
         continue;
       }
       if (!result.delta) {await table.clear();check?.touch("snapshot-save");}
@@ -700,7 +719,7 @@ async function applyRead(
       for(let i=0;i<changed.length;i+=chunk){assertScope();await table.bulkPut(changed.slice(i,i+chunk));check?.touch("snapshot-save");}
     }
 
-    if(result.delta)await updateReportIndex(db,reportIds);else await invalidateReportIndex(db);
+    if(result.delta||same)await updateReportIndex(db,[...reportIds],assertScope,()=>check?.touch("snapshot-save"));else await invalidateReportIndex(db);
     assertScope();check?.touch("snapshot-save");
     if (imageRefs !== undefined) {
       await applyImageRows(db,previous,imageRefs,Boolean(result.delta),same,result.deleted?.productImages??[],assertScope,()=>check?.touch("snapshot-save"));

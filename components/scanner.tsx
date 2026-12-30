@@ -445,14 +445,32 @@ export function Scanner({
       host.replaceChildren(el);
       video.current = el;
       el.addEventListener("resize", fitVideo);
+      el.addEventListener("emptied", maskUnavailableVideo);
+      el.addEventListener("pause", maskUnavailableVideo);
+      el.addEventListener("waiting", maskUnavailableVideo);
       return el;
     }
     let v = createVideo();
     // Use explicit aspect-correct dimensions and offsets instead of a translated
     // full-size video. This avoids WebKit restoring a stale transformed layer
     // and keeps decoder crop coordinates aligned with the displayed image.
+    function maskUnavailableVideo() {
+      if (v.paused || v.readyState < 2 || !v.videoWidth || !v.videoHeight)
+        v.removeAttribute("data-camera-ready");
+    }
+    function removeVideoListeners() {
+      v.removeEventListener("resize", fitVideo);
+      v.removeEventListener("emptied", maskUnavailableVideo);
+      v.removeEventListener("pause", maskUnavailableVideo);
+      v.removeEventListener("waiting", maskUnavailableVideo);
+    }
     function fitVideo() {
-      if (!v.videoWidth || !v.videoHeight || !container.clientWidth || !container.clientHeight || closed) return false;
+      if (!v.videoWidth || !v.videoHeight || !container.clientWidth || !container.clientHeight || closed) {
+        // The decoder may be waiting on a worker reply; do not display an
+        // unfitted/stale video during a native viewport or video resize.
+        v.removeAttribute("data-camera-ready");
+        return false;
+      }
       const scale = Math.max(container.clientWidth / v.videoWidth, container.clientHeight / v.videoHeight);
       const width = Math.ceil(v.videoWidth * scale);
       const height = Math.ceil(v.videoHeight * scale);
@@ -508,7 +526,7 @@ export function Scanner({
         }
         request.stream = stream = replacement;
         light(false);
-        v.removeEventListener("resize", fitVideo);
+        removeVideoListeners();
         v = createVideo();
         v.srcObject = stream;
         configureFocus(stream.getVideoTracks()[0]);
@@ -743,7 +761,7 @@ export function Scanner({
       closed = true;
       clearTimeout(timer);
       resize.disconnect();
-      v.removeEventListener("resize", fitVideo);
+      removeVideoListeners();
       vv?.removeEventListener("resize", fitVideo);
       window.removeEventListener("resize", fitVideo);
       document.removeEventListener("visibilitychange", visibility);

@@ -18,13 +18,17 @@ const failure = "更新を確認できませんでした。もう一度お試し
 let registration: ServiceWorkerRegistration | undefined;
 let timeout: number | undefined;
 let approvedReload:(()=>boolean)|undefined;
+let activationInProgress = false;
+const applyFailure = "更新できませんでした。再確認してください。";
 
 function finish(message: string, ready = false) {
   window.clearTimeout(timeout);
+  approvedReload = undefined;
   useUpdate.setState({ message, ready, checking: false, applying: false });
 }
 
 function inspect(reg: ServiceWorkerRegistration) {
+  if (useUpdate.getState().applying) return;
   const worker = reg.installing;
   if (!worker) {
     finish(reg.waiting ? "" : "最新バージョンです", !!reg.waiting);
@@ -32,6 +36,7 @@ function inspect(reg: ServiceWorkerRegistration) {
   }
   useUpdate.setState({ checking: true });
   function changed() {
+    if (useUpdate.getState().applying) { worker?.removeEventListener("statechange", changed); return; }
     if (worker?.state === "installed") {
       finish(reg.active ? "" : "最新バージョンです", !!reg.active);
     } else if (worker?.state === "redundant") {
@@ -85,13 +90,16 @@ async function apply() {
   timeout = window.setTimeout(
     () =>
       finish(
-        "更新できませんでした。再確認してください。",
+        applyFailure,
         !!registration?.waiting,
       ),
     15000,
   );
   registration.waiting.postMessage({ type: "SKIP_WAITING" });
-  }); } catch (error) { fail(error); }
+  }); } catch (error) {
+    finish(applyFailure, !!registration?.waiting);
+    fail(error);
+  }
 }
 
 export function UpdateNotice({ settings }: { settings: boolean }) {
@@ -106,16 +114,24 @@ export function UpdateNotice({ settings }: { settings: boolean }) {
       if (!document.hidden) void check();
     }
     function activated() {
-      const requested = useUpdate.getState().applying;
-      finish("");
-      if (requested && !cartBlocksUpdate()) {
-        void withCartWriteLock(db.name, async () => {
-          if (cartBlocksUpdate()) return;
-          await assertNoActiveCart();
-          if (!cartBlocksUpdate() && approvedReload?.()) authorizedReload();
-          approvedReload=undefined;
-        }).catch(fail);
-      }
+      if (!useUpdate.getState().applying) { finish(""); return; }
+      if (activationInProgress) return;
+      const approval = approvedReload;
+      const current = () => useUpdate.getState().applying && !!approval && approvedReload === approval;
+      if (!current() || cartBlocksUpdate()) { finish(applyFailure, !!registration?.waiting); return; }
+      activationInProgress = true;
+      // Activation alone is not the end of an explicit update. Keep the
+      // applying UI until the final cart/draft check and authorized reload.
+      void withCartWriteLock(db.name, async () => {
+        if (!current()) return;
+        if (cartBlocksUpdate()) { finish(applyFailure, !!registration?.waiting); return; }
+        await assertNoActiveCart();
+        if (!current()) return;
+        if (cartBlocksUpdate() || !approval?.()) { finish(applyFailure, !!registration?.waiting); return; }
+        authorizedReload();
+      }).catch(error => {
+        if (current()) { finish(applyFailure, !!registration?.waiting); fail(error); }
+      }).finally(() => { activationInProgress = false; });
     }
     void check();
     document.addEventListener("visibilitychange", resume);
@@ -160,7 +176,7 @@ export function UpdateSettings() {
         {checking ? "確認中…" : "アップデートを確認"}
       </Button>
       <p aria-live="polite">
-        {message ||
+        {applying ? "更新中…" : message ||
           (ready
             ? busy
               ? "会計終了後に更新できます"

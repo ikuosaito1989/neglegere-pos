@@ -32,7 +32,8 @@ function sameRecord(left: unknown,right: unknown):boolean{
 // and absent/changed existing keys are removed before inserts (unique index
 // changes cannot collide). The caller's original RW transaction is unchanged;
 // no partial snapshot, timer, network, or cursor advance occurs here.
-export async function reconcileFullRows(table:Table,rows:object[],guard=()=>{},advance=()=>{},removeChanged=true){
+export async function reconcileFullRows(table:Table,rows:object[],guard=()=>{},advance=()=>{},removeChanged=true,
+  onChange?:(previous:unknown,next:unknown)=>void){
   const incoming=new Map<string,object>();
   for(const row of rows){
     const id=(row as {id?:unknown}).id;
@@ -50,8 +51,15 @@ export async function reconcileFullRows(table:Table,rows:object[],guard=()=>{},a
       const [id,row]=batch[i];
       if(sameRecord(old[i],row))continue;
       changes.push(row);
+      onChange?.(old[i],row);
       if(removeChanged&&old[i]!==undefined)replace.push(id);
     }
+  }
+  // The report projection needs the old parent of a deleted item. Read
+  // those rows only for the caller that actually updates that projection.
+  if(onChange)for(const batch of parts(stale)){
+    guard();const old=await table.bulkGet(batch);advance();
+    for(const row of old)if(row!==undefined)onChange(row,undefined);
   }
   for(const batch of parts([...stale,...replace])){guard();await table.bulkDelete(batch);advance();}
   for(const batch of parts(changes)){guard();await table.bulkPut(batch);advance();}

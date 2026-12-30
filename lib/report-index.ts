@@ -92,17 +92,17 @@ async function replaceRows(database:Database,totals:ReportTotals,keys:string[],s
  * During a lazy rebuild, even the keys not yet visited are overridden now.
  * A later bootstrap chunk replaces that contribution instead of counting it twice.
  */
-export async function updateReportIndex(database:Database, ids:readonly string[]){
+export async function updateReportIndex(database:Database, ids:readonly string[],guard=()=>{},advance=()=>{}){
   if(!ids.length)return;
   const totals=await database.reportTotals.get("global");
   if(!totals)return;
   const keys=[...new Set(ids)];
   for(let start=0;start<keys.length;start+=batchSize){
-    const chunk=keys.slice(start,start+batchSize);
+    guard();const chunk=keys.slice(start,start+batchSize);
     const [sales,items]=await Promise.all([database.sales.bulkGet(chunk),readSaleItems(database,chunk)]);
-    await replaceRows(database,totals,chunk,sales,items);
+    await replaceRows(database,totals,chunk,sales,items);advance();
   }
-  totals.revision=crypto.randomUUID();
+  guard();totals.revision=crypto.randomUUID();
   await database.reportTotals.put(totals);
 }
 

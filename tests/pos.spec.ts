@@ -1215,6 +1215,16 @@ test("指に追従する戻り先とキャンセル、下部メニューのド�
   await touch("touchMove", 340, y);
   await touch("touchEnd", 340, y);
   await expect(button("設定")).toHaveAttribute("aria-current", "true");
+  // Catalog is detached while Settings is active. The gesture must prepare
+  // it on demand, not reveal a loading placeholder or retain an aborted pane.
+  await touch("touchStart", 12);
+  await touch("touchMove", 200);
+  await expect(preview.getByText("商品を登録", { exact: true })).toBeVisible();
+  await expect(preview.locator('[aria-label="商品一覧を読み込み中"]')).toHaveCount(0);
+  await touch("touchMove", 27);
+  await touch("touchEnd", 27);
+  await expect(preview).toHaveCount(0);
+  await expect(button("設定")).toHaveAttribute("aria-current", "true");
   await touch("touchStart", 12);
   await touch("touchMove", 200);
   await expect(preview.getByText("商品を登録", { exact: true })).toBeVisible();
@@ -3739,7 +3749,7 @@ test.describe("冷起動の選択テーマ", () => {
         Object.defineProperty(navigator, "standalone", { configurable: true, value: true });
         localStorage.setItem("pos.theme", theme);
         localStorage.setItem("pos.tab", "0");
-        const frames: { shop: string; shopText: string; row: string; rowText: string; nav: string; colorDuration: string; }[] = [];
+        const frames: { shop: string; shopText: string; row: string; rowText: string; nav: string; transitionProperty: string; }[] = [];
         Object.defineProperty(window, "__startupColors", { value: frames });
         function sample() {
           const shop = document.querySelector(".shop-select");
@@ -3757,7 +3767,7 @@ test.describe("冷起動の選択テーマ", () => {
               row: rowStyle?.backgroundColor ?? "",
               rowText: rowStyle?.color ?? "",
               nav: tabStyle.color,
-              colorDuration: getComputedStyle(document.documentElement).getPropertyValue("--control-color-transition").trim(),
+              transitionProperty: tabStyle.transitionProperty,
             });
           }
           if (frames.length < 1200) requestAnimationFrame(sample);
@@ -3803,9 +3813,8 @@ test.describe("冷起動の選択テーマ", () => {
         return frames.filter(frame => frame.row).length;
       })).toBeGreaterThan(10);
       const frames = await page.evaluate(() => (window as unknown as {
-        __startupColors: { shop: string; shopText: string; row: string; rowText: string; nav: string; colorDuration: string; }[];
+        __startupColors: { shop: string; shopText: string; row: string; rowText: string; nav: string; transitionProperty: string; }[];
       }).__startupColors);
-      const milliseconds = (duration: string) => Number.parseFloat(duration) * (duration.endsWith("ms") ? 1 : 1000);
       expect(frames.length).toBeGreaterThan(10);
       for (const frame of frames) {
         if (frame.shop) {
@@ -3813,15 +3822,15 @@ test.describe("冷起動の選択テーマ", () => {
           expect(frame.shopText).toBe(ink);
         }
         expect(frame.nav).toBe(ordinaryNav);
-        expect(milliseconds(frame.colorDuration)).toBe(0);
+        expect(frame.transitionProperty).not.toMatch(/(?:^|,\s*)(?:all|color|background(?:-color)?)(?:,|$)/);
         if (frame.row) {
           expect(frame.row).toBe(paper);
           expect(frame.rowText).toBe(ink);
         }
       }
       await page.getByRole("button", { name: "設定", exact: true }).click();
-      await expect(page.locator("html")).toHaveAttribute("data-pos-control-interacted", "");
-      expect(milliseconds(await page.locator("html").evaluate(root => getComputedStyle(root).getPropertyValue("--control-color-transition").trim()))).toBeCloseTo(140);
+      await expect(page.locator("html")).not.toHaveAttribute("data-pos-control-interacted");
+      expect(await page.locator("nav button").first().evaluate(button => getComputedStyle(button).transitionProperty)).not.toMatch(/(?:^|,\s*)(?:all|color|background(?:-color)?)(?:,|$)/);
     });
   }
 });
@@ -5860,6 +5869,16 @@ test("商品番号をスキャン画面内で自動照合し番号の競合・IM
   await expect(button("カートを見る")).toBeVisible();
   const camera = page.locator(".scanner[data-full=true]");
   const video = camera.locator("video");
+  // A native resize can invalidate intrinsic video dimensions before the
+  // asynchronous decoder has returned. Its stale frame must be masked now.
+  await expect(video).toHaveAttribute("data-camera-ready", "");
+  expect(await video.evaluate(v => {
+    Object.defineProperty(v, "videoWidth", { configurable: true, value: 0 });
+    try {
+      v.dispatchEvent(new Event("resize"));
+      return v.hasAttribute("data-camera-ready");
+    } finally { Reflect.deleteProperty(v, "videoWidth"); }
+  })).toBe(false);
   async function cover() {
     await expect(video).toHaveAttribute("data-camera-ready", "");
     await expect.poll(() => camera.evaluate(el => {

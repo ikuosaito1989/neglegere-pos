@@ -2,7 +2,8 @@ import {useUnsavedGuard} from "./unsaved-guard";
 import { Paginated } from "./paginated";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Item, Refund, Sale } from "../lib/db";
-import { withLoading } from "../lib/loading";
+import { flushSync } from "react-dom";
+import { startLoading } from "../lib/loading";
 import {
   activeRefunds,
   refundLine,
@@ -56,6 +57,9 @@ export function SaleReturn({
   const [scope,setScope] = useState<RefundScope>();
   const [online,setOnline] = useState(()=>typeof navigator!== "undefined" && navigator.onLine);
   const submitting = useRef(false);
+  const observedSale=useRef(sale),alive=useRef(true);
+  useLayoutEffect(()=>{observedSale.current=sale;},[sale]);
+  useLayoutEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   const guard=useUnsavedGuard(()=>Object.values(quantities).some(q=>q>0)||request||signature?JSON.stringify([quantities,request,restock,signature]):undefined);
   useShared(state=>state.active);
   useShared(state=>state.offline);
@@ -96,12 +100,14 @@ export function SaleReturn({
     submitting.current = true;
     setSubmitted(pending);
     setBusy(true);
+    const stop=startLoading("返品を登録中…");
     try {
       assertRefundScope(scope);
-      const result=await withLoading("返品を登録中…", () => returnProducts(sale.id, pending.refund, pending.signature,scope));
-      setConfirmed(true);
+      const result=await returnProducts(sale.id, pending.refund, pending.signature,scope);
       if(!refundScopeCurrent(scope))return;
-      if(result==="confirmed-pending"){
+      if(result==="confirmed-pending"||!await waitForProjection(pending.refund,scope)){
+        if(!alive.current||!refundScopeCurrent(scope))return;
+        setConfirmed(true);
         notify("返品は登録済みです。履歴の更新を確認してください。");
         return;
       }
@@ -113,8 +119,20 @@ export function SaleReturn({
       fail(error);
     } finally {
       submitting.current = false;
-      setBusy(false);
+      flushSync(()=>setBusy(false));
+      stop();
     }
+  }
+  async function waitForProjection(refund:Refund,scope:RefundScope){
+    // Committed financial state is definitive; wait briefly for the actual
+    // same-sale history row instead of closing into the old visible history.
+    const until=performance.now()+1500;
+    while(alive.current&&refundScopeCurrent(scope)){
+      if(observedSale.current.id===sale.id&&observedSale.current.refunds?.some(row=>row.id===refund.id))return true;
+      if(performance.now()>=until)break;
+      await new Promise<void>(resolve=>setTimeout(resolve,16));
+    }
+    return false;
   }
   function finishConfirmed(){
     // The transaction has completed. An unrelated scroll/close failure can
@@ -125,11 +143,12 @@ export function SaleReturn({
   async function checkConfirmed(){
     if(!scope||!submitted||submitting.current)return;
     submitting.current=true;setBusy(true);
+    const stop=startLoading("返品履歴を確認中…");
     try{
-      if(await withLoading("返品履歴を確認中…",()=>refreshRecordedRefund(sale.id,submitted.refund,submitted.signature,scope)))finishConfirmed();
-      else notify("返品は登録済みです。履歴の更新を確認してください。");
+      if(await refreshRecordedRefund(sale.id,submitted.refund,submitted.signature,scope)&&await waitForProjection(submitted.refund,scope))finishConfirmed();
+      else if(alive.current&&refundScopeCurrent(scope))notify("返品は登録済みです。履歴の更新を確認してください。");
     }catch(error){reportPublicError(error);if(refundScopeCurrent(scope))notify("返品は登録済みです。履歴の更新を確認してください。");}
-    finally{submitting.current=false;setBusy(false);}
+    finally{submitting.current=false;flushSync(()=>setBusy(false));stop();}
   }
 
   if (request)
@@ -188,7 +207,7 @@ export function SaleReturn({
           {editor && current && !stale && <RefundSignEditor session={editor} isCurrent={()=>!!scope && refundScopeCurrent(scope) && !!request && !submitted}
             onCancel={()=>setEditor(undefined)} onResult={image=>{setPreviewFailed(false);setSignature(image);setEditor(undefined);}}/>}
         </div>
-        {confirmed ? <p role="status">返品は登録済みです。再度返品せず履歴を確認してください。</p> : submitted && <p role="status">返品結果を確認中です。同じ内容で再試行してください。</p>}
+        {confirmed ? <p role="status">返品は登録済みです。再度返品せず履歴を確認してください。</p> : submitted && !busy && <p role="status">返品結果を確認中です。同じ内容で再試行してください。</p>}
         {confirmed ? <Button disabled={busy||!current} onClick={()=>void checkConfirmed()}>履歴を確認</Button> : <Button
           disabled={
             busy || !current || stale ||

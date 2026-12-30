@@ -456,6 +456,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
   const initialRole=useRef(""),shareLock=useRef(false),mutationLock=useRef(false),issuedScope=useRef<()=>boolean>(()=>false);
   const now=useInviteClock();
   const [roleBusy,setRoleBusy]=useState(false),[roleError,setRoleError]=useState("");
+  const [rolePresentation,setRolePresentation]=useState<{store:string;staff:string;token:string;name:string}>();
   const managementAlive=useRef(true);
   useEffect(()=>{managementAlive.current=true;return()=>{managementAlive.current=false}},[]);
   const issuedAllowed=useCallback(()=>issuedScope.current(),[]);
@@ -506,7 +507,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     const target=members.find(member=>member.staff===staff);
     if(!target||!token||!currentOwner(token)||mutationLock.current||!navigator.onLine||useShared.getState().offline||role===undefined||(!remove&&role===expectedRole)||(expectedRole!=="staff"&&expectedRole!=="cashier"))return;
     if(useShared.getState().pendingCount){notify("会計がクラウドに保存されてから操作してください。");return;}
-    mutationLock.current=true;setRoleBusy(true);setRoleError("");
+    mutationLock.current=true;setRolePresentation({store:store.id,staff:target.staff,token,name:target.name});setRoleBusy(true);setRoleError("");
     const valid=()=>currentOwner(token)&&useShared.getState().account?.members.some(member=>member.store===store.id&&member.staff===staff&&member.role===expectedRole);
     let durable:PendingMemberAccess|undefined;
     const done=async()=>{
@@ -568,7 +569,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
           else if(result==="conflict")throw new SettingsSaveConflict();
         }:undefined);
       }
-    }finally{mutationLock.current=false;setRoleBusy(false);}
+    }finally{mutationLock.current=false;setRolePresentation(undefined);setRoleBusy(false);}
   }
   async function confirmHistory(invitation:HistoryInvite,reissue=false) {
     const r=invitation.roles;
@@ -663,7 +664,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
       </details>
       <Button variant="outline" disabled={sharing} onClick={completeIssued}>完了</Button>
     </>:person?<>
-      <dl className="invite-role-edit-meta"><dt>店舗</dt><dd>{store.name}</dd><dt>スタッフ</dt><dd>{members.find(m=>m.staff===person)?.name}</dd></dl>
+      <dl className="invite-role-edit-meta"><dt>店舗</dt><dd>{store.name}</dd><dt>スタッフ</dt><dd>{roleBusy&&rolePresentation?.store===store.id&&rolePresentation.staff===person&&currentOwner(rolePresentation.token)?rolePresentation.name:members.find(m=>m.staff===person)?.name}</dd></dl>
       <div className="role-picker-heading"><strong>権限</strong><RoleGuide/></div>
       <RoleCards value={assign[store.id]||""} select={role=>{change({[store.id]:role});setRoleError("")}} legend="スタッフの権限" disabled={roleBusy}/>
       {roleError&&<p className="invite-error" role="alert">{roleError}</p>}

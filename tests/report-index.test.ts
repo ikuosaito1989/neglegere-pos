@@ -140,3 +140,33 @@ it("period-limited local analytics stays identical to full input, including hist
   const query=validateStoreQuery({from:"sale_lines",select:[{field:"name",aggregate:"none"},{field:"net_amount",aggregate:"sum"}],where:[{field:"date",op:"eq",value:"2026-12-29"}],groupBy:["name"],orderBy:1,direction:"desc",limit:10,includeTies:false,confirm:false},"質問",[])!;
   expect(executeStoreQuery(query,[],period.sales,period.items)).toEqual(executeStoreQuery(query,[],sales,items));
 });
+
+it("same-authorization full snapshot keeps valid report index and updates only changed old/new sale parents atomically",async()=>{
+  const {reconcileFullRows}=await import("../lib/shared-assets");
+  const sales=[sale("a",now),sale("deleted",old),sale("b",now)];
+  const items=[line("moved","a",8),line("removed","deleted",10),line("kept","b",0)];
+  await db.sales.bulkPut(sales);await db.saleItems.bulkPut(items);await ensureReportIndex(db);
+  const before=await db.reportTotals.get("global");
+  const full=async(s:Sale[],i:Item[])=>db.transaction("rw",db.sales,db.saleItems,db.reportTotals,db.reportLedger,async()=>{
+    const keys=new Set<string>();
+    const changed=(key:"id"|"saleId")=>(old:unknown,next:unknown)=>{
+      for(const row of [old,next])if(row&&typeof row==="object"&&key in row)keys.add((row as Record<string,string>)[key]);
+    };
+    await reconcileFullRows(db.sales,s,undefined,undefined,true,changed("id"));
+    await reconcileFullRows(db.saleItems,i,undefined,undefined,true,changed("saleId"));
+    await updateReportIndex(db,[...keys]);
+    return [...keys].sort();
+  });
+  expect(await full(sales,items)).toEqual([]);
+  expect(await db.reportTotals.get("global")).toEqual(before);
+  const nextSales=[sales[0],{...sales[2],total:200}];
+  const nextItems=[{...items[0],saleId:"b"},items[2]];
+  expect(await full(nextSales,nextItems)).toEqual(["a","b","deleted"]);
+  const totals=await db.reportTotals.get("global");
+  expect(totals?.ready).toBe(true);expect(totals?.saleCount).toBe(2);
+  expect(totals?.tax).toEqual({0:100,1:0,8:100,10:0});
+  expect(totals?.cash).toEqual(cashTotals(nextSales));
+  expect(await db.reportLedger.get("deleted")).toBeUndefined();
+  expect((await db.reportLedger.get("a"))?.tax[8]).toBe(0);
+  expect((await db.reportLedger.get("b"))?.tax[8]).toBe(100);
+});

@@ -82,7 +82,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         ))}
         {/* Native splash uses the neutral light fallback; align the initial
             document canvas before CSS/React are loaded. */}
-        <style>{`html{background-color:${launchBackground}}html[data-theme=dark]{background-color:${darkBackground}}`}</style>
+        <style>{`html{background-color:${launchBackground};color-scheme:light}html[data-theme=dark]{background-color:${darkBackground};color-scheme:dark}`}</style>
         {/* Set before first paint, including when hydration is delayed. */}
         <script
           dangerouslySetInnerHTML={{
@@ -105,17 +105,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   window.dispatchEvent(new Event("posinstallpromptchange"));
                 });
               }
-              // The initial document may restore a saved theme and tab before
-              // hydration, and the catalog arrives asynchronously. Only enable
-              // control color transitions after actual user interaction.
-              const enableControlColorTransitions = event => {
-                if (!event.isTrusted) return;
-                document.documentElement.setAttribute("data-pos-control-interacted", "");
-                window.removeEventListener("pointerdown", enableControlColorTransitions, true);
-                window.removeEventListener("keydown", enableControlColorTransitions, true);
-              };
-              window.addEventListener("pointerdown", enableControlColorTransitions, { capture: true, passive: true });
-              window.addEventListener("keydown", enableControlColorTransitions, { capture: true, passive: true });
               // Touch navigation and dialog autofocus must not paint the
               // browser's keyboard focus ring. Keep real focus and the caret;
               // a hardware keyboard Tab restores visible focus immediately.

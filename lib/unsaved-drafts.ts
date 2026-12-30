@@ -1,3 +1,4 @@
+import {cancelPendingNavigation,cancelDetailPresentation} from "./detail-transition";
 import {prepareFreshScrollReload} from "./scroll";
 /** Read-only registry; only committed, mounted UIs register a draft. */
 export type DraftReader = () => string | undefined;
@@ -54,6 +55,8 @@ export function guardUnsaved(action: () => void, readers = entries) {
 }
 /** Call only immediately before an already authorized native navigation. */
 export function authorizedReload(resetScroll=false) {
+  // Never leave a captured former scope visible during an authorized reload.
+  cancelPendingNavigation();cancelDetailPresentation();
   if(resetScroll)prepareFreshScrollReload();
   nativeExit = true;
   try { window.location.reload(); }

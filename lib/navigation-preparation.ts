@@ -42,13 +42,20 @@ export async function prepareNavigation<T>(key:string,read:(signal:AbortSignal)=
   try{
     const value=await Promise.race([read(controller.signal),new Promise<never>((_,reject)=>controller.signal.addEventListener("abort",()=>reject(controller.signal.reason),{once:true}))]);
     if(!valid())return false;
-    // Hide before snapshotting the outgoing surface. Back or a new navigation
-    // during preparation has already invalidated this operation.
+    // For a fast read the original opaque viewport is still available for
+    // the ordinary slide. Once the delayed overlay is visible, release it
+    // together with the prepared destination in one commit, without taking
+    // a snapshot of the overlay or briefly revealing the departing screen.
     clearTimeout(entry.timer);clearTimeout(entry.deadline);
-    flushSync(()=>useNavigationPreparation.setState({visible:false}));
+    const overlayVisible=useNavigationPreparation.getState().visible;
     let committed=false;
-    const apply=()=>{if(valid()){commit(value);committed=true;}};
-    if(slide)await detailTransition("forward",apply,{capturedScroll});else apply();
+    const apply=()=>{
+      if(!valid())return false as const;
+      if(overlayVisible)useNavigationPreparation.setState({visible:false});
+      commit(value);committed=true;
+    };
+    if(slide)await detailTransition("forward",apply,{capturedScroll,immediate:overlayVisible});
+    else flushSync(apply);
     return committed;
   }catch(error){
     if(controller.signal.aborted&&controller.signal.reason!=="timeout"||pending!==entry||pageLifecycleEnded(lifecycle)||!current())return false;
