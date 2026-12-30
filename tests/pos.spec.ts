@@ -1215,6 +1215,16 @@ test("指に追従する戻り先とキャンセル、下部メニューのド�
   await touch("touchMove", 340, y);
   await touch("touchEnd", 340, y);
   await expect(button("設定")).toHaveAttribute("aria-current", "true");
+  // Catalog is detached while Settings is active. The gesture must prepare
+  // it on demand, not reveal a loading placeholder or retain an aborted pane.
+  await touch("touchStart", 12);
+  await touch("touchMove", 200);
+  await expect(preview.getByText("商品を登録", { exact: true })).toBeVisible();
+  await expect(preview.locator('[aria-label="商品一覧を読み込み中"]')).toHaveCount(0);
+  await touch("touchMove", 27);
+  await touch("touchEnd", 27);
+  await expect(preview).toHaveCount(0);
+  await expect(button("設定")).toHaveAttribute("aria-current", "true");
   await touch("touchStart", 12);
   await touch("touchMove", 200);
   await expect(preview.getByText("商品を登録", { exact: true })).toBeVisible();

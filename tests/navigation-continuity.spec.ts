@@ -156,3 +156,57 @@ test("300ms以上の準備・保存オーバーレイの解除は確定した画
   expect(save.slides).toEqual([]);
   expect(writes).toBe(1);
 });
+
+for(const stage of ["pending","settled"] as const)test("権限無効化で商品タブの戻りプレビューを破棄する: "+stage,async({page})=>{
+  test.setTimeout(60000);
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,"standalone",{value:true,configurable:true});
+    const state={reads:0,exposedAfterLogout:false};
+    Object.assign(window,{previewAudit:state});
+    for(const key of ["openCursor","getAll"] as const){
+      const original=IDBIndex.prototype[key] as (...args:unknown[])=>unknown;
+      Object.defineProperty(IDBIndex.prototype,key,{configurable:true,writable:true,value:function(this:IDBIndex,...args:unknown[]){
+        if(this.objectStore.name==="products"&&this.name==="updatedAt")state.reads++;
+        return original.apply(this,args);
+      }});
+    }
+    const observer=new MutationObserver(()=>{
+      if(localStorage.getItem("pos.sharedLogout")&&document.querySelector(".back-preview"))state.exposedAfterLogout=true;
+    });
+    observer.observe(document,{childList:true,subtree:true});
+  });
+  await page.goto("/");
+  await expect(button(page,"商品一覧から追加")).toBeEnabled({timeout:25000});
+  await button(page,"商品").click();await expect(button(page,"商品を登録")).toBeVisible();
+  await button(page,"設定").click();await expect(button(page,"店舗情報")).toBeVisible();
+  const reads=()=>page.evaluate(()=>(window as unknown as {previewAudit:{reads:number}}).previewAudit.reads);
+  const before=await reads();
+  await page.waitForTimeout(350);
+  expect(await reads()).toBe(before); // No background catalog warmup.
+  const event=async(type:string,x:number,revoke=false)=>page.evaluate(({type,x,revoke})=>{
+    const pane=document.querySelector("body > main")!;
+    const point={identifier:1,clientX:x,clientY:115,target:pane};
+    const e=new Event(type,{bubbles:true,cancelable:true});
+    Object.defineProperties(e,{touches:{value:type==="touchend"?[]:[point]},changedTouches:{value:[point]}});
+    pane.dispatchEvent(e);
+    if(revoke){
+      const value=JSON.stringify({id:"synthetic-gate",tokenHash:"synthetic",phase:"checking",issue:"retry"});
+      localStorage.setItem("pos.sharedLogout",value);
+      window.dispatchEvent(new StorageEvent("storage",{key:"pos.sharedLogout",newValue:value}));
+    }
+  },{type,x,revoke});
+  await event("touchstart",12);
+  // Pending: revoke in the same task as movement. Settled: revoke before
+  // the completed swipe's 180ms commit timer can navigate to the old scope.
+  await event("touchmove",190,stage==="pending");
+  if(stage==="settled"){
+    await expect(page.locator(".back-preview").getByText("商品を登録",{exact:true})).toBeVisible();
+    expect(await reads()).toBeGreaterThan(before);
+    await event("touchend",190,true);
+  }
+  await expect(page.locator(".back-preview")).toHaveCount(0);
+  await expect(page.locator("body")).not.toHaveAttribute("data-swiping",/.+/);
+  await page.waitForTimeout(350);
+  await expect(page.locator(".back-preview")).toHaveCount(0);
+  expect(await page.evaluate(()=>(window as unknown as {previewAudit:{exposedAfterLogout:boolean}}).previewAudit.exposedAfterLogout)).toBe(false);
+});

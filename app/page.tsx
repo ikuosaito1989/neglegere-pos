@@ -137,12 +137,21 @@ export default function App() {
     const scope=tabScope();
     void prepareNavigation("tab:reports",()=>prepareReports(),data=>{setPreparedCatalog(undefined);setPreparedReports({data,scope});commit();},()=>tabScope()===scope&&!useShared.getState().offline,false).catch(fail);
   }
-  const { tab, restored, visit, gestures, preview, menu } = useTabNavigation(
+  const { tab, restored, visit, gestures, preview, cancelPreview, menu } = useTabNavigation(
     2,
     tabs.length,
     disabledTabs,
     prepareTab,
     next=>next<=1?!!tabReadiness.current.catalogScope&&tabReadiness.current.catalogScope===authorizedCatalogScope():next===2?tabReadiness.current.quickScope===tabScope():next===4,
+    (next,signal,ready)=>{
+      if(next>1)return;
+      const scope=authorizedCatalogScope();
+      if(!scope)return;
+      void prepareProductCatalog(signal).then(data=>{
+        if(signal.aborted||authorizedCatalogScope()!==scope||data.scope!==scope||data.version!==useShared.getState().catalogVersion||useShared.getState().offline||useShared.getState().active?.role==="cashier")return;
+        ready(()=>setPreparedCatalog(data),()=>setPreparedCatalog(previous=>previous===data?undefined:previous));
+      }).catch(()=>undefined); // Released/failed previews fall back to ordinary prepared navigation.
+    },
   );
   function openCloudSettings(){
     if(tab===4)guardUnsaved(()=>{flushSync(()=>{setSettingsAccountEntry(true);setSettingsMenuVisit(n=>n+1);});visit(4);});
@@ -178,6 +187,9 @@ export default function App() {
   const readings=useProductReadingPreparation(loadedProducts,catalogAllowed&&catalogScreen);
   const preparedQuick = useQuickPreparation(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
   useLayoutEffect(()=>{tabReadiness.current={catalogScope:loadedProducts!==undefined?authorizedCatalogScope():undefined,quickScope:preparedQuick!==undefined?tabScope():undefined};},[loadedProducts,preparedQuick,active?.id,active?.role,sharedId]);
+  useLayoutEffect(()=>{
+    if(preview&&(disabledTabs.includes(preview.tab)||(preview.tab<=1&&loadedProducts===undefined)))cancelPreview();
+  },[preview,disabledTabs,loadedProducts,cancelPreview]);
   useReportWarm(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
   const cachedPendingCount=useShared(s=>s.pendingCount);
   const pendingCount = useLiveQuery(async()=>{

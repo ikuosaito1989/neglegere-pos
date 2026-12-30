@@ -1,7 +1,7 @@
 import {guardUnsaved,hasUnsavedDrafts} from "../lib/unsaved-drafts";
 import {withoutDetailTransition,cancelPendingNavigation,cancelDetailPresentation} from "../lib/detail-transition";
 import { flushSync } from "react-dom";
-import { useRef, useState, useSyncExternalStore, type TouchEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type TouchEvent } from "react";
 import { scrollToPageTop, clearDetailScroll, captureTabPosition, restoreTabPosition } from "../lib/scroll";
 import { useMenuDrag } from "./use-menu-drag";
 
@@ -12,6 +12,9 @@ type Gesture = {
   destination: number;
   moving: boolean;
   protectDraft: boolean;
+  pending?: AbortController;
+  dispose?:()=>void;
+  dx?:number;
 };
 
 function reduced() {
@@ -21,7 +24,7 @@ function reduced() {
 const tabKey = "pos.tab";
 const subscribe = () => () => {};
 
-export function useTabNavigation(initial: number, count: number, disabled: number[],prepare?: (next:number,commit:()=>void)=>void,canPreviewTab?:(next:number)=>boolean) {
+export function useTabNavigation(initial: number, count: number, disabled: number[],prepare?: (next:number,commit:()=>void)=>void,canPreviewTab?:(next:number)=>boolean,preparePreviewTab?:(next:number,signal:AbortSignal,ready:(install:()=>void,dispose:()=>void)=>void)=>void) {
   const saved = useSyncExternalStore(
     subscribe,
     () => {
@@ -52,15 +55,25 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
   const pane = useRef<HTMLElement>(null);
   const start = useRef<Gesture | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  const settling=useRef<Gesture|null>(null);
 
-  function clear() {
+  const clear=useCallback((keepPrepared=false)=>{
     window.clearTimeout(timer.current);
     timer.current = undefined;
+    start.current?.pending?.abort();
+    if(!keepPrepared){start.current?.dispose?.();settling.current?.dispose?.();}
+    settling.current=null;
     start.current = null;
     document.body.removeAttribute("data-swiping");
     document.body.style.removeProperty("--swipe-x");
     showPreview(null);
-  }
+  },[]);
+  useLayoutEffect(()=>()=>{ // Account/scope gates can unmount the POS during a drag.
+    window.clearTimeout(timer.current);
+    start.current?.pending?.abort();settling.current?.pending?.abort();
+    document.body.removeAttribute("data-swiping");
+    document.body.style.removeProperty("--swipe-x");
+  },[]);
   function visit(next: number, before?:()=>void|boolean,prepared=false) {
     clear();
     if (disabled.includes(next)) return;
@@ -135,6 +148,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       return clear();
     const dx = touch.clientX - g.touch.clientX;
     const dy = Math.abs(touch.clientY - g.touch.clientY);
+    g.dx=dx;
     if (!g.moving) {
       if (Math.max(Math.abs(dx), dy) < 8) return;
       if (dx <= 0 || dy > dx * 0.55) return clear();
@@ -142,22 +156,34 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       if (
         reduced() ||
         g.protectDraft ||
-        // Do not slide to a loading placeholder. The same gesture can
-        // still commit through the normal destination-preparation path.
-        (!g.back && canPreviewTab && !canPreviewTab(g.destination)) ||
         document.fullscreenElement ||
         (g.back && g.back.dataset.back !== "screen")
       )
         return;
-      g.moving = true;
-      showPreview({
-        tab: g.destination,
-        top: Math.max(
-          0,
-          document.querySelector("header")?.getBoundingClientRect().bottom ?? 0,
-        ),
-      });
-      document.body.dataset.swiping = "drag";
+      const reveal=()=>{
+        g.moving=true;
+        showPreview({
+          tab:g.destination,
+          top:Math.max(0,document.querySelector("header")?.getBoundingClientRect().bottom??0),
+        });
+        document.body.dataset.swiping="drag";
+        document.body.style.setProperty("--swipe-x",Math.max(0,g.dx??0)+"px");
+      };
+      // Read a detached catalog only after an actual back gesture starts.
+      // The departing pane remains still until the authorized destination
+      // can be painted, so no loading placeholder is ever dragged into view.
+      if(!g.back&&canPreviewTab&&!canPreviewTab(g.destination)){
+        if(!g.pending&&preparePreviewTab){
+          const controller=new AbortController();g.pending=controller;
+          preparePreviewTab(g.destination,controller.signal,(install,dispose)=>{
+            if(start.current!==g||g.moving||controller.signal.aborted||!(g.dx&&g.dx>=8))return;
+            g.dispose=dispose;
+            flushSync(()=>{install();reveal();});
+          });
+        }
+        return;
+      }
+      reveal();
     }
     document.body.style.setProperty("--swipe-x", Math.max(0, dx) + "px");
   }
@@ -165,9 +191,11 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     const g = start.current;
     if (!g) return;
     start.current = null;
+    g.pending?.abort();
+    settling.current=g;
     function done() {
-      clear();
-      if (!commit || !g) return;
+      clear(commit);
+      if (!commit || !g)return;
       if (g.back) {
         if (g.back.isConnected && !g.back.disabled) withoutDetailTransition(()=>g.back!.click());
       } else guardUnsaved(() => {
@@ -183,7 +211,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
         };
         // A visibly completed preview already has a destination payload.
         // Otherwise retain the old view until normal preparation succeeds.
-        if(prepare&&(!g.moving||canPreviewTab?.(g.destination)===false))prepare(g.destination,commitDestination);
+        if(prepare&&(!g.moving||canPreviewTab?.(g.destination)===false)){g.dispose?.();prepare(g.destination,commitDestination);}
         else commitDestination();
       });
     }
@@ -216,6 +244,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     restored: saved !== undefined,
     visit,
     preview,
+    cancelPreview:clear,
     menu,
     gestures: {
       ref: pane,
