@@ -2824,6 +2824,25 @@ body > main[aria-label="売上"] { overflow-anchor: none; }
 .sale-history-actions{display:grid;gap:12px;margin-top:12px;}
 .sale-history-actions>button{width:100%;white-space:normal;}
 .sale-history-actions>button.danger {margin-top:4px;}
+/* Refund details: metadata and each action get separate rows; long names,
+   increased text size and narrow screens can wrap without overlap. */
+.sale-history-entry {min-width:0;overflow-wrap:anywhere;}
+.sale-history-entry>.line>div {min-width:0;overflow-wrap:anywhere;}
+.refund-history {display:grid;gap:12px;min-width:0;margin-top:16px;}
+.refund-history-entry {display:grid;gap:8px;min-width:0;border-bottom:1px solid var(--line);padding-bottom:12px;}
+.refund-history-entry>* {min-width:0;overflow-wrap:anywhere;}
+.refund-history-heading {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:var(--bg);border-radius:12px;padding:10px 12px;}
+.refund-history-date,.refund-history-stock {display:flex;align-items:center;gap:8px;min-width:0;}
+.refund-history-date>svg,.refund-history-stock>svg,.refund-history-actions>button>svg {flex-shrink:0;}
+.refund-history-date>span,.refund-history-stock>span {min-width:0;overflow-wrap:anywhere;}
+.refund-history-amount {color:var(--success);margin-inline-start:auto;text-align:end;font-variant-numeric:tabular-nums;max-width:100%;}
+.refund-history-heading[data-cancelled] .refund-history-amount {text-decoration:line-through;color:var(--sub);}
+.refund-history-lines {display:grid;gap:6px;min-width:0;}
+.refund-history-actions {display:grid;gap:12px;padding-top:4px;min-width:0;}
+.refund-history-actions>button {width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;}
+.refund-history-actions>.refund-history-cancel {border-color:var(--red);color:var(--red);}
+.refund-history-cancelled {color:var(--sub);}
+
 .scanCart {gap:8px;}
 .quick-pin-row {gap:6px;}
 /* The sheet slides as one opaque surface, not a fading overlay. */

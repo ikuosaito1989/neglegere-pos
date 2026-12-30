@@ -10,7 +10,7 @@ import {storeInfoScopeCurrent} from "../lib/store-info";
 import {cancelPendingNavigation} from "../lib/detail-transition";
 import { ReceiptIssuance,prepareReceipt,type ReceiptRequest } from "./receipt-preview";
 import { captureReceiptScope } from "../lib/receipts";
-import { MessageCircle, FileText, ShieldCheck } from "lucide-react";
+import { MessageCircle, FileText, ShieldCheck, CalendarDays, Package } from "lucide-react";
 import { confirmAction } from "./confirmation-dialog";
 import { Paginated } from "./paginated";
 import { startLoading, withLoading } from "../lib/loading";
@@ -229,7 +229,7 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
           (item) => returnedQuantity(s, item.id) < item.quantity,
         );
         return (
-          <details key={s.id} open={preview || undefined}>
+          <details key={s.id} className="sale-history-entry" open={preview || undefined}>
             <summary>
               {new Date(s.createdAt).toLocaleString("ja-JP")}　{yen(s.total)}{" "}
               {s.void
@@ -258,60 +258,57 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
             )}
             {!!s.offlineStockReview && <p role="alert">在庫差異 {s.offlineStockReview} 点：実在庫を確認してください。</p>}
             {!!s.refunds?.length && (
-              <div>
+              <div className="refund-history">
                 <h3>返品履歴</h3>
                 <Paginated items={refundId ? (s.refunds ?? []).filter(r=>r.id===refundId) : s.refunds ?? []} label="返品履歴" render={(page) => page.map((refund) => (
                   <div
                     key={refund.id}
                     data-focused-refund={refundId===refund.id ? "" : undefined}
-                    className="border-b border-[var(--line)] py-3"
+                    className="refund-history-entry"
                   >
-                    <div className="between">
-                      <span>
-                        返品日{" "}
-                        {(
-                          refund.returnDate ?? day(refund.createdAt)
-                        ).replaceAll("-", "/")}
+                    <div className="refund-history-heading" data-cancelled={refund.cancelledAt !== undefined || undefined}>
+                      <span className="refund-history-date">
+                        <CalendarDays size={18} aria-hidden="true"/>
+                        <span>返品日{" "}{(refund.returnDate ?? day(refund.createdAt)).replaceAll("-", "/")}</span>
                       </span>
-                      <b
-                        className={
-                          refund.cancelledAt !== undefined ? "line-through" : ""
-                        }
-                      >
-                        返金 {yen(refundTotal(refund))}
-                      </b>
+                      <b className="refund-history-amount">返金 {yen(refundTotal(refund))}</b>
                     </div>
                     <small>
                       登録 {new Date(refund.createdAt).toLocaleString("ja-JP")}
                     </small>
-                    <Paginated items={refund.lines} label="返品明細" render={(page) => page.map((line) => (
-                      <div key={line.itemId}>
-                        {items.find((item) => item.id === line.itemId)?.name} ×{" "}
-                        {line.quantity}
-                      </div>
-                    ))} />
-                    {refund.signed && canReturn && <RefundSignPreview saleId={s.id} refundId={refund.id}/>}
+                    <div className="refund-history-lines">
+                      <Paginated items={refund.lines} label="返品明細" render={(page) => page.map((line) => (
+                        <div key={line.itemId}>
+                          {items.find((item) => item.id === line.itemId)?.name} ×{" "}
+                          {line.quantity}
+                        </div>
+                      ))} />
+                    </div>
                     {refund.cancelledAt !== undefined ? (
-                      <p>
+                      <p className="refund-history-cancelled">
                         返品取消済み　
                         {new Date(refund.cancelledAt).toLocaleString("ja-JP")}
                       </p>
                     ) : (
-                      <>
-                        <small>
-                          {refund.restock &&
+                      <small className="refund-history-stock">
+                        <Package size={18} aria-hidden="true"/>
+                        <span>{refund.restock &&
                           refund.lines.some((line) =>
                             items.some(
                               (item) => item.id === line.itemId && item.tracked,
                             ),
                           )
                             ? "在庫に戻しました"
-                            : "在庫の変更なし"}
-                        </small>
-                        {canReturn && !s.void && returnId !== s.id && (
+                            : "在庫の変更なし"}</span>
+                      </small>
+                    )}
+                    {canReturn && (refund.signed || (refund.cancelledAt === undefined && !s.void && returnId !== s.id)) && (
+                      <div className="refund-history-actions">
+                        {refund.signed && <RefundSignPreview saleId={s.id} refundId={refund.id}/>}
+                        {refund.cancelledAt === undefined && !s.void && returnId !== s.id && (
                           <Button
-                            variant="ghost"
-                            className="danger block"
+                            variant="outline"
+                            className="danger refund-history-cancel"
                             onClick={async () => {
                               const amount = yen(refundTotal(refund));
                               if (
@@ -331,7 +328,7 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
                             返品を取り消す
                           </Button>
                         )}
-                      </>
+                      </div>
                     )}
                   </div>
                 ))} />
