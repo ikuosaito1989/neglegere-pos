@@ -2821,3 +2821,28 @@ body > main[aria-label="売上"] { overflow-anchor: none; }
 .sale-history-actions>button.danger {margin-top:4px;}
 .scanCart {gap:8px;}
 .quick-pin-row {gap:6px;}
+/* The sheet slides as one opaque surface, not a fading overlay. */
+dialog.shop-menu-panel[open]{animation:shop-sheet-in 180ms ease-out;}
+@keyframes shop-sheet-in{from{transform:translateY(24px)}to{transform:translateY(0)}}
+.shop-sheet-content header{position:relative;padding-top:20px}
+.shop-sheet-content header::before{content:"";position:absolute;top:7px;left:calc(50% - 22px);width:44px;height:5px;border-radius:5px;background:var(--line)}
+.shop-sheet-list button{border:1px solid var(--line);border-radius:12px;min-height:50px}
+.shop-sheet-list button>svg:first-child{color:var(--brand-ink)}
+.shop-sheet-list [aria-current=true]{border-color:var(--success-line);background:var(--success-bg)}
+.cloud-store-guide .cloud-benefit-art{background:none;aspect-ratio:110/96}
+.cloud-store-guide .cloud-benefit-art svg:first-child{width:100%;height:100%;margin:0;stroke-width:2.4}
+.cloud-store-guide .cloud-benefit-art svg:last-child{width:100%;height:100%;margin:0;align-self:center}
+.cloud-store-guide .cloud-benefits li{font-size:clamp(11px,3.4vw,14px)}
+.product-code-card {padding:4px 8px;background:var(--bg);}
+.product-code-card .registrationScanner .productScanButton:not(.productRescan){display:flex;gap:8px;min-height:60px;align-items:center;justify-content:space-between;text-align:left;}
+.product-code-card .productScanButton>svg:first-child{width:62px;height:56px;flex:none;}
+.product-code-card .productScanText{flex:1;min-width:0}
+.product-code-card .productScanText b{font-size:14px}
+.product-scan-icon{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;background:var(--primary);color:var(--primary-text);flex:none;}
+@media(prefers-reduced-motion:reduce){dialog.shop-menu-panel[open]{animation:none}}
+.product-csv-actions>button,.product-csv-actions>input{display:flex;width:100%;margin-top:12px}
+.cart-header-actions{gap:8px;flex-wrap:wrap;}
+.print-zoom-controls{gap:8px}
+.payment-screen .cash-tender-buttons{gap:6px}
+.line-discount-trigger,.scanCodeRemove{min-height:44px}
+.install-guide button{min-height:44px}

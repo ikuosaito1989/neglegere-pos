@@ -9,6 +9,7 @@ import { lookupScannedProductNumber, scanProductNumberDigits } from "../lib/scan
 import { notify, fail, insufficientStock, usePOS } from "../lib/store";
 import { Button } from "./button";
 import { ScanTools, ScanSheet, toggleLight, readCodePhoto } from "./scan-tools";
+import {BenefitArt} from "./benefit-art";
 import { useLiveQuery } from "dexie-react-hooks";
 import { readSound, prepareAudio, playSound } from "../lib/scan-sound";
 import { isRegistrationCodeText, isRegistrationBarcode, registrationBarcodeNotice, type ScannedCode } from "../lib/product-code";
@@ -913,13 +914,14 @@ export function Scanner({
               disabled={disabled}
               variant={registration ? "outline" : "default"}
               className={registration ? "productScanButton" : "startScan"}
+              aria-label={registration?"商品バーコードをスキャン":undefined}
               onClick={startCamera}
             >
               {registration ? <>
-                <ScanLine size={26} aria-hidden="true" />
+                <BenefitArt kind="barcode"/>
                 <span className="productScanText">
-                  <b>商品バーコードをスキャン</b><small>未登録・市販品のバーコードに対応</small>
-                </span>
+                  <b>市販品のバーコード</b><small>読み取って商品名を探す</small>
+                </span><span className="product-scan-icon"><ScanLine size={23} aria-hidden="true"/></span>
               </> : <>
                 <span className="scanIllustration" aria-hidden="true">
                   <QrCode strokeWidth={1.45} />

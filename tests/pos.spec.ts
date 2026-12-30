@@ -1880,20 +1880,19 @@ test("設定でテーマを切り替え、再読み込み後も保持する", as
   await expect(root).toHaveCSS("color-scheme", "dark");
 });
 
-test("店舗メニューの外側を押すと閉じる", async ({ page }) => {
+test("店舗切替の背景を押すと閉じ、背後を誤操作しない", async ({ page }) => {
   await page.goto("/");
-  const menu = page.locator("details.shop-menu");
-  await menu.locator("summary").click();
-  await expect(menu).toHaveAttribute("open", "");
-  await page.getByRole("button", { name: "設定", exact: true }).click();
-  const settingsMenu = page.locator("details.shop-menu");
-  await settingsMenu.locator("summary").click();
-  const theme=page.getByRole("button", { name: "画面テーマ", exact:true });
-  await theme.scrollIntoViewIfNeeded();
-  const box=await theme.boundingBox();expect(box).not.toBeNull();
-  // Tap the exposed right edge outside the open store menu, not through it.
-  await theme.click({position:{x:box!.width-12,y:box!.height/2}});
-  await expect(settingsMenu).not.toHaveAttribute("open", "");
+  await page.locator(".shop-select").click();
+  const menu=page.getByRole("dialog",{name:"店舗を切り替える"});
+  await expect(menu).toBeVisible();
+  await page.mouse.click(10,10);
+  await expect(menu).toBeHidden();
+  await page.getByRole("button",{name:"設定",exact:true}).click();
+  await page.locator(".shop-select").click();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await page.getByRole("button",{name:"画面テーマ",exact:true}).click();
   await expect(page.getByRole("heading",{name:"画面テーマ",exact:true})).toBeVisible();
 });
 
@@ -6143,7 +6142,7 @@ test("モバイルの会計・商品コードのコンパクト画面で従来�
   const code = page.getByRole("group",{name:"商品コード"});
   const price=page.getByLabel("価格（円）"), tax=page.getByLabel("税込価格の税率"), stock=page.getByLabel("在庫数");
   const name = page.getByLabel("商品名", {exact:true});
-  await expect(code).toContainText("保存すると自動で番号がつきます");
+  await expect(page.locator(".product-code-number")).toContainText("保存時に自動付与");
   await name.fill("ウェットティッシュ");
   await price.fill("500");
   await tax.selectOption("10");
@@ -6158,7 +6157,7 @@ test("モバイルの会計・商品コードのコンパクト画面で従来�
   await expect(code).toContainText("2910082603601");
   await button("保存する").click();
   await page.getByRole("button",{name:/ウェットティッシュ/}).click();
-  await expect(code).toContainText("No.001");
+  await expect(page.locator(".product-code-number")).toContainText("No.001");
   await expect(code).toContainText("登録済みバーコード");
   await expect(code).toContainText("2910082603601");
   await expect(code.getByRole("button",{name:"再スキャン",exact:true})).toBeVisible();
@@ -6187,7 +6186,7 @@ test("モバイルの会計・商品コードのコンパクト画面で従来�
   await expect(code).toContainText("45123450");
   await button("商品コードを外す").click();
   await expect(code.getByRole("button",{name:/商品バーコードをスキャン/})).toBeVisible();
-  await expect(code).toContainText("No.001");
+  await expect(page.locator(".product-code-number")).toContainText("No.001");
   await expect(price).toHaveValue("500");
   await expect(tax).toHaveValue("10");
   await expect(stock).toHaveValue("10");

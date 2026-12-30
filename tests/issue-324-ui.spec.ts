@@ -9,7 +9,9 @@ test("fixed illustrations and sheet keep compact layouts at phone sizes",async({
   await expect(art).toHaveAttribute("src",/^data:image\/svg\+xml/);
   await expect.poll(()=>art.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth>0)).toBe(true);
   await b("商品を登録").click();
-  await expect(page.getByLabel("商品名",{exact:true})).toBeVisible();
+  await expect(page.getByLabel("商品名",{exact:true})).toBeInViewport();
+  await expect(page.getByLabel("価格（円）")).toBeInViewport();
+  await page.screenshot({path:info.outputPath("product-form.png"),animations:"disabled"});
   await page.getByLabel("商品名",{exact:true}).fill("合成商品");
   await page.getByLabel("価格（円）").fill("200");await b("保存する").click();
   await expect(page.getByText("合成商品",{exact:true})).toBeVisible();
@@ -23,7 +25,7 @@ test("fixed illustrations and sheet keep compact layouts at phone sizes",async({
     await expect(dialog).toBeVisible();
     const r=await dialog.boundingBox();expect(r!.x).toBeGreaterThanOrEqual(0);expect(r!.y).toBeGreaterThanOrEqual(0);
     await expect(dialog.getByRole("button",{name:"店舗管理",exact:true})).toBeVisible();
-    await page.screenshot({path:info.outputPath("sheet-"+width+".png")});
+    await page.screenshot({path:info.outputPath("sheet-"+width+".png"),animations:"disabled"});
     await dialog.getByRole("button",{name:"閉じる",exact:true}).click();
     await expect(dialog).toBeHidden();
   }

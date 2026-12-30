@@ -152,7 +152,7 @@ export function Register({
       });
       scope.verify();return result;
     }catch{return undefined;}
-  },[preview,guideConfirmed,draftReady,visibleQuick?.scope.key,visibleQuick?.salesReadable]);
+  },[preview,guideConfirmed,draftReady,visibleQuick?.scope.key,visibleQuick?.salesReadable])??visibleQuick?.firstStatus;
   const firstCheckout=guideConfirmed&&draftReady&&firstStatus?.key===visibleQuick?.scope.key&&firstStatus?.sales===0&&!firstStatus?.holds&&!firstStatus?.pending&&!cart.length&&!uncertainPayment;
   const cartEditDisabled = !draftReady || Boolean(uncertainPayment);
   const cartLocked = cartEditDisabled || draftBusy;

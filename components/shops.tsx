@@ -145,7 +145,7 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
                   aria-current={s.id===shared?.id?"true":undefined}
                   onClick={() => {menu.current?.close();void selectShared(s.id);}}
                 >
-                  <span className="shop-listed-name">{s.name}</span><small className="shop-storage-tag">{labels[s.role]}</small>{s.id===shared?.id&&<Check size={18} aria-label="選択中"/>}
+                  <Store size={21} aria-hidden="true"/><span className="shop-listed-name">{s.name}</span><small className="shop-storage-tag">{labels[s.role]}</small>{s.id===shared?.id&&<Check size={18} aria-label="選択中"/>}
                 </Button>
               ))}
 
@@ -163,7 +163,7 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
                 select(item.id);
               }}
             >
-              <span className="shop-listed-name">{item.name}</span><small className="shop-storage-tag" aria-hidden="true">端末内</small>{item.id===active?.id&&<Check size={18} aria-label="選択中"/>}
+              <Store size={21} aria-hidden="true"/><span className="shop-listed-name">{item.name}</span><small className="shop-storage-tag" aria-hidden="true">端末内</small>{item.id===active?.id&&<Check size={18} aria-label="選択中"/>}
             </Button>
           ))}
           </> }
@@ -172,7 +172,7 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
           {!remoteId&&!archived&&(!account||account.owner)&&onCloud&&<Button variant="ghost" onClick={()=>{menu.current?.close();onCloud();}}><CloudCheck size={18}/>クラウド保存について</Button>}
           {active && (!remoteId || (shared?.role === "owner" && account?.canManageStores)) && (
             <Button
-              variant="outline"
+              variant="default"
               onClick={() => {
                 menu.current?.close();
                 guardShopForm(()=>setMode(mode ? undefined : "rename"));

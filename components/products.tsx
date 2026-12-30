@@ -54,13 +54,13 @@ const categoryKey=(value:string)=>value.normalize("NFKC").trim().toLocaleLowerCa
 function ProductCodes({product}:{product:Product}) {
   return product.scanCode&&isRegistrationCodeText(product.scanCode)?<div className="product-code-chips"><span><Barcode size={14} aria-hidden="true"/>市販品バーコード</span></div>:null;
 }
+function ProductThumbImage({src}:{src:string}){
+  const [failed,setFailed]=useState(false);
+  return failed?<Package className="thumb p-4"/>:<img alt="" className="thumb" src={src} onError={()=>setFailed(true)}/>;
+}
 export function Thumb({ id }: { id: string }) {
   const img = useLiveQuery(() => db.productImages.get(id), [id]);
-  return img ? (
-    <img alt="" className="thumb" src={img.src} />
-  ) : (
-    <Package className="thumb p-4" />
-  );
+  return img?.id===id?<ProductThumbImage key={img.src} src={img.src}/>:<Package className="thumb p-4"/>;
 }
 export function List({
   products,
@@ -503,7 +503,7 @@ export function Products({
           select={(p) => openFromList(p, true)}
         />}
         {(canBulkImport || canSharedExport) && (
-          <details>
+          <details className="product-csv-actions">
             <summary>商品の一括登録・保存（CSV）</summary>
             <p>
               商品番号,商品名,価格,在庫,カテゴリー,ID,読取コード,税率,原価,メモ（UTF-8）
@@ -640,13 +640,7 @@ export function Products({
         <RequiredLegend />
         
         <div className="product-code-card" aria-label="商品コード" role="group">
-            <div className="product-barcode-intro"><GuideArt name="first-guide/label"/><div><h3>市販品のバーコード</h3><small>読み取ると商品名の候補を探せます。</small></div></div>
-            <div className="product-code-number">
-              <span>商品番号</span>
-              {p.productNumber !== undefined
-                ? <strong>No.{formatProductNumber(p.productNumber)}</strong>
-                : <small>保存時に自動付与</small>}
-            </div>
+            
             <Scanner onCapture={capture} scanCode={p.scanCode}
               scanCodeRegistered={edit && Boolean(p.scanCode && products.find(product => product.id === p.id)?.scanCode === p.scanCode)}
               disabled={busy || !canScanProducts} />
@@ -738,6 +732,12 @@ export function Products({
           />{" "}
           在庫を管理しない
         </label>
+            <div className="product-code-number">
+              <span>商品番号</span>
+              {p.productNumber !== undefined
+                ? <strong>No.{formatProductNumber(p.productNumber)}</strong>
+                : <small>保存時に自動付与</small>}
+            </div>
         {canUseDetails && <ProductMemoField initial={p.memo} />}
         <div className="stack product-image-field">
           <p className="product-image-label"><b>商品画像</b></p>
