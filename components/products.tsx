@@ -42,7 +42,7 @@ import { Button } from "./button";
 import { Scanner } from "./scanner";
 import {createProductSearch} from "../lib/product-search";
 import {useProductSearchQuery} from "./product-search-query";
-import {useProductReadings,readingAliases} from "./product-reading-context";
+import {useProductReadings,readingAliases,readingSearchStatus,readingResultCount,ReadingSearchFeedback} from "./product-reading-context";
 import {SearchFilterButton,SearchFocusHeader,useSearchFocus} from "./search-focus";
 import {matchesStock,ProductStockFilterSheet,type ProductFilters,type StockFilter} from "./product-stock-filter";
 import { sortProducts, type ProductSort } from "../lib/product-sort";
@@ -108,10 +108,11 @@ export function List({
   const {effectiveQuery,pending,compositionEvents}=useProductSearchQuery(query);
   const {attach,finish:finishSearch,onFocus:focusSearch,onBlur:blurSearch,attribute:searchAttribute}=useSearchFocus();
   const readings=useProductReadings();
+  const readingStatus=readingSearchStatus(readings,effectiveQuery);
   const [filterOpen,openFilter]=useState(false);
   // Each list owns only its currently authorized catalog; no global index or
   // persistent cache. The register picker already supplies ranked results.
-  const search=useMemo(()=>hideSearch?undefined:createProductSearch(products,readingAliases(readings)),[products,hideSearch,readings]);
+  const search=useMemo(()=>hideSearch?undefined:createProductSearch(products,readingAliases(readings.rows)),[products,hideSearch,readings.rows]);
   const groups=useMemo(()=>search?.searchGroups(effectiveQuery)??[products],[search,products,effectiveQuery]);
   const matches=useMemo(()=>{
     return groups.flatMap(group=>{
@@ -127,14 +128,14 @@ export function List({
           type="search" value={query} onValueChange={set} {...compositionEvents}
           onFocus={focusSearch} onBlur={event=>{compositionEvents.onBlur();blurSearch();}}/>
         <div className="search-list-toolbar">
-          <small aria-live="polite">{matches.length.toLocaleString("ja-JP")}件の商品</small>
+          <small aria-live="polite">{pending?"検索結果を更新中":readingResultCount(matches.length,readingStatus)}</small>
           {sort&&onFiltersChange&&<SearchFilterButton active={category!==undefined||stock!=="all"||sort!=="updated-new"} onClick={()=>{finishSearch();openFilter(true);}}/>}
         </div>
       </>}
       {filterOpen&&sort&&onFiltersChange&&<ProductStockFilterSheet initial={{category,stock,sort}} categories={categories}
-        products={groups.flat()} apply={next=>{onFiltersChange(next);openFilter(false);}} close={()=>openFilter(false)}/>}
+        products={groups.flat()} searchIncomplete={pending||readingStatus!=="ready"} apply={next=>{onFiltersChange(next);openFilter(false);}} close={()=>openFilter(false)}/>}
       {!hideSearch&&query.trim()&&<small className="search-focus-hide">名前などの一致度順に表示し、同じ一致度内で並べ替えます。</small>}
-      {pending&&<small role="status">検索中…</small>}
+      {!hideSearch&&(pending?<small role="status">検索中…</small>:<ReadingSearchFeedback status={readingStatus}/>)}
       <div className="search-focus-results" inert={pending} aria-busy={pending||undefined}>
       <Paginated key={JSON.stringify([category, effectiveQuery, sort,stock])} items={matches} label="商品一覧" scrollToTop={scrollToTop} page={page} onPageChange={onPageChange} render={(page) => {
         const renderContent = (p: Product) => <>
@@ -159,7 +160,7 @@ export function List({
           </button>
         ));
       }} />
-      {!pending&&products.length > 0 && matches.length === 0 && (
+      {!pending&&(hideSearch||readingStatus==="ready")&&products.length > 0 && matches.length === 0 && (
         <div className="stack"><p>該当する商品はありません。</p><small>検索する言葉や絞り込みを変更してください。</small>{!hideSearch&&<Button type="button" variant="outline" onClick={()=>{set("");onFiltersChange?.({category:undefined,stock:"all",sort:sort??"updated-new"});}}>検索・絞り込みを解除</Button>}</div>
       )}
       {!products.length && (

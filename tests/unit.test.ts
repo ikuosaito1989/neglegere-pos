@@ -1604,3 +1604,146 @@ it("決済QRの有無・変更に応じた候補と結果不明時の元決済�
   expect(await db.sales.count()).toBe(1);
   expect((await db.products.get(product.id))?.stock).toBe(2);
 });
+
+it("最後に確定した方法を端末内の店舗・利用者単位で記憶し、未確定リトライでも元のQR IDを保つ",async()=>{
+  const {completedPaymentDescriptor,initialPaymentChoice,lastPaymentKey,rememberLastPayment}=await import("../lib/last-payment-method");
+  const {isSharedPreferenceKey}=await import("../lib/shared-logout");
+  const {SharedNetworkError}=await import("../lib/shared");
+  const map=new Map<string,string>();
+  const storage={getItem:(key:string)=>map.get(key)??null,setItem:(key:string,value:string)=>{map.set(key,value);}} as Storage;
+  const scope={database:db.name,key:"local:"+db.name,shared:false,verify:()=>{}};
+  const actorA={database:"remote-A",key:"actor:A:owner",shared:true,verify:()=>{}};
+  const actorB={...actorA,key:"actor:B:owner"},role={...actorA,key:"actor:A:cashier"},store={...actorA,database:"remote-B"};
+  const qrA={id:"PayPay",name:"同じ表示名",src:"data:image/jpeg;base64,AAAA",createdAt:1,updatedAt:1};
+  const qrB={...qrA,id:"楽天ペイ"};
+  const d=await completedPaymentDescriptor({method:qrA.name,cashPayment:false},qrA);
+  rememberLastPayment(actorA,d,storage);
+  expect(await initialPaymentChoice(actorA,[qrA,qrB],storage)).toMatchObject({id:qrA.id,qr:qrA});
+  expect(map.get(lastPaymentKey(actorA))).not.toContain(qrA.src);
+  for(const other of [actorB,role,store]) expect(await initialPaymentChoice(other,[qrA,qrB],storage)).toEqual({id:"現金"});
+  expect(isSharedPreferenceKey(lastPaymentKey(actorA))).toBe(true);
+  expect(isSharedPreferenceKey(lastPaymentKey(scope))).toBe(false);
+  expect(await initialPaymentChoice(actorA,[qrB],storage)).toEqual({id:qrA.id});
+  expect(await initialPaymentChoice(actorA,[{...qrA,src:"data:image/jpeg;base64,BBBB"},qrB],storage)).toEqual({id:qrA.id});
+  expect(await initialPaymentChoice(actorA,[{...qrA,updatedAt:2}],storage)).toEqual({id:qrA.id});
+  expect(await completedPaymentDescriptor({method:qrA.name,cashPayment:false})).toBeUndefined();
+  const expired={...actorA,verify:()=>{throw Error("店舗変更");}};
+  rememberLastPayment(expired,{id:"その他"},storage);
+  expect(await initialPaymentChoice(actorA,[qrA,qrB],storage)).toMatchObject({id:qrA.id});
+  await expect(initialPaymentChoice(expired,[qrA],storage)).rejects.toThrow("店舗変更");
+
+  vi.stubGlobal("localStorage",storage);
+  try{
+    await initializeCartDrafts();
+    const fresh=(await db.products.get(p.id))!;
+    await mutateCartDraft(current=>({...current,cart:[{p:fresh,q:1}]}));
+    const finish:Parameters<typeof checkoutCartDraft>[1]=async(draft,confirmed)=>checkout(draft.checkoutId,draft.cart,0,confirmed.paid,confirmed.method,confirmed.cashPayment);
+    expect(await initialPaymentChoice(scope,[],storage)).toEqual({id:"現金"});
+    await expect(checkoutCartDraft({paid:150,method:"その他",cashPayment:false},async()=>{throw Error("拒否");})).rejects.toThrow("拒否");
+    expect(map.has(lastPaymentKey(scope))).toBe(false);
+    await checkoutCartDraft({paid:150,method:"クレジットカード",cashPayment:false},finish);
+    expect(await initialPaymentChoice(scope,[],storage)).toEqual({id:"クレジットカード"});
+    await db.paymentQrs.bulkPut([qrA,qrB]);
+    await mutateCartDraft(current=>({...current,cart:[{p:fresh,q:1}]}));
+    const id=usePOS.getState().id;
+    await expect(checkoutCartDraft({paid:150,method:qrA.name,cashPayment:false},async()=>{throw new SharedNetworkError("試験通信断");},qrA)).rejects.toBeInstanceOf(SharedNetworkError);
+    expect(await initialPaymentChoice(scope,[qrA,qrB],storage)).toEqual({id:"クレジットカード"});
+    // The two registered methods have exactly the same display name.
+    // Uncertain retry cannot guess B or overwrite with today's selection.
+    await db.paymentQrs.delete(qrA.id);
+    await checkoutCartDraft({paid:150,method:qrB.name,cashPayment:false},finish,qrB);
+    expect(await initialPaymentChoice(scope,[qrB],storage)).toEqual({id:qrA.id});
+    expect(await db.sales.get(id)).toMatchObject({method:qrA.name,cashPayment:false,total:150});
+    await mutateCartDraft(current=>({...current,cart:[{p:fresh,q:1}]}));
+    await checkoutCartDraft({paid:150,method:"現金",cashPayment:true},finish);
+    expect(await initialPaymentChoice(scope,[qrB],storage)).toEqual({id:"現金"});
+    expect(await db.sales.count()).toBe(3);
+  }finally{vi.unstubAllGlobals();}
+});
+
+it("AI業務データ網羅表は現行DBの全テーブルを明示する",async()=>{
+ const {aiTableCoverage,productCoverage,saleCoverage,itemCoverage}=await import("../lib/ai-data-coverage");
+ const {product,sale,item}=await import("../lib/db");
+ expect(Object.keys(aiTableCoverage).sort()).toEqual(db.tables.map(t=>t.name).sort());
+ expect(Object.keys(productCoverage).sort()).toEqual(Object.keys(product.shape).sort());
+ expect(Object.keys(saleCoverage).sort()).toEqual(Object.keys(sale.shape).sort());
+ expect(Object.keys(itemCoverage).sort()).toEqual(Object.keys(item.shape).sort());
+});
+it("AIは締め履歴・開閉時点・担当・現金入出金を実記録で集計し営業中や別指標と混同しない",async()=>{
+ const {validateStoreQuery,queryRequiresOwner}=await import("../lib/store-query");
+ const {executeStoreQuery}=await import("../lib/query-runtime");
+ const time=(date:string)=>Date.parse(date+"T12:00:00+09:00");
+ const base={id:"synthetic-only",openedBy:"担当A",opening:500,baseline:{sales:0,returns:0,returnCancellations:0}};
+ const cashSessions=[
+   {...base,openedAt:time("2026-12-28"),close:{at:time("2026-12-29"),by:"担当B",actual:900,difference:-100,summary:{sales:500,returns:0,returnCancellations:0,deposits:0,withdrawals:0,expected:1000}}},
+   {...base,id:"second",openedAt:time("2026-12-30")},
+ ];
+ const raw={from:"cash_sessions",select:[{field:"close_date",aggregate:"none"}],where:[{field:"status",op:"eq",value:"closed"},{field:"close_date",op:"not_null",value:""}],groupBy:["close_date"],orderBy:0,direction:"desc",limit:20,includeTies:false,confirm:false};
+ const q=validateStoreQuery(raw,"レジじめした日はわからない？",[])!;
+ expect(queryRequiresOwner(q)).toBe(true);
+ const a=executeStoreQuery(q,[],[],[],[],undefined,{cashSessions});
+ expect(a).toMatch(/2026-12-29/);expect(a).not.toMatch(/2026-12-28|2026-12-30|synthetic-only|担当A/);
+ expect(executeStoreQuery(validateStoreQuery({...raw,select:[{field:"difference",aggregate:"sum"}],groupBy:[],orderBy:-1},"現金過不足",[])!,[],[],[],[],undefined,{cashSessions})).toContain("-100円");
+ const m=validateStoreQuery({...raw,from:"cash_movements",select:[{field:"net_amount",aggregate:"sum"}],where:[],groupBy:[],orderBy:-1},"入出金差額",[])!;
+ expect(queryRequiresOwner(m)).toBe(true);
+ expect(executeStoreQuery(m,[],[],[],[],undefined,{cashMovements:[{id:"m1",sessionId:"x",at:time("2026-12-29"),by:"担当",kind:"deposit",amount:1000,note:"秘密メモ"},{id:"m2",sessionId:"x",at:time("2026-12-29"),by:"担当",kind:"withdrawal",amount:200,note:""}]})).toContain("800円");
+ expect(()=>executeStoreQuery(q,[],[],[])).toThrow("query-source-unavailable");
+});
+it("AI業務ビューは原価・商品番号・値引き・税率・返品取消・領収書・カテゴリー・決済設定・スタッフ・店舗を安全に投影",async()=>{
+ const {validateStoreQuery,queryRequiresOwner,querySources,queryViews}=await import("../lib/store-query");
+ const {executeStoreQuery}=await import("../lib/query-runtime");
+ const t=Date.parse("2026-12-29T12:00:00+09:00");
+ const product={...p,id:"P0000000000000001",name:"パン",productNumber:7,cost:100,price:300,category:"飲食",memo:"顧客氏名を含む秘密メモ"};
+ const sale={id:"secret-id",createdAt:t,updatedAt:t,total:280,paid:300,discount:20,method:"現金",void:false,cashier:"担当A",memo:"秘密メモ",refunds:[{id:"r",createdAt:t,returnDate:"2026-12-29",cancelledAt:t+1,restock:true,signed:true as const,lines:[{itemId:"line",quantity:1,net:100}]}]};
+ const line={id:"line",saleId:sale.id,productId:product.id,name:product.name,productNumber:7,price:300,quantity:1,net:280,cost:100,taxRate:8 as const,tracked:true,createdAt:t,updatedAt:t};
+ const extra={productImageIds:new Set([product.id]),categories:[{id:"c",name:"飲食",createdAt:t,updatedAt:t}],paymentMethods:[{name:"QR決済A",createdAt:t,updatedAt:t}],
+  receiptHistory:[{issuedAt:t,saleAt:t,total:280}],staffMembers:[{name:"担当A",role:"staff" as const}],
+  storeStatus:{name:"現在の店",role:"owner" as const,memberCount:1,pendingCount:0,databaseBytes:1000000,imageBytes:null,databaseAtLeast:true,imageAtLeast:false,addressConfigured:true,phoneConfigured:false,taxRegistrationConfigured:false}};
+ const compile=(from:string,field:string,aggregate="none",where:unknown[]=[])=>validateStoreQuery({from,select:[{field,aggregate}],where,groupBy:[],orderBy:-1,direction:"asc",limit:20,includeTies:false,confirm:false},"質問",[])!;
+ const run=(from:string,field:string,aggregate="none",where:unknown[]=[])=>executeStoreQuery(compile(from,field,aggregate,where),[product],[sale],[line],[],undefined,extra);
+ expect(run("products","cost")).toContain("100円");
+ expect(run("products","gross_margin_rate")).toContain("66.67%");
+ expect(run("products","product_number")).toMatch(/\n7/);
+ expect(run("products","image_registered")).toContain("あり");
+ expect(run("sales","discount_amount","sum")).toContain("20円");
+ expect(run("sales","change_amount")).toContain("20円");
+ expect(run("sales","cashier")).toContain("担当A");
+ expect(run("sale_lines","tax_rate")).toContain("8%");
+ expect(run("sale_lines","line_discount_amount")).toContain("20円");
+ expect(run("refunds","status")).toContain("返品取消済み");
+ expect(run("refunds","amount","sum")).toContain("100円");
+ expect(run("categories","product_count")).toContain("1商品");
+ expect(run("payment_methods","name")).toContain("QR決済A");
+ expect(run("receipt_history","sale_amount","sum")).toContain("280円");
+ expect(run("staff_members","display_name")).toContain("担当A");
+ expect(run("store_status","data_bytes")).toContain("下限値");
+ expect(run("store_status","address_configured")).toContain("あり");
+ expect(queryRequiresOwner(compile("staff_members","display_name"))).toBe(true);
+ expect(queryRequiresOwner(compile("refunds","signed"))).toBe(true);
+ expect(queryRequiresOwner(compile("store_status","member_count"))).toBe(true);
+ expect(queryRequiresOwner(compile("store_status","name"))).toBe(false);
+ expect(queryRequiresOwner(compile("refunds","amount","sum"))).toBe(false);
+ expect([...querySources].sort()).toEqual(Object.keys(queryViews).sort());
+ for(const from of querySources){
+   for(const field of Object.keys(queryViews[from]))expect(compile(from,field)).toBeTruthy();
+   for(const field of ["id","secret","src","memo","token","storeId","verifier","recipient","address","phone","signature"])expect(compile(from,field)).toBeNull();
+ }
+ expect(compile("products","gross_margin_rate","sum")).toBeNull();
+ expect(compile("cash_sessions","status","none",[{field:"status",op:"eq",value:"fake"}])).toBeNull();
+ expect(run("sales","memo_present")).not.toContain("秘密メモ");
+ expect(run("products","memo_present")).not.toContain("顧客氏名");
+ expect(run("receipt_history","sale_amount")).not.toContain("secret-id");
+});
+
+it("AIの商品画像登録有無は同期確定の参照または旧版の主キーだけから読み取り画像本体を取得しない",async()=>{
+ const {readImageRegistrationIds}=await import("../lib/insights");
+ const legacy="P0000000000000004",pending="P0000000000000005";
+ await db.productImages.put({id:legacy,createdAt:1,updatedAt:1,src:"data:image/jpeg;base64,AA=="});
+ await db.sharedImageRefs.put({id:pending,createdAt:2,updatedAt:2,pending:1});
+ const get=vi.spyOn(db.productImages,"get");const full=vi.spyOn(db.productImages,"toArray");
+ try{
+  expect([...await readImageRegistrationIds(db,false)]).toEqual([legacy]);
+  expect([...await readImageRegistrationIds(db,true)]).toEqual([pending]);
+  expect(get).not.toHaveBeenCalled();expect(full).not.toHaveBeenCalled();
+ }finally{get.mockRestore();full.mockRestore();}
+});

@@ -1,11 +1,31 @@
-import type { Product, Sale, Item } from "./db";
+import type { Product, Sale, Item, PaymentQr } from "./db";
 import { activeRefunds, refundTotal, returnDay } from "./refunds";
 import type { DetailTarget } from "./store-questions";
-import { queryColumn, filterLiteral, type StoreQuery } from "./store-query";
+import { queryColumn, filterLiteral, queryTitles, usesQueryField, type StoreQuery } from "./store-query";
 import { presentQueryResult, type QueryPresentation } from "./query-presentation";
+import type { CashSession,CashMovement } from "./cash-model";
+import {productMargins} from "./product-details";
+
 
 type Cell = string | number | null;
 type Row = { values: Record<string, Cell>; target?: DetailTarget };
+export type QuerySupplement={
+  productImageIds?: ReadonlySet<string>;
+  cashSessions?: CashSession[];
+  cashMovements?: CashMovement[];
+  categories?: {id:string;name:string;createdAt:number;updatedAt:number}[];
+  paymentMethods?: Pick<PaymentQr,"name"|"createdAt"|"updatedAt">[];
+  receiptHistory?: {issuedAt:number; saleAt:number; total:number}[];
+  staffMembers?: {name:string;role:"staff"|"cashier"}[];
+  storeStatus?: {name:string;role:"owner"|"staff";memberCount:number|null;pendingCount:number;
+     databaseBytes:number|null;imageBytes:number|null;databaseAtLeast:boolean|null;imageAtLeast:boolean|null;
+     addressConfigured:boolean|null;phoneConfigured:boolean|null;taxRegistrationConfigured:boolean|null};
+};
+const yesNo=(v:boolean)=>v?"yes":"no";
+const presence=(v:boolean|null)=>v===null?null:yesNo(v);
+const rate=(v:number|null|undefined)=>v===undefined||v===null?null:Math.round(v*100)/100;
+function required<T>(v:T|undefined):T{if(v===undefined)throw Error("query-source-unavailable");return v;}
+
 export const QUERY_MAX_ROWS = 100000;
 const QUERY_MAX_GROUPS = 20000;
 const norm = (s: string) =>
@@ -53,6 +73,7 @@ function makeRows(
   sales: Sale[],
   items: Item[],
   tick: () => void,
+  extra: QuerySupplement,
 ) {
   const rows: Row[] = [];
   const push = (row: Row) => {
@@ -63,18 +84,85 @@ function makeRows(
     for (const p of products) {
       tick();
       if (p.deleted) continue;
+      const margin=productMargins(p.price,p.cost);
       push({
         values: {
           name: p.name,
           price: p.price,
           stock: p.stock,
           category: p.category,
+          product_number:p.productNumber??null,
+          barcode_registered:yesNo(!!p.scanCode),
+          image_registered:extra.productImageIds?yesNo(extra.productImageIds.has(p.id)):null,
+          stock_managed:yesNo(p.stock!==null),
+          memo_present:yesNo(!!p.memo),
+          cost:p.cost??null,
+          gross_profit:margin?.gross??null,
+          cost_rate:rate(margin?.costRate),
+          gross_margin_rate:rate(margin?.grossRate),
           tax_rate: p.taxRate ?? 0,
           created_date: returnDay(p.createdAt),
           updated_date: returnDay(p.productUpdatedAt??p.updatedAt),
         },
         target: { kind: "product", productId: p.id, label: p.name },
       });
+    }
+    return rows;
+  }
+  function add(values:Record<string,Cell>){tick();push({values});}
+  if(q.from==="cash_sessions"){
+    for(const v of required(extra.cashSessions)){
+      const summary=v.close?.summary;
+      add({opened_date:returnDay(v.openedAt),opened_clock:dates(v.openedAt).clock,
+        close_date:v.close?returnDay(v.close.at):null,close_clock:v.close?dates(v.close.at).clock:null,
+        status:v.close?"closed":"open",opening_amount:v.opening,
+        cash_sales:summary?.sales??null,cash_returns:summary?.returns??null,cash_return_cancellations:summary?.returnCancellations??null,
+        deposits:summary?.deposits??null,withdrawals:summary?.withdrawals??null,expected_amount:summary?.expected??null,
+        actual_amount:v.close?.actual??null,difference:v.close?.difference??null,
+        opened_by:v.openedBy,closed_by:v.close?.by??null});
+    }
+    return rows;
+  }
+  if(q.from==="cash_movements"){
+    for(const v of required(extra.cashMovements))add({...dates(v.at),movement:v.kind,amount:v.amount,
+      net_amount:v.kind==="deposit"?v.amount:-v.amount,cashier:v.by,note_present:yesNo(!!v.note)});
+    return rows;
+  }
+  if(q.from==="categories"){
+    const counts=new Map<string,number>();
+    for(const p of products){tick();if(!p.deleted)counts.set(p.category,(counts.get(p.category)??0)+1);}
+    for(const c of required(extra.categories))add({category:c.name,created_date:returnDay(c.createdAt),
+      updated_date:returnDay(c.updatedAt),product_count:counts.get(c.name)??0});
+    return rows;
+  }
+  if(q.from==="payment_methods"){
+    for(const v of required(extra.paymentMethods))add({name:v.name,created_date:returnDay(v.createdAt),updated_date:returnDay(v.updatedAt)});
+    return rows;
+  }
+  if(q.from==="receipt_history"){
+    for(const v of required(extra.receiptHistory))add({...dates(v.issuedAt),sale_date:returnDay(v.saleAt),sale_amount:v.total});
+    return rows;
+  }
+  if(q.from==="staff_members"){
+    for(const v of required(extra.staffMembers))add({display_name:v.name,role:v.role});
+    return rows;
+  }
+  if(q.from==="store_status"){
+    const v=required(extra.storeStatus);
+    add({name:v.name,role:v.role,member_count:v.memberCount,pending_count:v.pendingCount,data_bytes:v.databaseBytes,
+      image_bytes:v.imageBytes,data_at_least:presence(v.databaseAtLeast),image_at_least:presence(v.imageAtLeast),
+      address_configured:presence(v.addressConfigured),phone_configured:presence(v.phoneConfigured),tax_registration_configured:presence(v.taxRegistrationConfigured)});
+    return rows;
+  }
+  if(q.from==="refunds"){
+    for(const sale of sales){
+      tick();
+      for(const v of sale.refunds??[]){
+        const date=v.returnDate??returnDay(v.createdAt);
+        add({...dates(v.createdAt,date),status:v.cancelledAt===undefined?"active":"cancelled",
+          cancelled_date:v.cancelledAt===undefined?null:returnDay(v.cancelledAt),
+          amount:refundTotal(v),quantity:v.lines.reduce((n,l)=>n+l.quantity,0),restocked:yesNo(v.restock),signed:yesNo(!!v.signed)});
+      }
     }
     return rows;
   }
@@ -102,7 +190,7 @@ function makeRows(
       },
     ) {
       const d = dates(time, date),
-        base = { ...d, event: kind, payment: sale.method };
+        base = { ...d, event: kind, payment: sale.method, cashier:sale.cashier??null };
       const target: DetailTarget = {
         kind: "sale",
         saleId: sale.id,
@@ -119,6 +207,12 @@ function makeRows(
           values: {
             ...base,
             ...money(kind, amount),
+            cash_payment:yesNo(sale.cashPayment??sale.method==="現金"),
+            paid_amount:kind==="sale"?sale.paid:null,
+            change_amount:kind==="sale"&&(sale.cashPayment??sale.method==="現金")?Math.max(0,sale.paid-sale.total):null,
+            discount_amount:kind==="sale"?sale.discount:null,
+            memo_present:yesNo(!!sale.memo),
+            discount_reason_present:yesNo(!!sale.discountReason),
             checkout_count: kind === "sale" ? 1 : 0,
             refund_count: kind === "sale" ? 0 : 1,
           },
@@ -142,7 +236,12 @@ function makeRows(
             ...base,
             ...money(kind, net),
             name: item.name,
+            product_number:item.productNumber??null,
             price: item.price,
+            cost:item.cost??null,
+            line_discount_amount:kind==="sale"?item.price*quantity-net:null,
+            stock_managed:yesNo(item.tracked),
+            unregistered_item:yesNo(!!item.adHoc),
             tax_rate: item.taxRate ?? 0,
             net_quantity: kind === "sale" ? quantity : -quantity,
             sale_quantity: kind === "sale" ? quantity : 0,
@@ -168,11 +267,6 @@ function makeRows(
   }
   return rows;
 }
-const titles = {
-  products: "登録商品（現在）",
-  sales: "会計・返品・取消",
-  sale_lines: "商品別取引明細",
-} as const;
 const aggName = {
   none: "",
   count: "件数",
@@ -223,7 +317,7 @@ export function describeStoreQuery(q: StoreQuery) {
         (q.direction === "desc" ? " 降順" : " 昇順")
       : "";
   return (
-    titles[q.from] +
+    queryTitles[q.from] +
     "：" +
     selections +
     (conditions ? "\n条件：" + conditions : "") +
@@ -233,6 +327,10 @@ export function describeStoreQuery(q: StoreQuery) {
 function format(q: StoreQuery, i: number, value: Cell) {
   const x = q.select[i];
   if (value === null) return "未設定・該当なし";
+  if(typeof value==="string"&&queryColumn(q.from,x.field)?.enumValues){
+    const labels:Record<string,string>={sale:"会計",refund:"返品",cancel:"取消",yes:"あり",no:"なし",open:"営業中",closed:"締め済み",active:"返品済み",cancelled:"返品取消済み",deposit:"入金",withdrawal:"出金",owner:"管理者",staff:"スタッフ",cashier:"レジのみ"};
+    return labels[value]??value;
+  }
   if (typeof value === "string")
     return (
       { sale: "会計", refund: "返品", cancel: "取消" } as Record<string, string>
@@ -291,7 +389,7 @@ function cellCompare(a: Cell, op: StoreQuery["where"][number]["op"], b: Cell) {
 }
 type State = { n: number; sum: number; current: Cell; distinct?: Set<Cell> };
 type Bucket = { cells: State[]; target?: DetailTarget };
-function aggregate(state: State, x: StoreQuery["select"][number], row: Row) {
+function aggregate(state: State, x: StoreQuery["select"][number], row: Row, decimal=false) {
   const v = x.field === "*" ? 1 : (row.values[x.field] ?? null);
   if (x.aggregate === "none") {
     state.current = v;
@@ -304,9 +402,9 @@ function aggregate(state: State, x: StoreQuery["select"][number], row: Row) {
     return;
   }
   if (x.aggregate === "sum" || x.aggregate === "avg") {
-    if (typeof v !== "number" || !Number.isSafeInteger(state.sum + v))
+    if (typeof v !== "number" || !Number.isSafeInteger(state.sum + (decimal?Math.round(v*100):v)))
       throw Error("query-integrity");
-    state.sum += v;
+    state.sum += decimal?Math.round(v*100):v;
   }
   if (
     x.aggregate === "min" &&
@@ -319,7 +417,7 @@ function aggregate(state: State, x: StoreQuery["select"][number], row: Row) {
   )
     state.current = v;
 }
-function resultCell(s: State, x: StoreQuery["select"][number]): Cell {
+function resultCell(s: State, x: StoreQuery["select"][number], decimal=false): Cell {
   switch (x.aggregate) {
     case "count":
       return s.n;
@@ -328,7 +426,7 @@ function resultCell(s: State, x: StoreQuery["select"][number]): Cell {
     case "sum":
       return s.sum;
     case "avg":
-      return s.n ? s.sum / s.n : null;
+      return s.n ? s.sum / s.n / (decimal?100:1) : null;
     default:
       return s.current;
   }
@@ -340,10 +438,11 @@ export function executeStoreQuery(
   items: Item[],
   targets: DetailTarget[] = [],
   onPresentation?: (result: QueryPresentation) => void,
+  extra:QuerySupplement={},
 ): string {
   if (q.confirm) throw Error("query-confirm");
   const tick = deadline();
-  const rows = makeRows(q, products, sales, items, tick);
+  const rows = makeRows(q, products, sales, items, tick, extra);
   const filters = q.where.map((f) => ({
     ...f,
     literal: filterLiteral(queryColumn(q.from, f.field)!, f.value) ?? null,
@@ -366,7 +465,7 @@ export function executeStoreQuery(
     tick();
     if (!matches(r)) {
       if (
-        q.from !== "products" &&
+        ["sales","sale_lines","refunds"].includes(q.from) &&
         r.values.hour === null &&
         filters.some((f) => f.field === "hour" || f.field === "clock") &&
         filters
@@ -390,12 +489,12 @@ export function executeStoreQuery(
       bucket = newBucket();
       byGroup.set(key, bucket);
     }
-    for (const [i, x] of q.select.entries()) aggregate(bucket.cells[i], x, r);
+    for (const [i, x] of q.select.entries()) aggregate(bucket.cells[i], x, r,queryColumn(q.from,x.field)?.decimal);
   }
   if (grouped)
     for (const b of byGroup.values()) {
       tick();
-      out.push({ cells: b.cells.map((s, i) => resultCell(s, q.select[i])) });
+      out.push({ cells: b.cells.map((s, i) => resultCell(s, q.select[i],queryColumn(q.from,q.select[i].field)?.decimal)) });
     }
   if (q.orderBy >= 0)
     out.sort((a, b) => {
@@ -434,6 +533,10 @@ export function executeStoreQuery(
     return "条件が多く結果を正確に表示できないため、条件を絞って質問してください。";
   const details = result;
   const notes: string[] = [];
+  if(q.from==="store_status"&&extra.storeStatus){
+    if(usesQueryField(q,"data_bytes")&&extra.storeStatus.databaseAtLeast)notes.push("店舗データ量は表示上限以上（下限値）。");
+    if(usesQueryField(q,"image_bytes")&&extra.storeStatus.imageAtLeast)notes.push("画像データ量は表示上限以上（下限値）。");
+  }
   const formatted: string[][] = [];
   if (q.includeTies && q.limit === 1 && selected > 1) {
     const tie = "同率" + selected + "件";
@@ -447,6 +550,7 @@ export function executeStoreQuery(
       result + "\n該当なし。" + (unknownTime ? "\n時刻不明の返品は除外。" : "")
     );
   }
+  const initialNotes=notes.filter(note=>note.includes("下限値"));
   const capped = Math.min(20, selected);
   let shown = 0;
   for (const r of out.slice(0, capped)) {
@@ -468,11 +572,12 @@ export function executeStoreQuery(
     result += "\n" + note;
     notes.push(note);
   }
-  if (q.orderBy < 0 && out.length > selected) {
+  if ((q.orderBy < 0||q.from==="cash_sessions"&&q.select.length===1&&q.select[0].field==="close_date") && out.length > selected) {
     const note = "ほか" + (out.length - selected) + "件";
     result += "\n" + note;
     notes.push(note);
   }
+  for(const note of initialNotes)result+="\n"+note;
   if (unknownTime) {
     const note = "時刻不明の返品は除外。";
     result += "\n" + note;

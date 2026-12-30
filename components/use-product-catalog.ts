@@ -1,7 +1,6 @@
 "use client";
-import Dexie from "dexie";
-import {useState} from "react";
-import {useLiveQuery} from "dexie-react-hooks";
+import Dexie,{liveQuery,type Subscription} from "dexie";
+import {useCallback,useSyncExternalStore} from "react";
 import {db,type Product} from "../lib/db";
 import {logoutBlocked} from "../lib/logout-state";
 import {remoteId,useShared,refresh,sharedStorageReadFailed,sharedStorageReadInterrupted} from "../lib/shared";
@@ -18,7 +17,7 @@ export function authorizedCatalogScope(){
   if(remoteId){
     const token=localStorage.getItem("pos.session"),role=state.active?.role,confirmedRole=localStorage.getItem("pos.sharedConfirmedRole:"+remoteId);
     if(!token||!role|| (confirmedRole&&confirmedRole!==role)||state.active?.id!==remoteId||state.error||localStorage.getItem("pos.sharedScopeBlocked:"+remoteId))return undefined;
-    return JSON.stringify([db.name,remoteId,token,role]);
+    return JSON.stringify([db.name,remoteId,token,role,state.offline?"offline":"online"]);
   }
   return state.archived?undefined:JSON.stringify([db.name,localShopSelectionStamp()]);
 }
@@ -61,39 +60,128 @@ async function readAuthorizedProductCatalog(scope:string):Promise<CatalogRead|un
   }
 }
 
-/** Prepare a newly opened catalog screen before moving away from the current
- * one. This is a single-use handoff, never a retained cross-visit cache.
- * Mutations or auth publication during the read invalidate this handoff. */
+/** One authorized observation is handed from navigation preparation to the
+ * destination. Starting a second liveQuery after preparation would always
+ * scan the whole catalog twice (and could briefly lose the prepared rows).
+ * A real IndexedDB change still re-runs the original observation. */
+type CatalogObservation={
+  scope:string;
+  result?:CatalogRead;
+  failed?:unknown;
+  watchers:Set<()=>void>;
+  readers:number;
+  handoff?:()=>void;
+  subscription?:Subscription;
+};
+let observation:CatalogObservation|undefined;
+const mounted=new Map<()=>void,string>();
+function publish(entry:CatalogObservation){for(const notify of entry.watchers)notify();}
+function discard(entry:CatalogObservation){
+  entry.handoff?.();entry.handoff=undefined;
+  entry.subscription?.unsubscribe();
+  if(observation===entry)observation=undefined;
+  entry.result=undefined;
+  publish(entry);
+}
+function currentObservation(scope:string){
+  if(observation?.scope===scope)return observation;
+  if(observation)discard(observation);
+  const entry:CatalogObservation={scope,watchers:new Set(),readers:0};
+  observation=entry;
+  for(const [notify,mountedScope] of mounted)if(mountedScope===scope)entry.watchers.add(notify);
+  entry.subscription=liveQuery(()=>readAuthorizedProductCatalog(scope)).subscribe({
+    next(read){
+      if(observation!==entry)return;
+      if(authorizedCatalogScope()!==scope){discard(entry);return;}
+      entry.result=read??{scope,version:useShared.getState().catalogVersion,products:undefined,denied:true};
+      publish(entry);
+    },
+    error(error){
+      if(observation!==entry)return;
+      entry.failed=error;
+      entry.result={scope,version:useShared.getState().catalogVersion,products:undefined,denied:true};
+      publish(entry);
+    }
+  });
+  return entry;
+}
+function unobserved(entry:CatalogObservation){
+  if(!entry.watchers.size&&!entry.readers&&!entry.handoff)discard(entry);
+}
+function invalidateScope(){
+  const scope=authorizedCatalogScope();
+  if(observation&&scope!==observation.scope)discard(observation);
+  // A revoke/reconfirm can be published in one React batch; a still-mounted
+  // subscriber must acquire the newly verified observation rather than wait
+  // indefinitely on the discarded one.
+  if(!observation&&scope&&Array.from(mounted.values()).includes(scope))currentObservation(scope);
+}
+if(typeof window!=="undefined"){
+  useShared.subscribe(invalidateScope);
+  window.addEventListener("storage",invalidateScope);
+  window.addEventListener("pageshow",invalidateScope);
+}
 export async function prepareProductCatalog(signal:AbortSignal):Promise<PreparedProductCatalog>{
   const scope=authorizedCatalogScope();
   if(!scope)throw Error("店舗または権限を確認し、もう一度お試しください");
-  for(let attempt=0;attempt<3;attempt++){
+  signal.throwIfAborted();
+  const entry=currentObservation(scope);
+  entry.readers++;
+  let handedOff=false;
+  try{
+    const result=await new Promise<CatalogRead>((resolve,reject)=>{
+      function stop(){entry.watchers.delete(check);signal.removeEventListener("abort",check);}
+      function check(){
+        if(signal.aborted){stop();reject(signal.reason);return;}
+        if(observation!==entry||authorizedCatalogScope()!==scope){stop();reject(Error("店舗または権限を確認してください"));return;}
+        if(entry.failed){stop();reject(entry.failed);return;}
+        if(entry.result){stop();resolve(entry.result);}
+      }
+      entry.watchers.add(check);
+      signal.addEventListener("abort",check,{once:true});
+      check();
+    });
     signal.throwIfAborted();
-    const result=await readAuthorizedProductCatalog(scope);
-    signal.throwIfAborted();
-    if(!result?.products||result.denied||authorizedCatalogScope()!==scope)break;
-    if(result.version===useShared.getState().catalogVersion)return {...result,products:result.products};
+    if(!result.products||result.denied||authorizedCatalogScope()!==scope)throw Error("店舗のデータを確認し、もう一度お試しください");
+    // Keep the already subscribed read alive only across the render handoff.
+    // A canceled/non-mounted transition expires; the last mounted consumer
+    // releases immediately, so non-catalog screens do not scan products.
+    entry.handoff?.();
+    const release=()=>{clearTimeout(timer);signal.removeEventListener("abort",expire);};
+    const expire=()=>{if(entry.handoff!==release)return;release();entry.handoff=undefined;unobserved(entry);};
+    const timer=setTimeout(expire,5000);
+    entry.handoff=release;
+    signal.addEventListener("abort",expire,{once:true});
+    handedOff=true;
+    return {...result,products:result.products};
+  }finally{
+    entry.readers--;
+    if(!handedOff)unobserved(entry);
   }
-  throw Error("店舗のデータを確認し、もう一度お試しください");
 }
 
-/** Subscribe to the full catalog only on a screen that actually displays it.
- * Scope-tag every response; Dexie's hook may retain the previous result while
- * a dependency changes. Never hand stale products to the next actor/store. */
-export function useProductCatalog(enabled:boolean,prepared?:PreparedProductCatalog):{products:Product[]|undefined;denied:boolean}{
+/** Render only a current-scope observation. Same-scope refresh keeps the last
+ * verified snapshot while Dexie observes committed changes. No version-only
+ * gap, no previous actor/store rows, and no second initial table scan. */
+export function useProductCatalog(enabled:boolean):{products:Product[]|undefined;denied:boolean}{
+  useShared(s=>s.catalogVersion);
   const scope=enabled?authorizedCatalogScope():undefined;
-  const version=useShared(s=>s.catalogVersion);
-  const [activation,setActivation]=useState({scope,epoch:0,prepared});
-  if(activation.scope!==scope||activation.prepared!==prepared)
-    setActivation({scope,epoch:activation.epoch+1,prepared});
-  const epoch=activation.epoch;
-  const result=useLiveQuery(async()=>{
-    if(!scope)return undefined;
-    const read=await readAuthorizedProductCatalog(scope);
-    if(read===undefined)return undefined;
-    return {...read,epoch};
-  },[scope,epoch]);
-  const current=scope&&activation.scope===scope&&result?.scope===scope&&result.epoch===epoch?result:undefined;
-  const seed=prepared&&scope&&prepared.scope===scope&&prepared.version===version?prepared:undefined;
-  return {products:current?current.denied?undefined:current.products:seed?.products,denied:enabled&&(!scope||Boolean(current?.denied))};
+  const subscribe=useCallback((notify:()=>void)=>{
+    if(!scope||authorizedCatalogScope()!==scope)return ()=>{};
+    mounted.set(notify,scope);
+    const entry=currentObservation(scope);
+    entry.handoff?.();entry.handoff=undefined;
+    entry.watchers.add(notify);
+    return ()=>{
+      mounted.delete(notify);
+      const current=observation?.scope===scope?observation:entry;
+      current.watchers.delete(notify);unobserved(current);
+    };
+  },[scope]);
+  const snapshot=useCallback(()=>scope&&authorizedCatalogScope()===scope&&observation?.scope===scope?observation.result:undefined,[scope]);
+  const current=useSyncExternalStore(subscribe,snapshot,()=>undefined);
+  // Preparation's observation is already present before the atomic commit.
+  // No detached seed may be revived once that observation has been released.
+  const read=current;
+  return {products:read?.denied?undefined:read?.products,denied:enabled&&(!scope||Boolean(read?.denied))};
 }

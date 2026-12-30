@@ -7,6 +7,10 @@ describe("公開操作マニュアル",()=>{
  it("クラウドAIが公開マニュアルの全記事を検証・取得できる",()=>{
   expect(assertCloudManual(readFileSync("public/manual-content/ja.json","utf8")).articles.length).toBe(guide.articles.length);
  });
+ it("重複した公開記事IDはモデル候補の不整合になる前に拒否する",()=>{
+  const invalid=structuredClone(guide);invalid.articles.push(invalid.articles[0]);
+  expect(()=>assertCloudManual(JSON.stringify(invalid))).toThrow();
+ });
  it("手順が280文字を超えたらH06になる前にビルドを止める",()=>{
   const invalid=structuredClone(guide);
   invalid.articles.find(a=>a.id==="usage")!.steps[0]="あ".repeat(281);

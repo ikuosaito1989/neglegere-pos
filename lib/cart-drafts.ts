@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { isStorageQuotaError, noteStorageFailure } from "./device-storage";
 import { db, type Product, type PaymentQr } from "./db";
 import { samePaymentMethod, PaymentMethodUnavailableError } from "./payment-methods";
+import {completedPaymentDescriptor,rememberLastPayment,type LastPaymentMethod} from "./last-payment-method";
 import { remoteId, SharedNetworkError, useShared, type CheckoutAuthorization } from "./shared";
 import { capturedTime, sessionHash } from "./shared-offline";
 import { usePOS, type Line } from "./store";
@@ -26,6 +27,8 @@ export type CartDraft = {
   discountMode?: DiscountMode;
   notes?: CheckoutNotes;
   payment?: CartPayment;
+  paymentPreference?: LastPaymentMethod;
+  resumed?: boolean;
   leaseUntil?: number;
 };
 export type CartValues = { cart: Line[]; discount: string; discountMode?:DiscountMode; notes?:CheckoutNotes; id: string };
@@ -39,10 +42,11 @@ export const useCartDrafts = create(() => ({
   scope: "",
   revision: undefined as string | undefined,
   payment: undefined as CartPayment | undefined,
+  resumed: false,
 }));
 export function invalidateCartDrafts() {
   usePOS.setState(empty);
-  useCartDrafts.setState(state => ({ ready: false, scope: "", revision: undefined, payment: undefined, epoch: state.epoch + 1 }));
+  useCartDrafts.setState(state => ({ ready: false, scope: "", revision: undefined, payment: undefined, resumed: false, epoch: state.epoch + 1 }));
 }
 if (typeof window !== "undefined") {
   useShared.subscribe((state, previous) => {
@@ -161,17 +165,34 @@ export async function verifiedCartPreferenceScope(): Promise<CartPreferenceScope
 function values(draft?: CartDraft): CartValues {
   return draft ? { cart: draft.cart, discount: draft.discount, discountMode:draft.discountMode??"yen" as DiscountMode, notes:draft.notes, id: draft.checkoutId } : empty;
 }
+function assertPaymentPreferenceAuthorized(store:string|null,role?:string){
+  if(!store)return;
+  const confirmed=localStorage.getItem("pos.sharedConfirmedRole:"+store);
+  if(useShared.getState().error||localStorage.getItem("pos.sharedScopeBlocked:"+store)||(confirmed&&confirmed!==role))
+    throw Error("店舗またはログイン状態が変更されました");
+}
+export async function verifiedPaymentPreferenceScope():Promise<CartPreferenceScope>{
+  const scope=await verifiedCartPreferenceScope();
+  const verify=()=>{scope.verify();assertPaymentPreferenceAuthorized(scope.store,scope.role);};
+  verify();
+  return {...scope,verify};
+}
+function paymentPreferenceScope(scope:Scope){
+  return {database:db.name,key:scope.key,shared:!!scope.store,verify:()=>{verifyScope(scope);assertPaymentPreferenceAuthorized(scope.store,scope.role);}};
+}
 function install(scope: Scope, draft?: CartDraft) {
   verifyScope(scope);
   usePOS.setState({...values(draft),discountMode:draft?.discountMode??"yen"});
   useCartDrafts.setState({
     ready: true, scope: scope.key, revision: draft?.revision,
     payment: draft?.status === "committing" ? draft.payment : undefined,
+    resumed: Boolean(draft?.resumed),
   });
 }
 function newDraft(scope: Scope, item: CartValues, previous?: CartDraft): CartDraft {
   return {
     id: activeKey(scope.key), scope: scope.key, status: "active",
+    ...(previous?.resumed?{resumed:true}:{}),
     checkoutId: item.id || crypto.randomUUID(),
     // Checkout reads the current authoritative product cost at the moment
     // of sale. Internal details are never needed in a durable cashier cart.
@@ -219,19 +240,22 @@ export function initializeCartDrafts() {
   const stale = () => epoch !== useCartDrafts.getState().epoch;
   return serialize(async () => {
     if (stale()) return;
-    useCartDrafts.setState({ ready: false, scope: "", revision: undefined, payment: undefined });
+    useCartDrafts.setState({ ready: false, scope: "", revision: undefined, payment: undefined, resumed: false });
     const scope = await resolveScope();
     if (stale()) return;
-    const draft = await db.transaction("rw", db.cartDrafts, db.sales, db.pendingSales, async () => {
+    const result = await db.transaction("rw", db.cartDrafts, db.sales, db.pendingSales, async () => {
       verifyScope(scope);
       const row = await db.cartDrafts.get(activeKey(scope.key));
       if (row && (await db.sales.get(row.checkoutId) || (await db.pendingSales.get(row.checkoutId))?.deferred)) {
         await db.cartDrafts.delete(row.id);
-        return undefined;
+        return { completed: row.status==="committing"?row.paymentPreference:undefined };
       }
-      return row;
+      return { draft: row };
     });
-    if (!stale()) install(scope, draft);
+    if (!stale()) {
+      rememberLastPayment(paymentPreferenceScope(scope),result.completed);
+      install(scope,result.draft);
+    }
   }, false).catch(error => {
     if (!stale() && !(error instanceof CatalogPending)) throw error;
   });
@@ -351,7 +375,7 @@ export function resumeHeldCart(plan: ResumePlan, mode: "empty" | "hold" | "disca
         await db.cartDrafts.add({ ...current, id: heldKey(current.checkoutId), status: "held",
           revision: crypto.randomUUID(), updatedAt: Date.now() });
       }
-      const resumed = newDraft(scope, item, target);
+      const resumed = {...newDraft(scope, item, target),resumed:true};
       await db.cartDrafts.put(resumed);
       await db.cartDrafts.delete(target.id);
       verifyScope(scope);
@@ -375,6 +399,8 @@ export async function checkoutCartDraft(payment: CartPayment, execute: (draft: C
     const scope = await resolveScope();
     const authorization = scope.store && scope.token && scope.role ? {store:scope.store, token:scope.token, role:scope.role, actor:scope.actor} : undefined;
     const hasLocks = typeof navigator !== "undefined" && Boolean(navigator.locks);
+    const paymentPreference=await completedPaymentDescriptor(payment,expectedQr).catch(()=>undefined);
+    verifyScope(scope);
     const attempt = async () => {
     let retrying = false;
     const draft = await db.transaction("rw", [db.cartDrafts, db.products, ...(expectedQr?[db.paymentQrs]:[])], async () => {
@@ -398,7 +424,7 @@ export async function checkoutCartDraft(payment: CartPayment, execute: (draft: C
       if (latest.changes.length) throw Error("商品価格・税率が変更されました。カートを確認してください");
       const total = cartTotals(active.cart,active.discount,active.discountMode).total;
       if (!Number.isSafeInteger(payment.paid) || payment.paid < total) throw Error("お預かり金額を確認してください");
-      const next: CartDraft = { ...active, status: "committing", payment, leaseUntil: Date.now() + 180000, revision: crypto.randomUUID(), updatedAt: Date.now() };
+      const next: CartDraft = { ...active, status: "committing", payment, paymentPreference, leaseUntil: Date.now() + 180000, revision: crypto.randomUUID(), updatedAt: Date.now() };
       await db.cartDrafts.put(next);
       verifyScope(scope);
       return next;
@@ -409,6 +435,12 @@ export async function checkoutCartDraft(payment: CartPayment, execute: (draft: C
       verifyScope(scope);
       await execute(draft, draft.payment!, authorization);
       executionSucceeded=true;
+      // A staged, non-deferred outbox is still uncertain, even if an
+      // idempotent attempt returned without throwing. Do not remember it.
+      try {
+        const pending=await db.pendingSales.get(draft.checkoutId);
+        if(!pending||pending.deferred)rememberLastPayment(paymentPreferenceScope(scope),draft.paymentPreference);
+      }catch{/* Missing confirmation of the optional preference. */}
       await db.transaction("rw", db.cartDrafts, async () => {
         const current = await db.cartDrafts.get(draft.id);
         if (current?.checkoutId === draft.checkoutId) await db.cartDrafts.delete(draft.id);
@@ -420,6 +452,7 @@ export async function checkoutCartDraft(payment: CartPayment, execute: (draft: C
       const pending = await db.pendingSales.get(draft.checkoutId);
       const sale = await db.sales.get(draft.checkoutId);
       if (pending || sale) {
+        if(sale||pending?.deferred)rememberLastPayment(paymentPreferenceScope(scope),draft.paymentPreference);
         await db.transaction("rw", db.cartDrafts, async () => {
           const current = await db.cartDrafts.get(draft.id);
           if (current?.checkoutId === draft.checkoutId) await db.cartDrafts.delete(draft.id);
@@ -429,7 +462,7 @@ export async function checkoutCartDraft(payment: CartPayment, execute: (draft: C
       }
       if (!retrying && !(error instanceof SharedNetworkError) &&
           !(scope.store && (executionSucceeded || isStorageQuotaError(error)))) {
-        const restored: CartDraft = { ...draft, status: "active", payment: undefined, leaseUntil: undefined, revision: crypto.randomUUID() };
+        const restored: CartDraft = { ...draft, status: "active", payment: undefined, paymentPreference:undefined, leaseUntil: undefined, revision: crypto.randomUUID() };
         await db.transaction("rw", db.cartDrafts, async () => {
           const current = await db.cartDrafts.get(draft.id);
           if (current?.revision === draft.revision) await db.cartDrafts.put(restored);

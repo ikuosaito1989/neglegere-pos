@@ -1,3 +1,5 @@
+import {useEffect,useState} from "react";
+import {loadingDelay} from "../lib/loading";
 import { Logo } from "./logo";
 import { initialSyncPresentation, type SharedSyncProgress } from "../lib/shared-sync-progress";
 
@@ -10,6 +12,7 @@ export function LoadingOverlay({
   progressUnit = "件",
   initialSyncProgress,
   cancel,
+  navigation=false,
 }: {
   label: string;
   visible?: boolean;
@@ -19,6 +22,7 @@ export function LoadingOverlay({
   progressUnit?: "件" | "ページ";
   initialSyncProgress?: SharedSyncProgress | null;
   cancel?: () => void;
+  navigation?: boolean;
 }) {
   const initialSync = initialSyncProgress !== undefined;
   const presentation = initialSync ? initialSyncPresentation(initialSyncProgress) : undefined;
@@ -38,7 +42,7 @@ export function LoadingOverlay({
     <div
       role="status"
       aria-live="polite"
-      className={initialSync ? "loading-overlay initial-sync-overlay" : "loading-overlay"}
+      className={"loading-overlay"+(initialSync?" initial-sync-overlay":"")+(navigation?" navigation-preparation-overlay":"")}
       data-loading={visible ? "" : undefined}
     >
       <div className="loading-content">
@@ -67,4 +71,15 @@ export function LoadingOverlay({
       </div>
     </div>
   );
+}
+
+// The caller can block controls immediately, but brief work does not show
+// an overlay. Native dialog layers use exactly the same branded presentation.
+export function DelayedLoadingOverlay(props:Parameters<typeof LoadingOverlay>[0]){
+  const [visible,setVisible]=useState(false);
+  useEffect(()=>{
+    const timer=setTimeout(()=>setVisible(true),loadingDelay);
+    return()=>clearTimeout(timer);
+  },[]);
+  return visible?<LoadingOverlay {...props}/>:null;
 }

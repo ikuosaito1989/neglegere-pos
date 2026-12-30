@@ -46,7 +46,6 @@ test("K01/K02: 小型・横向き・タブレットの会計操作を中央と�
   await button(page,"丁度").tap();
   for(const [width,height] of [[320,568],[360,640],[375,667],[390,844],[412,915],[844,390],[768,1024]]){
     await page.setViewportSize({width,height});
-    if(width>660&&height>480)await complete.scrollIntoViewIfNeeded();
     await expect(complete).toBeEnabled();
     await expect.poll(()=>hittable(complete),{message:"K02 "+width+"x"+height}).toBe(true);
     await page.screenshot({path:info.outputPath("payment-"+width+".png")});

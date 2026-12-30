@@ -9,7 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import {flushSync} from "react-dom";
 import {AutomaticFirstGuide} from "../components/first-guide-auto";
 import { InstallGuide } from "../components/install-guide";
-import { LoadingOverlay } from "../components/loading-overlay";
+import { DelayedLoadingOverlay, LoadingOverlay } from "../components/loading-overlay";
 import { NavigationOverlay } from "../components/navigation-overlay";
 import { OperationRecovery } from "../components/operation-recovery";
 import {closeOperationRecovery} from "../lib/operation-recovery";
@@ -34,7 +34,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { db } from "../lib/db";
-import {authorizedCatalogScope,prepareProductCatalog,useProductCatalog,type PreparedProductCatalog} from "../components/use-product-catalog";
+import {authorizedCatalogScope,prepareProductCatalog,useProductCatalog} from "../components/use-product-catalog";
 import {ProductReadingContext,useProductReadingPreparation} from "../components/product-reading-context";
 import type { Product } from "../lib/db";
 import { Products, type ProductListView } from "../components/products";
@@ -122,7 +122,6 @@ export default function App() {
   const disabledTabs = offline && active ? offlineDisabledTabs :
     active?.role === "cashier" ? cashierDisabledTabs : allTabsEnabled;
   const [preparedReports,setPreparedReports]=useState<{data:PreparedReports;scope:string}>();
-  const [preparedCatalog,setPreparedCatalog]=useState<PreparedProductCatalog>();
   const tabReadiness=useRef<{catalogScope?:string;quickScope?:string}>({});
   function prepareTab(next:number,commit:()=>void){
     if(next<=1){
@@ -130,12 +129,12 @@ export default function App() {
       if(tabReadiness.current.catalogScope&&tabReadiness.current.catalogScope===authorizedCatalogScope()){setPreparedReports(undefined);commit();return;}
       const scope=authorizedCatalogScope();
       const current=()=>!!scope&&authorizedCatalogScope()===scope&&!useShared.getState().offline&&useShared.getState().active?.role!=="cashier";
-      void prepareNavigation("tab:catalog",prepareProductCatalog,data=>{setPreparedReports(undefined);setPreparedCatalog(data);commit();},current,false).catch(fail);
+      void prepareNavigation("tab:catalog",prepareProductCatalog,()=>{setPreparedReports(undefined);commit();},current,false).catch(fail);
       return;
     }
-    if(next!==3){setPreparedCatalog(undefined);setPreparedReports(undefined);commit();return;}
+    if(next!==3){setPreparedReports(undefined);commit();return;}
     const scope=tabScope();
-    void prepareNavigation("tab:reports",()=>prepareReports(),data=>{setPreparedCatalog(undefined);setPreparedReports({data,scope});commit();},()=>tabScope()===scope&&!useShared.getState().offline,false).catch(fail);
+    void prepareNavigation("tab:reports",()=>prepareReports(),data=>{setPreparedReports({data,scope});commit();},()=>tabScope()===scope&&!useShared.getState().offline,false).catch(fail);
   }
   const { tab, restored, visit, gestures, preview, cancelPreview, menu } = useTabNavigation(
     2,
@@ -149,7 +148,7 @@ export default function App() {
       if(!scope)return;
       void prepareProductCatalog(signal).then(data=>{
         if(signal.aborted||authorizedCatalogScope()!==scope||data.scope!==scope||data.version!==useShared.getState().catalogVersion||useShared.getState().offline||useShared.getState().active?.role==="cashier")return;
-        ready(()=>setPreparedCatalog(data),()=>setPreparedCatalog(previous=>previous===data?undefined:previous));
+        ready(()=>{},()=>{});
       }).catch(()=>undefined); // Released/failed previews fall back to ordinary prepared navigation.
     },
   );
@@ -182,7 +181,7 @@ export default function App() {
   const canReadCatalog=sharedId!==undefined&&(!sharedId||active?.id===sharedId);
   const catalogAllowed=canReadCatalog&&!external&&!(!sharedId&&archived);
   const catalogScreen=[0,1].includes(tab)||Boolean(preview&&[0,1].includes(preview.tab)&&!disabledTabs.includes(preview.tab));
-  const {products:loadedProducts,denied:catalogDenied}=useProductCatalog(catalogAllowed&&catalogScreen,preparedCatalog);
+  const {products:loadedProducts,denied:catalogDenied}=useProductCatalog(catalogAllowed&&catalogScreen);
   const products = loadedProducts ?? [];
   const readings=useProductReadingPreparation(loadedProducts,catalogAllowed&&catalogScreen);
   const preparedQuick = useQuickPreparation(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
@@ -309,7 +308,7 @@ export default function App() {
             <p>店舗または権限を確認し、開き直してください。</p>
             <button type="button" className="primary" onClick={()=>window.location.reload()}>開き直す</button>
           </section>
-        ) : <section role="status" aria-label="商品一覧を読み込み中"><p>商品を読み込み中…</p></section> : index === 0 ? (
+        ) : <section aria-busy="true" aria-label="商品一覧を準備中" className="catalog-preparing"/> : index === 0 ? (
           <Products products={products} initialEdit={isPreview ? undefined : scanEdit} onEditOpened={setScanEdit} initialNew={!isPreview&&createProductEntry} onNewOpened={consumeProductEntry}
             initialRegistration={isPreview ? undefined : scanNew} onRegistrationOpened={setScanNew}
             previewView={isPreview && tab === 0 ? productReturnView : undefined}
@@ -373,6 +372,9 @@ export default function App() {
         {screen(tab)}
       </main>
       {!blocked&&<NavigationOverlay/>}
+      {!blocked&&!navigationPending&&[0,1].includes(tab)&&catalogAllowed&&!catalogDenied&&loadedProducts===undefined&&(
+        <DelayedLoadingOverlay navigation label="商品を読み込んでいます…" cancel={()=>visit(2)}/>
+      )}
       {(shopLoading || visibleOperation && visibleOperation.presentation!=="dialog") && (
         <LoadingOverlay
           label={initialSync ? "店舗のデータを更新中" : visibleOperation?.label ?? "店舗を確認中…"}
