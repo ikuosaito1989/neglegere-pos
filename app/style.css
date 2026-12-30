@@ -1176,7 +1176,9 @@ html[data-theme="dark"] .notification-toast svg { color: var(--camera-accent); }
   top: calc(100% + 6px);
   inset-inline-start: 0;
   z-index: 5;
-  min-width: min(240px, 85vw);
+  width: min(320px, calc(100vw - 64px));
+  min-width: min(240px, calc(100vw - 64px));
+  max-width: calc(100vw - 64px);
   max-height: 48dvh;
   overflow: auto;
   gap: 4px;
@@ -2784,3 +2786,7 @@ nav button {font-size:clamp(12px,3vw,14px);}
 
 section.pos-empty-guide{padding:18px 16px;}
 @media(max-width:660px) and (max-height:820px), (max-width:1024px) and (max-height:480px){html:has(.product-save-action),html:has(.checkout-sticky-cart),html:has(.checkout-sticky-action){scroll-padding-bottom:calc(160px + env(safe-area-inset-bottom));}[data-ios-standalone] main:has(.product-save-action),[data-ios-standalone] main:has(.checkout-sticky-cart),[data-ios-standalone] main:has(.checkout-sticky-action){scroll-padding-bottom:100px;}}
+
+/* The application restores the explicit Back position itself. A newly filled
+   sales chart or aggregate row must not trigger native anchoring afterwards. */
+body > main[aria-label="売上"] { overflow-anchor: none; }

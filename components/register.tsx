@@ -374,7 +374,7 @@ export function Register({
             <RefreshCw size={18} aria-hidden="true" />
             お客さま向けに反転
           </Button>
-          {method!=="現金"&&<small>{qrPayment?"決済QRはお客さま向け画面に表示されます。":method==="QR決済"?"QR画像は設定の決済方法から登録できます。":""}実際の入金は決済サービスで確認してください。「ぽす」の会計完了は売上の記録です。</small>}
+          {method!=="現金"&&<small>{qrPayment?"決済QRはお客さま向け画面に表示されます。":method==="QR決済"?"QR画像は設定の決済方法から登録できます。":""}実際の入金は決済サービスで確認してから会計を完了してください。「ぽす」の会計完了は売上の記録です。</small>}
           {method === "現金" && (
             <div className="payment-cash-card">
               <label className="payment-received-row">

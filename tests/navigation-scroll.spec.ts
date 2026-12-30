@@ -9,9 +9,16 @@ const rootTop=(page:Page)=>expect.poll(()=>rootY(page)).toBeLessThanOrEqual(1);
 const restored=(page:Page,top:number)=>expect.poll(async()=>Math.abs(await rootY(page)-top)).toBeLessThanOrEqual(3);
 async function clickAt(page:Page,target:Locator) {
   await target.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
-  const top=await rootY(page);
+  // Measure the actual point of activation: the browser can adjust the
+  // scroll position between scrollIntoView and the synthesized tap.
+  await target.evaluate(el=>el.addEventListener("pointerdown",()=>{
+    const value=document.documentElement.hasAttribute("data-ios-standalone")?document.querySelector<HTMLElement>("body > main")!.scrollTop:window.scrollY;
+    document.documentElement.dataset.testActivationScroll=String(value);
+  },{once:true,capture:true}));
   await target.click();
-  return top;
+  const position=await page.evaluate(()=>{const value=document.documentElement.dataset.testActivationScroll;delete document.documentElement.dataset.testActivationScroll;return value;});
+  expect(position).toBeDefined();
+  return Number(position);
 }
 async function setup(page:Page,standalone:boolean) {
   await page.addInitScript(value=>{Object.defineProperty(navigator,"standalone",{value,configurable:true});},standalone);

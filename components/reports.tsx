@@ -30,7 +30,7 @@ import { BackHeading } from "./back-heading";
 import { SoundSettings } from "./sound-settings";
 import { ThemeSettings, useThemeLabel } from "./theme-settings";
 import { PaymentQrSettings } from "./payment-qr";
-import { useState,useRef,useEffect } from "react";
+import { useState,useRef,useEffect,useLayoutEffect } from "react";
 import { flushSync } from "react-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import { scrollToPageTop,rememberPageScrollPosition } from "../lib/scroll";
@@ -108,6 +108,9 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
   const canCloseCash=useShared(s=>!remoteId||(s.active?.role==="owner"&&s.account?.cashClosing));
   const scopeReady=useShared(s=>!remoteId||(s.active?.id===remoteId&&s.active?.role!=="cashier"&&!s.offline&&!s.error));
   const completeHistory=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&!s.offline&&!s.syncingInitial&&!s.refreshing&&!s.syncError&&!s.pendingCount));
+  const [lastOverview,setLastOverview]=useState<{data:PreparedReports;scope:ReturnType<typeof captureReportScope>}>();
+  const overviewReturn=useRef<(()=>boolean)|undefined>(undefined);
+  const restoringOverview=useRef(false);
   const cache=useRef(prepared);
   const cacheScope=useRef<ReturnType<typeof captureReportScope>|undefined>(undefined);
   const progress=useLiveQuery(async()=>{
@@ -125,19 +128,35 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
     if(history||cashPrepared)return cacheScope.current?.current()?cache.current:prepared;
     const next=await readOverview(currentDay,cacheScope.current?.current()?cache.current:prepared,indexReady);
     if(!scope.current())return undefined;
-    cache.current=next;cacheScope.current=scope;return next;
-  },[currentDay,!!history,!!cashPrepared,scopeReady,indexReady])??(prepared?.day===currentDay?prepared:undefined);
+    cache.current=next;cacheScope.current=scope;
+    // The live query briefly clears its value as dependency keys change.
+    // Keep the last authorized complete layout for Back until the fresh read resolves.
+    setLastOverview({data:next,scope});return next;
+  },[currentDay,!!history,!!cashPrepared,scopeReady,indexReady])??(lastOverview?.scope.current()&&lastOverview.data.day===currentDay?lastOverview.data:prepared?.day===currentDay?prepared:undefined);
+  // Native PWA focus restoration can reset the pane after the detail has
+  // unmounted. Restore only an explicit Back, after the overview's actual rows
+  // exist. Cancel the delayed restoration as soon as the user interacts.
+  useLayoutEffect(()=>{
+    if(history||summary||cashPrepared||!result||result.day!==currentDay||!scopeReady||!restoringOverview.current)return;
+    const restore=overviewReturn.current;if(!restore)return;
+    let frame=0,active=true;
+    const cleanup=()=>{active=false;cancelAnimationFrame(frame);window.removeEventListener("pointerdown",cancel,true);window.removeEventListener("touchstart",cancel,true);window.removeEventListener("wheel",cancel,true);window.removeEventListener("keydown",cancel,true);};
+    const cancel=()=>{restoringOverview.current=false;overviewReturn.current=undefined;cleanup();};
+    window.addEventListener("pointerdown",cancel,true);window.addEventListener("touchstart",cancel,true);window.addEventListener("wheel",cancel,true);window.addEventListener("keydown",cancel,true);
+    frame=requestAnimationFrame(()=>{if(active){if(!restore()){cancel();return;}frame=requestAnimationFrame(()=>{if(active){restore();cancel();}});}});
+    return cleanup;
+  },[history,summary,cashPrepared,result,scopeReady,currentDay]);
   function openHistory(){
-    const scope=captureReportScope();
-    void prepareNavigation("report-history",()=>readReportHistory(0),data=>{setHistory(data);scrollToPageTop();},scope.current).catch(fail);
+    const scope=captureReportScope(),restore=rememberPageScrollPosition();
+    void prepareNavigation("report-history",()=>readReportHistory(0),data=>{if(!summary)overviewReturn.current=restore;setHistory(data);scrollToPageTop();},scope.current).catch(fail);
   }
   function openDetail(){
-    const scope=captureReportScope();
-    void prepareNavigation("report-detail",()=>readReportSummary("日別"),data=>{setSummary(data);scrollToPageTop();},scope.current).catch(fail);
+    const scope=captureReportScope(),restore=rememberPageScrollPosition();
+    void prepareNavigation("report-detail",()=>readReportSummary("日別"),data=>{overviewReturn.current=restore;setSummary(data);scrollToPageTop();},scope.current).catch(fail);
   }
   if(!scopeReady||!currentDay)return null;
-  if(cashPrepared&&canCloseCash)return <CashClosing prepared={cashPrepared} onBack={()=>{setCashPrepared(undefined);}}/>;
-  if(history)return <HistoryPanel indexReady={indexReady} initial={history} onBack={()=>{setHistory(undefined);}}/>;
+  if(cashPrepared&&canCloseCash)return <CashClosing prepared={cashPrepared} onBack={()=>{restoringOverview.current=true;setCashPrepared(undefined);}}/>;
+  if(history)return <HistoryPanel indexReady={indexReady} initial={history} onBack={()=>{if(!summary)restoringOverview.current=true;setHistory(undefined);}}/>;
   if(!result||result.day!==currentDay)return null;
   const lower=<>
     <section>
@@ -153,7 +172,7 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
     </section>
     <SalesExport today={currentDay}/>
   </>;
-  if(summary)return <SummaryPanel indexReady={indexReady} initial={summary} onBack={()=>{setSummary(undefined);}} today={currentDay}>{lower}</SummaryPanel>;
+  if(summary)return <SummaryPanel indexReady={indexReady} initial={summary} onBack={()=>{restoringOverview.current=true;setSummary(undefined);}} today={currentDay}>{lower}</SummaryPanel>;
   const today=indexReady?result.days?.[6]:undefined;
   return <div className="split">
     <section className="sales-overview">
@@ -161,8 +180,8 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
       {result.count===0&&indexReady&&completeHistory&&<div className="pos-empty-guide"><img src="/empty-guide/sales.svg" alt=""/><small>イラストは表示例です</small><h2>売上はここで確認できます</h2><p>会計を完了すると、売上・履歴・グラフ・帳票を自動で確認できます。</p>{onRegister&&<Button onClick={onRegister}>レジへ移動</Button>}</div>}
       {today?<div className="between"><strong className="total">{yen(today.value)}</strong>{today.transactions} 件</div>:<p role="status" className="muted">売上を集計しています{result.count? "（"+Math.min(100,Math.floor((progress?.processed??0)*100/result.count))+"%）":""}</p>}
       {canCloseCash&&<Button variant="outline" className="w-full justify-between" onClick={()=>{
-        const scope=captureReportScope();
-        void prepareNavigation("cash-closing",()=>prepareCashClosing(),data=>{setCashPrepared(data);scrollToPageTop();},scope.current).catch(fail);
+        const scope=captureReportScope(),restore=rememberPageScrollPosition();
+        void prepareNavigation("cash-closing",()=>prepareCashClosing(),data=>{overviewReturn.current=restore;setCashPrepared(data);scrollToPageTop();},scope.current).catch(fail);
       }}>
         <span className="flex items-center gap-2"><Wallet aria-hidden="true"/>レジ締め</span>
         <span className="flex items-center gap-2 text-sm font-normal">{result.cash.open?"営業中":result.cash.last?.close&&returnDay(result.cash.last.close.at)===currentDay?"締め済み":"未実施"}<ChevronRight aria-hidden="true"/></span>

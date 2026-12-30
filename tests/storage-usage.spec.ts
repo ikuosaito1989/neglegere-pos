@@ -79,14 +79,14 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   await expect(ai).toHaveAttribute("aria-valuenow","7.4");
   await expect(ai.locator("xpath=..")).not.toHaveAttribute("data-warning","");
   await expect(ai.locator("xpath=..").locator(".storage-usage-count")).toHaveText("使用率 7.4%");
-  await expect(card.getByText("現在のAI利用枠：310問／日（残り287問）",{exact:true})).toBeVisible();
+  await expect(card.getByText("現在使えるAIの回数：310問／日（残り287問）",{exact:true})).toBeVisible();
   expect(helpCalls).toEqual(["account"]);
   await page.setViewportSize({width:375,height:667});
   await card.screenshot({path:info.outputPath("account-usage-375.png"),animations:"disabled"});
   setUsage({staffCount:2,used:31,limit:30,remaining:0});
   await page.evaluate(()=>window.dispatchEvent(new Event("pos:help-usage-changed")));
   await expect(ai.locator("xpath=..").locator(".storage-usage-count")).toHaveText("使用率 103.3%");
-  await expect(card.getByText("現在のAI利用枠：30問／日（残り0問）",{exact:true})).toBeVisible();
+  await expect(card.getByText("現在使えるAIの回数：30問／日（残り0問）",{exact:true})).toBeVisible();
   await expect(ai).toHaveAttribute("aria-valuenow","100");
   await expect(ai.locator("xpath=..").getByText("使える質問回数に達しています")).toBeVisible();
   expect(helpCalls).toEqual(["account","account"]);
