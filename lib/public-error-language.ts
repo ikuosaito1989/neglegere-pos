@@ -1,4 +1,6 @@
 const messages:Readonly<Record<string,string>>={
+  "接続・同期とログイン、店舗権限を確認してください。":"通信・店舗データの保存状況・ログイン状態と使える機能を確認してください。",
+  "接続・同期とログイン、店舗権限を確認してください。元の質問をもう一度送ってください。":"通信・店舗データの保存状況・ログイン状態と使える機能を確認してください。元の質問をもう一度送ってください。",
   "PDFを描画できませんでした":"印刷用ファイルを作成できませんでした。もう一度お試しください。",
   "バックアップの整合性を確認できません":"保存したデータを確認できません。ぽすで保存したファイルをご確認ください。",
   "レジ締めデータの整合性を確認できません":"レジ締めの記録を正しく確認できませんでした。",
@@ -22,3 +24,7 @@ const messages:Readonly<Record<string,string>>={
   "編集画像のサイズが不正です":"この画像は使えません。対応する画像を選び直してください。",
 };
 export const friendlyBusinessMessage=(message:string)=>messages[message]??message;
+
+// Approved presentation-only values can pass through a second rendering boundary.
+const presentationMessages=new Set(Object.values(messages));
+export const isFriendlyBusinessMessage=(message:string)=>presentationMessages.has(message);

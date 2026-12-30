@@ -1,4 +1,4 @@
-import {friendlyBusinessMessage} from "./public-error-language";
+import {friendlyBusinessMessage,isFriendlyBusinessMessage} from "./public-error-language";
 import { isStorageQuotaError } from "./device-storage";
 import { isNavigationInterruption } from "./page-lifecycle";
 import { posBrowserMonitoringEnabled, shouldReportHandledError } from "./pos-error-monitoring";
@@ -25,10 +25,10 @@ function detail(error: unknown): { name: string; message: string } {
  * fallback must be a fixed, source-controlled Japanese operation message. */
 export function publicErrorMessage(error: unknown, fallback = generic): string {
   const {name,message} = detail(error);
-  if(!publicBusinessMessages.has(fallback))fallback=generic;
+  if(!publicBusinessMessages.has(fallback)&&!isFriendlyBusinessMessage(fallback))fallback=generic;
   if (isStorageQuotaError(error)) return storageFailure;
   // Exact text of approved validation, permission, conflict and API errors.
-  if (publicBusinessMessages.has(message)) return friendlyBusinessMessage(message);
+  if (publicBusinessMessages.has(message)||isFriendlyBusinessMessage(message)) return friendlyBusinessMessage(message);
   // Bounded, structured service messages for quota and diagnostic stage ONLY.
   if (/^本日の[0-9]{1,6}問に達しました(?:。日本時間の翌日にお試しください)?$/.test(message) ||
       /^現在利用できません（H0[1-8]）。操作マニュアルをご覧ください$/.test(message)) return message;
