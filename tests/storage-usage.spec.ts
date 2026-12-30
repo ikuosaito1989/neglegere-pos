@@ -119,8 +119,11 @@ test("共有店舗管理者の目安バーは設定画面だけに表示し、�
   // This fixture deliberately has no authorized offline grant. The shared
   // scope must fail closed instead of leaving the previous usage numbers
   // visible; the separate unknown-data tests cover the five em-dash rows.
-  await expect(page.getByRole("alert").filter({hasText:"共有店舗に接続できませんでした"})).toBeVisible();
+  // The 5s no-progress recovery timer and the assertion must not expire
+  // at the same instant on a busy CI runner. First verify the old data is
+  // hidden, then allow the connection watchdog to report the recovery UI.
   await expect(card).toHaveCount(0);
+  await expect(page.getByRole("alert").filter({hasText:"共有店舗に接続できませんでした"})).toBeVisible({timeout:15000});
   await expect(card.locator(".storage-usage-fill")).toHaveCount(0);
   expect(calls).toEqual(["account","account"]);
 });

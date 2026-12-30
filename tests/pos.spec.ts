@@ -3276,8 +3276,16 @@ test("商品一覧の実タッチ横スワイプは削除ボタンだけを表�
   const client = await context.newCDPSession(page);
   async function swipe(row: typeof first, dx: number, dy = 0) {
     // 縦スワイプ直後は一部だけ見える行の中央が固定ヘッダーに隠れる場合がある。
-    await row.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
-    await row.scrollIntoViewIfNeeded();
+    // A previous real touch can leave momentum scrolling active. Wait for
+    // the row's actual hit target instead of issuing a new gesture under the
+    // sticky header. The normal interaction and delete assertions are unchanged.
+    await expect.poll(async()=>{
+      await row.evaluate(node=>node.scrollIntoView({block:"center",behavior:"instant"}));
+      return row.evaluate(node=>{
+        const r=node.getBoundingClientRect(),x=r.left+r.width*.55,y=r.top+r.height/2;
+        return document.elementFromPoint(x,y)?.closest(".product-swipe-row")===node;
+      });
+    },{timeout:5000}).toBe(true);
     const box = (await row.boundingBox())!;
     const x = box.x + box.width * .55, y = box.y + box.height / 2;
     const trace = await row.evaluate((node, point) => {
@@ -3291,7 +3299,27 @@ test("商品一覧の実タッチ横スワイプは削除ボタンだけを表�
     await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
     for (const fraction of [.25, .5, 1])
       await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx * fraction, y: y + dy * fraction }] });
+    // End the vertical drag without a fling. The following test gesture
+    // is a separate deliberate swipe, not a tap used to arrest momentum.
+    if (dy !== 0) {
+      await page.waitForTimeout(350);
+      await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx, y: y + dy }] });
+    }
     await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    if (dy !== 0) {
+      await row.evaluate(node => new Promise<void>(resolve => {
+        let top = node.getBoundingClientRect().top;
+        let stableSince = performance.now();
+        function frame(now: number) {
+          const next = node.getBoundingClientRect().top;
+          if (Math.abs(next - top) > .1) stableSince = now;
+          top = next;
+          if (now - stableSince >= 250) resolve();
+          else requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+      }));
+    }
   }
   await swipe(first, -12, 0);
   await expect(page.locator(".product-swipe-row[data-open]")).toHaveCount(0);
