@@ -3276,8 +3276,16 @@ test("商品一覧の実タッチ横スワイプは削除ボタンだけを表�
   const client = await context.newCDPSession(page);
   async function swipe(row: typeof first, dx: number, dy = 0) {
     // 縦スワイプ直後は一部だけ見える行の中央が固定ヘッダーに隠れる場合がある。
-    await row.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
-    await row.scrollIntoViewIfNeeded();
+    // A previous real touch can leave momentum scrolling active. Wait for
+    // the row's actual hit target instead of issuing a new gesture under the
+    // sticky header. The normal interaction and delete assertions are unchanged.
+    await expect.poll(async()=>{
+      await row.evaluate(node=>node.scrollIntoView({block:"center",behavior:"instant"}));
+      return row.evaluate(node=>{
+        const r=node.getBoundingClientRect(),x=r.left+r.width*.55,y=r.top+r.height/2;
+        return document.elementFromPoint(x,y)?.closest(".product-swipe-row")===node;
+      });
+    },{timeout:5000}).toBe(true);
     const box = (await row.boundingBox())!;
     const x = box.x + box.width * .55, y = box.y + box.height / 2;
     const trace = await row.evaluate((node, point) => {
