@@ -1,7 +1,20 @@
-import {expect,test,type Page,type Locator} from "@playwright/test";
+import {expect,test,type Page,type Locator,type BrowserContext} from "@playwright/test";
 import {skipOptionalCashOpening} from "./support/cash-opening";
+test.use({serviceWorkers:"block"});
 const button=(page:Page,name:string)=>page.getByRole("button",{name,exact:true});
 const scan=(page:Page)=>button(page,"QR・バーコードをスキャン");
+// Linux WebKit's emulated network can leave onLine false after restoring
+// connectivity. Use the same deterministic transport fixture and actual
+// application offline/online events on that browser; Chromium additionally
+// exercises native context.setOffline.
+async function setFixtureOnline(page:Page,context:BrowserContext,browserName:string,online:boolean){
+  if(browserName==="webkit"){
+    await page.evaluate(online=>{
+      Object.defineProperty(navigator,"onLine",{value:online,configurable:true});
+      window.dispatchEvent(new Event(online?"online":"offline"));
+    },online);
+  }else await context.setOffline(!online);
+}
 test.beforeEach(async({page})=>{await skipOptionalCashOpening(page);});
 async function hittable(el:Locator){
   return el.evaluate(node=>{
@@ -58,14 +71,14 @@ async function rows<T>(page:Page,table:string){return page.evaluate(({id,table})
     r.onsuccess=()=>{db.close();resolve(r.result);};r.onerror=()=>reject(r.error);
   };
 }),{id:store.id,table});}
-for(const [width,height] of [[320,568],[390,844]])test("F03: "+width+"px 期限切れは未確定のカートを保護し復帰後同一IDの会計のみ確定",async({page,context},info)=>{
+for(const [width,height] of [[320,568],[390,844]])test("F03: "+width+"px 期限切れは未確定のカートを保護し復帰後同一IDの会計のみ確定",async({page,context,browserName},info)=>{
   await page.setViewportSize({width,height});await page.clock.install();
-  await page.addInitScript(({id})=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","a".repeat(64));},{id:store.id});
+  await page.addInitScript(({id,syntheticConnection})=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","a".repeat(64));if(syntheticConnection)Object.defineProperty(navigator,"onLine",{value:true,configurable:true});},{id:store.id,syntheticConnection:browserName==="webkit"});
   const writes:string[]=[];let serverClock=Date.now(),issuedAt=serverClock,expiresAt=serverClock+3600000,stock=5;
   let sale:{id:string;total:number;paid:number;discount:number;method:string;void:boolean;createdAt:number;updatedAt:number}|undefined;
-  await context.route("https://neglegere.com/**",r=>r.abort());
+  await page.route("https://neglegere.com/**",r=>r.abort());
   let reachable=true;
-  await context.route("https://neglegere.com/api/pos",async r=>{
+  await page.route("https://neglegere.com/api/pos",async r=>{
     const headers={"access-control-allow-origin":"*","access-control-allow-headers":"authorization,content-type","access-control-allow-methods":"POST,OPTIONS"};
     if(!reachable)return r.abort();
     if(r.request().method()==="OPTIONS")return r.fulfill({status:204,headers});
@@ -80,7 +93,7 @@ for(const [width,height] of [[320,568],[390,844]])test("F03: "+width+"px 期限�
     throw Error("unexpected API operation");
   });
   await page.goto("/");await expect(scan(page)).toBeEnabled({timeout:15000});
-  reachable=false;await context.setOffline(true);await expect(page.getByText("オフライン（会計のみ）",{exact:true})).toBeVisible({timeout:15000});
+  reachable=false;await setFixtureOnline(page,context,browserName,false);await expect(page.getByText("オフライン（会計のみ）",{exact:true})).toBeVisible({timeout:15000});
   await button(page,"商品一覧から追加").click();await page.getByText(product.name,{exact:true}).last().click();await button(page,"会計へ進む").click();await button(page,"丁度").click();
   const before=(await rows<Draft>(page,"cartDrafts")).find(d=>d.status==="active");
   expect(before?.cart[0]?.q).toBe(1);expect(before?.checkoutId).toBeTruthy();
@@ -99,7 +112,7 @@ for(const [width,height] of [[320,568],[390,844]])test("F03: "+width+"px 期限�
   expect(await rows(page,"pendingSales")).toHaveLength(0);expect(await rows(page,"sales")).toHaveLength(0);
   expect((await rows<{stock:number}>(page,"products"))[0].stock).toBe(5);
   expect((await rows<Draft>(page,"cartDrafts")).find(d=>d.status==="active")?.checkoutId).toBe(before?.checkoutId);
-  reachable=true;serverClock=deadline+1;issuedAt=serverClock;expiresAt=serverClock+3600000;await context.setOffline(false);
+  reachable=true;serverClock=deadline+1;issuedAt=serverClock;expiresAt=serverClock+3600000;await setFixtureOnline(page,context,browserName,true);
   await expect(scan(page)).toBeEnabled({timeout:20000});
   await expect(button(page,"会計へ進む")).toBeEnabled();
   expect(writes).toEqual([]);
@@ -110,14 +123,14 @@ for(const [width,height] of [[320,568],[390,844]])test("F03: "+width+"px 期限�
   expect((await rows<{id:string}>(page,"sales")).map(s=>s.id)).toEqual([before?.checkoutId]);
 });
 
-test("F03: サーバー確定・応答消失後の期限切れではクラウド保存未確認を明示し同一IDだけ再照合",async({page,context})=>{
+test("F03: サーバー確定・応答消失後の期限切れではクラウド保存未確認を明示し同一IDだけ再照合",async({page,context,browserName})=>{
   await page.setViewportSize({width:375,height:667});await page.clock.install();
-  await page.addInitScript(({id})=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","a".repeat(64));},{id:store.id});
+  await page.addInitScript(({id,syntheticConnection})=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","a".repeat(64));if(syntheticConnection)Object.defineProperty(navigator,"onLine",{value:true,configurable:true});},{id:store.id,syntheticConnection:browserName==="webkit"});
   let reachable=true, serverClock=Date.now(),issuedAt=serverClock,expiresAt=serverClock+3600000,stock=5;
   let sale:{id:string;total:number;paid:number;discount:number;method:string;void:boolean;createdAt:number;updatedAt:number}|undefined;
   const writes:{id:string;replay:boolean}[]=[];
-  await context.route("https://neglegere.com/**",r=>r.abort());
-  await context.route("https://neglegere.com/api/pos",async r=>{
+  await page.route("https://neglegere.com/**",r=>r.abort());
+  await page.route("https://neglegere.com/api/pos",async r=>{
     if(!reachable)return r.abort();
     const headers={"access-control-allow-origin":"*","access-control-allow-headers":"authorization,content-type","access-control-allow-methods":"POST,OPTIONS"};
     if(r.request().method()==="OPTIONS")return r.fulfill({status:204,headers});
@@ -140,7 +153,7 @@ test("F03: サーバー確定・応答消失後の期限切れではクラウド
   await button(page,"会計へ進む").click();await button(page,"丁度").click();await button(page,"会計を完了").click();
   await expect.poll(()=>rows(page,"pendingSales"),{timeout:15000}).toHaveLength(1);
   await expect(page.getByText("オフライン（会計のみ）",{exact:true})).toBeVisible({timeout:15000});
-  await context.setOffline(true);
+  await setFixtureOnline(page,context,browserName,false);
   await expect.poll(()=>rows<Draft>(page,"cartDrafts")).toHaveLength(0);
   const prior=writes[0].id;expect(writes).toEqual([{id:prior,replay:false}]);expect(stock).toBe(4);
   await page.clock.fastForward(3600100);
@@ -150,7 +163,7 @@ test("F03: サーバー確定・応答消失後の期限切れではクラウド
   expect((await rows<{id:string}>(page,"pendingSales")).map(p=>p.id)).toEqual([prior]);
   expect(writes).toEqual([{id:prior,replay:false}]);
   reachable=true;serverClock=Date.now()+3600100;issuedAt=serverClock;expiresAt=serverClock+3600000;
-  await context.setOffline(false);
+  await setFixtureOnline(page,context,browserName,true);
   await expect.poll(()=>rows(page,"pendingSales"),{timeout:20000}).toHaveLength(0);
   await expect(scan(page)).toBeEnabled({timeout:20000});
   expect(writes).toEqual([{id:prior,replay:false},{id:prior,replay:true}]);expect(stock).toBe(4);
