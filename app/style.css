@@ -39,6 +39,7 @@
   --danger-action-text: #fff;
   --accent-yellow-ink: #65492c;
   --camera-frame: #e2b957;
+  --checkout-camera-waiting: #328aff;
   --camera-found: #b6e5be55;
   --scan-paper: #f3eddf;
   --scan-ink: var(--ink);
@@ -1706,6 +1707,10 @@ body[data-swiping="settle"] .back-preview {
 /* Keep the camera crop stationary; animate only the single visible register frame. */
 .scanner.active:not(.registrationScanner) .target {
   aspect-ratio: 4 / 3;
+}
+.checkoutSearchFrame {
+  border-color: var(--checkout-camera-waiting);
+  transition: none;
 }
 .checkoutAim {
   opacity: 1;

@@ -261,7 +261,7 @@ test("offline WASM decodes QR on worker", async ({ page, context }) => {
   expect(code).toMatch(/^P[A-F0-9]{16}$/);
   await expect(page.getByText(code)).toBeVisible();
 });
-test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る", async ({ page }) => {
+test("レジの青い大小枠・固定4:3範囲・QRとバーコードへの追従・再待機", async ({ page }) => {
   const { image } = await writeBarcode("4902102072618", { format: "EAN13", scale: 5, addQuietZones: true });
   if (!image) throw Error("missing barcode fixture");
   const bar = "data:image/png;base64," + Buffer.from(await image.arrayBuffer()).toString("base64");
@@ -269,6 +269,14 @@ test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る
     // Test stationary crop inside CSS fullscreen, independent of native
     // fullscreen viewport transition which is covered separately.
     Object.defineProperty(HTMLElement.prototype, "requestFullscreen", { value: undefined });
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (...args: unknown[]) {
+      if (args[0] instanceof ImageData && document.querySelector(".scanner.active")) {
+        document.body.dataset.scanCrop = args[0].width + "x" + args[0].height;
+        document.body.dataset.scanCropCount = String(Number(document.body.dataset.scanCropCount ?? 0) + 1);
+      }
+      Reflect.apply(post, this, args);
+    };
     const getUserMedia = async () => {
       const images = await Promise.all([qr, bar].map(async src => {
         const img = new Image(); img.src = src; await img.decode(); return img;
@@ -290,9 +298,10 @@ test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る
   await page.getByRole("button", { name: "QR・バーコードをスキャン", exact: true }).click();
   const panel = page.locator(".scanner[data-full=true]");
   const guide = panel.locator(".target");
+  const waiting = guide.locator(".searchFrame.checkoutSearchFrame");
   const frame = guide.locator(".checkoutAim");
-  await expect(frame).toBeVisible();
-  await expect(guide.locator(".searchFrame")).toHaveCount(0);
+  await expect(waiting).toBeVisible();
+  await expect(frame).toHaveCount(0);
   await expect(panel.locator("video")).toHaveAttribute("data-camera-ready", "");
   const fixed = await guide.boundingBox();
   if (!fixed) throw Error("missing guide bounds");
@@ -303,20 +312,67 @@ test("レジ4:3の枠がQR・バーコードへ追従し消失時に元へ戻る
     return { x: b.x - p.x, y: b.y - p.y, width: b.width, height: b.height };
   });
   const fixedRelative = await relative();
-  await expect(frame).toHaveCSS("transition-property", /width/);
+  const crop = () => page.locator("body").getAttribute("data-scan-crop");
+  const waitForDecode = async () => {
+    const frameCount = Number(await page.locator("body").getAttribute("data-scan-crop-count") ?? 0);
+    await expect.poll(async () => Number(await page.locator("body").getAttribute("data-scan-crop-count"))).toBeGreaterThan(frameCount);
+  };
+  await expect(waiting).toHaveCSS("border-top-color", "rgb(50, 138, 255)");
+  await expect(waiting).toHaveCSS("animation-name", "focusBox");
+  await expect(waiting).toHaveCSS("animation-duration", "1s");
+  await expect(waiting).toHaveCSS("animation-iteration-count", "infinite");
+  await expect(waiting).toHaveCSS("animation-direction", "alternate");
+  const seek = (ms: number) => waiting.evaluate(async (el, ms) => {
+    const animation = el.getAnimations()[0];
+    animation.pause();
+    await animation.ready;
+    animation.currentTime = ms;
+    return el.getBoundingClientRect().width;
+  }, ms);
+  const small = await seek(0);
+  await waitForDecode();
+  const cropAtSmall = await crop();
+  expect(cropAtSmall).toMatch(/^\d+x\d+$/);
+  const large = await seek(1000);
+  await waitForDecode();
+  expect(await crop()).toBe(cropAtSmall);
+  expect(Math.abs(small / fixed.width - 0.556)).toBeLessThan(0.01);
+  expect(Math.abs(large / fixed.width - 1)).toBeLessThan(0.01);
+  expect(await relative()).toEqual(fixedRelative);
+  await waiting.evaluate(el => el.getAnimations()[0].play());
   for (const kind of ["qr", "bar"]) {
     await page.evaluate(kind => { document.body.dataset.frameCode = kind; }, kind);
     await expect(panel.getByText("未登録の商品コードです")).toBeVisible();
     await expect(frame).toHaveClass(/found/);
+    await expect(waiting).toHaveCount(0);
+    await expect(frame).toHaveCSS("animation-name", "none");
+    await expect(frame).toHaveCSS("transition-property", /width/);
     await expect.poll(async () => (await frame.boundingBox())!.width).toBeLessThan(fixed.width - 5);
     expect(await relative()).toEqual(fixedRelative);
     await page.evaluate(() => { delete document.body.dataset.frameCode; });
     await panel.getByRole("button", { name: "閉じる", exact: true }).click();
-    await expect(frame).not.toHaveClass(/found/);
-    await expect.poll(async () => Math.abs((await frame.boundingBox())!.width - fixed.width)).toBeLessThan(0.5);
+    await expect(frame).toHaveCount(0);
+    await expect(waiting).toHaveCount(1);
+    await expect(waiting).toHaveCSS("animation-name", "focusBox");
     expect(await relative()).toEqual(fixedRelative);
   }
-  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await expect(waiting).toHaveCSS("animation-name", "none");
+  await expect(waiting).toHaveCSS("transition-property", "none");
+  await expect(waiting).toHaveCSS("border-top-color", "rgb(50, 138, 255)");
+  for (const viewport of [{ width: 320, height: 568 }, { width: 667, height: 375 }, { width: 375, height: 667 }]) {
+    await page.setViewportSize(viewport);
+    await expect(panel.locator("video")).toHaveAttribute("data-camera-ready", "");
+    const fixed = await guide.boundingBox();
+    const stationary = await waiting.boundingBox();
+    expect(fixed!.width / fixed!.height).toBeCloseTo(4 / 3, 2);
+    expect(Math.abs(stationary!.width - fixed!.width)).toBeLessThan(0.5);
+    expect(await guide.locator("span").count()).toBe(1);
+    await waitForDecode();
+  }
+  await page.evaluate(() => { document.body.dataset.frameCode = "qr"; });
+  await expect(frame).toHaveClass(/found/);
+  await expect(waiting).toHaveCount(0);
   await expect(frame).toHaveCSS("transition-property", "none");
 });
 
