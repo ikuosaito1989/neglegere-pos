@@ -16,6 +16,8 @@ import { BackHeading } from "./back-heading";
 import { Button } from "./button";
 import { scrollToPageTop } from "../lib/scroll";
 import { IndexedPager } from "./indexed-pager";
+import { captureReportScope } from "../lib/report-read";
+import "./cash-close-confirmation.css";
 
 const date = (time: number) => new Date(time).toLocaleString("ja-JP");
 const money = (text: string) => (text.trim() === "" ? NaN : Number(text));
@@ -63,6 +65,8 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
     "deposit",
   );
   const [busy, setBusy] = useState(false);
+  const running=useRef(false),confirmingClose=useRef(false),mounted=useRef(false);
+  useLayoutEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const scrollAfter=useRef<{kind:"open"|"close";id:string}|undefined>(undefined);
   useLayoutEffect(()=>{
     const next=scrollAfter.current;if(!next||busy||!data)return;
@@ -89,8 +93,8 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
   const summary = data.summary;
   const name = remoteId ? "管理者" : operator.trim();
   async function run(action: CashAction, message: string) {
-    if (busy || !name || unavailable) return;
-    setBusy(true);
+    if (running.current || busy || !name || unavailable) return;
+    running.current=true;setBusy(true);
     try {
       await withLoading("レジ締めを保存中…", () => changeCash(action, name));
       retry.current = null;
@@ -107,7 +111,7 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
     } catch (error) {
       fail(error);
     } finally {
-      setBusy(false);
+      running.current=false;setBusy(false);
     }
   }
   return (
@@ -238,23 +242,34 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
             className="stack"
             onSubmit={async (e) => {
               e.preventDefault();
-              if (
-                !summary ||
-                !(await confirmAction(
+              if (!summary||confirmingClose.current||running.current||busy||!name||unavailable) return;
+              const cash=money(actual);
+              if(!Number.isSafeInteger(cash)||cash<0)return;
+              const scope=captureReportScope(),expected=summary;
+              confirmingClose.current=true;
+              try{
+                if(!await confirmAction(
                   (remoteId ? "全端末でクラウド保存待ちの会計が0件であることを確認しましたか？\n" : "") +
-                  "実際に数えた現金と計算上の現金を確認しましたか？\n締めた履歴は後から変更できません。",
-                ))
-              )
-                return;
-              void run(
-                {
-                  kind: "close",
-                  sessionId: session.id,
-                  actual: money(actual),
-                  expected: summary,
-                },
-                "レジ締めが完了しました",
-              );
+                  "実際に数えた現金と計算上の現金を確認してください。締めた履歴は後から変更できません。",
+                  {confirmLabel:"レジ締めを確定する",cancelLabel:"戻って修正",rows:[
+                    {label:"計算上の現金",amount:yen(expected.expected)},
+                    {label:"実際の現金",amount:yen(cash)},
+                    {label:"差額（現金過不足）",amount:yen(cash-expected.expected),state:cash===expected.expected?"success":"warning"},
+                  ]}
+                ))return;
+                if(!mounted.current)return;
+                scope.guard();
+                // Re-check this device after review. The original expected
+                // summary and session also participate in the existing
+                // atomic/backend close validation; never recalculate silently.
+                if(remoteId&&await db.pendingSales.count()){
+                  notify("クラウド保存待ちの会計があります。保存完了後にレジ締めを行ってください。");return;
+                }
+                if(!mounted.current)return;
+                scope.guard();
+                await run({kind:"close",sessionId:session.id,actual:cash,expected},"レジ締めが完了しました");
+              }catch(error){fail(error);}
+              finally{confirmingClose.current=false;}
             }}
           >
             <label>

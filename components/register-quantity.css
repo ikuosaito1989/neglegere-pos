@@ -1,0 +1,33 @@
+/* Connected stepper for fast additions; whole-line removal stays separate. */
+.cart .line:has(.cart-quantity-stepper) { gap:10px; display:grid; grid-template-columns:minmax(0,1fr) auto 44px; }
+.cart .line:has(.cart-quantity-stepper) > .flex-1 { min-width:0; overflow-wrap:anywhere; }
+.cart-quantity-stepper {
+  display:flex; align-items:center; flex:none; gap:0;
+  border:1px solid var(--line); border-radius:12px; background:var(--paper);
+}
+.cart-quantity-stepper > button { flex:none; width:44px; min-width:44px; height:44px; min-height:44px; padding:0; border-radius:0; }
+.cart-quantity-stepper > button:first-child {border-radius:11px 0 0 11px;}
+.cart-quantity-stepper > button:last-child {border-radius:0 11px 11px 0;}
+.cart-quantity-stepper .cart-quantity-value {
+  width:auto; min-width:44px; max-width:104px; padding:0 6px; border-inline:1px solid var(--line);
+  text-decoration:underline; text-decoration-color:var(--sub); text-underline-offset:3px; font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere; font-size:clamp(.75rem,3.4vw,.95rem);
+}
+.cart-line-remove { flex:none; color:var(--red); min-width:44px; min-height:44px; }
+.cart-quantity-editor {
+  bottom:var(--quantity-viewport-bottom,0px);
+  max-height:calc(var(--quantity-viewport-height,100dvh) - max(12px,env(safe-area-inset-top)));
+}
+.cart-quantity-product {min-width:0; overflow-wrap:anywhere; display:grid; gap:4px;}
+.cart-quantity-product small {border-radius:20px;padding:4px 8px;background:var(--neutral-muted);text-align:right;}
+.cart-quantity-input {display:flex;align-items:stretch;min-width:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;}
+.cart-quantity-input > button {flex:none;min-width:44px;min-height:54px;border-radius:0;padding:0;}
+.cart-quantity-input > input {flex:1;min-width:0;border:0;border-inline:1px solid var(--line);border-radius:0;text-align:center;font-weight:750;font-size:clamp(1.1rem,5vw,1.9rem);padding:6px 4px;}
+.cart-quantity-editor .payment-amount-difference b { min-width:0; overflow-wrap:anywhere; text-align:right; }
+.checkout-next-sale {border-color:var(--success-line);gap:7px;padding:14px 16px;}
+.checkout-next-sale > svg {color:var(--success);}
+@media(max-width:355px){
+  .cart .line:has(.cart-quantity-stepper) {grid-template-columns:minmax(0,1fr) auto 44px;}
+  .cart .line:has(.cart-quantity-stepper) > .flex-1 {grid-column:1/-1;}
+  .cart-quantity-stepper {grid-column:2;}
+}

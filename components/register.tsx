@@ -14,6 +14,8 @@ import { receiptScopeCurrent,receiptIdentityCurrent } from "../lib/receipts";
 import { safeCartTotals, lineDiscounts, discountLines, discountYen, type DiscountMode } from "../lib/checkout-discounts";
 import { LineDiscountEditor } from "./line-discount-editor";
 import { PaymentAmountEditor } from "./payment-amount-editor";
+import { CartQuantityEditor } from "./cart-quantity-editor";
+import "./register-quantity.css";
 import { CheckoutNotesEditor } from "./checkout-notes";
 import {prepareNavigation} from "../lib/navigation-preparation";
 import { startLoading } from "../lib/loading";
@@ -105,6 +107,10 @@ export function Register({
   useUnsavedGuard(()=>!preview&&cart.length>0&&!busy&&(paid!==""||method!=="現金"||receiptChoice?.checkoutId===checkoutId)?JSON.stringify([paid,method,receiptChoice?.checkoutId===checkoutId?receiptChoice.fields:null]):undefined);
   const pinProtection=useRef<(action:()=>void)=>void>(action=>action());
   const cartSection = useRef<HTMLElement>(null);
+  const [completed,setCompleted]=useState<{scope:string;epoch:number;total:number;change:number;cash:boolean;pending:boolean}>();
+  const completedScope=useCartDrafts(state=>state.scope),completedEpoch=useCartDrafts(state=>state.epoch);
+  const completion=completed?.scope===completedScope&&completed.epoch===completedEpoch&&!cart.length&&!checkoutId&&!manual&&!pay?completed:undefined;
+  useEffect(()=>{if(completed&&!completion)setCompleted(undefined);},[completed,completion]);
   const customerView = useRef<HTMLDialogElement>(null);
   const [preparedPayment,setPreparedPayment]=useState<{qrs:PaymentQr[];sound:ScanSound}>();
   const paymentQrs = useLiveQuery(() => db.paymentQrs.toArray()) ?? preparedPayment?.qrs??[];
@@ -263,6 +269,7 @@ export function Register({
         audio.current = prepareAudio(audio.current);
       const payment = retry ?? { paid: received, method: qrPayment?.name ?? method, cashPayment: method === "現金" && !qrPayment };
       const chosen = receiptChoice?.checkoutId===checkoutId ? receiptChoice : undefined;
+      const completedIdentity={scope:useCartDrafts.getState().scope,epoch:useCartDrafts.getState().epoch};
       await checkoutCartDraft(payment, (draft, confirmed, authorization) => checkout(
         draft.checkoutId, draft.cart, Number(draft.discount), confirmed.paid, confirmed.method, confirmed.cashPayment, authorization, {discountMode:draft.discountMode,notes:draft.notes},
       ));
@@ -283,14 +290,17 @@ export function Register({
       toggle(false);
       setEditPins(false);
       await refreshQuick();
-      notify("会計完了" + (payment.cashPayment?" ・ お釣り "+yen(payment.paid-total):"") +
-        (remoteId && useShared.getState().pendingCount ? "（クラウド保存待ち）" : ""));
+      const pending=Boolean(remoteId&&await db.pendingSales.get(checkoutId).catch(()=>true));
+      if(!chosen&&completedIdentity.scope===useCartDrafts.getState().scope&&completedIdentity.epoch===useCartDrafts.getState().epoch){
+        // Keep the success summary visible until the next deliberate action.
+        // Do not open the camera or require an extra tap to add another item.
+        setCompleted({...completedIdentity,total,change:payment.paid-total,cash:payment.cashPayment,pending});
+      }
       scrollToPageTop();
       setReceiptChoice(undefined);
       if(chosen){
         // The sale has already committed. Receipt preparation must never run
         // automatically or turn an otherwise successful payment into a failure.
-        const pending=Boolean(remoteId&&await db.pendingSales.get(checkoutId).catch(()=>true));
         setReceiptDone({choice:chosen,change:payment.paid-total,cash:payment.cashPayment,pending});
       }
     } catch (e) {
@@ -322,7 +332,12 @@ export function Register({
         <CheckCircle2 size={44} aria-hidden="true"/><h2>{receiptVisible.pending?"会計を端末に保存しました":"会計完了"}</h2>
         {receiptVisible.cash&&<p>お釣り <strong>{yen(receiptVisible.change)}</strong></p>}
         {receiptVisible.pending?<p>クラウド保存後、売上履歴から領収書を発行できます。</p>:!receiptScopeCurrent(receiptVisible.choice.scope)?<p>領収書は店舗と権限を確認してから売上履歴で発行してください。</p>:<Button disabled={Boolean(receiptRequest)} onClick={()=>{if(receiptOpening.current||!receiptScopeCurrent(receiptVisible.choice.scope))return;receiptOpening.current=true;void prepareReceipt({saleId:receiptVisible.choice.checkoutId,fields:receiptVisible.choice.fields,scope:receiptVisible.choice.scope},setReceiptRequest).catch(()=>notify("会計は完了しました。領収書は売上履歴から発行してください")).finally(()=>{receiptOpening.current=false;});}}>領収書を発行</Button>}
-        <Button variant="outline" onClick={()=>{setReceiptDone(undefined);setReceiptRequest(undefined);scrollToPageTop();}}>次の会計へ</Button>
+        <Button onClick={()=>{setReceiptDone(undefined);setReceiptRequest(undefined);scrollToPageTop();}}>次の会計へ</Button>
+      </section>}
+      {completion&&!receiptVisible&&!busy&&!uncertainPayment&&<section role="status" className="checkout-receipt-done checkout-next-sale stack">
+        <CheckCircle2 size={38} aria-hidden="true"/><h2>会計完了{completion.pending?"（クラウド保存待ち）":""}</h2>
+        <strong className="total">{yen(completion.total)}</strong>{completion.cash&&<p>お釣り <strong>{yen(completion.change)}</strong></p>}
+        <Button onClick={()=>{setCompleted(undefined);scrollToPageTop();}}>次の会計へ <ChevronRight aria-hidden="true" size={18}/></Button>
       </section>}
       {uncertainPayment && !busy && (
         <section role="status" className="stack">
@@ -496,9 +511,10 @@ export function Register({
                       <p>{productPrice(x.p.price * x.q-discountYen(x.p.price*x.q,x.discount), x.p.taxRate)}</p>
                       {discountsAvailable&&<LineDiscountEditor line={x} disabled={cartLocked}/>}
                     </div>
+                    <div className="cart-quantity-stepper" role="group" aria-label={x.p.name+"の数量"}>
                     <Button
                       aria-label="減らす"
-                      variant="ghost"
+                      variant="ghost" size="icon"
                       disabled={cartLocked}
                       onClick={() => void mutateCartDraft(current => ({
                         ...current, discount: current.discountMode==="percent"?current.discount:"",
@@ -507,20 +523,20 @@ export function Register({
                     >
                       <Minus />
                     </Button>
-                    <span className="quantity" key={x.q}>
-                      {x.q}
-                    </span>
+                    <CartQuantityEditor line={x} disabled={cartLocked}/>
                     <Button
                       aria-label="増やす"
-                      variant="ghost"
+                      variant="ghost" size="icon"
                       disabled={cartLocked}
                       onClick={() => void add(x.p)}
                     >
                       <Plus />
                     </Button>
+                    </div>
                     <Button
                       aria-label="取り消す"
-                      variant="ghost"
+                      title={x.p.name+" "+x.q+"点を取り消す"}
+                      className="cart-line-remove" variant="ghost" size="icon"
                       disabled={cartLocked}
                       onClick={() => void mutateCartDraft(current => ({
                         ...current, cart: current.cart.filter(t => t.p.id !== x.p.id), discount: current.discountMode==="percent"?current.discount:"",
