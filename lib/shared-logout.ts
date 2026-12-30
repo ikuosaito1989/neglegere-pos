@@ -14,7 +14,7 @@ const accountMessage="ログイン状態が変わったため処理を停止し�
 class ProtectedLogout extends Error {}
 class LogoutAccountChanged extends Error {}
 export const isRemoteDatabaseName=(name:string)=>name.startsWith(remoteDatabasePrefix)&&name.length>remoteDatabasePrefix.length;
-export const isSharedPreferenceKey=(key:string)=>key.startsWith("pos.receiptIssuer."+remoteDatabasePrefix)||
+export const isSharedPreferenceKey=(key:string)=>key.startsWith("pos.accountingCsv.shared:")||key.startsWith("pos.receiptIssuer."+remoteDatabasePrefix)||
   key.startsWith("pos.sharedScopeBlocked:")||key.startsWith("pos.sharedConfirmedRole:");
 function namesIn(storage:Storage){return Array.from({length:storage.length},(_,i)=>storage.key(i)).filter((v):v is string=>!!v);}
 async function databaseNames(){

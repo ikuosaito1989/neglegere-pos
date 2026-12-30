@@ -1,0 +1,164 @@
+import {test,expect,type Page} from "@playwright/test";
+import Papa from "papaparse";
+import {readFile} from "node:fs/promises";
+import {skipOptionalCashOpening} from "./support/cash-opening";
+
+const button=(page:Page,name:string)=>page.getByRole("button",{name,exact:true});
+async function setupSale(page:Page){
+  await skipOptionalCashOpening(page);await page.goto("/");
+  await button(page,"商品").click();await button(page,"商品を登録").click();
+  await page.getByLabel("商品名",{exact:true}).fill("合成CSV商品");
+  await page.getByLabel("価格（円）").fill("550");
+  await page.getByLabel("税込価格の税率").selectOption("10");
+  await page.getByLabel("在庫を管理しない").check();
+  await button(page,"保存する").click();await expect(page.getByText("合成CSV商品",{exact:true})).toBeVisible();
+  await button(page,"レジ").click();await button(page,"商品一覧から追加").click();await page.getByText("合成CSV商品",{exact:true}).click();
+  await button(page,"会計へ進む").click();await button(page,"丁度").click();await button(page,"会計を完了").click();
+  await expect(page.getByRole("heading",{name:"会計完了",exact:true})).toBeVisible();
+}
+async function openGeneric(page:Page){
+  await button(page,"売上").click();await button(page,"会計ソフト向け仕訳CSV").click();
+  const modal=page.getByRole("dialog",{name:"会計ソフト向け仕訳CSV"});
+  await expect(modal).toBeVisible();
+  await modal.getByRole("radio",{name:/汎用CSV/}).check();
+  await modal.getByRole("button",{name:"集計・出力内容を確認"}).click();
+  await expect(modal.getByRole("heading",{name:"仕訳CSVの出力内容"})).toBeVisible();
+  return modal;
+}
+test("汎用既定CSV・列の編集と並べ替え・実際のCSV・プリセット再利用と初期化",async({page},info)=>{
+  test.setTimeout(120000);
+  await setupSale(page);
+  const modal=await openGeneric(page);
+  await expect(modal.getByText("対象 1 件")).toBeVisible();
+  await expect(modal.getByRole("button",{name:"仕訳CSVを保存"})).toBeDisabled();
+  await modal.getByLabel("科目・税区分・期間を確認しました").check();
+  let pending=page.waitForEvent("download");await modal.getByRole("button",{name:"仕訳CSVを保存"}).click();
+  const original=await pending,originalBytes=await readFile(await original.path() as string);
+  const originalRows=Papa.parse<string[]>(new TextDecoder().decode(originalBytes),{skipEmptyLines:true}).data;
+  expect([...originalBytes.subarray(0,3)]).toEqual([239,187,191]);
+  expect(originalRows).toHaveLength(2);expect(originalRows[0]).toHaveLength(16);
+  expect(originalRows[1][1]).toMatch(/^POS-S-/);expect(originalRows[1][4]).toBe("550");
+  await expect(modal.getByText(/出力履歴と重複しています/)).toBeVisible();
+  await modal.getByRole("button",{name:/CSV形式のカスタマイズ/}).click();
+  await expect(modal.getByRole("heading",{name:"CSV形式を編集"})).toBeVisible();
+  await expect(modal.getByRole("button",{name:"取引日を削除"})).toBeDisabled();
+  // Required names may change, but blank/duplicated/formula values are prohibited.
+  const date=modal.getByLabel("取引日の列名",{exact:true});
+  await date.fill("伝票番号");await expect(modal.getByRole("button",{name:"次へ：ファイル設定"})).toBeDisabled();
+  await date.fill("＝SUM(1)");await expect(modal.getByRole("button",{name:"次へ：ファイル設定"})).toBeDisabled();
+  await date.fill("計上日");await modal.getByRole("button",{name:"取引日を下へ",exact:true}).click();
+  await expect(modal.locator(".generic-column").first().getByLabel("伝票番号の列名",{exact:true})).toBeVisible();
+  const handle=modal.getByRole("button",{name:"伝票番号をドラッグして並べ替え"}),target=modal.locator(".generic-column").nth(1);
+  await handle.scrollIntoViewIfNeeded();
+  const a=await handle.boundingBox(),b=await target.boundingBox();if(!a||!b)throw Error("drag controls not visible");
+  // Drag on the dedicated handle, then commit only on release.
+  await page.mouse.move(a.x+a.width/2,a.y+a.height/2);await page.mouse.down();await page.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:8});await page.mouse.up();
+  await expect(modal.locator(".generic-column").first().getByLabel("取引日の列名")).toBeVisible();
+  await modal.getByRole("button",{name:"取引日をドラッグして並べ替え"}).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(modal.locator(".generic-column").first().getByLabel("伝票番号の列名")).toBeVisible();
+  await modal.getByRole("button",{name:"摘要を削除"}).click();
+  await expect(modal.getByText("全16列のうち15列を出力")).toBeVisible();
+  await modal.getByRole("button",{name:"出力する項目を追加"}).click();
+  await modal.getByLabel("追加する項目").selectOption("description");await modal.getByRole("button",{name:"追加する",exact:true}).click();
+  await expect(modal.getByText("全16列のうち16列を出力")).toBeVisible();
+  // Long labels and all common widths: only the preview itself may scroll horizontally.
+  await date.fill("計上日"+ "長い列名".repeat(10));
+  for(const width of [320,375,390,768]){
+    await page.setViewportSize({width,height:667});
+    expect(await modal.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await page.setViewportSize({width:667,height:375});
+  await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
+  await expect(page.locator("html")).toHaveCSS("color-scheme","dark");
+  await page.evaluate(()=>document.documentElement.style.fontSize="20px");
+  await date.focus();await expect(date).toBeFocused();
+  expect(await modal.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({path:info.outputPath("generic-columns-landscape-dark.png"),animations:"disabled"});
+  await page.evaluate(()=>document.documentElement.style.fontSize="");
+  await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});
+  await page.setViewportSize({width:375,height:667});await date.fill("計上日");
+  await modal.getByRole("button",{name:"次へ：ファイル設定"}).click();
+  await expect(modal.getByRole("region",{name:"CSVの見本を横スクロール"})).toBeVisible();
+  await modal.getByLabel("日付形式").selectOption("compact");
+  await modal.getByLabel("文字コード").selectOption("sjis");
+  await modal.getByLabel("1行目に列名を出力").uncheck();
+  await expect(modal.locator("thead")).toHaveCount(0);
+  await modal.getByLabel("次回もこの設定を使う").check();
+  await modal.getByLabel("設定名（任意）").fill("合成税理士指定");
+  await modal.getByRole("button",{name:"この形式を使う"}).click();
+  await expect(modal.getByText("合成税理士指定",{exact:true})).toBeVisible();
+  await expect(modal.getByRole("button",{name:"仕訳CSVを保存"})).toBeDisabled();
+  await modal.getByLabel("科目・税区分・期間を確認しました").check();
+  pending=page.waitForEvent("download");await modal.getByRole("button",{name:"仕訳CSVを保存"}).click();
+  const confirm=page.getByRole("dialog",{name:"確認"});await expect(confirm).toContainText("二重計上");await confirm.getByRole("button",{name:"続ける",exact:true}).click();
+  const exported=await pending;
+  const rows=Papa.parse<string[]>(new TextDecoder("shift_jis").decode(await readFile(await exported.path() as string)),{skipEmptyLines:true}).data;
+  expect(rows).toHaveLength(1);expect(rows[0][0]).toBe(originalRows[1][1]);expect(rows[0][1]).toMatch(/^\d{8}$/);
+  expect(rows[0][4]).toBe("550");
+  await modal.getByRole("button",{name:"閉じる",exact:true}).click();await page.reload();
+  const reopened=await openGeneric(page);await expect(reopened.getByText("合成税理士指定",{exact:true})).toBeVisible();
+  await reopened.getByRole("button",{name:/CSV形式のカスタマイズ/}).click();
+  await expect(reopened.getByLabel("取引日の列名",{exact:true})).toHaveValue("計上日");
+  await reopened.getByRole("button",{name:"次へ：ファイル設定"}).click();
+  await expect(reopened.getByLabel("文字コード")).toHaveValue("sjis");await expect(reopened.getByLabel("1行目に列名を出力")).not.toBeChecked();
+  await page.screenshot({path:info.outputPath("generic-file-settings.png"),animations:"disabled"});
+  await reopened.getByRole("button",{name:"列名・並び順に戻る"}).click();
+  await reopened.getByRole("button",{name:"初期値に戻す"}).click();
+  await expect(reopened.getByLabel("取引日の列名",{exact:true})).toHaveValue("取引日");
+  await reopened.getByRole("button",{name:"次へ：ファイル設定"}).click();
+  await expect(reopened.getByLabel("文字コード")).toHaveValue("utf8-bom");
+  await expect(reopened.getByLabel("1行目に列名を出力")).toBeChecked();
+  await reopened.getByLabel("次回もこの設定を使う").uncheck();
+  await reopened.getByRole("button",{name:"この形式を使う"}).click();
+  expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith("pos.accountingCsv.local:")))).toHaveLength(0);
+});
+
+test.describe("共有プリセットは現在の店舗・権限のみに限定",()=>{
+  test.use({serviceWorkers:"block"});
+  test("共有店舗の書式は他のログイン・店舗・レジ専用権限に見せない",async({page,context})=>{
+    test.setTimeout(120000);
+    const store={id:crypto.randomUUID(),name:"合成店舗A",role:"owner"},other={id:crypto.randomUUID(),name:"合成店舗B",role:"owner"};
+    let role:"owner"|"cashier"="owner";
+    const now=Date.now(),sale={id:"synthetic-csv-sale",createdAt:now,updatedAt:now,total:220,paid:220,discount:0,method:"現金",void:false};
+    const item={id:"synthetic-csv-item",createdAt:now,updatedAt:now,saleId:sale.id,productId:"P1111111111111111",name:"合成商品",price:220,taxRate:10,quantity:1,tracked:false,net:220};
+    const headers={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, content-type","access-control-allow-methods":"POST, OPTIONS"};
+    await context.route("https://neglegere.com/**",route=>route.abort());
+    await context.route("https://neglegere.com/api/pos",async route=>{
+      if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
+      const {action,store:target}=route.request().postDataJSON();
+      if(action==="account")return route.fulfill({headers,json:{owner:role==="owner",stores:[{...store,role},{...other,role}],members:[],invitations:[],deltaSync:true,offlineCheckout:true}});
+      if(action==="read")return route.fulfill({headers,json:{role,version:1,cursor:"v1",serverTime:Date.now(),data:{products:[],sales:role==="owner"&&target!==other.id?[sale]:[],saleItems:role==="owner"&&target!==other.id?[item]:[]},deleted:{}}});
+      return route.fulfill({status:503,headers,json:{error:"合成テストでは送信しません"}});
+    });
+    await page.addInitScript(id=>{if(!localStorage.getItem("pos.remote"))localStorage.setItem("pos.remote",id);if(!localStorage.getItem("pos.session"))localStorage.setItem("pos.session","a".repeat(64));},store.id);
+    await page.goto("/");await expect(button(page,"売上")).toBeEnabled({timeout:30000});
+    let modal=await openGeneric(page);
+    await modal.getByRole("button",{name:/CSV形式のカスタマイズ/}).click();
+    await modal.getByLabel("取引日の列名",{exact:true}).fill("A店舗専用");
+    await modal.getByRole("button",{name:"次へ：ファイル設定"}).click();
+    await modal.getByLabel("次回もこの設定を使う").check();
+    await modal.getByLabel("設定名（任意）").fill("A店舗専用");
+    await modal.getByRole("button",{name:"この形式を使う"}).click();
+    await expect(modal.getByText("A店舗専用",{exact:true})).toBeVisible();
+    const prefs=await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith("pos.accountingCsv.shared:")));
+    expect(prefs).toHaveLength(1);expect(prefs[0]).not.toContain("a".repeat(64));
+    await modal.getByRole("button",{name:"閉じる",exact:true}).click();
+    await page.evaluate(()=>localStorage.setItem("pos.session","b".repeat(64)));
+    await page.reload();await expect(button(page,"売上")).toBeEnabled({timeout:30000});
+    modal=await openGeneric(page);await expect(modal.getByText("A店舗専用",{exact:true})).toHaveCount(0);
+    await modal.getByRole("button",{name:/CSV形式のカスタマイズ/}).click();
+    await expect(modal.getByLabel("取引日の列名",{exact:true})).toHaveValue("取引日");
+    await modal.getByRole("button",{name:"編集を閉じる"}).click();
+    await page.evaluate(id=>{localStorage.setItem("pos.remote",id);window.dispatchEvent(new StorageEvent("storage",{key:"pos.remote",newValue:id}));},other.id);
+    await expect(modal).toBeHidden();await page.reload();
+    await expect(button(page,"売上")).toBeEnabled({timeout:30000});
+    modal=await openGeneric(page);await expect(modal.getByText("A店舗専用",{exact:true})).toHaveCount(0);
+    await modal.getByRole("button",{name:/CSV形式のカスタマイズ/}).click();
+    await expect(modal.getByLabel("取引日の列名",{exact:true})).toHaveValue("取引日");
+    await modal.getByRole("button",{name:"編集を閉じる"}).click();
+    role="cashier";await page.reload();
+    await expect(button(page,"売上")).toBeDisabled({timeout:30000});
+    await expect(button(page,"会計ソフト向け仕訳CSV")).toHaveCount(0);
+  });
+});

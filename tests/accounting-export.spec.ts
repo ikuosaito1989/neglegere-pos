@@ -63,7 +63,11 @@ test("会計ソフト仕訳CSVは売上から出力し、通常帳票を残し�
   await expect(btn("PDFを保存")).toBeVisible();
 });
 
-test("共有店舗の仕訳は現在の権限・店舗・保存状態に限定する",async({page,context})=>{
+// Playwright WebKit can send SW-controlled cross-origin fetches outside the
+// route interceptor. Disable SW only in this synthetic remote fixture.
+test.describe("共有店舗の合成仕訳API",()=>{
+  test.use({serviceWorkers:"block"});
+  test("共有店舗の仕訳は現在の権限・店舗・保存状態に限定する",async({page,context})=>{
   const store={id:crypto.randomUUID(),name:"合成会計店舗",role:"owner"},now=Date.now();
   const other=crypto.randomUUID();let role:"owner"|"cashier"="owner";
   const sale={id:"synthetic-shared-sale",createdAt:now,updatedAt:now,total:220,paid:220,discount:0,method:"現金",void:false};
@@ -92,4 +96,6 @@ test("共有店舗の仕訳は現在の権限・店舗・保存状態に限定�
   role="cashier";await page.reload();
   await expect(b("売上")).toBeDisabled({timeout:30000});
   await expect(b("会計ソフト向け仕訳CSV")).toHaveCount(0);
+});
+
 });

@@ -61,3 +61,66 @@ describe("accounting journal",()=>{
     expect(journalEntries(events,{...settings,granularity:"daily"})).toMatchObject([{rows:[{debit:{gross:1_080_000},credit:{gross:1_080_000,tax:80000}}]}]);
   });
 });
+
+import Papa from "papaparse";
+import {genericDefaults,genericCsvRows,genericFields,genericFormatError,parseGenericFormat,moveGenericColumn} from "../lib/generic-accounting-csv";
+describe("汎用CSV #335",()=>{
+  const example=()=>journalEntries(journalEvents([{...sale,memo:'顧客の注文 "合成"\n持ち帰り',discountReason:'試験値引き'}],[line,other],full),journalDefaults("generic"));
+  it("16列・複合仕訳・返品取消・税込実額・JST・安定した伝票番号・摘要の引用符と改行",async()=>{
+    const entries=example(),s=journalDefaults("generic"),f=genericDefaults();
+    const bytes=new Uint8Array(await accountingCsv(entries,s,f).arrayBuffer());
+    expect([...bytes.slice(0,3)]).toEqual([0xef,0xbb,0xbf]);
+    const parsed=Papa.parse<string[]>(new TextDecoder().decode(bytes),{skipEmptyLines:true});
+    expect(parsed.errors).toEqual([]);expect(parsed.data).toHaveLength(5);
+    const header=parsed.data[0],rows=parsed.data.slice(1),at=(name:string)=>header.indexOf(name);
+    expect(header).toHaveLength(16);
+    expect(rows[0][at("伝票番号")]).toBe(rows[1][at("伝票番号")]);
+    expect(rows.every(row=>row[at("取引ID")]==="S-sale-a")).toBe(true);
+    expect(rows[0][at("取引日")]).toBe("2026/12/31");
+    expect(rows[2][at("取引日")]).toBe("2027/01/02");
+    expect(rows[2][at("借方勘定科目")]).toBe("売上高");
+    expect(rows[3][at("貸方勘定科目")]).toBe("売上高");
+    expect(rows[0][at("摘要")]).toContain('注文 "合成"\n持ち帰り\n値引き理由：試験値引き');
+    expect(rows[0][at("借方税率")]).toBe("");expect(rows[0][at("貸方税率")]).toBe("8");
+    expect(rows.every(r=>r[at("借方金額（税込）")]===r[at("貸方金額（税込）")])).toBe(true);
+    expect(genericCsvRows(entries.slice(1),f)[1][at("伝票番号")]).toBe(rows[2][at("伝票番号")]);
+    expect(new Set(rows.map(r=>r[at("伝票番号")])).size).toBe(3);
+    expect(new TextDecoder().decode(bytes)).toContain(',108,');
+  });
+  it("任意の列順・ヘッダー・日付形式・CP932とUTF8 BOMなし・複数税率・日別・ゼロ円",async()=>{
+    const s=journalDefaults("generic"),f=genericDefaults(),entries=example();
+    const columns=f.columns.filter(c=>genericFields.find(([field])=>field===c.field)?.[3]||c.field==="description");
+    columns[0]={...columns[0],name:"日付（指定）"};
+    const custom={...f,columns:moveGenericColumn(columns,0,1),date:"compact" as const,header:false,encoding:"utf8" as const};
+    const bytes=new Uint8Array(await accountingCsv(entries,s,custom).arrayBuffer());
+    expect([...bytes.slice(0,3)]).not.toEqual([0xef,0xbb,0xbf]);
+    const parsed=Papa.parse<string[]>(new TextDecoder().decode(bytes),{skipEmptyLines:true}).data;
+    expect(parsed[0].slice(0,2)).toEqual(["POS-S-sale-a","20261231"]);
+    expect(parsed).toHaveLength(4);expect(parsed[0]).toHaveLength(7);
+    const sjis={...custom,header:true,date:"iso" as const,encoding:"sjis" as const};
+    const decoded=new TextDecoder("shift_jis").decode(await accountingCsv(entries,s,sjis).arrayBuffer());
+    expect(decoded).toContain("日付（指定）");expect(decoded).toContain("2026-12-31");expect(decoded).toContain("売掛金");
+    const events=journalEvents([sale],[line,other],full),daily=journalEntries(events,{...s,granularity:"daily"});
+    expect(daily.every(e=>e.rows.length===1&&e.note===undefined)).toBe(true);
+    expect(journalSummary(events).net).toBe(216);
+    const empty=journalEvents([{...sale,id:"zero",total:0,paid:0,refunds:[]}],[{...line,saleId:"zero",price:0,net:0}],full);
+    expect(journalEntries(empty,s)).toEqual([]);expect(genericCsvRows([],f)).toHaveLength(1);
+  });
+  it("列を必須・重複・空欄・長さ・数式検証し、CP932非対応を欠損せず拒否する",()=>{
+    const s=journalDefaults("generic"),f=genericDefaults();
+    expect(parseGenericFormat({...f,columns:f.columns.filter(c=>c.field!=="voucher")})).toBeUndefined();
+    expect(parseGenericFormat({...f,columns:[...f.columns,f.columns[0]]})).toBeUndefined();
+    for(const name of [""," ","日付\r\n","=SUM(1,2)","＝1+1","\u200b@SUM(1)","x".repeat(61)]){
+      expect(genericFormatError({...f,columns:f.columns.map((c,i)=>i===0?{...c,name}:c)})).toBeTruthy();
+    }
+    expect(genericFormatError({...f,columns:f.columns.map((c,i)=>i===1?{...c,name:f.columns[0].name}:c)})).toBeTruthy();
+    const columns=f.columns.map((c,i)=>i===0?{...c,name:"絵文字😀"}:c);
+    expect(()=>accountingCsv(example(),s,{...f,columns,encoding:"sjis"})).toThrow(/Shift-JISで保存できない/);
+    const bad=example();bad[0].rows[0].credit.gross=1;expect(()=>genericCsvRows(bad,f)).toThrow(/貸借金額/);
+    const unsafe=example();unsafe[0].rows[0].debit.account="＝SUM(1)";expect(()=>genericCsvRows(unsafe,f)).toThrow(/数式/);
+    expect(parseGenericFormat(f)).toEqual(f);expect(parseGenericFormat({})).toBeUndefined();
+    const zero=journalEvents([{...sale,refunds:[],total:108,paid:108}],[{...line,taxRate:0}],full);
+    expect(journalEntries(zero,s)[0].rows[0].credit.taxCode).toBe("税設定なし（未分類）");
+    expect(()=>journalEntries(zero,journalDefaults("mf"))).toThrow();
+  });
+});
