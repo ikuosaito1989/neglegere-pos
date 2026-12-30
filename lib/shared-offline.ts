@@ -1,6 +1,7 @@
 import type { db as shopDatabase, Photo } from "./db";
 import type { SharedShop } from "./shared";
-import type { DiscountSpec } from "./checkout-discounts";
+import { safeCartTotals, type DiscountSpec } from "./checkout-discounts";
+import { normalizeCheckoutNotes } from "./checkout-notes";
 import { assertTaxRateAvailable } from "./tax-rate";
 
 export type CheckoutPayload = {
@@ -101,6 +102,36 @@ export async function productProof(db: typeof shopDatabase, cache: SharedCache, 
   return cache.indexedProofs ? (await db.sharedProofs.get(id))?.proof : cache.grant.proofs[id];
 }
 
+// A durably deferred sale is locally complete. Remove only the exact
+// committing draft in its authenticated actor/role scope, in the very same
+// transaction that persists the outbox and optimistic stock. A stale active
+// draft from another checkout/account, or a held cart, is never touched.
+async function settleDeferredDraft(db:typeof shopDatabase,cache:SharedCache,payload:CheckoutPayload,guard?:()=>void){
+  const scope="actor:"+cache.grant.actor+":"+cache.shop.role,key="active:"+scope;
+  guard?.();
+  const draft=await db.cartDrafts.get(key);
+  if(!draft||draft.scope!==scope||draft.checkoutId!==payload.id||draft.status!=="committing"||
+     draft.payment?.paid!==payload.paid||draft.payment.method!==payload.method||draft.payment.cashPayment!==payload.cashPayment||
+     draft.cart.length!==payload.lines.length||draft.cart.some((line,i)=>{
+       const other=payload.lines[i];
+       return line.p.id!==other.id||line.p.price!==other.price||line.p.taxRate!==other.taxRate||line.q!==other.quantity||
+         JSON.stringify(line.discount??null)!==JSON.stringify(other.discount??null);
+     }))return;
+  // Committing drafts are frozen by cart-drafts.ts (retry changes only the
+  // lease/revision), but additionally verify normalized checkout values so
+  // even a malformed legacy draft cannot be mistaken for the accepted sale.
+  const mode=draft.discountMode??"yen",value=Number(draft.discount);
+  const totals=safeCartTotals(draft.cart,value,mode),extended=mode==="percent"||draft.cart.some(line=>line.discount!==undefined);
+  if(!totals||totals.discount!==payload.discount||extended!==Boolean(payload.cartDiscount)||
+     (extended&&(payload.cartDiscount?.mode!==mode||payload.cartDiscount.value!==value)))return;
+  try{
+    const notes=normalizeCheckoutNotes(draft.notes);
+    if(notes?.memo!==payload.memo||notes?.discountReason!==payload.discountReason)return;
+  }catch{return;}
+  guard?.();
+  await db.cartDrafts.delete(key);
+}
+
 export async function stageCheckout(
   db: typeof shopDatabase,
   cache: SharedCache,
@@ -110,7 +141,7 @@ export async function stageCheckout(
   assertScope?: () => void,
 ) {
   if(payload.lines.some(line=>line.adHoc)) throw Error("未登録商品は共有店舗でオンライン会計のみ利用できます");
-  return db.transaction("rw", db.products, db.pendingSales, db.sharedSync, db.sharedProofs, db.sharedCache, async () => {
+  return db.transaction("rw", [db.products, db.pendingSales, db.sharedSync, db.sharedProofs, db.sharedCache, db.cartDrafts], async () => {
     assertScope?.();
     const original = await db.pendingSales.get(payload.id);
     assertScope?.();
@@ -118,6 +149,8 @@ export async function stageCheckout(
       if (original.actor !== cache.grant.actor || original.store !== cache.shop.id ||
           JSON.stringify({ ...original.payload, taxRateOne: undefined }) !== JSON.stringify({ ...payload, taxRateOne: undefined }))
         throw Error("同じ会計IDの内容が異なります");
+      if(original.deferred)await settleDeferredDraft(db,cache,payload,assertScope);
+      assertScope?.();
       return { entry: original, created: false };
     }
     // Cache/proof table is a single atomic grant; do not read if another tab
@@ -173,6 +206,7 @@ export async function stageCheckout(
       });
     }
     await db.pendingSales.add(entry);
+    if(deferred)await settleDeferredDraft(db,cache,payload,assertScope);
     assertScope?.();
     return { entry, created: true };
   });

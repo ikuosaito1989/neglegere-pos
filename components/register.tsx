@@ -75,7 +75,7 @@ export function Register({
     [method, choose] = useState("現金"),
     [busy, lock] = useState(false),
     [manual, toggle] = useState(false), [editPins,setEditPins]=useState(false);
-  const loadedProducts=useProductCatalog(catalogAllowed&&manual&&!preview);
+  const {products:loadedProducts,denied:catalogDenied}=useProductCatalog(catalogAllowed&&manual&&!preview);
   const products=loadedProducts??EMPTY_PRODUCTS;
   const readings=useProductReadingPreparation(loadedProducts,catalogAllowed&&manual&&!preview);
   const { filtered, controls, filterKey,searchPending,searchAttach,searchAttribute,finishSearch } = useProductFilter(products,()=>setManualList(undefined),manual&&!preview,readings);
@@ -361,7 +361,7 @@ export function Register({
           ) : (
             <section ref={searchAttach} className="search-focus-surface" data-search-focus={searchAttribute}>
               <div className="search-focus-hide"><BackHeading title={editPins?"固定商品を編集":"商品一覧"} protect={action=>editPins?pinProtection.current(action):action()} onBack={() => editPins?setEditPins(false):toggle(false)} /></div>
-              {loadedProducts===undefined?<p role="status">商品を読み込み中…</p>:products.length>0&&controls}
+              {loadedProducts===undefined?(catalogDenied?<p role="alert">店舗または権限を確認し、開き直してください。</p>:<p role="status">商品を読み込み中…</p>):products.length>0&&controls}
               <div className="search-focus-results">
               {loadedProducts===undefined?null:editPins&&visibleQuick ? <QuickPinEditor products={products} filtered={filtered} initial={visibleQuick.pins} filterKey={filterKey}
                 disabled={cartLocked||searchPending||!quickPinsEditable(visibleQuick.scope)} save={savePins} cancel={()=>void detailTransition("back",()=>setEditPins(false))} guardBridgeRef={pinProtection}/> : <>

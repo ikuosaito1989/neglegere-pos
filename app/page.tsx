@@ -152,7 +152,7 @@ export default function App() {
   const canReadCatalog=sharedId!==undefined&&(!sharedId||active?.id===sharedId);
   const catalogAllowed=canReadCatalog&&!external&&!(!sharedId&&archived);
   const catalogScreen=[0,1].includes(tab)||Boolean(preview&&[0,1].includes(preview.tab)&&!disabledTabs.includes(preview.tab));
-  const loadedProducts=useProductCatalog(catalogAllowed&&catalogScreen);
+  const {products:loadedProducts,denied:catalogDenied}=useProductCatalog(catalogAllowed&&catalogScreen);
   const products = loadedProducts ?? [];
   const readings=useProductReadingPreparation(loadedProducts,catalogAllowed&&catalogScreen);
   const preparedQuick = useQuickPreparation(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
@@ -263,7 +263,12 @@ export default function App() {
             <button type="button" onClick={() => void refresh().catch(() => undefined)}>同期を確認</button>
           </section>
         )}
-        {index<=1 && loadedProducts===undefined ? <section role="status" aria-label="商品一覧を読み込み中"><p>商品を読み込み中…</p></section> : index === 0 ? (
+        {index<=1 && loadedProducts===undefined ? catalogDenied ? (
+          <section className="stack" role="alert" aria-label="店舗の確認が必要">
+            <p>店舗または権限を確認し、開き直してください。</p>
+            <button type="button" className="primary" onClick={()=>window.location.reload()}>開き直す</button>
+          </section>
+        ) : <section role="status" aria-label="商品一覧を読み込み中"><p>商品を読み込み中…</p></section> : index === 0 ? (
           <Products products={products} initialEdit={isPreview ? undefined : scanEdit} onEditOpened={setScanEdit}
             initialRegistration={isPreview ? undefined : scanNew} onRegistrationOpened={setScanNew}
             previewView={isPreview && tab === 0 ? productReturnView : undefined}

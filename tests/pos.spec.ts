@@ -3850,6 +3850,7 @@ test("商品写真の背景編集は明示選択まで元画像を保持し、�
 });
 
 test("共有店舗の背景編集は店舗・権限・通信の有効範囲に限定する", async ({ page, context }) => {
+  test.setTimeout(90000); // distinct actor/role cases re-open and verify the authorized UI
   let role = "owner";
   let requests = 0;
   const store = { id: "99ef7e42-8908-4f1e-a35c-0148239edcd3", name: "画像編集テスト" };
@@ -3875,26 +3876,49 @@ test("共有店舗の背景編集は店舗・権限・通信の有効範囲に�
     </script><body></body>`});
   });
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  const image=await QR.toBuffer("background permission");
+  async function openFreshDraft(){
+    await button("商品").click();
+    await button("商品を登録").click();
+    await page.getByLabel("商品写真",{exact:true}).setInputFiles({name:"test.png",mimeType:"image/png",buffer:image});
+    await expect(button("背景を変更")).toBeEnabled();
+  }
+  async function restoreActor(){
+    // Reauthenticate before independent cases. Never reuse a previous
+    // actor's draft after the authorization-aware catalog unmounts it.
+    await page.evaluate(value=>localStorage.setItem("pos.session",value),session);
+    await page.reload();
+    await openFreshDraft();
+  }
   await page.goto("/");
   await expect(button("QR・バーコードをスキャン")).toBeEnabled();
-  await button("商品").click();
-  await button("商品を登録").click();
-  await page.getByLabel("商品写真",{exact:true}).setInputFiles({name:"test.png",mimeType:"image/png",buffer:await QR.toBuffer("background permission")});
-  await expect(button("背景を変更")).toBeEnabled();
+  await openFreshDraft();
   // A session change before opening cannot send the old draft bytes.
-  await page.evaluate(()=>localStorage.setItem("pos.session","other-user"));
-  await button("背景を変更").click();
-  await expect(page.getByText("店舗または権限を確認し、開き直してください")).toBeVisible();
+  // Exercise the race in one task, before React can detach the old button.
+  // The existing action guard still has to refuse a stale click.
+  await button("背景を変更").evaluate(el=>{
+    localStorage.setItem("pos.session","other-user");
+    (el as HTMLButtonElement).click();
+  });
+  await expect(page.getByText(/店舗または権限を確認し、開き直してください/).first()).toBeVisible();
+  await expect(button("背景を変更")).toHaveCount(0);
+  await expect(page.getByAltText("商品画像プレビュー")).toHaveCount(0);
   expect(requests).toBe(0);
-  await page.evaluate(session=>localStorage.setItem("pos.session",session),session);
+  await restoreActor();
   await button("背景を変更").click();
   const dialog=page.getByRole("dialog",{name:"背景を編集"});
   await expect(dialog).toBeVisible();
   await expect(page.frameLocator('iframe[title="商品画像の背景エディター"]').locator("body")).toHaveText("ready");
-  await page.evaluate(()=>localStorage.setItem("pos.session","other-user"));
+  await page.evaluate(()=>{
+    localStorage.setItem("pos.session","other-user");
+    // Real cross-tab actor change delivers a storage event.
+    window.dispatchEvent(new StorageEvent("storage",{key:"pos.session",newValue:"other-user"}));
+  });
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByAltText("商品画像プレビュー")).toBeVisible();
-  await page.evaluate(session=>localStorage.setItem("pos.session",session),session);
+  await expect(page.getByAltText("商品画像プレビュー")).toHaveCount(0);
+  await expect(button("背景を変更")).toHaveCount(0);
+  expect(requests).toBe(1);
+  await restoreActor();
   await context.setOffline(true);
   // Chromium's network emulation may not dispatch the browser offline event
   // while an intercepted iframe is active. Explicitly deliver the same
@@ -4791,6 +4815,13 @@ test("共有店舗はAPI通信切断中も保留から会計を再開し再起�
   expect(await sharedRows(page, store.id, "cartDrafts")).toHaveLength(0);
   await expect.poll(() => saved.size).toBe(1);
   await expect(button("売上")).toBeDisabled();
+  // A visible durable pending checkout must survive immediate restart
+  // without resurrecting the already completed cart or replaying early.
+  await page.reload();
+  await expect(page.getByText("未同期 2 件", { exact: true })).toBeVisible();
+  await expect(page.getByText("カートは空です", { exact: true })).toBeVisible();
+  expect(await sharedRows(page, store.id, "cartDrafts")).toHaveLength(0);
+  expect(saved.size).toBe(1);
   reachable = true;
   await button("同期を確認").click();
   await expect(page.locator(".initial-sync-overlay")).toHaveCount(0);

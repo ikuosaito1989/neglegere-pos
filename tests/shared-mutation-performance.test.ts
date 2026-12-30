@@ -3,7 +3,7 @@ import {it,expect,vi,afterEach} from "vitest";
 import {openShopDatabase, type Product} from "../lib/db";
 import {applyImageRows,applyProofRows,reconcileFullRows} from "../lib/shared-assets";
 import {imageSha256,publishConfirmedProduct,publishConfirmedPayment,publishConfirmedTransaction} from "../lib/shared-confirmed-mutation";
-import type {SharedCache,SharedSync} from "../lib/shared-offline";
+import {stageCheckout,rejectCheckout,type SharedCache,type SharedSync} from "../lib/shared-offline";
 import {performance} from "node:perf_hooks";
 
 type Db=ReturnType<typeof openShopDatabase>;
@@ -196,4 +196,72 @@ it("異なる署名actorへの全件更新は同一文字列でも旧キャッ�
   const clear=vi.spyOn(database.sharedProofs,"clear"),put=vi.spyOn(database.sharedProofs,"bulkPut");
   await database.transaction("rw",database.tables,()=>applyProofRows(database,cache,{actor:"different",issuedAt:50,expiresAt:2000,proofs:{[product.id]:"same-string"}},true,[],undefined,undefined,true));
   expect(clear).toHaveBeenCalledOnce();expect(put).toHaveBeenCalledOnce();
+});
+
+
+it("未同期会計の永続化・在庫減算・確定中カート削除は原子的で、他actor・role・保留カートを保持する",async()=>{
+  const database=await fixture();
+  const now=Date.now(),activeCache={...cache,receivedAt:now,grant:{...grant,issuedAt:now,expiresAt:now+60000,proofs:{}}};
+  await database.sharedCache.put(activeCache);
+  await database.products.put(product);await database.sharedProofs.put({id:product.id,proof:"synthetic-proof"});
+  const payload={id:"synthetic-checkout",method:"現金",cashPayment:true,paid:100,discount:0,lines:[{id:product.id,price:product.price,taxRate:product.taxRate,quantity:1}]};
+  const scope="actor:"+grant.actor+":owner",key="active:"+scope;
+  const active={id:key,scope,checkoutId:payload.id,status:"committing" as const,createdAt:now,updatedAt:now,revision:"rev",cart:[{p:product,q:1}],discount:"0",payment:{paid:100,method:"現金",cashPayment:true}};
+  const sameIdOtherActor={...active,id:"active:actor:other:owner",scope:"actor:other:owner"};
+  const sameIdOtherRole={...active,id:"active:actor:"+grant.actor+":cashier",scope:"actor:"+grant.actor+":cashier"};
+  const held={...active,id:"held:"+payload.id,status:"held" as const};
+  await database.cartDrafts.bulkPut([active,sameIdOtherActor,sameIdOtherRole,held]);
+  const first=await stageCheckout(database,activeCache,payload,true);
+  expect(first.created).toBe(true);
+  expect(await database.pendingSales.get(payload.id)).toMatchObject({deferred:true,payload});
+  expect((await database.products.get(product.id))?.stock).toBe(product.stock!-1);
+  expect(await database.cartDrafts.get(key)).toBeUndefined();
+  expect(await database.cartDrafts.count()).toBe(3);
+  database.close();await database.open();
+  expect((await stageCheckout(database,activeCache,payload,true)).created).toBe(false);
+  expect((await database.products.get(product.id))?.stock).toBe(product.stock!-1);
+  expect(await database.cartDrafts.count()).toBe(3);
+  // A legacy interrupted deferred stage may have retained its committing
+  // draft; confirm the exact same ID, never debit stock a second time.
+  await database.cartDrafts.put(active);
+  await stageCheckout(database,activeCache,payload,true);
+  expect(await database.cartDrafts.get(key)).toBeUndefined();
+  expect((await database.products.get(product.id))?.stock).toBe(product.stock!-1);
+  // Strict online staging keeps the committing draft until actual outcome.
+  const online={...payload,id:"online-strict"};
+  await database.cartDrafts.put({...active,checkoutId:online.id});
+  const strict=await stageCheckout(database,activeCache,online,false);
+  expect(await database.cartDrafts.get(key)).toMatchObject({checkoutId:online.id,status:"committing"});
+  await rejectCheckout(database,strict.entry);
+  expect(await database.pendingSales.get(online.id)).toBeUndefined();
+  expect(await database.cartDrafts.get(key)).toMatchObject({checkoutId:online.id,status:"committing"});
+  expect((await database.products.get(product.id))?.stock).toBe(product.stock!-1);
+  // A failure while removing the deferred cart rolls back both writes.
+  const failed={...payload,id:"failed-local-commit"};
+  await database.cartDrafts.put({...active,checkoutId:failed.id});
+  const remove=database.cartDrafts.delete.bind(database.cartDrafts);
+  const fault=vi.spyOn(database.cartDrafts,"delete").mockImplementation(id=>remove(id).then(()=>{throw Error("synthetic storage interruption");}));
+  await expect(stageCheckout(database,activeCache,failed,true)).rejects.toThrow("synthetic");
+  fault.mockRestore();
+  expect(await database.pendingSales.get(failed.id)).toBeUndefined();
+  expect((await database.products.get(product.id))?.stock).toBe(product.stock!-1);
+  expect(await database.cartDrafts.get(key)).toMatchObject({checkoutId:failed.id,status:"committing"});
+  expect(await database.cartDrafts.get(sameIdOtherActor.id)).toBeDefined();
+  expect(await database.cartDrafts.get(sameIdOtherRole.id)).toBeDefined();
+  expect(await database.cartDrafts.get(held.id)).toBeDefined();
+});
+
+
+it("未同期カートの支払明細が一致しても割引・メモの異なる保留入力は削除しない",async()=>{
+  const database=await fixture(),now=Date.now();
+  const activeCache={...cache,receivedAt:now,grant:{...grant,issuedAt:now,expiresAt:now+60000,proofs:{}}};
+  await database.sharedCache.put(activeCache);await database.products.put(product);
+  await database.sharedProofs.put({id:product.id,proof:"synthetic-proof"});
+  const scope="actor:"+grant.actor+":owner",key="active:"+scope;
+  const draft={id:key,scope,checkoutId:"different-values",status:"committing" as const,createdAt:now,updatedAt:now,revision:"rev",cart:[{p:product,q:1}],discount:"10",notes:{memo:"draft memo"},payment:{paid:100,method:"現金",cashPayment:true}};
+  await database.cartDrafts.put(draft);
+  const payload={id:draft.checkoutId,method:"現金",cashPayment:true,paid:100,discount:0,memo:"other memo",lines:[{id:product.id,price:product.price,taxRate:product.taxRate,quantity:1}]};
+  await stageCheckout(database,activeCache,payload,true);
+  expect(await database.cartDrafts.get(key)).toMatchObject(draft);
+  expect(await database.pendingSales.get(payload.id)).toMatchObject({deferred:true,payload});
 });
