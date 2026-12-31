@@ -1,4 +1,5 @@
 "use client";
+import { native } from "../lib/platform";
 import { assertSharedAvailable } from "../lib/logout-state";
 import { publicErrorMessage } from "../lib/public-error";
 import { useThreads, type Message } from "./use-threads";
@@ -33,6 +34,8 @@ const login = "https://neglegere.com/login?callbackUrl=%2Fapi%2Fpos%2Fhelp";
 const offline = "オフラインです。接続後にもう一度お試しください。";
 export async function requestCloudHelp(body: object, abort?:AbortSignal) {
   assertSharedAvailable();
+  // Cloud help needs the verified browser cookie. Do not send local handles.
+  if (native) return new Response(null, { status: 401 });
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json, application/vnd.pos.threads+json",
@@ -607,6 +610,8 @@ export default function HelpChat({
             </small>
             {length>100&&<small className="chat-character-error" role="status">100文字以内にしてください</small>}
           </form>
+        ) : native ? (
+          <a href="/help" target="_blank" rel="noopener noreferrer">Web版でクラウドAIを開く →</a>
         ) : status === "login" ? (
           <>
             <p>メール確認済みの Neglegere アカウントが必要です。</p>

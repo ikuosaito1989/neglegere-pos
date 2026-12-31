@@ -148,13 +148,11 @@ test("SE2 offline cold launch, checkout, persistence and explicit transfer", asy
   const dest = await device(t, 320);
   await dest.button("設定").click();
   await dest.button("バックアップ").click();
-  await dest.page
-    .getByLabel("ファイルから復元")
-    .setInputFiles({
-      name: "transfer.json",
-      mimeType: "application/json",
-      buffer,
-    });
+  await dest.page.getByLabel("ファイルから復元").setInputFiles({
+    name: "transfer.json",
+    mimeType: "application/json",
+    buffer,
+  });
   await Promise.all([
     dest.page.waitForNavigation(),
     dest.button("続ける").click(),
@@ -250,3 +248,178 @@ test("external approval is bound to the initiating device and bearer stays out o
     ).includes(token),
   );
 });
+
+test("shared session survives reload, replays a lost checkout once with its UUID, expires and blocks revoked access", async (t) => {
+  const { page, button } = await device(t, 375, true);
+  const shop = { id: crypto.randomUUID(), name: "合成店舗", role: "owner" };
+  const product = {
+    id: "P1234567890ABCDEF",
+    name: "再送確認商品",
+    price: 100,
+    taxRate: 10,
+    stock: 2,
+    category: "",
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const ids = [];
+  let online = true,
+    revoked = false;
+  await page.addInitScript(({ id }) => {
+    window.secure = JSON.stringify("a".repeat(64));
+    localStorage.setItem("pos.remote", id);
+    localStorage.setItem("pos.session", "session-test");
+    localStorage.setItem("pos.tab", "2");
+  }, shop);
+  await page.route("https://neglegere.com/api/pos", async (route) => {
+    const request = route.request(),
+      { action, payload, store } = request.postDataJSON();
+    assert.equal(request.headers().authorization, "Bearer " + "a".repeat(64));
+    assert.equal(store, shop.id);
+    if (!online) return route.abort();
+    let json = {};
+    if (action === "account")
+      json = {
+        owner: true,
+        cashClosing: true,
+        offlineCheckout: true,
+        stores: revoked ? [] : [shop],
+        members: [],
+        invitations: [],
+      };
+    if (action === "read") {
+      assert.ok(!revoked);
+      const issuedAt = Date.now();
+      json = {
+        role: shop.role,
+        version: ids.length ? 2 : 1,
+        offlineGrant: {
+          actor: "test-actor",
+          issuedAt,
+          expiresAt: issuedAt + 600000,
+          proofs: { [product.id]: "signed" },
+        },
+        data: {
+          products: [{ ...product, stock: ids.length ? 1 : 2 }],
+          sales: [],
+          saleItems: [],
+          categories: [],
+          productImages: [],
+          paymentQrs: [],
+          cashSessions: [],
+          cashMovements: [],
+        },
+      };
+    }
+    if (action === "checkout") {
+      ids.push(payload.id);
+      if (ids.length === 1) {
+        online = false;
+        return route.abort();
+      }
+      assert.equal(payload.offline.lines[0].proof, "signed");
+    }
+    await route.fulfill({
+      json,
+      headers: { "Access-Control-Allow-Origin": origin },
+    });
+  });
+  await page.reload();
+  await expect(page.locator(".shop-select")).toContainText(shop.name);
+  await button("商品一覧から追加").click();
+  await page.getByText(product.name, { exact: true }).click();
+  await button("会計へ進む").click();
+  await button("丁度").click();
+  await button("会計を完了").click();
+  const waiting = page.getByText("クラウド保存待ちの会計 1 件", {
+    exact: true,
+  });
+  await expect(waiting).toBeVisible();
+  await page.reload();
+  await expect(waiting).toBeVisible();
+  online = true;
+  await page.evaluate(() =>
+    window.callbacks.appStateChange({ isActive: true }),
+  );
+  await expect.poll(() => ids.length).toBe(2);
+  await expect(waiting).toHaveCount(0);
+  assert.ok(ids[0] && ids[0] === ids[1]);
+  online = false;
+  await page.clock.setFixedTime(Date.now() + 700000);
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await expect(
+    page.getByText(/オフライン会計の有効期限が切れました/).first(),
+  ).toBeVisible();
+  revoked = true;
+  online = true;
+  await page.reload();
+  await expect(
+    page
+      .getByText(
+        /店舗の権限|店舗を確認できません|店舗が見つかりません|選択してください/,
+      )
+      .first(),
+  ).toBeVisible();
+  await expect(page.getByText(product.name)).toHaveCount(0);
+  assert.equal(ids.length, 2);
+});
+
+// Optional integration with the actual locally built Next app (never production).
+if (process.env.POS_TEST_WEB_PORT) {
+  test("Next Web export restores in a fresh app without moving credentials", async (t) => {
+    const port = Number(process.env.POS_TEST_WEB_PORT);
+    assert.ok(Number.isInteger(port) && port > 0 && port < 65536);
+    const dest = await device(t);
+    const page = await dest.page
+      .context()
+      .browser()
+      .newPage({
+        serviceWorkers: "block",
+        viewport: { width: 375, height: 667 },
+        isMobile: true,
+        hasTouch: true,
+      });
+    const web = "http://localhost:" + port;
+    await page.route("**/*", (route) =>
+      new URL(route.request().url()).origin === web
+        ? route.continue()
+        : route.abort(),
+    );
+    await page.goto(web);
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    await button("商品").click();
+    await button("商品を登録").click();
+    await page.getByLabel("商品名").fill("Webからの移行");
+    await page.getByLabel("価格（円）").fill("420");
+    await button("保存する").click();
+    await expect(page.getByText("在庫 1")).toBeVisible();
+    await button("設定").click();
+    await button("バックアップ").click();
+    const file = page.waitForEvent("download");
+    await button("全データを保存").click();
+    const buffer = readFileSync(await (await file).path());
+    assert.equal(JSON.parse(buffer).version, 16);
+    await dest.button("設定").click();
+    await dest.button("バックアップ").click();
+    await dest.page
+      .getByLabel("ファイルから復元")
+      .setInputFiles({
+        name: "web.json",
+        mimeType: "application/json",
+        buffer,
+      });
+    await Promise.all([
+      dest.page.waitForNavigation(),
+      dest.button("続ける").click(),
+    ]);
+    await dest.button("商品").click();
+    await expect(
+      dest.page.getByText("Webからの移行", { exact: true }),
+    ).toBeVisible();
+    await expect(dest.page.getByText("¥420 税込")).toBeVisible();
+    assert.equal(
+      await dest.page.evaluate(() => localStorage.getItem("pos.session")),
+      null,
+    );
+  });
+}

@@ -36,3 +36,9 @@ Web・Safari・ホーム画面版とアプリのデータは別です。端末�
 - 機内モードの初回起動、端末内会計、強制終了・再起動・アップデート後の Dexie 永続性、Web からの復元、共有店舗のオフライン期限・再送・権限変更・ログアウトをステージングで確認します。
 - SE2、幅320、Android 小画面で明暗・安全領域・キーボード・戻る・連続描画・バックグラウンド復帰、カメラ拒否・許可・ライト・写真・音、PDF/CSV/JPEG 共有・保存・印刷を確認します。
 - 実端末の Origin、Custom Tab / Safari からの復帰、カスタム URL スキーム競合と署名済みリンクへの移行、保護ストレージの再インストール時挙動を審査前に確認します。クラウド AI、外部画像編集、追加のネイティブ計測・ATT、プライバシー申告は別途検討します。ストア登録・署名・本番公開は行いません。
+
+## 検証記録（2026-12-31）
+
+- [Web CI](https://github.com/ikuosaito1989/neglegere-pos/actions/runs/52900482451) で 5f69325 の既存 full 検証が成功。ローカルでもポリシー、check、lint、単体（205 成功、既存の 1 スキップ）、build、worker 成功。2 CPU のローカル並行 E2E は 308/330 成功、22 失敗で全件成功を再現できていません。
+- [Android Debug と iOS Simulator ビルド](https://github.com/ikuosaito1989/neglegere-pos/actions/runs/52900251931) が成功。[起動ジョブ](https://github.com/ikuosaito1989/neglegere-pos/actions/runs/52900482390) の iOS 側では 750×1334 の画面にレジ・5タブを確認。Android の初回ジョブはエミュレーター起動でタイムアウト。端末別の結果は PR の最新ジョブを参照してください。
+- 同梱版テストでは Chromium でネイティブプラグインをモック。初回オフライン起動、端末内会計と復元、320px での連続フレーム、承認コールバックと認証保管、共有店舗の応答欠落と同じ会計 UUID の再送、期限切れ、権限失効を確認。別途ローカルの Next 版で作った合成商品の全店舗 JSON（形式 16）を同梱版へ手動選択して復元し、名称・価格とセッションなしを確認。再現時は別ターミナルでルートの `npm run build && npm start` を実行し、`POS_TEST_WEB_PORT=3000 node --test --test-name-pattern='Next Web' native/test.mjs`。
