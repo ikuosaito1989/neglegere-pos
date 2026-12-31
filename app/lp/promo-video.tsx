@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Play } from "lucide-react";
 
-const base = "/lp/video/cm-78-";
+const base = "/lp/video/cm-78-r13-";
+const posterBase = "/lp/video/cm-78-";
 
 export function PromoVideo() {
   const frame = useRef<HTMLDivElement>(null);
@@ -91,7 +92,7 @@ export function PromoVideo() {
       </div>
       <div className="lp-promo-frame" ref={frame}>
         {loaded && ratio && !failed ? (
-          <video key={ratio} ref={video} src={base + ratio + ".mp4"} poster={base + ratio + ".webp"}
+          <video key={ratio} ref={video} src={base + ratio + ".mp4"} poster={posterBase + ratio + ".webp"}
             muted playsInline controls preload="metadata" aria-label="スマホレジ「ぽす」の紹介動画"
 
             onError={() => { setFailed(true); setLoaded(false); }}>
@@ -100,8 +101,8 @@ export function PromoVideo() {
         ) : (
           <>
             <picture>
-              <source media="(max-width: 767px)" srcSet={base + "9x16.webp"} />
-              <img src={base + "16x9.webp"} alt="スマホレジ「ぽす」の紹介動画の表紙" width={1280} height={720} loading="lazy" />
+              <source media="(max-width: 767px)" srcSet={posterBase + "9x16.webp"} />
+              <img src={posterBase + "16x9.webp"} alt="スマホレジ「ぽす」の紹介動画の表紙" width={1280} height={720} loading="lazy" />
             </picture>
             <button type="button" className="lp-promo-play" onClick={start} aria-label="紹介動画を再生" disabled={!ratio}>
               <Play size={24} fill="currentColor" aria-hidden="true"/> 再生する
