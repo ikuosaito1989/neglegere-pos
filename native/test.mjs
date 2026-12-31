@@ -25,7 +25,7 @@ test("only local POS assets are shipped", () => {
   );
 });
 
-async function device(t, width = 375, online = false) {
+async function device(t, width = 375, online = false, platform = "android") {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({
@@ -50,9 +50,10 @@ async function device(t, width = 375, online = false) {
     requests.push(url.origin + url.pathname);
     await route.abort();
   });
-  await page.addInitScript((online) => {
+  await page.addInitScript(({ online, platform }) => {
     Object.defineProperty(navigator, "onLine", { value: online });
-    window.androidBridge = {};
+    if (platform === "ios") window.webkit = { messageHandlers: { bridge: {} } };
+    else window.androidBridge = {};
     window.callbacks = {};
     window.exports = [];
     const methods = {
@@ -105,7 +106,7 @@ async function device(t, width = 375, online = false) {
         }
       },
     };
-  }, online);
+  }, { online, platform });
   const button = (name) => page.getByRole("button", { name, exact: true });
   await page.addLocatorHandler(
     page.getByRole("dialog", { name: "本日の営業開始" }),
@@ -113,12 +114,19 @@ async function device(t, width = 375, online = false) {
   );
   await page.goto(origin);
   await expect(button("商品")).toBeVisible();
+  await expect(page.locator("body > header")).toBeHidden();
   t.after(() => {
     assert.deepEqual(errors, []);
     assert.deepEqual(requests, []);
   });
   return { page, button };
 }
+test("iPhone uses the home-screen layout without a logo bar", async (t) => {
+  const { page } = await device(t, 375, false, "ios");
+  await expect(page.locator("body > main")).toHaveCSS("position", "fixed");
+  await expect(page.locator("body > main")).toHaveCSS("top", "16px");
+});
+
 test("SE2 offline cold launch, checkout, persistence and explicit transfer", async (t) => {
   const { page, button } = await device(t);
   await button("商品").click();

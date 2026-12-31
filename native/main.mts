@@ -34,6 +34,8 @@ function externalLink(url: URL) {
 
 async function start() {
   if (!Capacitor.isNativePlatform()) throw Error();
+  if (Capacitor.getPlatform() === "ios")
+    document.documentElement.setAttribute("data-ios-standalone", "");
   await authorizeDevice();
   void expireExports().catch(() => {}); // No exports on first launch.
   await App.addListener("appStateChange", ({ isActive }) => {

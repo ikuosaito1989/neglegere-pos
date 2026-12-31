@@ -74,9 +74,17 @@ for (const input of Object.keys(result.metafile.inputs)) {
   )
     throw Error(input);
 }
+// Capacitor WebViews can report browser display mode. Apply the PWA layout
+// from the first paint in the bundled stylesheet on both platforms.
+const styles = postcss.parse(readFileSync("app/style.css", "utf8"), {
+  from: resolve("app/style.css"),
+});
+styles.walkAtRules("media", (rule) => {
+  if (rule.params === "(display-mode: standalone)") rule.params = "screen";
+});
 const css = await postcss([
   tailwind({ base: process.cwd(), optimize: true }),
-]).process(readFileSync("app/style.css", "utf8"), {
+]).process(styles, {
   from: resolve("app/style.css"),
 });
 writeFileSync(out + "/base.css", css.css);
