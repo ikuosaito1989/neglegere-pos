@@ -1,3 +1,4 @@
+import { markLocalGuidePending } from "../lib/first-guide-state";
 import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
@@ -36,6 +37,20 @@ async function start() {
   if (!Capacitor.isNativePlatform()) throw Error();
   if (Capacitor.getPlatform() === "ios")
     document.documentElement.setAttribute("data-ios-standalone", "");
+  // Only a clean app sandbox creates the initial local shop. Never change
+  // the selection on upgrade, restore, invitation or shared session resume.
+  try {
+    if (
+      !Object.keys(localStorage).some((key) => /^(pos[.:]|neglegere-pos:)/.test(key)) &&
+      !sessionStorage.getItem("pos.remote") &&
+      !location.hash
+    ) {
+      localStorage.setItem("neglegere-pos:active", "default");
+      markLocalGuidePending(localStorage, "default");
+    }
+  } catch {
+    // Optional onboarding must not block checkout.
+  }
   await authorizeDevice();
   void expireExports().catch(() => {}); // No exports on first launch.
   await App.addListener("appStateChange", ({ isActive }) => {

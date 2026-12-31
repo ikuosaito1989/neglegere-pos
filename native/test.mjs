@@ -25,7 +25,7 @@ test("only local POS assets are shipped", () => {
   );
 });
 
-async function device(t, width = 375, online = false, platform = "android") {
+async function device(t, width = 375, online = false, platform = "android", guideMode = "skip") {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({
@@ -112,14 +112,23 @@ async function device(t, width = 375, online = false, platform = "android") {
     page.getByRole("dialog", { name: "本日の営業開始" }),
     (dialog) => dialog.getByRole("button", { name: "今回は使わない" }).click(),
   );
+  if (guideMode === "existing") {
+    await page.addInitScript(() => localStorage.setItem("pos.tab", "2"));
+  }
   await page.goto(origin);
-  await expect(button("商品")).toBeVisible();
+  const guide = page.getByRole("dialog", { name: "はじめてガイド" });
+  if (guideMode !== "existing") {
+    await expect(guide).toBeVisible();
+    if (guideMode === "skip")
+      await guide.getByRole("button", { name: "スキップ" }).click();
+  }
+  if (guideMode !== "show") await expect(button("商品")).toBeVisible();
   await expect(page.locator("body > header")).toBeHidden();
   t.after(() => {
     assert.deepEqual(errors, []);
     assert.deepEqual(requests, []);
   });
-  return { page, button };
+  return { page, button, guide };
 }
 test("iPhone uses the home-screen layout without a logo bar", async (t) => {
   const { page } = await device(t, 375, false, "ios");
@@ -618,4 +627,33 @@ test("cloud AI login binds a browser callback to this app without Web storage", 
   await expect(page.getByText("本日残り7問 / 10問")).toBeVisible();
   assert.ok(calls);
   assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/mock.ticket/);
+});
+
+for (const platform of ["ios", "android"]) {
+  test(platform + " shows the offline five-page guide once on a clean launch", async (t) => {
+    const {page, button, guide} = await device(t, platform === "ios" ? 375 : 320, false, platform, "show");
+    for (let step = 1; step <= 5; step++) {
+      await expect(guide.getByText(step + " / 5", {exact:true})).toBeVisible();
+      const next = guide.getByRole("button", {name:step === 5 ? "はじめる" : "次へ"});
+      await expect(next).toBeInViewport();
+      await next.click();
+    }
+    await expect(guide).toBeHidden();
+    await page.reload();
+    await expect(button("商品一覧から追加")).toBeEnabled();
+    await expect(guide).toHaveCount(0);
+    await button("設定").click();
+    await button("はじめてガイド").click();
+    await expect(guide).toBeVisible();
+    await guide.getByRole("button", {name:"スキップ"}).click();
+    await expect(guide).toBeHidden();
+
+  });
+}
+
+test("upgrade leaves an existing local shop without a guide marker alone", async (t) => {
+  const { page, button, guide } = await device(t, 375, false, "ios", "existing");
+  await expect(button("商品一覧から追加")).toBeEnabled();
+  await expect(guide).toHaveCount(0);
+  assert.equal(await page.evaluate(() => localStorage.getItem("neglegere-pos:active")), null);
 });
