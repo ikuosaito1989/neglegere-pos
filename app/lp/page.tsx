@@ -280,7 +280,7 @@ export default function LandingPage() {
               <p>この予算例なら、初年度に</p><strong>約50万円</strong><p>を、商品やお店づくりに。</p>
             </div>
           </div>
-          <p className="lp-start-cost-note lp-start-cost-note-before-table">※仮定の予算による試算であり、下の4社の料金や節約額ではありません。端末・通信・印刷・決済サービスの費用は含みません。</p>
+          <p className="lp-start-cost-note lp-start-cost-note-before-table">※仮定の予算による試算であり、比較表の4社の料金や節約額ではありません。端末・通信・印刷・決済サービスの費用は含みません。</p>
           <FreeFeatureComparison/>
           <h3 className="lp-start-cost-growth-title">成長に合わせて、次のステップへ。</h3>
           <ol className="lp-start-cost-growth">
