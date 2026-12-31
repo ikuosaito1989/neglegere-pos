@@ -1,8 +1,10 @@
 # POS CI 再利用ルール
 
-PR の通常 CI（型、lint、unit、build、Playwright、worker）は削りません。main push の CI は、同じソースの全検証を PR で済ませた証拠を安全に再利用できる場合だけ省略します。公開用 build（`POS_MONITORING=1`）、worker build、Cloudflare 配信、version/BUILD_ID/公開資産照合は常に実行します。
+正式 PR の通常 CI（型、lint、unit、build、Playwright、worker）は削りません。Draft PR のみ軽量検証とし、Ready for review のイベントで従来どおり全 CI（LP限定の場合は従来のLP判定）を実行します。main push の CI は、同じソースの全検証を PR で済ませた証拠を安全に再利用できる場合だけ省略します。公開用 build（`POS_MONITORING=1`）、worker build、Cloudflare 配信、version/BUILD_ID/公開資産照合は常に実行します。
 
 ## モード
+
+- `draft`: Draft PR のみ。CIポリシー、型、lint、unit を実行、build・ブラウザインストール・E2E・worker は省略。チェック名を `draft-verify` として通常の `verify` から分離し、attest は起動しない。Ready for review 時には同じheadでも正式CIを実行し、その成功までマージしない。Draft 成功や証跡なし・軽量証跡は main の full/reuse に流用しない。
 
 - `full`: 証拠がない/不明、手動実行、直接 push、配信済み親からの差異、安全性に関わる検証手順変更。全CI。
 - `shadow`: 全 CI を完走した PR の実際の checkout tree が main と同一であることを確認できたが、このポリシーではまだ公開済みの shadow 成功を確認できない。main でも全 CI。
@@ -21,6 +23,8 @@ PR の通常 CI（型、lint、unit、build、Playwright、worker）は削りま
 6. API・証跡が欠落/破損/曖昧、成功後に別の試行が失敗、PR merge 後の再試行、期限超過、fork、別PR先行、証跡の tree/parents が取得不能、などは full。以前の成功 run を選び直さない。
 
 ## 時間と運用
+
+同じ PR への追加 push・Ready for review・Draft への戻しでは前の実行をキャンセルします。main の公開実行の順序（`pos-production` と `cancel-in-progress: false`）は維持します。リポジトリの必須チェックには正式 `verify` を指定し、Ready for review 後の最新の全 CI（LP限定ならその証跡）を確認してマージしてください。
 
 GitHub Actions の `Determine CI scope` にモード・理由を記録し、shadow/reuse は専用ステップに成功結果を残します。deploy の公開照合は常に必須です。PR証跡の runner はテストコードを実行せず、権限は read-only。
 
