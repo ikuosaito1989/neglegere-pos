@@ -2,6 +2,7 @@
 // Existing synchronous scope checks use a random local handle on native.
 // Resolve that handle only at the authenticated transport boundary.
 export interface NativePlatform {
+  editorClient: "ios" | "android";
   bearer(handle: string): string;
   saveSession(token: string, previous: string | null): Promise<string>;
   clearSession(): Promise<void>;
@@ -18,3 +19,13 @@ export function installNative(platform: NativePlatform) {
 }
 export const bearer = (handle: string) =>
   native ? native.bearer(handle) : handle;
+
+// Keep the legacy Web fragment byte-for-byte compatible. The editor maps the
+// platform name to a fixed parent and still checks the source and session.
+export function editorFragment(session: string) {
+  return (
+    "#session=" +
+    encodeURIComponent(session) +
+    (native ? "&app=" + native.editorClient : "")
+  );
+}

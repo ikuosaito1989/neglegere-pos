@@ -42,3 +42,6 @@ Web・Safari・ホーム画面版とアプリのデータは別です。端末�
 - [Web CI](https://github.com/ikuosaito1989/neglegere-pos/actions/runs/52900482451) で 5f69325 の既存 full 検証が成功。ローカルでもポリシー、check、lint、単体（205 成功、既存の 1 スキップ）、build、worker 成功。2 CPU のローカル並行 E2E は 308/330 成功、22 失敗で全件成功を再現できていません。
 - [Android Debug と iOS Simulator ビルド](https://github.com/ikuosaito1989/neglegere-pos/actions/runs/52900251931) が成功。[起動ジョブ](https://github.com/ikuosaito1989/neglegere-pos/actions/runs/52900482390) の iOS 側では 750×1334 の画面にレジ・5タブを確認。Android の初回ジョブはエミュレーター起動でタイムアウト。端末別の結果は PR の最新ジョブを参照してください。
 - 同梱版テストでは Chromium でネイティブプラグインをモック。初回オフライン起動、端末内会計と復元、320px での連続フレーム、承認コールバックと認証保管、共有店舗の応答欠落と同じ会計 UUID の再送、期限切れ、権限失効を確認。別途ローカルの Next 版で作った合成商品の全店舗 JSON（形式 16）を同梱版へ手動選択して復元し、名称・価格とセッションなしを確認。再現時は別ターミナルでルートの `npm run build && npm start` を実行し、`POS_TEST_WEB_PORT=3000 node --test --test-name-pattern='Next Web' native/test.mjs`。
+
+- [関連 API #522](https://github.com/ikuosaito1989/voice-clone/pull/522) は未公開です。認証に加え、返品サインと商品画像の背景編集もこの変更を必要とします。埋め込み画面にはセッション UUID とアプリ種別を指定し、固定した親オリジン・送信ウィンドウ・セッションを照合します。Web の従来の URL は維持します。
+- Android では初回の仮想端末パスと起動設定を修正後、[API 35 でのオフライン起動と設定表示](https://github.com/ikuosaito1989/neglegere-pos/actions/runs/52913236645) を確認。画面外のバックアップ行をタップできなかったため、スクロールと座標検査を追加。最新版の成否は [PR #348](https://github.com/ikuosaito1989/neglegere-pos/pull/348) の実行記録を参照してください。

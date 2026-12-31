@@ -7,6 +7,31 @@ import { createElement as h, Fragment } from "react";
 import { authorizeDevice } from "./session.mts";
 import { expireExports } from "./share.mts";
 
+import {
+  productMasterLink,
+  productMasterOriginalLinks,
+  productMasterSources,
+} from "../lib/jan-product-master";
+
+const publicLinks = new Set([
+  ...productMasterSources.map(productMasterLink),
+  ...Object.values(productMasterOriginalLinks),
+  "https://festive-yonath-a04e1e.netlify.app/",
+]);
+
+function externalLink(url: URL) {
+  if (url.username || url.password) return false;
+  if (publicLinks.has(url.href) || url.origin === "https://neglegere.com")
+    return true;
+  return (
+    url.origin === "https://www.google.com" &&
+    url.pathname === "/search" &&
+    Array.from(url.searchParams).length === 1 &&
+    url.searchParams.has("q") &&
+    !url.hash
+  );
+}
+
 async function start() {
   if (!Capacitor.isNativePlatform()) throw Error();
   await authorizeDevice();
@@ -50,12 +75,7 @@ async function start() {
       void Browser.open({ url: "https://pos.neglegere.com" + url.pathname });
     } else {
       event.preventDefault();
-      if (
-        url.origin === "https://neglegere.com" &&
-        !url.username &&
-        !url.password
-      )
-        void Browser.open({ url: url.href });
+      if (externalLink(url)) void Browser.open({ url: url.href });
     }
   });
   const [{ default: POS }, { LogoutGate }, { ConfirmationDialog }] =

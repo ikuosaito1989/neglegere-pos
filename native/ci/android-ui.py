@@ -13,7 +13,7 @@ def shell(*args):
 
 
 def locate(*labels):
-    for _ in range(5):
+    for _ in range(7):
         shell("uiautomator", "dump", "/sdcard/pos.xml")
         tree = ET.fromstring(shell("cat", "/sdcard/pos.xml"))
         targets = {}
@@ -24,9 +24,15 @@ def locate(*labels):
                     targets[name] = node.get("bounds")
         if all(label in targets for label in labels):
             if labels[0] == "バックアップ":
-                y = int(re.findall(r"\d+", targets[labels[0]])[-1])
-                if y >= height * 0.81:
+                bounds = targets[labels[0]]
+                print("Backup coordinates", bounds, flush=True)
+                left, top, right, bottom = map(int, re.findall(r"-?\d+", bounds))
+                # WebView can expose off-screen elements at [0,0][0,0].
+                if right <= left or bottom <= top or bottom > height * 0.8:
                     swipe()
+                    continue
+                if top < height * 0.16:
+                    swipe(reverse=True)
                     continue
             print("Visible", *labels)
             return targets[labels[0]]
@@ -46,12 +52,18 @@ def tap(label, *also_visible):
 width, height = map(int, re.findall(rb"\d+", shell("wm", "size"))[-2:])
 
 
-def swipe():
+def swipe(reverse=False):
     x = str(width // 2)
-    shell("input", "swipe", x, str(height * 7 // 10), x, str(height * 3 // 10), "455")
+    start, end = str(height * 7 // 10), str(height * 4 // 10)
+    if reverse:
+        start, end = end, start
+    shell("input", "swipe", x, start, x, end, "650")
+    time.sleep(1)
 
 
 tap("設定", "商品", "バーコード", "レジ", "売上")
+swipe()
+swipe()
 tap("バックアップ")
 locate("全データを保存")
 shell("input", "keyevent", "KEYCODE_BACK")

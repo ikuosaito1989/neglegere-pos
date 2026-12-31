@@ -3,6 +3,7 @@ import {
   SecureStorage,
 } from "@aparajita/capacitor-secure-storage";
 import { Browser } from "@capacitor/browser";
+import { Capacitor } from "@capacitor/core";
 import { App } from "@capacitor/app";
 import { logoutBlocked } from "../lib/logout-state";
 import { installNative } from "../lib/platform";
@@ -49,6 +50,7 @@ export async function authorizeDevice() {
     window.dispatchEvent(new Event("pos:native-resume"));
   });
   installNative({
+    editorClient: Capacitor.getPlatform() === "ios" ? "ios" : "android",
     shareFile,
     shareText,
     bearer(handle) {

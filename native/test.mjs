@@ -478,13 +478,11 @@ test("local QR decoding rejects wrong origin and rechecks invite at joining", as
   await button("設定").click();
   await button("店舗に参加する").click();
   const load = async (value) =>
-    page
-      .getByLabel("QR画像を読み込む", { exact: true })
-      .setInputFiles({
-        name: "sample.png",
-        mimeType: "image/png",
-        buffer: await QR.toBuffer(value, { width: 360 }),
-      });
+    page.getByLabel("QR画像を読み込む", { exact: true }).setInputFiles({
+      name: "sample.png",
+      mimeType: "image/png",
+      buffer: await QR.toBuffer(value, { width: 360 }),
+    });
   await load("https://other.invalid/#invite=MOCKA234");
   await expect(page.locator(".invite-error[role=alert]")).toContainText(
     "商品や決済のQRは参加に使えません",
@@ -501,4 +499,58 @@ test("local QR decoding rejects wrong origin and rechecks invite at joining", as
     page.getByText("店舗に参加しました", { exact: true }),
   ).toBeVisible();
   assert.deepEqual(received.slice(0, 2), ["preview", "join"]);
+});
+
+test("synthetic offline CSV and JPEG reach OS share", async (t) => {
+  const { page, button } = await device(t, 375);
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名").fill("合成商品");
+  await page.getByLabel("価格（円）").fill("350");
+  await button("保存する").click();
+  await expect(page.getByText("在庫 1")).toBeVisible();
+  await page.getByText("商品の一括登録・保存（CSV）", { exact: true }).click();
+  await button("商品CSVを保存").click();
+  await page.waitForFunction(() => window.exports.length === 1);
+  const get = async (i) => page.evaluate((i) => window.exports[i], i);
+  const csv = await get(0);
+  assert.match(csv.uri, /\.csv$/);
+  assert.match(Buffer.from(csv.data, "base64").toString("utf8"), /合成商品/);
+  await button("バーコード").click();
+  await button("印刷する商品を選ぶ").click();
+  await button("表示対象をすべて選択（1件）").click();
+  await button("決定").click();
+  await page.getByLabel("用紙").selectOption("L");
+  await page.getByText(/プレビューを作成/).click();
+  await button("JPEGを保存（1）").click();
+  await page.waitForFunction(() => window.exports.length === 2);
+  const image = await get(1);
+  assert.match(image.uri, /\.jpg$/);
+  const sharp = (await import("sharp")).default;
+  const { width, height, format } = await sharp(
+    Buffer.from(image.data, "base64"),
+  ).metadata();
+  assert.deepEqual([width, height, format], [1068, 1524, "jpeg"]);
+});
+
+test("native browser opens only the intended public links", async (t) => {
+  const { page } = await device(t);
+  const click = (href) =>
+    page.evaluate(async (href) => {
+      const a = document.createElement("a");
+      a.href = href;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return window.loginUrl;
+    }, href);
+  assert.equal(
+    await click("https://neglegere.com.evil.invalid/terms"),
+    undefined,
+  );
+  assert.equal(await click("https://www.google.com/redirect?q=1"), undefined);
+  const search = "https://www.google.com/search?q=4900000000016";
+  assert.equal(await click(search), search);
+  assert.equal(await click("/manual"), "https://pos.neglegere.com/manual");
 });
