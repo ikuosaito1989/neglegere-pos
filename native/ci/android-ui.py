@@ -61,6 +61,11 @@ def swipe(reverse=False):
     time.sleep(1)
 
 
+# A fresh native install now intentionally shows the five-page first guide.
+# Exercise the actual guide before entering the original offline smoke flow.
+for page in range(1, 5):
+    tap("次へ", "はじめてガイド", f"{page} / 5 ページ")
+tap("はじめる", "はじめてガイド", "5 / 5 ページ")
 tap("設定", "商品", "バーコード", "レジ", "売上")
 swipe()
 swipe()
