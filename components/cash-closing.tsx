@@ -62,6 +62,8 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
   const [actual, setActual] = useState("");
   const [operator, setOperator] = useState("");
   const [amount, setAmount] = useState("");
+  const [movementError, setMovementError] = useState("");
+  const movementAmount = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState("");
   const [direction, setDirection] = useState<"deposit" | "withdrawal">(
     "deposit",
@@ -79,9 +81,9 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
     const next=scrollAfter.current;if(!next||working||!data)return;
     if(next.kind==="open"?data.active?.id===next.id:next.kind==="movement"?data.movements.some(move=>move.id===next.id):!data.active||data.active.id!==next.id){
       scrollAfter.current=undefined;running.current=false;setAwaitingProjection(false);setProjectionDelayed(false);releaseProjection();
-      if(next.kind==="open")setOpening("");
-      if(next.kind==="close")setActual("");
-      if(next.kind==="movement"){setAmount("");setNote("");}
+      if(next.kind==="open"){setOpening("");setMovementError("");}
+      if(next.kind==="close"){setActual("");setMovementError("");}
+      if(next.kind==="movement"){setAmount("");setNote("");setMovementError("");}
       else scrollToPageTop();
     }
   },[data,working]);
@@ -207,6 +209,12 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
               e.preventDefault();
               if(running.current||busy||!name||unavailable)return;
               const value = money(amount);
+              if (!Number.isSafeInteger(value) || value <= 0) {
+                setMovementError("入出金の金額を1円以上で入力してください");
+                movementAmount.current?.focus();
+                return;
+              }
+              setMovementError("");
               void run(
                 {
                   kind: "movement",
@@ -222,7 +230,8 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
               );
             }}
           >
-            <h3>入出金</h3>
+            <h3>入出金（任意）</h3>
+            <small>会計以外で現金を補充・取り出したときだけ登録します。</small>
             <label>
               区分
               <select
@@ -238,15 +247,17 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
               </select>
             </label>
             <label>
-              金額（円） <RequiredMark />
+              金額（円）
               <input
-                required
+                ref={movementAmount}
+                aria-invalid={movementError ? true : undefined}
+                aria-describedby={movementError ? "cash-movement-error" : undefined}
                 type="number"
                 inputMode="numeric"
                 min="1"
                 step="1"
                 disabled={busy} value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => {setAmount(e.target.value);setMovementError("");}}
               />
             </label>
             <label>
@@ -257,6 +268,7 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
                 onChange={(e) => setNote(e.target.value)}
               />
             </label>
+            {movementError && <small id="cash-movement-error" role="alert" className="danger">{movementError}</small>}
             <Button variant="outline" disabled={busy || !name || unavailable}>
               入出金を登録
             </Button>

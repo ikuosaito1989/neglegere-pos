@@ -20,6 +20,11 @@ test("SE幅：必須マークが在庫管理の有効状態に追従",async({pag
  await expect(stock.locator(".required-mark")).toBeVisible();
  await page.getByText("在庫を管理しない",{exact:true}).click();
  await expect(stock.locator(".required-mark")).toHaveCount(0);
+ await expect(stock.locator("input")).toBeDisabled();
+ await expect(stock.locator("input")).not.toHaveAttribute("required","");
+ await page.getByText("在庫を管理しない",{exact:true}).click();
+ await expect(stock.locator(".required-mark")).toBeVisible();
+ await expect(stock.locator("input")).toHaveAttribute("required","");
 });
 test("SE幅：起動時の明示ライト、画面復帰、OSテーマ切替",async({page})=>{
  await page.emulateMedia({colorScheme:"dark"});

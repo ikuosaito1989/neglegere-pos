@@ -1,6 +1,5 @@
 import {useUnsavedGuard} from "./unsaved-guard";
 import {guardUnsaved} from "../lib/unsaved-drafts";
-import { RequiredMark, RequiredLegend } from "./required-field";
 import { startLoading } from "../lib/loading";
 import { remoteId } from "../lib/shared";
 import {pendingPaymentQr,savePaymentQr,confirmPaymentQr,inspectPaymentConflict,discardPaymentConflict} from "../lib/payment-qr-save";
@@ -117,7 +116,9 @@ function PaymentQrForm({
         const stop = startLoading("決済方法を保存中…");
         try {
           await savePaymentQr(method,saved,preview??null);
-          setBaseline(JSON.stringify([name,src]));
+          const savedName=preview?.name??method;
+          rename(savedName);
+          setBaseline(JSON.stringify([savedName,src]));
           setError("");setPendingLocked(false);notify("決済方法を保存しました");
         } catch (error) {
           if(alive.current){if(error instanceof SettingsSaveUncertain||error instanceof SettingsSaveConflict)showPending(error);else if(requiresOperationRecovery(error))recoverOperation(error);else fail(error);}
@@ -127,17 +128,18 @@ function PaymentQrForm({
         }
       }}
     >
-      <RequiredLegend />
       <label>
-        表示名 <RequiredMark />
+        表示名
         <input
-          required
+          placeholder={method}
+          aria-describedby="payment-qr-name-hint"
           maxLength={40}
           disabled={busy||pendingLocked||loadingPending}
           value={name}
           onChange={(e) => rename(e.target.value)}
         />
       </label>
+      <small id="payment-qr-name-hint">空欄の場合は選択した決済方法の名前を使います。</small>
       <label>
         QRコード画像
         <input
