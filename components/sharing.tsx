@@ -818,7 +818,12 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
       if(hasNotes&&!capabilities.checkoutNotes||hasDiscounts&&!capabilities.checkoutDiscounts||hasAdHoc&&!capabilities.adHocCheckout)
         throw Error("新しい会計履歴の共有に対応するまで端末内に保存します");
     }
-    const {refundSignatures, receiptRecords, ...data} = snapshot;
+    const {refundSignatures, receiptRecords, inventoryMovements = [], ...data} = snapshot;
+    const hasInventory=inventoryMovements.length>0||(data.products as {lowStockThreshold?:number|null}[]).some(p=>p.lowStockThreshold!=null);
+    if(hasInventory){
+      if(!navigator.locks||!(await api<Account>("account")).inventoryManagement)throw Error("在庫履歴の共有移行に対応していません。店舗は端末内に残ります");
+      if(inventoryMovements.length>20000||new TextEncoder().encode(JSON.stringify(inventoryMovements)).length>4*1024*1024)throw Error("在庫履歴の共有移行上限（20,000件・4MB）を超えています。店舗は端末内に残ります");
+    }
     const receipts=(receiptRecords??[]) as ReceiptRecord[];
     if(receipts.length>2000)throw Error("領収書発行履歴の共有移行上限を超えています");
     if(receipts.length&&(!navigator.locks||!(await api<Account>("account")).receipts))throw Error("領収書発行履歴の共有移行に対応していません。店舗は端末内に残ります");
@@ -836,9 +841,11 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
       ...(localStore.profile?{storeProfile:localStore.profile}:{}),
       ...(refundSignatures.length ? {refundSignatures,refundSignaturesConfirmed:true} : {}),
       ...(issuedReceipts.length?{issuedReceipts}:{}),
+      ...(inventoryMovements.length?{inventoryMovements}:{}),
     },undefined,20000,undefined,transferToken);
     if(localShopSelectionStamp() !== transferStamp||JSON.stringify(shops().find(s=>s.id===currentShopId))!==JSON.stringify(localStore)) throw Error("店舗の選択状態または情報が変更されました。元の店舗で共有状況を確認してください。");
     await assertNoCartDrafts(db);
+    if(JSON.stringify(await db.inventoryMovements.toArray())!==JSON.stringify(inventoryMovements)||await db.inventoryDrafts.count()||await db.pendingInventoryAdjustments.count())throw Error("在庫履歴が変更されました。元の店舗で共有状況を確認してください");
     if(JSON.stringify(await db.receiptRecords.toArray())!==JSON.stringify(receipts))throw Error("領収書発行履歴が変更されました。元の店舗で共有状況を確認してください");
     if(JSON.stringify(await db.refundSignatures.toArray()) !== JSON.stringify(localSignatures)) throw Error("受領サインが変更されました。店舗は端末内に残ります。元の店舗で共有状況を確認してください。");
     if(guideCreator&&localStorage.getItem("pos.session")===transferToken)transferPendingGuide(localStorage,currentShopId,shopGeneration,id,guideCreator);

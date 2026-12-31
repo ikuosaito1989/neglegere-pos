@@ -6,7 +6,7 @@ import type { ReceiptRecord } from "./receipt-model";
 import { type RefundSignatureRecord } from "./refund-signature";
 import { assertTaxRateAvailable } from "./tax-rate";
 import { remoteId, useShared } from "../lib/shared";
-import { currentShopId, shopGeneration } from "./shops";
+import { currentShopId, shopGeneration, sharedDestination, localShopSelectionStamp } from "./shops";
 import { type CashSession, type CashMovement } from "./cash-model";
 import type { ReportLedger, ReportTotals } from "./report-index";
 import Dexie, { type Table } from "dexie";
@@ -16,6 +16,7 @@ import {saveSharedProduct,type PendingProductSave} from "./pending-product-save"
 import { z } from "zod";
 import { assignProductNumbers, nextProductNumber, parseProductNumber } from "./product-number";
 import { discountSpecSchema } from "./checkout-discounts";
+import { lowStockThreshold,stockMovement,type InventoryMovement,type StoredInventoryDraft,type PendingInventoryAdjustment } from "./inventory-model";
 import { productCost, productMemo } from "./product-details";
 import { checkoutNote } from "./checkout-notes";
 import { isInternalCode, scanCodeSchema } from "./product-code";
@@ -40,6 +41,7 @@ export const product = meta.extend({
   cost: productCost,
   memo: productMemo,
   stock: integer.max(99999999).nullable(),
+  lowStockThreshold,
   category: z.string(),
 });
 const refund = meta.pick({ id: true, createdAt: true }).extend({
@@ -132,6 +134,9 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
     pendingProductSaves: Table<PendingProductSave,string>;
     reportLedger: Table<ReportLedger,string>;
     reportTotals: Table<ReportTotals,string>;
+    inventoryMovements: Table<InventoryMovement,string>;
+    inventoryDrafts: Table<StoredInventoryDraft,string>;
+    pendingInventoryAdjustments: Table<PendingInventoryAdjustment,string>;
   };
   database.version(1).stores({
     products: "id,jan,updatedAt",
@@ -193,6 +198,8 @@ export function openShopDatabase(id: string, generation = shopGeneration) {
   // Local authorization-scoped derivatives only. Existing embedded grants and
   // references remain readable until atomic, successful synchronization.
   database.version(17).stores({sharedProofs:"id",sharedImageRefs:"id,pending"});
+  // Journal starts prospectively; existing product and sale rows are not fabricated as movements.
+  database.version(18).stores({inventoryMovements:"id,[createdAt+id],[productId+createdAt+id],operationId",inventoryDrafts:"id",pendingInventoryAdjustments:"id"});
   return database;
 }
 export const db = remoteId
@@ -245,18 +252,30 @@ export function hasProductName(name: string, exceptId: string) {
     )
     .first();
 }
+export function captureLocalProductScope(){
+  const stamp=typeof window==="undefined"?null:localShopSelectionStamp();
+  return ()=>{
+    if(sharedDestination(currentShopId)||typeof window!=="undefined"&&(stamp!==localShopSelectionStamp()||localStorage.getItem("pos.remote")))throw Error("店舗を確認して開き直してください");
+  };
+}
 export async function save(input: Product, edit = false, src?: string) {
   const p = product.parse(input);
   if (remoteId) {
+    if(p.lowStockThreshold!==undefined&&useShared.getState().account?.inventoryManagement!==true)throw Error("在庫通知に対応するまで店舗を同期して最新版へ更新してください");
+    if(p.stock===null&&p.lowStockThreshold!=null)p.lowStockThreshold=null;
     if (!p.deleted) assertTaxRateAvailable(p.taxRate, Date.now(), useShared.getState().account?.taxRateOne === true);
     return saveSharedProduct(p, edit, src);
   }
-  await db.transaction(
+  const guard=captureLocalProductScope();
+  const {withCartWriteLock}=await import("./cart-drafts");
+  await withCartWriteLock(db.name,()=>db.transaction(
     "rw",
     db.products,
     db.categories,
     db.productImages,
+    db.inventoryMovements,
     async () => {
+      guard();
       const old = await db.products.get(p.id);
       if (edit && old?.updatedAt !== p.updatedAt)
         throw Error("商品が更新されました。開き直してください");
@@ -266,6 +285,8 @@ export async function save(input: Product, edit = false, src?: string) {
       );
       if (p.cost === undefined && old?.cost !== undefined) p.cost = old.cost;
       if (p.memo === undefined && old?.memo !== undefined) p.memo = old.memo;
+      if (p.lowStockThreshold === undefined && old?.lowStockThreshold !== undefined) p.lowStockThreshold = old.lowStockThreshold;
+      if (p.stock===null&&p.lowStockThreshold!=null) p.lowStockThreshold=null;
       if (p.scanCode === undefined && old?.scanCode !== undefined) p.scanCode = old.scanCode;
       if (p.deleted) p.scanCode = null;
       if (p.scanCode && await db.products.where("scanCode").equals(p.scanCode).filter((item) => !item.deleted && item.id !== p.id).first())
@@ -286,10 +307,13 @@ export async function save(input: Product, edit = false, src?: string) {
       p.productUpdatedAt=changedProductInfoTime(p,old,src!==undefined&&(priorPhoto?.src??"")!==src);
       if (edit) await db.products.put(p);
       else await db.products.add(p);
+      const movement=stockMovement(old,p,p.deleted?"delete":old?"edit":"create",p.updatedAt);
+      if(movement)await db.inventoryMovements.add(movement);
       if (src) await db.productImages.put(photo.parse({ ...stamp(p.id), src }));
       else if (src === "") await db.productImages.delete(p.id);
+      guard();
     },
-  );
+  ));
 }
 export async function remove(id: string, expectedUpdatedAt?: number) {
   function assertCurrent(p?: Product) {
@@ -299,16 +323,21 @@ export async function remove(id: string, expectedUpdatedAt?: number) {
   if (remoteId) {
     const p = await db.products.get(id);
     assertCurrent(p);
-    if (p) return save({ ...p, deleted: true, scanCode: null }, true, "");
+    if (p) return save({ ...p, deleted: true, scanCode: null, ...(!useShared.getState().account?.inventoryManagement?{lowStockThreshold:undefined}:{}) }, true, "");
     return;
   }
-  return db.transaction("rw", db.products, db.productImages, async () => {
-    assertCurrent(await db.products.get(id));
+  const guard=captureLocalProductScope();
+  const {withCartWriteLock}=await import("./cart-drafts");
+  return withCartWriteLock(db.name,()=>db.transaction("rw", db.products, db.productImages, db.inventoryMovements, async () => {
+    guard();
+    const old=await db.products.get(id);
+    assertCurrent(old);
+    if(!old||old.deleted)return;
     await db.productImages.delete(id);
-    await db.products.update(id, {
-      deleted: true,
-      scanCode: null,
-      updatedAt: Date.now(),
-    });
-  });
+    const next:Product={...old,deleted:true,scanCode:null,updatedAt:Math.max(Date.now(),old.updatedAt+1)};
+    await db.products.put(next);
+    const movement=stockMovement(old,next,"delete",next.updatedAt);
+    if(movement)await db.inventoryMovements.add(movement);
+    guard();
+  }));
 }

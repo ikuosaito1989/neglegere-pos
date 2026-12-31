@@ -88,6 +88,7 @@ export async function withCartWriteLock<T>(databaseName: string, operation: () =
 export async function assertNoCartDrafts(database = db) {
   if (await database.cartDrafts.count())
     throw Error("会計中・保留中のカートを完了するか削除してください");
+  if(await database.inventoryDrafts.count()||await database.pendingInventoryAdjustments.count())throw Error("在庫管理の下書き・未確定の変更を完了するか取り消してください");
 }
 export async function assertNoActiveCart() {
   const key = remoteId ? (await resolveScope()).key : "local:" + db.name;

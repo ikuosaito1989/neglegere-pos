@@ -1,3 +1,4 @@
+import {inventoryMovement} from "./inventory-model";
 import { invalidateReportIndex } from "./report-index";
 import { verifyDiscountSnapshot } from "./checkout-discounts";
 import { assignProductNumbers } from "./product-number";
@@ -21,7 +22,7 @@ import {
 } from "./db";
 const schema = z.object({
   format: z.literal("neglegere-pos"),
-  version: z.union([z.literal(1), z.literal(3), z.literal(5), z.literal(7), z.literal(9), z.literal(11), z.literal(13)]),
+  version: z.union([z.literal(1), z.literal(3), z.literal(5), z.literal(7), z.literal(9), z.literal(11), z.literal(13), z.literal(17)]),
   products: product.array(),
   sales: sale.array(),
   saleItems: item.array(),
@@ -33,6 +34,7 @@ const schema = z.object({
   cashMovements: cashMovement.array().default([]),
   refundSignatures: refundSignatureRecord.array().default([]),
   receiptRecords: receiptRecord.array().default([]),
+  inventoryMovements: inventoryMovement.array().default([]),
 });
 // Only the public backup format's business tables are exported/restored.
 // Newly added internal, account-bound or unresolved-write tables must not be
@@ -45,7 +47,7 @@ export function backup(database = db) {
   return database.transaction("r", tables, async () =>
     JSON.stringify({
       format: "neglegere-pos",
-      version: 13,
+      version: 17,
       ...Object.fromEntries(
         await Promise.all(
           tables.map(async (t) => [t.name, await t.toArray()]),
@@ -69,6 +71,12 @@ function validateStore(data: z.infer<typeof schema>) {
   const invalid = () => {
     throw Error("バックアップの整合性を確認できません");
   };
+  const inventoryIds=new Set<string>();
+  for(const row of data.inventoryMovements){
+    if(inventoryIds.has(row.id)||!products.has(row.productId)||row.actor!==undefined||
+      (row.productNumber!==undefined&&row.productNumber!==numbers.get(row.productId)))invalid();
+    inventoryIds.add(row.id);
+  }
   const codes = data.products.filter((p) => !p.deleted && p.scanCode).map((p) => p.scanCode);
   if (new Set(codes).size !== codes.length) invalid();
   if (data.productImages.some((x) => !products.has(x.id))) invalid();
@@ -167,7 +175,7 @@ export async function restore(text: string, confirmRestore: () => boolean | Prom
 
 async function writeStore(database: typeof db, data: z.infer<typeof schema>) {
   const tables = backupTables(database);
-  await database.transaction("rw", [...tables, database.cartDrafts, database.reportLedger, database.reportTotals], async () => {
+  await database.transaction("rw", [...tables, database.cartDrafts,database.inventoryDrafts,database.pendingInventoryAdjustments, database.reportLedger, database.reportTotals], async () => {
     // A restore must not discard an uncompleted sale or silently strand a hold.
     await assertNoCartDrafts(database);
     await invalidateReportIndex(database);
@@ -182,7 +190,7 @@ async function writeStore(database: typeof db, data: z.infer<typeof schema>) {
 
 const archive = z.object({
   format: z.literal("neglegere-pos"),
-  version: z.union([z.literal(2), z.literal(4), z.literal(6), z.literal(8), z.literal(10), z.literal(12), z.literal(14), z.literal(16)]),
+  version: z.union([z.literal(2), z.literal(4), z.literal(6), z.literal(8), z.literal(10), z.literal(12), z.literal(14), z.literal(16), z.literal(18)]),
   active: z.string(),
   stores: z.array(shop.extend({ data: schema })).min(1),
 });
@@ -198,7 +206,7 @@ export async function backupDevice() {
   }
   return JSON.stringify({
     format: "neglegere-pos",
-    version: 16,
+    version: 18,
     active: currentShopId,
     stores,
   });
@@ -209,7 +217,7 @@ export async function restoreDevice(
   confirmRestore: (all: boolean) => boolean | Promise<boolean>,
 ) {
   const input = JSON.parse(text);
-  if (input?.version === 1 || input?.version === 3 || input?.version === 5 || input?.version === 7 || input?.version === 9 || input?.version === 11 || input?.version === 13)
+  if (input?.version === 1 || input?.version === 3 || input?.version === 5 || input?.version === 7 || input?.version === 9 || input?.version === 11 || input?.version === 13 || input?.version === 17)
     return (await restore(text, () => confirmRestore(false))) ? "shop" : false;
   const { stores, active } = archive.parse(input);
   const ids = new Set(stores.map((store) => store.id));
