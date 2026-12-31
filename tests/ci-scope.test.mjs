@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lpOnly } from "../scripts/ci-scope.mjs";
@@ -51,4 +51,42 @@ test("the actual git classifier examines the entire range and fails closed for m
     symlinkSync("../../lib/sales.ts",join(dir,"public/lp/linked.png"));
     const link=commit("symlink masquerading as photo"); assert.equal(check(base,link),"false");
   } finally { rmSync(dir,{recursive:true,force:true}); }
+});
+
+test("workflow draft gate uses a separate check, omits proof, and full validation restarts on ready", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  assert.match(workflow, /types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft\]/);
+  assert.match(workflow, /name: .*pull_request\.draft == true.*'draft-verify'.*'verify'/);
+  assert.match(workflow, /cancel-in-progress: .*event_name == 'pull_request'/);
+  assert.match(workflow, /github\.event\.pull_request\.draft == false/);
+  assert.match(workflow, /needs\.verify\.outputs\.mode == 'full'.*needs\.verify\.outputs\.mode == 'lp'/);
+  const scope = workflow.split("      - name: Determine CI scope\n")[1].split("      - name: Set up Node\n")[0].split("        run: |\n")[1].replace(/^          /gm, "");
+  // Run the actual YAML scope shell against controlled events. Invalid base
+  // always falls back to full except a genuine draft PR.
+  const dir = mkdtempSync(join(tmpdir(), "pos-ci-draft-"));
+  try {
+    const output = join(dir, "output"), summary = join(dir, "summary");
+    const mode = (event, draft) => {
+      writeFileSync(output, "");
+      execFileSync("bash", ["-c", scope], {
+        env: {...process.env, GITHUB_EVENT_NAME:event, GITHUB_REF:"refs/heads/feature", PR_DRAFT:draft, PR_BASE:"invalid", GITHUB_OUTPUT:output, GITHUB_STEP_SUMMARY:summary},
+        stdio:"ignore"
+      });
+      return Object.fromEntries(readFileSync(output,"utf8").trim().split("\n").map(row => row.split("=")));
+    };
+    assert.deepEqual(mode("pull_request","true"), {mode:"draft",skip_full:"false",skip_expensive:"true"});
+    assert.deepEqual(mode("pull_request","false"), {mode:"full",skip_full:"false",skip_expensive:"false"});
+    for (const event of ["push","workflow_dispatch"]) {
+      assert.deepEqual(mode(event,"true"), {mode:"full",skip_full:"false",skip_expensive:"false"});
+    }
+    assert.deepEqual(mode("pull_request",""), {mode:"full",skip_full:"false",skip_expensive:"false"});
+  } finally {rmSync(dir,{recursive:true,force:true})}
+  for (const name of ["Type check","Lint","Unit tests","Test CI policy"]) {
+    const block = workflow.split("      - name: " + name + "\n")[1].split("      - name: ")[0];
+    assert.match(block, /if: steps\.scope\.outputs\.skip_full != 'true'/);
+  }
+  for (const name of ["Build","Install Chromium","Browser tests","Worker build"]) {
+    const block = workflow.split("      - name: " + name + "\n")[1].split("      - name: ")[0];
+    assert.match(block, /if: steps\.scope\.outputs\.skip_expensive != 'true'/);
+  }
 });
