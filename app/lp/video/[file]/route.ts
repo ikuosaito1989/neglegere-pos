@@ -1,11 +1,11 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
-// Both existing LP links serve the same 16:9 CM. Never use the request path
-// as a binding lookup: this route is only for the two published video URLs.
-const source = "/lp/pos-story-59.mp4";
+// The current and legacy LP links serve the same 16:9 CM. Never use the request path
+// as a binding lookup: this route is only for the published video URLs.
+const source = "/lp/pos-story-78.mp4";
 // The ASSETS binding can omit Content-Length for streamed assets.
 // Keep the fallback paired with this versioned file (checked in landing.spec).
-const sourceBytes = 7_356_630;
+const sourceBytes = 11_217_662;
 
 function byteRange(value: string, size: number) {
   const match = /^bytes=(\d*)-(\d*)$/i.exec(value.trim());
@@ -42,7 +42,7 @@ function segment(body: ReadableStream<Uint8Array>, start: number, end: number) {
 
 export async function GET(request: Request, { params }: { params: Promise<{ file: string }> }) {
   const { file } = await params;
-  if (file !== "cm-16x9.mp4" && file !== "cm-9x16.mp4") {
+  if (!["cm-78-16x9.mp4", "cm-78-9x16.mp4", "cm-16x9.mp4", "cm-9x16.mp4"].includes(file)) {
     return new Response(null, { status: 404 });
   }
 

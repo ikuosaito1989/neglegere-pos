@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Play } from "lucide-react";
 
-const base = "/lp/video/cm-";
+const base = "/lp/video/cm-78-";
 
 export function PromoVideo() {
   const frame = useRef<HTMLDivElement>(null);
@@ -86,8 +86,8 @@ export function PromoVideo() {
     <section className="lp-section lp-promo" aria-labelledby="lp-promo-title">
       <div className="lp-section-heading">
         <p className="lp-kicker">HOW IT WORKS</p>
-        <h2 id="lp-promo-title">59秒でわかる、<br className="lp-mobile-break"/>スマホレジ「ぽす」。</h2>
-        <p>商品登録から値札づくり、会計、売上管理まで。<br className="lp-mobile-break"/>実際の操作をご覧ください。</p>
+        <h2 id="lp-promo-title">約1分でわかる、<br className="lp-mobile-break"/>スマホレジ「ぽす」。</h2>
+        <p>会計から売上管理、AIチャットまで。<br className="lp-mobile-break"/>ぽすの便利な機能を動画でご紹介。</p>
       </div>
       <div className="lp-promo-frame" ref={frame}>
         {loaded && ratio && !failed ? (
@@ -110,7 +110,7 @@ export function PromoVideo() {
         )}
       </div>
       <div className="lp-promo-caption">
-        <p>{failed ? "動画を読み込めませんでした。再生するか、下のリンクから開いてください。" : "約59秒・音声は再生コントロールからオンにできます。"}</p>
+        <p>{failed ? "動画を読み込めませんでした。再生するか、下のリンクから開いてください。" : "1分18秒・音声は再生コントロールからオンにできます。"}</p>
         <a href={base+(ratio??"16x9")+".mp4"} target="_blank" rel="noopener">動画を別画面で見る ↗</a>
       </div>
     </section>
