@@ -6,6 +6,8 @@ export interface NativePlatform {
   bearer(handle: string): string;
   saveSession(token: string, previous: string | null): Promise<string>;
   clearSession(): Promise<void>;
+  helpProof(): string | undefined;
+  loginHelp(): Promise<void>;
   login(verifier: string, challenge: string): Promise<void>;
   approval(): { verifier: string; nonce: string } | undefined;
   finishApproval(): void;

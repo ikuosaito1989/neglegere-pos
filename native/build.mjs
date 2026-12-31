@@ -102,7 +102,7 @@ writeFileSync(
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#faf8f3">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' https://neglegere.com/api/pos https://opendata.neglegere.com https://huggingface.co https://*.hf.co; frame-src https://neglegere.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' https://neglegere.com/api/pos https://neglegere.com/api/pos/help https://opendata.neglegere.com https://huggingface.co https://*.hf.co; frame-src https://neglegere.com">
 <title>ぽす</title><script src="./startup.js"></script>
 <link rel="stylesheet" href="./base.css"><link rel="stylesheet" href="./pos.css">
 <script type="module" src="./pos.js"></script></head><body></body></html>`,

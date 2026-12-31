@@ -1,3 +1,4 @@
+import { native, bearer } from "./platform";
 import { assertSharedAvailable } from "./logout-state";
 import { lookup, lookupRange, type Lookup, type DetailTarget } from "./store-questions";
 import { executeStoreQuery, QUERY_MAX_ROWS, type QuerySupplement } from "./query-runtime";
@@ -196,12 +197,14 @@ export function identity() {
 }
 export async function permission(nonce: string, action: object) {
   const { token, store, role } = identity();
+  const proof=native?.helpProof();
+  if(native&&!proof)throw Error();
   const r = await fetch("https://neglegere.com/api/pos/help", {
     method: "POST",
-    credentials: "include",
+    credentials: native ? "omit" : "include",
     cache: "no-store",
     redirect: "error",
-    headers: { "Content-Type": "application/json", "X-Pos-Session": token, "X-Pos-Store":store },
+    headers: { "Content-Type": "application/json", ...(proof?{"X-Pos-Help":proof}:{}), "X-Pos-Session": bearer(token), "X-Pos-Store":store },
     body: JSON.stringify({ ...action, nonce, store }),
     signal: AbortSignal.timeout("question" in action ? 20000 : 6000),
   });
@@ -209,7 +212,7 @@ export async function permission(nonce: string, action: object) {
   if (!r.ok) throw Error();
   const grant = await r.json();
   const current = identity();
-  if (current.token !== token || current.role !== role || current.store!==store) throw Error();
+  if (native?.helpProof()!==proof || current.token !== token || current.role !== role || current.store!==store) throw Error();
   if (grant.updated === true && role === "owner" && "staff" in action)
     return grant;
   if (role === "staff" && /^[a-f0-9]{16}$/.test(grant.code)) return grant;

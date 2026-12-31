@@ -590,3 +590,32 @@ for (const platform of ["ios", "android"]) {
     await expect(page.locator("body > main")).toHaveAttribute("aria-label", "レジ", { timeout: 2000 });
   });
 }
+
+test("cloud AI login binds a browser callback to this app without Web storage", async (t) => {
+  const { page, button } = await device(t, 375, true, "ios");
+  const { createHash } = await import("node:crypto");
+  let challenge, calls=0;
+  await page.route("https://neglegere.com/api/pos/help", async route=>{
+    const request=route.request();
+    const header=request.headers()["x-pos-help"];
+    const match=/^Bearer ([a-f0-9]{64}):mock.ticket$/.exec(header);
+    assert.ok(match);
+    assert.equal(createHash("sha256").update(match[1]).digest("hex"),challenge);
+    assert.equal(request.headers()["x-pos-session"],undefined);
+    assert.deepEqual(request.postDataJSON(),{check:true});
+    calls++;
+    await route.fulfill({json:{remaining:7,limit:10},headers:{"Access-Control-Allow-Origin":origin}});
+  });
+  await button("AIチャット").first().click();
+  await button("GoogleでクラウドAIにログイン").click({timeout:5000});
+  await page.waitForFunction(()=>window.loginUrl);
+  challenge=new URL(await page.evaluate(()=>window.loginUrl)).searchParams.get("help");
+  assert.match(challenge,/^[a-f0-9]{64}$/);
+  const respond=value=>page.evaluate(url=>window.callbacks.appUrlOpen({url}),"com.neglegere.pos://login#help."+value+".mock.ticket");
+  await respond("0".repeat(64));
+  assert.equal(calls,0);
+  await respond(challenge);
+  await expect(page.getByText("本日残り7問 / 10問")).toBeVisible();
+  assert.ok(calls);
+  assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/mock.ticket/);
+});

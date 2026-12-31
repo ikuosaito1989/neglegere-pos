@@ -1,3 +1,4 @@
+import { clearHelp, loginHelp, receiveHelp, helpProof } from "./help.mts";
 import {
   KeychainAccess,
   SecureStorage,
@@ -31,6 +32,7 @@ export async function authorizeDevice() {
   // Only accept a short-lived response to an in-process, user-initiated login.
   // A process restart, unrelated deep link or duplicate must not sign in.
   await App.addListener("appUrlOpen", ({ url }) => {
+    if (receiveHelp(url)) return;
     const match =
       /^com\.neglegere\.pos:\/\/login#([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(
         url,
@@ -51,6 +53,8 @@ export async function authorizeDevice() {
   });
   installNative({
     editorClient: Capacitor.getPlatform() === "ios" ? "ios" : "android",
+    loginHelp,
+    helpProof,
     shareFile,
     shareText,
     bearer(handle) {
@@ -82,11 +86,13 @@ export async function authorizeDevice() {
         await SecureStorage.remove(handle, false);
         throw Error("ログイン状態が変更されました");
       }
+      clearHelp();
       credential = { handle, token };
       pending = undefined;
       return handle;
     },
     async clearSession() {
+      clearHelp();
       const handle = localStorage.getItem(key);
       localStorage.removeItem(key);
       credential = undefined;
