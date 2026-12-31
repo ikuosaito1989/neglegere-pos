@@ -2,10 +2,10 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 // Both existing LP links serve the same 16:9 CM. Never use the request path
 // as a binding lookup: this route is only for the two published video URLs.
-const source = "/lp/pos-story-46.mp4";
+const source = "/lp/pos-story-59.mp4";
 // The ASSETS binding can omit Content-Length for streamed assets.
 // Keep the fallback paired with this versioned file (checked in landing.spec).
-const sourceBytes = 12_330_243;
+const sourceBytes = 7_356_630;
 
 function byteRange(value: string, size: number) {
   const match = /^bytes=(\d*)-(\d*)$/i.exec(value.trim());
