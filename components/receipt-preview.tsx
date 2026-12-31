@@ -1,3 +1,4 @@
+import { native } from "../lib/platform";
 import { LoadingOverlay } from "./loading-overlay";
 import { startLoading,useVisibleLoading,yieldToBrowser } from "../lib/loading";
 import {prepareNavigation} from "../lib/navigation-preparation";
@@ -153,11 +154,11 @@ export function ReceiptIssuance({request,onClose}:{request:ReceiptRequest;onClos
  async function share(){
   if(!file||sharing.current||!ensure())return;
   sharing.current=true;
-  try{if(navigator.share&&navigator.canShare?.({files:[file]})){await navigator.share({files:[file]});return;}download(file,file.name);}catch(e){if(!shareCancelled(e))setError("PDFを共有できませんでした。保存して共有してください");}finally{sharing.current=false;}
+  try{if(native){await native.shareFile(file,file.name);return;}if(navigator.share&&navigator.canShare?.({files:[file]})){await navigator.share({files:[file]});return;}download(file,file.name);}catch(e){if(!shareCancelled(e))setError("PDFを共有できませんでした。保存して共有してください");}finally{sharing.current=false;}
  }
  function print(){
   if(!file||!ensure())return;
-  if((navigator as Navigator&{standalone?:boolean}).standalone){void share();return;}
+  if(native||(navigator as Navigator&{standalone?:boolean}).standalone){void share();return;}
   const url=URL.createObjectURL(file),viewer=window.open(url,"_blank");
   if(!viewer){URL.revokeObjectURL(url);download(file,file.name);setError("保存したPDFを開き、印刷してください");return;}
   try{viewer.opener=null;}catch{}

@@ -1,3 +1,4 @@
+import { native } from "../lib/platform";
 import {GuideArt} from "./guide-art";
 import {CloudStoreGuide} from "./cloud-store-guide";
 import {guardUnsaved} from "../lib/unsaved-drafts";
@@ -583,7 +584,7 @@ export function Preferences({ preview = false, onHelp, onManual,initialAccount=f
       <div className="settings-group" role="group" aria-label="サポート・情報">
         <h2 className="settings-group-title">サポート・情報</h2>
         <div className="settings-rows">
-          {typeof window!=="undefined"&&!matchMedia("(display-mode: standalone)").matches&&!document.documentElement.hasAttribute("data-ios-standalone")&&/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)&&<SettingRow title="ホーム画面への追加方法" Icon={Info} disabled={preview} onClick={()=>window.dispatchEvent(new Event("pos:show-install-guide"))}/>}
+          {!native&&typeof window!=="undefined"&&!matchMedia("(display-mode: standalone)").matches&&!document.documentElement.hasAttribute("data-ios-standalone")&&/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)&&<SettingRow title="ホーム画面への追加方法" Icon={Info} disabled={preview} onClick={()=>window.dispatchEvent(new Event("pos:show-install-guide"))}/>}
           <SettingRow title="はじめてガイド" Icon={BookOpen} disabled={preview} onClick={()=>{cancelPendingNavigation();setFirstGuide(true);}}/>
           <SettingRow title="操作マニュアル" Icon={BookOpen} href="/manual" onClick={onManual}/>
           <SettingRow title="AIチャット" Icon={MessageCircle} href="/help" onClick={onHelp}/>

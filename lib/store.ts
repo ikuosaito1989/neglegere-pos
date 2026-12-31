@@ -1,3 +1,4 @@
+import { native } from "./platform";
 import {isNavigationInterruption} from "./page-lifecycle";
 import { create } from "zustand";
 import { noteStorageFailure, type StorageDialog } from "./device-storage";
@@ -36,6 +37,7 @@ export const yen = (v: number) => "¥" + v.toLocaleString("ja-JP");
 export const productPrice = (amount: number, rate?: number) =>
   yen(amount) + (rate ? " 税込" : "");
 export function download(blob: Blob, name: string) {
+  if (native) { void native.shareFile(blob,name).catch(fail); return; }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;

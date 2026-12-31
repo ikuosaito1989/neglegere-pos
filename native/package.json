@@ -1,0 +1,26 @@
+{
+  "name": "neglegere-pos-native",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "dependencies": {
+    "@aparajita/capacitor-secure-storage": "8.0.1",
+    "@capacitor/android": "8.7.2",
+    "@capacitor/app": "8.1.3",
+    "@capacitor/browser": "8.0.6",
+    "@capacitor/cli": "8.7.2",
+    "@capacitor/core": "8.7.2",
+    "@capacitor/filesystem": "8.1.7",
+    "@capacitor/ios": "8.7.2",
+    "@capacitor/keyboard": "8.0.7",
+    "@capacitor/share": "8.0.4"
+  },
+  "scripts": {
+    "check": "../node_modules/.bin/tsc -p tsconfig.json",
+    "build": "cd .. && node native/build.mjs",
+    "sync": "npm run build && cap sync",
+    "android": "cap open android",
+    "ios": "cap open ios",
+    "test": "node --test test.mjs"
+  }
+}

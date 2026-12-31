@@ -1,3 +1,4 @@
+import { native } from "../lib/platform";
 import {CloudStoreGuide} from "./cloud-store-guide";
 import {StoreConfirmationStopped,storeTimeoutMessage} from "../lib/store-confirmation";
 import {guidePending,transferPendingGuide} from "../lib/first-guide-state";
@@ -88,6 +89,7 @@ export function useSharing(tab: number | undefined) {
         location.pathname + location.search,
       );
       if (expired) {
+        native?.finishApproval();
         localStorage.removeItem(pending);
         notify("ログインの有効期限が切れました。もう一度お試しください");
       } else if (
@@ -131,9 +133,10 @@ export function useSharing(tab: number | undefined) {
       }
       running = true;runningLifecycle=lifecycle;runningToken=token;runningWake=wakeEpoch;
       try {
-        const v = localStorage.getItem(pending);
+        const v = native ? native.approval() : localStorage.getItem(pending);
         if (v) {
           if (Date.now() > Number(localStorage.getItem("pos.until"))) {
+            native?.finishApproval();
             localStorage.removeItem(pending);
             notify("承認期限が切れました");
           } else {
@@ -145,6 +148,7 @@ export function useSharing(tab: number | undefined) {
             },5000):undefined;
             try {
               if ((await api<{ token?: string }>("exchange", v)).token) {
+                native?.finishApproval();
                 localStorage.removeItem(pending);
                 localStorage.removeItem("pos.pick");
                 if(observedToken!==localStorage.getItem("pos.session"))forgetDisplayedSession();
@@ -215,6 +219,7 @@ export function useSharing(tab: number | undefined) {
     }
     resumeRef.current=scheduleResume;
     window.addEventListener("storage", sessionChanged);
+    window.addEventListener("pos:native-resume", scheduleResume);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", offline);
     return () => {
@@ -223,6 +228,7 @@ export function useSharing(tab: number | undefined) {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pageshow",pageShow);window.removeEventListener("pagehide",pageHide);
       window.removeEventListener("storage", sessionChanged);
+      window.removeEventListener("pos:native-resume", scheduleResume);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", offline);
     };
@@ -607,7 +613,8 @@ function Management({ account, store, onBack }: { account: Account; store: Share
       if(image) {
         if(!issued.qr)throw Error("QR画像がありません");
         const file=invitationImage(issued.qr);
-        if(navigator.share&&navigator.canShare?.({files:[file]})){
+        if(native) await native.shareFile(file,file.name);
+        else if(navigator.share&&navigator.canShare?.({files:[file]})){
           await navigator.share({files:[file]});
           if(issuedScope.current())notify("QR画像の共有が完了しました");
         }else{
@@ -615,6 +622,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
           if(issuedScope.current())notify("QR画像の保存を開始しました");
         }
       }else{
+        if(native) return await native.shareText(issued.message);
         if(!navigator.share){
           const details=document.querySelector<HTMLDetailsElement>(".invite-message-details");
           if(details){details.open=true;requestAnimationFrame(()=>details.scrollIntoView({block:"start",behavior:"instant"}));}
@@ -749,7 +757,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     const standalone =
       matchMedia("(display-mode: standalone)").matches ||
       (navigator as Navigator & { standalone?: boolean }).standalone;
-    const authWindow = standalone ? window.open("about:blank", "_blank") : null;
+    const authWindow = !native && standalone ? window.open("about:blank", "_blank") : null;
     if (authWindow) authWindow.opener = null;
     setSigningIn(true);
     try {
@@ -757,7 +765,8 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
         crypto.randomUUID().replaceAll("-", "") +
         crypto.randomUUID().replaceAll("-", "");
       const c = await challenge(v);
-      await api("begin", c);
+      await api("begin", native ? await challenge("begin:" + c) : c);
+      if (native) return await native.login(v,c);
       localStorage.setItem("pos.until", String(Date.now() + 300000));
       localStorage.setItem(pending, v);
       const authDocument =

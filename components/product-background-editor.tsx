@@ -1,3 +1,4 @@
+import { editorFragment } from "../lib/platform";
 import { useLayoutEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
@@ -66,7 +67,7 @@ export function ProductBackgroundEditor({ value, isCurrent, onCancel, onApply }:
     window.addEventListener("offline", disconnected);
     // Register before navigating. Even a cached instant bridge cannot race
     // its ready message ahead of the listener.
-    if (frame.current) frame.current.src = backgroundEditorUrl + "#session=" + encodeURIComponent(value.session);
+    if (frame.current) frame.current.src = backgroundEditorUrl + editorFragment(value.session);
     const poll = window.setInterval(() => {
       if (!current.current.isCurrent()) current.current.onCancel();
     }, 500);

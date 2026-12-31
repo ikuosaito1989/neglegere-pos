@@ -1,3 +1,4 @@
+import { native } from "../lib/platform";
 import {useUnsavedGuard} from "./unsaved-guard";
 import {guardUnsaved} from "../lib/unsaved-drafts";
 import { startLoading } from "../lib/loading";
@@ -175,7 +176,7 @@ function PaymentQrForm({
         <div className="payment-qr payment-qr-placeholder" aria-label="未登録の決済QRプレビュー">
           <div className="payment-qr-name"><strong>{name.trim() || method}</strong><span className="payment-qr-unregistered">画像未登録</span></div>
           {/* Display-only artwork: never a payment object or source field. */}
-          <img src="/lp/qr-payment-sample.webp" alt="決済できないQR画像の見本"/>
+          <img src={native?"/qr-payment-sample.webp":"/lp/qr-payment-sample.webp"} alt="決済できないQR画像の見本"/>
           <p>QR画像を登録するとここに表示されます</p>
         </div>
       )}

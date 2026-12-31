@@ -7,6 +7,7 @@ const config = [
       ".next/**",
       ".open-next/**",
       "public/**",
+      "native/www/**", "native/android/**", "native/ios/**",
       "next-env.d.ts",
     ],
   },

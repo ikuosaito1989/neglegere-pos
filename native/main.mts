@@ -1,0 +1,124 @@
+import { markLocalGuidePending } from "../lib/first-guide-state";
+import { App } from "@capacitor/app";
+import { Browser } from "@capacitor/browser";
+import { Capacitor } from "@capacitor/core";
+import { Keyboard } from "@capacitor/keyboard";
+import { createRoot } from "react-dom/client";
+import { createElement as h, Fragment } from "react";
+import { authorizeDevice } from "./session.mts";
+import { expireExports } from "./share.mts";
+
+import {
+  productMasterLink,
+  productMasterOriginalLinks,
+  productMasterSources,
+} from "../lib/jan-product-master";
+
+const publicLinks = new Set([
+  ...productMasterSources.map(productMasterLink),
+  ...Object.values(productMasterOriginalLinks),
+  "https://festive-yonath-a04e1e.netlify.app/",
+]);
+
+function externalLink(url: URL) {
+  if (url.username || url.password) return false;
+  if (publicLinks.has(url.href) || url.origin === "https://neglegere.com")
+    return true;
+  return (
+    url.origin === "https://www.google.com" &&
+    url.pathname === "/search" &&
+    Array.from(url.searchParams).length === 1 &&
+    url.searchParams.has("q") &&
+    !url.hash
+  );
+}
+
+async function start() {
+  if (!Capacitor.isNativePlatform()) throw Error();
+  if (Capacitor.getPlatform() === "ios")
+    document.documentElement.setAttribute("data-ios-standalone", "");
+  // Only a clean app sandbox creates the initial local shop. Never change
+  // the selection on upgrade, restore, invitation or shared session resume.
+  try {
+    if (
+      !Object.keys(localStorage).some((key) => /^(pos[.:]|neglegere-pos:)/.test(key)) &&
+      !sessionStorage.getItem("pos.remote") &&
+      !location.hash
+    ) {
+      localStorage.setItem("neglegere-pos:active", "default");
+      markLocalGuidePending(localStorage, "default");
+    }
+  } catch {
+    // Optional onboarding must not block checkout.
+  }
+  await authorizeDevice();
+  void expireExports().catch(() => {}); // No exports on first launch.
+  await App.addListener("appStateChange", ({ isActive }) => {
+    if (isActive) window.dispatchEvent(new Event("pos:native-resume"));
+    else window.dispatchEvent(new Event("blur"));
+  });
+  if (Capacitor.getPlatform() === "android")
+    await App.addListener("backButton", () => {
+      const dialog = Array.from(
+        document.querySelectorAll<HTMLDialogElement>("dialog[open]"),
+      ).at(-1);
+      if (dialog) {
+        if (dialog.dispatchEvent(new Event("cancel", { cancelable: true })))
+          dialog.close();
+        return;
+      }
+      const back = Array.from(
+        document.querySelectorAll<HTMLButtonElement>("main button[data-back]"),
+      ).find((b) => b.getClientRects().length && !b.closest("[inert]"));
+      if (back) back.click();
+      else void App.minimizeApp();
+    });
+  await Keyboard.addListener("keyboardDidShow", () => {
+    document.activeElement?.scrollIntoView({ block: "nearest" });
+  });
+  document.addEventListener("click", (event) => {
+    const link =
+      event.target instanceof Element && event.target.closest("a[href]");
+    if (!(link instanceof HTMLAnchorElement) || event.defaultPrevented) return;
+    const url = new URL(link.href);
+    if (url.protocol === location.protocol && url.host === location.host) {
+      if (
+        !["/manual", "/help", "/local-ai", "/ruri-license.txt"].includes(
+          url.pathname,
+        )
+      )
+        return;
+      event.preventDefault();
+      void Browser.open({ url: "https://pos.neglegere.com" + url.pathname });
+    } else {
+      event.preventDefault();
+      if (externalLink(url)) void Browser.open({ url: url.href });
+    }
+  });
+  const [{ default: POS }, { LogoutGate }, { ConfirmationDialog }] =
+    await Promise.all([
+      import("../app/page"),
+      import("../components/logout-gate"),
+      import("../components/confirmation-dialog"),
+    ]);
+  createRoot(document.body).render(
+    h(
+      Fragment,
+      null,
+      h(LogoutGate, {
+        children: [
+          h(POS, { key: "pos" }),
+          h(ConfirmationDialog, { key: "confirm" }),
+        ],
+      }),
+    ),
+  );
+}
+void start().catch(() => {
+  document.body.textContent =
+    "起動できませんでした。端末のロックを解除して、もう一度お試しください。";
+  const retry = document.createElement("button");
+  retry.textContent = "再試行";
+  retry.onclick = () => location.reload();
+  document.body.append(retry);
+});

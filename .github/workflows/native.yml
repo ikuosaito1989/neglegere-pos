@@ -1,0 +1,105 @@
+name: POS native
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    paths:
+      - 'native/**'
+      - '.github/workflows/native.yml'
+      - 'app/**'
+      - 'components/**'
+      - 'lib/**'
+      - 'public/**'
+      - 'package*.json'
+      - 'build.mjs'
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Platform to verify on the selected branch'
+        type: choice
+        options: [ios, android, all]
+        default: ios
+        required: true
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('pos-native-pr-{0}', github.event.pull_request.number) || format('pos-native-manual-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  bundle:
+    # Preserve the full check name only on non-draft PRs.
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && 'draft-bundle' || 'bundle' }}
+    if: github.event_name == 'pull_request' || inputs.platform == 'android' || inputs.platform == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci && npm ci --prefix native
+      - run: npm --prefix native run check
+      - run: node --test native/ci-policy.test.mjs
+      - run: npm --prefix native run sync
+        if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
+      - run: npx playwright install --with-deps chromium
+        if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
+      - run: npm --prefix native test
+        if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
+  android:
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && 'draft-android' || 'platform (ubuntu-latest)' }}
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.platform == 'android' || inputs.platform == 'all'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci && npm ci --prefix native
+      - run: npm --prefix native run sync
+      - working-directory: native/android
+        run: ./gradlew assembleDebug testDebugUnitTest
+      - run: |
+          sudo chgrp "$(id -gn)" /dev/kvm
+          bash native/ci/emulator.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fresh-install-Linux
+          path: ${{ runner.temp }}/launch.png
+          if-no-files-found: error
+          retention-days: 3
+  ios:
+    name: manual iOS
+    # Job-level event guard prevents scheduling or billing any macOS runner
+    # on PRs (including ready_for_review), pushes, or any other event.
+    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'ios' || inputs.platform == 'all')
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci && npm ci --prefix native
+      - run: npm --prefix native run sync
+      - working-directory: native/ios/App
+        run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO build
+      - run: bash native/ci/simulator.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fresh-install-macOS
+          path: ${{ runner.temp }}/launch.png
+          if-no-files-found: error
+          retention-days: 3

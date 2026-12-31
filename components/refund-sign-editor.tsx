@@ -1,3 +1,4 @@
+import { editorFragment } from "../lib/platform";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
@@ -79,7 +80,7 @@ export function RefundSignEditor({session,isCurrent,onCancel,onResult}:{
     const watch = window.setInterval(()=>{if(!actions.current.isCurrent()) actions.current.onCancel();},300);
     window.addEventListener("message",receive);
     window.addEventListener("offline",offline);
-    if(frame.current) frame.current.src=signatureUrl+"#session="+encodeURIComponent(session);
+    if(frame.current) frame.current.src=signatureUrl+editorFragment(session);
     return ()=>{live=false;window.clearTimeout(timeout);window.clearInterval(watch);window.removeEventListener("message",receive);window.removeEventListener("offline",offline);dialog?.close();};
   },[session]);
   return createPortal(<dialog className="refund-sign-editor" data-child-toolbar={childToolbar ? "" : undefined} data-signature-transport={byteTransport} ref={modal} aria-labelledby={title}

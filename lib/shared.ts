@@ -1,3 +1,4 @@
+import { native, bearer } from "./platform";
 import type {SharedSyncProgress} from "./shared-sync-progress";
 import {StoreConfirmation,StoreConfirmationStopped,storeTimeoutMessage,storeCancelledMessage,type ConfirmationStage} from "./store-confirmation";
 import { logoutBlocked, logoutApiLock, logoutMessage } from "./logout-state";
@@ -306,7 +307,7 @@ async function apiRequest<T>(
     cache: "no-store",
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: "Bearer " + token } : {}),
+      ...(token ? { Authorization: "Bearer " + bearer(token) } : {}),
     },
     body: JSON.stringify({ action, payload, store: store ?? undefined }),
     signal: readSignal ? (typeof AbortSignal.any==="function"?AbortSignal.any([readSignal,AbortSignal.timeout(timeout)]):readSignal) : AbortSignal.timeout(timeout),
@@ -349,6 +350,7 @@ async function apiRequest<T>(
     result.error === "ログインまたは再招待が必要です"
   ) {
     denyScope();
+    if(native) await native.clearSession();
     localStorage.removeItem("pos.session");
   }
   if (!res.ok) {
@@ -356,7 +358,13 @@ async function apiRequest<T>(
     throw Error(result.error || "共有に失敗しました");
   }
   if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
-  if (result.token) localStorage.setItem("pos.session", result.token);
+  if (result.token) {
+    if (native) {
+      if (action !== "join" && action !== "exchange") throw new SharedScopeError("ログイン状態が変更されました");
+      result.token = await native.saveSession(result.token, token);
+    }
+    localStorage.setItem("pos.session", result.token);
+  }
   return result;
 }
 type ProductImageRef = ImageReference;

@@ -1,3 +1,4 @@
+import { openCamera,codeReader } from "../lib/capture";
 import { maskedErrorType } from "../lib/public-error";
 import { BackHeading } from "./back-heading";
 import { ScanGate, scanArea } from "../lib/scan";
@@ -397,7 +398,7 @@ export function Scanner({
     // Start before fullscreen, audio activation, React state or an effect.
     let promise: Promise<MediaStream>;
     try {
-      promise = navigator.mediaDevices.getUserMedia(cameraConstraints);
+      promise = openCamera(cameraConstraints);
     } catch (error) {
       promise = Promise.reject(error);
     }
@@ -536,7 +537,7 @@ export function Scanner({
       try {
         detachVideo();
         stream.getTracks().forEach(track => track.stop());
-        const replacement = await navigator.mediaDevices.getUserMedia(cameraConstraints);
+        const replacement = await openCamera(cameraConstraints);
         if (closed || request.cancelled || epoch !== suspendEpoch || document.hidden) {
           replacement.getTracks().forEach(track => track.stop());
           if (!closed) restoreNeeded = true;
@@ -663,7 +664,7 @@ export function Scanner({
       worker?.postMessage(img, [img.data.buffer]);
     }
     async function run() {
-      worker = new Worker("/reader.js");
+      worker = codeReader();
       worker.onerror = (event) => error(readerError, event);
       worker.onmessage = async ({ data }) => {
         if (closed) return;

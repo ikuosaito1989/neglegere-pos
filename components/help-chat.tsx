@@ -1,4 +1,5 @@
 "use client";
+import { native, bearer } from "../lib/platform";
 import { assertSharedAvailable } from "../lib/logout-state";
 import { publicErrorMessage } from "../lib/public-error";
 import { useThreads, type Message } from "./use-threads";
@@ -33,17 +34,20 @@ const login = "https://neglegere.com/login?callbackUrl=%2Fapi%2Fpos%2Fhelp";
 const offline = "オフラインです。接続後にもう一度お試しください。";
 export async function requestCloudHelp(body: object, abort?:AbortSignal) {
   assertSharedAvailable();
+  const proof = native?.helpProof();
+  if (native && !proof) return new Response(null, { status: 401 });
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json, application/vnd.pos.threads+json",
   };
+  if (proof) headers["X-Pos-Help"] = proof;
   const selected = localStorage.getItem("pos.remote") || null;
   if (selected !== (remoteId || null)) throw Error();
   const token = localStorage.getItem("pos.session");
   if (remoteId) {
     if (!token) throw Error();
     headers["X-Pos-Store"] = remoteId;
-    headers["X-Pos-Session"] = token;
+    headers["X-Pos-Session"] = bearer(token);
   }
   const timeout=AbortSignal.timeout(23000);
   const controller=abort?new AbortController():undefined;
@@ -54,7 +58,7 @@ export async function requestCloudHelp(body: object, abort?:AbortSignal) {
   const signal=controller?.signal??timeout;
   const result = await fetch(endpoint, {
     method: "POST",
-    credentials: "include",
+    credentials: native ? "omit" : "include",
     headers,
     body: JSON.stringify(body),
     signal,
@@ -63,7 +67,7 @@ export async function requestCloudHelp(body: object, abort?:AbortSignal) {
   assertSharedAvailable();
   if (
     (localStorage.getItem("pos.remote") || null) !== selected ||
-    localStorage.getItem("pos.session") !== token
+    localStorage.getItem("pos.session") !== token || native?.helpProof() !== proof
   )
     throw Error();
   return result;
@@ -222,6 +226,7 @@ export default function HelpChat({
     const timer = setInterval(() => {
       if (!document.hidden && navigator.onLine) void check();
     }, 60000);
+    window.addEventListener("pos:help-login", check);
     window.addEventListener("online", check);
     window.addEventListener("focus", check);
     window.addEventListener("offline", disconnected);
@@ -240,6 +245,7 @@ export default function HelpChat({
       window.removeEventListener("resize", resize);
       window.removeEventListener("scroll", resize);
       clearInterval(timer);
+      window.removeEventListener("pos:help-login", check);
       window.removeEventListener("online", check);
       window.removeEventListener("focus", check);
       window.removeEventListener("offline", disconnected);
@@ -607,6 +613,12 @@ export default function HelpChat({
             </small>
             {length>100&&<small className="chat-character-error" role="status">100文字以内にしてください</small>}
           </form>
+        ) : native && status === "login" ? (
+          <>
+            <button onClick={() => void native?.loginHelp().catch(() => auth("failed"))}>GoogleでクラウドAIにログイン</button>
+            <small>店舗とは別に認証します。有効期限は最大1時間です。</small>
+            <a href="/help" target="_blank" rel="noopener noreferrer">Web版でクラウドAIを開く →</a>
+          </>
         ) : status === "login" ? (
           <>
             <p>メール確認済みの Neglegere アカウントが必要です。</p>

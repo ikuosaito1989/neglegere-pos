@@ -1,3 +1,4 @@
+import { native } from "../lib/platform";
 import {guardUnsaved,hasUnsavedDrafts} from "../lib/unsaved-drafts";
 import {withoutDetailTransition,cancelPendingNavigation,cancelDetailPresentation} from "../lib/detail-transition";
 import { flushSync } from "react-dom";
@@ -111,10 +112,12 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     );
     if (
       event.touches.length !== 1 ||
-      (!installedIOS && x < 32) ||
+      (!native && !installedIOS && x < 32) ||
       x > width * 0.42 ||
+      // Native edge swipes can start over a menu button. Keep taps and editors intact.
+      (!(native && x < 32) && target.closest("button")) ||
       target.closest(
-        "button,input,textarea,select,label,a,summary,dialog,[contenteditable],.product-swipe-row,.print-zoom-stage",
+        "input,textarea,select,label,a,summary,dialog,[contenteditable],.product-swipe-row,.print-zoom-stage",
       ) ||
       window.getSelection()?.toString()
     )

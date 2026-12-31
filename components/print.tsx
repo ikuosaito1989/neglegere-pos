@@ -1,3 +1,4 @@
+import { native } from "../lib/platform";
 import {GuideArt} from "./guide-art";
 import { shareCancelled } from "../lib/invite";
 import { PrintPreviewImage } from "./print-preview-image";
@@ -118,6 +119,7 @@ export function Print({ products,onProducts,onManual }: { products: Product[];on
     if (sharing.current) return;
     sharing.current = true;
     try {
+      if(native) return await native.shareFile(file,file.name).catch(fail);
       const data = { files: [file] };
       if (navigator.canShare?.(data)) {
         try {
@@ -163,7 +165,7 @@ export function Print({ products,onProducts,onManual }: { products: Product[];on
     if (!preview || operation.current) return;
     if (preview.snapshot.options.paper.includes("L")) {
 
-      if (appleStandalone)
+      if (native || appleStandalone)
         await share(
           new File([preview.blob], "印刷" + (preview.index + 1) + ".jpg", {
             type: "image/jpeg",
@@ -178,7 +180,7 @@ export function Print({ products,onProducts,onManual }: { products: Product[];on
     }
     // A separate explicit tap after async generation preserves Safari's
     // transient activation for native share and browser PDF popups.
-    if (appleStandalone) await share(printFile);
+    if (native || appleStandalone) await share(printFile);
     else openPDF(printFile);
   }
   const picker = useRef<HTMLDialogElement>(null);
