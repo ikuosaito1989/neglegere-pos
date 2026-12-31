@@ -32,3 +32,9 @@
 .accounting-export .generic-switch input[type=checkbox]:checked{background:var(--primary);border-color:var(--primary)}
 .accounting-export .generic-switch input[type=checkbox]:checked::before{left:21px}
 .accounting-export .generic-switch input[type=checkbox]:focus-visible{outline:2px solid var(--brand-ink);outline-offset:3px}
+
+.accounting-export .accounting-tax-guide{display:grid;gap:6px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--paper)}
+.accounting-export .accounting-tax-guide p{margin:0;font-size:.875rem;line-height:1.5}
+.accounting-export .accounting-tax-guide small{color:var(--sub);line-height:1.5}
+.accounting-export .accounting-tax-guide-link{display:flex;align-items:center;gap:6px;min-height:44px;color:var(--primary);font-weight:700;font-size:.875rem;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.accounting-export .accounting-tax-guide-link svg{flex:none}

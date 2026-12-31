@@ -33,6 +33,10 @@ test("会計ソフト仕訳CSVは売上から出力し、通常帳票を残し�
   await modal.getByRole("button",{name:"集計・出力内容を確認"}).click();
   await expect(modal.getByText("対象 1 件")).toBeVisible();
   await expect(modal.getByText("差引合計")).toBeVisible();
+  await expect(modal.getByRole("link",{name:"マネーフォワードの税区分一覧を見る"})).toHaveAttribute("href","https://biz.moneyforward.com/support/account/faq/service/s15.html");
+  await expect(modal.getByRole("link",{name:"マネーフォワードの税区分一覧を見る"})).toHaveAttribute("target","_blank");
+  await expect(modal.getByText("税区分は、会計ソフトで消費税の扱いを指定する名前です。8%・10%の初期値は一般的な課税売上・返品向けです。")).toBeVisible();
+  await expect(modal.getByLabel("売上の税区分")).toHaveValue("課売 (軽)8%");
   await expect(modal.getByRole("button",{name:"仕訳CSVを保存"})).toBeDisabled();
   await modal.getByLabel("科目・税区分・期間を確認しました").check();
   const d=page.waitForEvent("download");await modal.getByRole("button",{name:"仕訳CSVを保存"}).click();
@@ -47,6 +51,15 @@ test("会計ソフト仕訳CSVは売上から出力し、通常帳票を残し�
   // Same immutable source rows through both other supported import formats.
   for(const format of ["freee","yayoi"] as const){
     await modal.getByLabel("出力形式").selectOption(format);
+    await expect(modal.getByRole("link",{name:"マネーフォワードの税区分一覧を見る"})).toHaveCount(0);
+    if(format==="freee"){
+      await expect(modal.getByRole("link",{name:"freeeの税区分一覧・選び方を見る"})).toHaveAttribute("href","https://support.freee.co.jp/hc/ja/articles/202848290");
+      await expect(modal.getByLabel("売上の税区分")).toHaveValue("課税売上8%（軽）");
+    }else{
+      await expect(modal.getByRole("link",{name:"freeeの税区分一覧・選び方を見る"})).toHaveCount(0);
+      await expect(modal.getByRole("link",{name:"弥生会計の税区分一覧を見る"})).toHaveAttribute("href","https://support.yayoi-kk.co.jp/faq_Subcontents.html?grade_id=Std&page_id=18111");
+      await expect(modal.getByRole("link",{name:"弥生会計 Nextの税区分を見る"})).toHaveAttribute("href","https://support.yayoi-kk.co.jp/subcontents.html?page_id=29612");
+    }
     await modal.getByLabel("科目・税区分・期間を確認しました").check();
     const event=page.waitForEvent("download");
     await modal.getByRole("button",{name:"仕訳CSVを保存"}).click();

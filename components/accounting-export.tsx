@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from "react";
 import {flushSync} from "react-dom";
-import {ChevronRight,FileSpreadsheet,X} from "lucide-react";
+import {ChevronRight,ExternalLink,FileSpreadsheet,X} from "lucide-react";
 import {Button} from "./button";
 import {readAccountingJournal} from "../lib/accounting-read";
 import {captureReportScope} from "../lib/report-read";
@@ -22,6 +22,23 @@ import "./generic-accounting.css";
 const names={mf:"マネーフォワード クラウド会計・確定申告",freee:"freee会計",yayoi:"弥生会計・弥生会計 Next",generic:"汎用CSV"};
 const formatCards=[["mf","マネーフォワード","クラウド会計・確定申告向け"],["freee","freee会計","freee会計向け"],["yayoi","弥生会計","弥生会計・弥生会計 Next 向け"],["generic","汎用CSV","その他の会計ソフト・Excel向け"]] as const;
 const guides={mf:"https://biz.moneyforward.com/support/account/guide/import-books/ib01.html",freee:"https://support.freee.co.jp/hc/ja/articles/204847430",yayoi:"https://support.yayoi-kk.co.jp/faq_Subcontents.html?page_id=18545"};
+const taxGuides:Record<JournalFormat,readonly {label:string;url:string}[]>={
+  mf:[{label:"マネーフォワードの税区分一覧",url:"https://biz.moneyforward.com/support/account/faq/service/s15.html"}],
+  freee:[{label:"freeeの税区分一覧・選び方",url:"https://support.freee.co.jp/hc/ja/articles/202848290"}],
+  yayoi:[
+    {label:"弥生会計の税区分一覧",url:"https://support.yayoi-kk.co.jp/faq_Subcontents.html?grade_id=Std&page_id=18111"},
+    {label:"弥生会計 Nextの税区分",url:"https://support.yayoi-kk.co.jp/subcontents.html?page_id=29612"}
+  ],
+  generic:[]
+};
+function TaxCategoryGuide({format}:{format:JournalFormat}){
+  return <div className="accounting-tax-guide">
+    <p>税区分は、会計ソフトで消費税の扱いを指定する名前です。{format==="generic"?"取り込み先の形式に合わせて入力します。":"8%・10%の初期値は一般的な課税売上・返品向けです。"}</p>
+    <small>簡易課税・免税などは実際の設定に合わせて変更してください。</small>
+    {taxGuides[format].map(guide=><a key={guide.url} href={guide.url} target="_blank" rel="noopener noreferrer" className="accounting-tax-guide-link">{guide.label}を見る <ExternalLink size={16} aria-hidden="true"/></a>)}
+  </div>;
+}
+
 type History=JournalPeriod&{format:JournalFormat;at:number;count:number;net:number};
 const historyId="accounting-export-history";
 const dateValid=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+"T00:00:00+09:00"))&&returnDay(Date.parse(s+"T00:00:00+09:00"))===s;
@@ -149,13 +166,13 @@ export function AccountingExport({today}:{today:string}){
           {(!genericSelected||accountOpen||!entries)&&<><h3>会計ソフトの設定に合わせる</h3>
           <label>仕訳のまとめ方<select value={settings.granularity} onChange={e=>change({...settings,granularity:e.target.value as JournalSettings["granularity"]})}><option value="transaction">会計ごと</option><option value="daily">日別・決済方法・税率ごと</option></select></label>
           <label>経理方式<select value={settings.mode} onChange={e=>change({...settings,mode:e.target.value as JournalSettings["mode"],tax:journalDefaults(settings.format,e.target.value as JournalSettings["mode"]).tax})}><option value="gross">税込経理</option><option value="net-included">税抜経理（内税入力）</option></select></label>
-          <small>販売価格の税込額を出力します。税抜別記方式の仕訳には対応していません。{!genericSelected&&"freeeでの取込設定は「全ての金額が内税（税込）」を選びます。"}</small>
+          <small>販売価格の税込額を出力します。税抜別記方式の仕訳には対応していません。{settings.format==="freee"&&"freeeでの取込設定は「全ての金額が内税（税込）」を選びます。"}</small>
           <label><input type="checkbox" checked={settings.taxExempt} onChange={e=>change({...settings,taxExempt:e.target.checked,tax:e.target.checked?{0:{sale:"",refund:""},1:{sale:"",refund:""},8:{sale:"",refund:""},10:{sale:"",refund:""}}:journalDefaults(settings.format,settings.mode).tax})}/>免税事業者として税額を0円にする（各税区分は会計ソフト設定に合わせる）</label>
           {accountFields("売上",settings.revenue,v=>change({...settings,revenue:v}))}
           {events.some(e=>returnTax(e.kind))&&accountFields("返品・取消",settings.refund,v=>change({...settings,refund:v}))}
           {distinctMethods.map(e=>{const key=methodKey(e);return <div key={key}>{accountFields(e.method,settings.settlements[key]??defaultSettlement(e.cash),v=>change({...settings,settlements:{...settings.settlements,[key]:v}}))}</div>;})}
-          <h3>税区分</h3><small>0（税設定なし）は自動で非課税・対象外にしません。必要な税区分を確認してください。簡易課税・免税等は実際の設定に合わせます。</small>
-          {usedRates.map(rate=><div className="accounting-account" key={rate}><b>{rate===0?"税設定なし":rate+"%"}</b>{events.some(e=>e.kind==="sale"&&e.parts.some(p=>p.rate===rate))&&<label>売上の税区分<input value={settings.tax[rate].sale} onChange={e=>change({...settings,tax:{...settings.tax,[rate]:{...settings.tax[rate],sale:e.target.value}}})}/></label>}{events.some(e=>returnTax(e.kind)&&e.parts.some(p=>p.rate===rate))&&<label>返品の税区分<input value={settings.tax[rate].refund} onChange={e=>change({...settings,tax:{...settings.tax,[rate]:{...settings.tax[rate],refund:e.target.value}}})}/></label>}</div>)}
+          <h3>税区分</h3><TaxCategoryGuide format={settings.format}/>
+          {usedRates.map(rate=><div className="accounting-account" key={rate}><b>{rate===0?"税設定なし":rate+"%"}</b>{rate===0&&<small>ぽすで税率が未設定です。非課税・対象外とは限りません。取引に合った税区分を入力してください（0をそのまま入力する必要はありません）。</small>}{events.some(e=>e.kind==="sale"&&e.parts.some(p=>p.rate===rate))&&<label>売上の税区分<input value={settings.tax[rate].sale} onChange={e=>change({...settings,tax:{...settings.tax,[rate]:{...settings.tax[rate],sale:e.target.value}}})}/></label>}{events.some(e=>returnTax(e.kind)&&e.parts.some(p=>p.rate===rate))&&<label>返品の税区分<input value={settings.tax[rate].refund} onChange={e=>change({...settings,tax:{...settings.tax,[rate]:{...settings.tax[rate],refund:e.target.value}}})}/></label>}</div>)}
           {!genericSelected&&<label>文字コード<select value={settings.encoding} onChange={e=>change({...settings,encoding:e.target.value as JournalSettings["encoding"]})}><option value="utf8">UTF-8</option><option value="sjis">Shift-JIS（Windows・弥生会計）</option></select></label>}</>}
           {entries?<div className="accounting-summary"><b>仕訳プレビュー（{entries.length.toLocaleString("ja-JP")} 件）</b>{entries.slice(0,3).map(e=><div key={e.id} className="accounting-preview-entry"><small>{e.date}</small>{e.rows.map((row,i)=><div key={i} className="between"><span>{row.debit.account} / {row.credit.account} <small>{row.rate}%</small></span><b>{yen(row.debit.gross)}</b></div>)}</div>)}</div>:<p role="alert">必要な科目名と税区分を入力するとプレビューを表示できます。</p>}
           {genericSelected&&<small>その他の会計ソフトで取り込む際は列の対応をご確認ください。無加工での取り込みは保証しません。会計ごとの摘要には保存済み会計メモ・値引き理由を含みます（摘要列を外すこともできます）。</small>}
