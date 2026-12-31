@@ -51,3 +51,15 @@ Web・Safari・ホーム画面版とアプリのデータは別です。端末�
 
 - [関連 API #522](https://github.com/ikuosaito1989/voice-clone/pull/522) は未公開です。認証に加え、返品サインと商品画像の背景編集もこの変更を必要とします。埋め込み画面にはセッション UUID とアプリ種別を指定し、固定した親オリジン・送信ウィンドウ・セッションを照合します。Web の従来の URL は維持します。
 - Android では初回の仮想端末パスと起動設定を修正後、[API 35 でのオフライン起動と設定表示](https://github.com/ikuosaito1989/neglegere-pos/actions/runs/52913236645) を確認。画面外のバックアップ行をタップできなかったため、スクロールと座標検査を追加。最新版の成否は [PR #348](https://github.com/ikuosaito1989/neglegere-pos/pull/348) の実行記録を参照してください。
+
+## PWA と同梱版の操作比較
+
+リポジトリ直下で `npm run build` と `npm --prefix native run build` を実行し、`npm start -- -H 127.0.0.1 -p 3188` で起動します。別の端末でリポジトリ直下から実行します。
+
+```sh
+POS_COMPARE_PWA=1 node --test --test-name-pattern='PWA parity' native/test.mjs
+```
+
+Chromium で iPhone 相当の 375×667 と Android 相当の 320×568 を比較します。Web は standalone の CSS と判定を模擬し、Service Worker を止め、外部通信を遮断します。アプリは同梱ファイルとプラグインのモックを使います。両方で同じ手順を実行し、タブ名・本文の幅と上端・ガイド本文を照合します。本文からの右スワイプ、合成商品登録、再読み込み、350円の会計、在庫切れと売上反映を確認します。
+
+初期店舗の自動ガイドは同梱版だけで表示します。実機のセーフエリアやキーボード、OSの戻る操作、PWAのキャッシュ、外部認証、カメラ、印刷・共有は別途確認が必要です。

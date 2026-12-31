@@ -657,3 +657,11 @@ test("upgrade leaves an existing local shop without a guide marker alone", async
   await expect(guide).toHaveCount(0);
   assert.equal(await page.evaluate(() => localStorage.getItem("neglegere-pos:active")), null);
 });
+
+// Opt in only with a locally built Next server running.
+if (process.env.POS_COMPARE_PWA === "1") {
+  const { comparePwa } = await import("./compare-pwa.mjs");
+  for (const platform of ["ios", "android"]) {
+    test("PWA parity " + platform, (t) => comparePwa(t, platform, device));
+  }
+}
