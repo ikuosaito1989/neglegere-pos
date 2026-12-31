@@ -1,4 +1,3 @@
-import {trackAnalytics} from "../lib/analytics";
 import { useEffect, useId, useMemo, useRef, useState, type RefObject, type PointerEvent } from "react";
 import { ChevronLeft, Package, Minus, Plus, Search } from "lucide-react";
 import type { Product } from "../lib/db";
@@ -91,7 +90,7 @@ export function PrintProductPicker({
   const readings=useProductReadings();
   const readingStatus=readingSearchStatus(readings,deferredQuery);
   const searchIncomplete=queryPending||readingStatus!=="ready";
-  function changeQuery(value:string){if(value.trim()&&!query.trim())trackAnalytics("product_search");setQuery(value);}
+  function changeQuery(value:string){setQuery(value);}
   const [category, setCategory] = useState("all");
   const [dateFilter, setDateFilter] = useState<DateFilter>("all");
   const [sort, setSort] = useState<ProductSort|"relevance">("relevance");

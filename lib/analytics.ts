@@ -1,143 +1,116 @@
-// This is deliberately not a general-purpose analytics API. All messages are
-// fixed names and never receive business values, DOM text or arbitrary params.
-export const analyticsEvents = [
-  "lp_view","lp_start","lp_manual_open","lp_video_play","lp_video_open","app_view",
-  "tab_products","tab_labels","tab_register","tab_sales","tab_settings","manual_open",
-  "product_create_open","product_create_saved","product_edit_saved","product_search",
-  "scan_matched","scan_unregistered","checkout_saved","receipt_created","labels_created",
-  "report_exported","ai_cloud_used","ai_offline_used","ai_open",
-] as const;
-export type AnalyticsEvent = typeof analyticsEvents[number];
-type Choice = "allow" | "deny" | "";
-type Surface = "lp" | "app" | "manual";
+// GA4 page views only. Never pass user, store, transaction, product, input,
+// invite, or URL parameters. This runs only on the production Japanese site,
+// and preserves a previous explicit refusal.
 const origin = "https://pos.neglegere.com";
+const measurement = "G-H2R27FMRFM";
 const choiceKey = "pos.analytics.choice.v1";
-const idKey = "pos.analytics.client.v1";
-const ctaKey = "pos.analytics.cta.v1";
-const events = new Set<string>(analyticsEvents);
-const listeners = new Set<() => void>();
-let frame: HTMLIFrameElement | undefined;
-let ready = false;
-let started = false;
-let surface: Surface | undefined;
-let lastTab: AnalyticsEvent | undefined;
-let client: string | undefined;
-let queue: {name:AnalyticsEvent;surface:Surface;until:number}[] = [];
-let choice:Choice = "";
+const legacyIdKey = "pos.analytics.client.v1";
+const disabledKey = "ga-disable-"+measurement;
+const titles: Record<string,string> = {
+  "/":"neglegere ぽす | スマホレジ",
+  "/lp":"無料POSレジなら neglegere ぽす｜スマホで会計・値札作成・売上管理",
+  "/manual":"操作マニュアル | neglegere ぽす",
+  "/help":"neglegere ぽす | スマホレジ",
+  "/local-ai":"AIチャット | neglegere ぽす",
+};
+type TagWindow=Window & {dataLayer?:unknown[];gtag?:(...args:unknown[])=>void;[key:string]:unknown};
+const tagWindow=()=>window as unknown as TagWindow;
+let region:Promise<boolean>|undefined;
+let installed=false;
+let stopForDocument=false;
+let lastPage:string|undefined;
+let revision=0;
 
-export function analyticsProduction() {
-  return typeof window !== "undefined" && window.location.origin === origin;
-}
-function readChoice():Choice {
+function optedOut(){
   try {
-    const value = localStorage.getItem(choiceKey);
-    return value === "allow" || value === "deny" ? value : "";
-  } catch { return ""; }
+    return localStorage.getItem(choiceKey)==="deny" || navigator.doNotTrack==="1" ||
+      (navigator as Navigator & {globalPrivacyControl?:boolean}).globalPrivacyControl===true;
+  }catch{return true;}
 }
-function publish() { for(const listener of listeners) listener(); }
-export function analyticsChoice() {return choice;}
-export function subscribeAnalytics(listener:()=>void){listeners.add(listener);return ()=>{listeners.delete(listener);};}
-function eligible(){return analyticsProduction() && choice === "allow" && readChoice() === "allow" && navigator.onLine && Boolean(surface);}
 function stop(){
-  try{frame?.remove();}catch{} frame=undefined;ready=false;queue=[];client=undefined;
+  stopForDocument=true;
+  tagWindow()[disabledKey]=true;
 }
-function anonymousClient(){
-  try {
-    const existing=localStorage.getItem(idKey);
-    if(existing && /^\d{1,10}\.\d{10}$/.test(existing))return existing;
-    const value=String(crypto.getRandomValues(new Uint32Array(1))[0])+"."+Math.floor(Date.now()/1000);
-    localStorage.setItem(idKey,value);return value;
-  }catch{return undefined;}
+export function disableAnalytics(){
+  stop();
+  try{
+    localStorage.setItem(choiceKey,"deny");localStorage.removeItem(legacyIdKey);
+    sessionStorage.removeItem("pos.analytics.cta.v1");
+    // GA cookies are restricted to this hostname and root path.
+    for(const part of document.cookie.split(";")){
+      const name=part.trim().split("=")[0];
+      if(/^_ga(?:_[A-Z0-9]+)?$/.test(name)){
+        document.cookie=name+"=; Max-Age=0; Path=/; Secure; SameSite=Lax";
+      }
+    }
+    return localStorage.getItem(choiceKey)==="deny";
+  }catch{return false;}
 }
-function deliver(name:AnalyticsEvent,s:Surface){
-  if(!eligible()||!frame||!ready||!client)return;
-  try{frame.contentWindow?.postMessage({kind:"pos-ga-event",name,surface:s},"*");}
-  catch{/* telemetry never changes an operation's outcome */}
+function safeReferrer(){
+  if(!document.referrer)return true;
+  try{
+    const ref=new URL(document.referrer);
+    // Do not load a tag with a potentially sensitive raw referrer.
+    if(ref.search||ref.hash||ref.username||ref.password)return false;
+    return ref.origin===origin?Object.hasOwn(titles,ref.pathname.replace(/\/$/,"")||"/"):ref.pathname==="/";
+  }catch{return false;}
 }
-function ensureFrame(){
-  if(!eligible()||frame)return;
-  client=anonymousClient();if(!client)return;
-  const node=document.createElement("iframe");
-  node.setAttribute("sandbox","allow-scripts");
-  node.referrerPolicy="no-referrer";node.src="/analytics-frame.html";
-  node.hidden=true;node.title="利用状況の計測";node.setAttribute("aria-hidden","true");
-  frame=node;document.body.append(node);
+function eligible(){
+  return !stopForDocument && navigator.onLine && !optedOut() &&
+    window.location.origin===origin && !location.search && !location.hash && safeReferrer();
 }
-function message(event:MessageEvent){
-  if(!frame||event.source!==frame.contentWindow||event.origin!=="null"||!eligible()||!client)return;
-  if(event.data==="pos-ga-ready"&&!ready){
-    try{frame.contentWindow?.postMessage({kind:"pos-ga-init",client,surface},"*");}
-    catch{return;}
-    ready=true;const pending=queue;queue=[];
-    for(const item of pending)if(item.until>Date.now())deliver(item.name,item.surface);
-  }
+function regionAllowed(){
+  // No telemetry is sent via this endpoint. It returns only a boolean for
+  // Japan so users elsewhere are not tracked without the required consent.
+  return region??=fetch("/api/analytics-region",{
+    credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store",
+    signal:AbortSignal.timeout(4000),
+  }).then(async r=>r.ok && (await r.json()).allowed===true).catch(()=>false);
 }
-function view(){
-  if(!surface)return;
-  trackAnalytics(surface==="lp"?"lp_view":surface==="manual"?"manual_open":"app_view");
-  if(surface==="app"&&lastTab)trackAnalytics(lastTab);
+function fixed(path:string){
+  return {page_location:origin+path,page_title:titles[path],page_referrer:"",ignore_referrer:true};
 }
-function syncChoice(){
-  const next=readChoice();
-  if(next===choice)return;
-  choice=next;if(next!=="allow"){stop();try{localStorage.removeItem(idKey);sessionStorage.removeItem(ctaKey);}catch{}}
-  else {ensureFrame();view();}
-  publish();
-}
-export function setAnalyticsChoice(next:"allow"|"deny"){
-  if(!analyticsProduction())return;
-  try {
-    localStorage.setItem(choiceKey,next);
-    if(next==="deny"){localStorage.removeItem(idKey);sessionStorage.removeItem(ctaKey);}
-  } catch { // A blocked persistence store must fail closed.
-    choice="";stop();publish();return;
-  }
-  syncChoice();
-}
-export function initializeAnalytics(){
-  if(!analyticsProduction()||started)return;
-  started=true;choice=readChoice();publish();
-  window.addEventListener("message",message);
-  window.addEventListener("offline",()=>{stop();try{sessionStorage.removeItem(ctaKey);}catch{}});
-  window.addEventListener("online",ensureFrame);
-  window.addEventListener("storage",event=>{
-    if(event.key===null||event.key===choiceKey){syncChoice();}
+function install(path:string){
+  if(installed)return;
+  installed=true;
+  const w=tagWindow();
+  w[disabledKey]=false;w.dataLayer=[];
+  // Use the standard gtag.js snippet; no feature-level events or advertising.
+  function gtag(...args:unknown[]){void args;w.dataLayer!.push(arguments);}
+  w.gtag=gtag;
+  gtag("consent","default",{ad_storage:"denied",ad_user_data:"denied",ad_personalization:"denied",analytics_storage:"granted"});
+  gtag("js",new Date());
+  gtag("set",{...fixed(path),allow_google_signals:false,allow_ad_personalization_signals:false,ads_data_redaction:true,url_passthrough:false});
+  gtag("config",measurement,{
+    ...fixed(path),send_page_view:true,allow_google_signals:false,
+    allow_ad_personalization_signals:false, cookie_domain:"none",
+    cookie_flags:"SameSite=Lax;Secure",
   });
-  ensureFrame();
+  const script=document.createElement("script");
+  script.async=true;script.referrerPolicy="no-referrer";
+  script.src="https://www.googletagmanager.com/gtag/js?id="+measurement;
+  document.head.append(script);
+  addEventListener("offline",stop);
+  window.addEventListener("storage",e=>{if(e.key===null||e.key===choiceKey){if(optedOut())stop();}});
+  new MutationObserver(()=>{if(document.title!==titles[path])stop();}).observe(document.querySelector("title")!,{subtree:true,childList:true,characterData:true});
+  addEventListener("hashchange",()=>{if(location.search||location.hash)stop();});
+  addEventListener("popstate",()=>{if(!Object.hasOwn(titles,location.pathname.replace(/\/$/,"")||"/")||location.search||location.hash)stop();});
 }
-export function analyticsSurface(path:string){
-  if(!analyticsProduction())return;
-  initializeAnalytics();
-  const next=path==="/lp"||path==="/lp/"?"lp":path==="/manual"||path==="/manual/"?"manual":path==="/"||path==="/help"||path==="/help/"||path==="/local-ai"||path==="/local-ai/"?"app":undefined;
-  if(next===surface)return;
-  surface=next;if(!surface){stop();return;}
-  ensureFrame();view();
-  if(path==="/help"||path==="/help/"||path==="/local-ai"||path==="/local-ai/")trackAnalytics("ai_open");
-  // A full LP→app navigation must not block on analytics. Only this one fixed
-  // conversion hint is briefly held in session storage, never any URL or text.
-  if(surface==="app"){
-    try{
-      const when=Number(sessionStorage.getItem(ctaKey));sessionStorage.removeItem(ctaKey);
-      if(eligible()&&when>0&&Date.now()-when<10000)enqueue("lp_start","lp");
-    }catch{}
+export async function analyticsSurface(path:string){
+  if(typeof window==="undefined"||window.location.origin!==origin)return;
+  const token=++revision;
+  const page=path.replace(/\/$/,"")||"/";
+  if(!Object.hasOwn(titles,page)||!eligible()){
+    if(installed)stop();
+    return;
   }
-}
-function enqueue(name:AnalyticsEvent,s:Surface){
+  if(lastPage===page)return;
+  if(installed){stop();return;}
+  if(document.title!==titles[page])return;
+  if(!await regionAllowed()||token!==revision||!eligible())return;
+  if((location.pathname.replace(/\/$/,"")||"/")!==page||lastPage===page||document.title!==titles[page])return;
+  install(page);
   if(!eligible())return;
-  if(!frame)return;
-  if(ready)deliver(name,s);
-  else if(queue.length<32)queue.push({name,surface:s,until:Date.now()+10000});
-}
-export function trackAnalytics(name:AnalyticsEvent){
-  try{if(!analyticsProduction()||!events.has(name)||!eligible()||!surface)return;enqueue(name,surface);}catch{}
-}
-export function analyticsTab(index:number){
-  const tabs=["tab_products","tab_labels","tab_register","tab_sales","tab_settings"] as const;
-  const next=tabs[index];if(!next||next===lastTab)return;
-  lastTab=next;if(surface==="app")trackAnalytics(next);
-}
-export function analyticsStart(){
-  if(!eligible()||surface!=="lp")return;
-  try{sessionStorage.setItem(ctaKey,String(Date.now()));}
-  catch{trackAnalytics("lp_start");}
+  lastPage=page;
+  // The standard tag emits the initial page_view itself. No manual duplicate.
 }
