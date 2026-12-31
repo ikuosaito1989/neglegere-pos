@@ -161,6 +161,21 @@ test("every uncertain or unauthorized identity fails closed",()=>{
     ["source commit wrong base",f=>f.sourceCommit.parents[0].sha=head],
     ["source commit wrong head",f=>f.sourceCommit.parents[1].sha=after],
     ["partial result as full",f=>{f.proof.scope="full";f.verify.steps=verifySteps("lp","Confirm LP-only scope")}],
+    ["draft verifier cannot be the regular verifier",f=>f.verify.name="draft-verify"],
+    ["draft mode cannot mint reuse evidence",f=>f.proof.scope="draft"],
+    ["draft verification skips expensive checks",f=>{
+      for (const step of f.verify.steps) if (["Build","Install Chromium","Browser tests","Worker build"].includes(step.name)) step.conclusion="skipped";
+    }],
+    ["draft attestation has no successful proof job",f=>f.attest.conclusion="skipped"],
+    ["latest draft success does not admit an older completed full run",f=>{
+      const key=`actions/workflows/459131035/runs?event=pull_request&head_sha=${head}&per_page=100`;
+      const list=f.responses[key];
+      const latest={...f.run,id:101,created_at:ts(-950)};
+      list.workflow_runs.push(latest);list.total_count++;
+      const draftVerify={...f.verify,name:"draft-verify",run_id:101};
+      const noAttest={...f.attest,run_id:101,conclusion:"skipped"};
+      f.responses["actions/runs/101/attempts/1/jobs?per_page=100"]={total_count:2,jobs:[draftVerify,noAttest]};
+    }],
   ]) {
     const f=fixture();mutate(f);
     assert.equal(decide(f.input).mode,"full",name);

@@ -3,7 +3,7 @@
 - UI・LP・新規/既存画面の追加・変更では必ず [デザインガイドライン](docs/design-guidelines.md) と現行共通CSS・共通コンポーネントを参照し、準拠する。例外はPRに理由・代替・検証結果を明記。既存機能を画面案の省略だけで削らない。
 
 - Node.js 24 で npm ci。機能・共通コード・依存関係・ワークフロー変更時は npm run check、npm run lint、npm test、npm run build、npm run e2e、npm run worker を実行する。
-- LPの表示変更（app/lp/page.tsx、app/lp/landing.css、public/lp 配下の画像・動画）だけの場合は、version.json のバージョン・日付更新を含めて検証CIを省略できる。通常の機能、カメラや動画プレイヤーの処理、依存関係、設定を含む変更は全CI。main公開時は最後に正常に公開されたコミットからの全差分で判定し、不明時は全CI。公開に必要なbuild・worker・本番配信照合は常に実行する。mainの重複検証省略は、同一リポジトリのmain向けPRで最終試行の全必須CIが成功し、実checkoutしたマージコミットのtreeとmainのtree・マージ基点が完全一致したことを、直前の公開済みポリシーで証明できる場合に限定する。初回はfull、その後最初の適格なPRもshadowとして全CIを実行し、公開照合成功済みshadowの次回から有効化する。直接push・手動・証跡不明・検証手順変更は全CI。詳細は [CI再利用ルール](docs/ci-reuse.md)。
+- LPの表示変更（app/lp/page.tsx、app/lp/landing.css、public/lp 配下の画像・動画）だけの場合は、version.json のバージョン・日付更新を含めて検証CIを省略できる。通常の機能、カメラや動画プレイヤーの処理、依存関係、設定を含む正式PRは全CI。Draft PRでは型・lint・unit・CIポリシーを検証し、Ready for reviewで同じheadの全CIを必ず実行する。Draftの成功は正式CIの証跡・マージ許可として扱わず、同一PRへの連続更新では古いCIをキャンセルする。main公開の順序とCI不明時の全検証は維持する。main公開時は最後に正常に公開されたコミットからの全差分で判定し、不明時は全CI。公開に必要なbuild・worker・本番配信照合は常に実行する。mainの重複検証省略は、同一リポジトリのmain向けPRで最終試行の全必須CIが成功し、実checkoutしたマージコミットのtreeとmainのtree・マージ基点が完全一致したことを、直前の公開済みポリシーで証明できる場合に限定する。初回はfull、その後最初の適格なPRもshadowとして全CIを実行し、公開照合成功済みshadowの次回から有効化する。直接push・手動・証跡不明・検証手順変更は全CI。詳細は [CI再利用ルール](docs/ci-reuse.md)。
 - app は画面構成、components は表示と入力、lib/db.ts は永続化、lib/sales.ts は会計と集計を担当する。主要操作にネットワークを要求しない。
 - Dexie の既存バージョン定義を残し、新バージョンの stores と必要な upgrade を追加する。バックアップ形式を変更するときはバージョンと移行テストも更新する。
 - 会計の原子性、二重登録防止、過去の販売明細を維持する。IndexedDB の書き込みトランザクション中に外部通信を挟まない。

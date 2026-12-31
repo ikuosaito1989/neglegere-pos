@@ -1,12 +1,18 @@
 name: POS CI
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   workflow_call:
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('pos-pr-{0}', github.event.pull_request.number) || format('pos-ci-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
   actions: read
 jobs:
   verify:
+    # Draft success must never satisfy the full check name or main proof.
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && 'draft-verify' || 'verify' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -28,6 +34,7 @@ jobs:
         shell: bash
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
           GH_TOKEN: ${{ github.token }}
         run: |
           base=""
@@ -43,7 +50,10 @@ jobs:
           lp_only=false
           mode=full
           reason="Full CI: no trusted matching verification."
-          if [[ "$base" =~ ^[0-9a-f]{40}$ ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" && "$PR_DRAFT" == "true" ]]; then
+            mode=draft
+            reason="Draft PR: type, lint, unit and policy checks only; full CI on ready for review."
+          elif [[ "$base" =~ ^[0-9a-f]{40}$ ]]; then
             temporary=$(mktemp -d)
             trap 'rm -rf "$temporary"' EXIT
             # Never run a PR's proposed CI classifier.
@@ -71,9 +81,16 @@ jobs:
           fi
 
           skip_full=false
-          if [[ "$mode" == "lp" || "$mode" == "reuse" ]]; then skip_full=true; fi
+          skip_expensive=false
+          if [[ "$mode" == "lp" || "$mode" == "reuse" ]]; then
+            skip_full=true
+            skip_expensive=true
+          elif [[ "$mode" == "draft" ]]; then
+            skip_expensive=true
+          fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "skip_full=$skip_full" >> "$GITHUB_OUTPUT"
+          echo "skip_expensive=$skip_expensive" >> "$GITHUB_OUTPUT"
           printf 'POS CI mode: %s. %s\n' "$mode" "$reason" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Production build and public verification remain required." >> "$GITHUB_STEP_SUMMARY"
       - name: Set up Node
@@ -102,16 +119,16 @@ jobs:
         if: steps.scope.outputs.skip_full != 'true'
       - name: Build
         run: npm run build
-        if: steps.scope.outputs.skip_full != 'true'
+        if: steps.scope.outputs.skip_expensive != 'true'
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
-        if: steps.scope.outputs.skip_full != 'true'
+        if: steps.scope.outputs.skip_expensive != 'true'
       - name: Browser tests
         run: npm run e2e
-        if: steps.scope.outputs.skip_full != 'true'
+        if: steps.scope.outputs.skip_expensive != 'true'
       - name: Worker build
         run: npm run worker
-        if: steps.scope.outputs.skip_full != 'true'
+        if: steps.scope.outputs.skip_expensive != 'true'
       # The previous successful *public deployment* is queried on the next push.
       # These named steps are server-recorded results, not a PR-controlled flag.
       - name: Confirm shadow candidate
@@ -126,7 +143,11 @@ jobs:
   attest:
     # Isolated fresh hosted runner. No npm install, package scripts, tests,
     # PR executable or PR-provided output is run in this job.
-    if: github.event_name == 'pull_request' && github.repository == 'ikuosaito1989/neglegere-pos' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.id == github.event.repository.id
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
+      github.repository == 'ikuosaito1989/neglegere-pos' && github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      (needs.verify.outputs.mode == 'full' || needs.verify.outputs.mode == 'lp')
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 5
