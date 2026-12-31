@@ -562,3 +562,31 @@ test("native browser opens only the intended public links", async (t) => {
   assert.equal(await click(search), search);
   assert.equal(await click("/manual"), "https://pos.neglegere.com/manual");
 });
+
+for (const platform of ["ios", "android"]) {
+  test(platform + " edge swipe returns from detail and then to the previous tab", async (t) => {
+    const { page, button } = await device(t, 375, false, platform);
+    const client = await page.context().newCDPSession(page);
+    async function swipe(end, start = 5, y = 250) {
+      const send = (type, x) => client.send("Input.dispatchTouchEvent", {
+        type, touchPoints: x == null ? [] : [{ x, y }],
+      });
+      await send("touchStart", start);
+      await send("touchMove", start + 14);
+      await send("touchMove", end);
+      await send("touchEnd");
+      await expect(page.locator("body[data-swiping]")).toHaveCount(0);
+    }
+    await button("設定").click();
+    await button("バックアップ").click();
+    await expect(button("全データを保存")).toBeVisible();
+    await page.waitForTimeout(400);
+    await swipe(25);
+    await expect(button("全データを保存")).toBeVisible();
+    await swipe(240);
+    await expect(button("バックアップ")).toBeVisible({ timeout: 2000 });
+    const box = await button("バックアップ").boundingBox();
+    await swipe(240, box.x + 3, box.y + box.height / 2);
+    await expect(page.locator("body > main")).toHaveAttribute("aria-label", "レジ", { timeout: 2000 });
+  });
+}
