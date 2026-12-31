@@ -767,3 +767,152 @@ html:has(.pos-lp):has(.lp-scan-camera[open]),body:has(.pos-lp):has(.lp-scan-came
   .pos-lp .lp-start-cost-inner > * { grid-column: 1; grid-row: auto; }
   .pos-lp .lp-free-comparison { margin-top: 26px; }
 }
+
+
+/* Transparent fee examples and the accounting-export path. */
+.pos-lp .lp-fee-card {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  margin-top: 24px;
+  padding: clamp(17px, 3vw, 30px);
+  background: #f1eadc;
+  border: 1px solid var(--lp-line);
+  border-radius: 22px;
+}
+.pos-lp .lp-fee-lead h3 {
+  font-size: clamp(25px, 3vw, 36px);
+  line-height: 1.38;
+  margin: 5px 0 12px;
+}
+.pos-lp .lp-fee-lead > p:not(.lp-kicker) {
+  color: var(--lp-muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.pos-lp .lp-fee-lead strong {
+  color: #285b45;
+  font-weight: 850;
+  font-size: 27px;
+  white-space: nowrap;
+}
+.pos-lp .lp-fee-comparison { min-width: 0; }
+.pos-lp .lp-fee-example {
+  font-size: 11px;
+  color: var(--lp-muted);
+  line-height: 1.55;
+  margin-bottom: 8px;
+}
+.pos-lp .lp-fee-rows { display: grid; gap: 8px; margin: 0; min-width: 0; }
+.pos-lp .lp-fee-row {
+  display: grid;
+  position: relative;
+  isolation: isolate;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: #f9f6ee;
+  overflow: hidden;
+  min-width: 0;
+  color: var(--lp-chestnut);
+}
+.pos-lp .lp-fee-row::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #dfcfb5;
+  border-radius: 11px;
+}
+.pos-lp .lp-fee-direct { color: #285b45; }
+.pos-lp .lp-fee-direct::before {
+  width: 60.855%;
+  right: auto;
+  background: #dce8d8;
+}
+.pos-lp .lp-fee-row dt { font-size: 14px; font-weight: 800; line-height: 1.45; min-width: 0; }
+.pos-lp .lp-fee-row dt small { font-size: 11px; font-weight: 650; display: block; margin-top: 3px; line-height: 1.4; }
+.pos-lp .lp-fee-row dd { margin: 0; white-space: nowrap; font-size: clamp(18px, 3vw, 28px); font-weight: 850; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.pos-lp .lp-fee-saving {
+  margin-top: 13px;
+  border: 1px solid #b4c9b3;
+  background: #e4ecdf;
+  border-radius: 14px;
+  text-align: center;
+  color: #285b45;
+  padding: 12px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+.pos-lp .lp-fee-saving > span { font-size: 13px; font-weight: 750; line-height: 1.45; }
+.pos-lp .lp-fee-saving strong { font-size: clamp(38px, 6vw, 54px); font-weight: 850; line-height: 1.15; letter-spacing: -.045em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pos-lp .lp-fee-saving strong small { font-size: .55em; margin-left: 2px; }
+.pos-lp .lp-fee-note { font-size: 11px; color: var(--lp-muted); margin-top: 9px; line-height: 1.65; }
+.pos-lp .lp-accounting-flow {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+  margin-top: 12px;
+  border: 1px solid var(--lp-line);
+  border-radius: 17px;
+  background: #fffdf8;
+  padding: clamp(15px, 2.5vw, 24px);
+  min-width: 0;
+}
+.pos-lp .lp-accounting-art {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 5px;
+  background: #efe6d7;
+  border-radius: 13px;
+  padding: 14px 7px;
+  min-width: 0;
+}
+.pos-lp .lp-accounting-node { display: grid; justify-items: center; min-width: 0; gap: 5px; text-align: center; }
+.pos-lp .lp-accounting-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(45px, 15vw, 70px);
+  height: clamp(45px, 15vw, 70px);
+  max-width: 100%;
+  border-radius: 15px;
+  background: #fffdf8;
+  border: 1px solid var(--lp-line);
+  color: var(--lp-chestnut);
+  box-shadow: 0 3px 0 #ded1bf;
+}
+.pos-lp .lp-accounting-icon > svg { width: clamp(27px, 9vw, 35px); height: auto; }
+.pos-lp .lp-accounting-icon.lp-accounting-file { color: #285b45; background: #e3ecdf; border-color: #b8cbb5; box-shadow: 0 3px 0 #c8d6c2; }
+.pos-lp .lp-accounting-mini { position: absolute; right: 3px; bottom: 3px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; color: #fff; background: #285b45; }
+.pos-lp .lp-accounting-node b { font-size: clamp(11px, 3vw, 13px); color: var(--lp-chestnut); white-space: nowrap; }
+.pos-lp .lp-accounting-arrow { width: clamp(15px, 4vw, 22px); height: auto; color: #997756; }
+.pos-lp .lp-accounting-copy h4 { font-size: clamp(18px, 2.2vw, 24px); font-weight: 800; color: var(--lp-chestnut); line-height: 1.45; margin: 0 0 6px; }
+.pos-lp .lp-accounting-copy p { font-size: 14px; color: var(--lp-muted); line-height: 1.6; }
+.pos-lp .lp-accounting-services { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
+.pos-lp .lp-accounting-services span { border-radius: 8px; background: #f3ede1; color: var(--lp-chestnut); border: 1px solid var(--lp-line); font-size: 11px; font-weight: 700; padding: 5px 8px; line-height: 1.4; }
+.pos-lp .lp-accounting-copy small { display: block; font-size: 11px; color: var(--lp-muted); line-height: 1.6; }
+@media (min-width: 901px) {
+  .pos-lp .lp-fee-card { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 28px; align-items: center; }
+  .pos-lp .lp-fee-example { font-size: 12px; }
+  .pos-lp .lp-fee-row { padding: 12px 15px; }
+  .pos-lp .lp-fee-row dt { font-size: 15px; }
+  .pos-lp .lp-fee-row dt small { font-size: 12px; }
+  .pos-lp .lp-accounting-flow { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 24px; }
+  .pos-lp .lp-accounting-art { padding: 19px 14px; }
+}
+@media (max-width: 380px) {
+  .pos-lp .lp-fee-row { padding-inline: 8px; gap: 5px; }
+  .pos-lp .lp-fee-row dd { font-size: 18px; }
+  .pos-lp .lp-fee-row dt small { font-size: 10px; }
+  .pos-lp .lp-accounting-art { gap: 3px; }
+}
