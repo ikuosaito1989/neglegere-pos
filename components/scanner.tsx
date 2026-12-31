@@ -1,4 +1,3 @@
-import {trackAnalytics} from "../lib/analytics";
 import { maskedErrorType } from "../lib/public-error";
 import { BackHeading } from "./back-heading";
 import { ScanGate, scanArea } from "../lib/scan";
@@ -165,11 +164,11 @@ export function Scanner({
     display(unavailable && !canEdit ? "" : product);
     if (unavailable && !canEdit) notify("在庫が不足しています");
     playSound(audio.current, latestSound.current, unavailable);
-    if(!unavailable)trackAnalytics("scan_matched");
+
     return !unavailable;
   }, [display, canEditStock]);
   const showUnregistered = useCallback((handoff?: ProductRegistrationHandoff) => {
-    trackAnalytics("scan_unregistered");
+
     display("未登録の商品コードです");
     playSound(audio.current, latestSound.current, true);
     if (!handoff) return;

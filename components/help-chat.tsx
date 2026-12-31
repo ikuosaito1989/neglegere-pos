@@ -1,5 +1,4 @@
 "use client";
-import {trackAnalytics} from "../lib/analytics";
 import { assertSharedAvailable } from "../lib/logout-state";
 import { publicErrorMessage } from "../lib/public-error";
 import { useThreads, type Message } from "./use-threads";
@@ -257,7 +256,7 @@ export default function HelpChat({
     )
       return;
     lock.current = true;
-    trackAnalytics("ai_cloud_used");
+
     send(true);
     const q = draft.trim();
     const id = crypto.randomUUID();

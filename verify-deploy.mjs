@@ -20,7 +20,7 @@ const postalIndex = readdirSync(join(assets, "postal-index")).filter(name=>name.
 if (postalIndex.length !== 11) throw new Error("Missing postal index assets.");
 const guideArtwork = ["product", "label", "register", "sales", "settings"].map(name => "/first-guide/" + name + ".svg");
 const emptyGuideArtwork=["label","register","sales"].map(name=>"/empty-guide/"+name+".svg");
-const paths = [...postalIndex, ...guideArtwork, ...emptyGuideArtwork, manualData, "/analytics-frame.html", "/manual-content/ruri-index.json", "/manual-ruri-worker.js", "/manual-ruri-ort-1.31.1.wasm", "/ruri-license.txt", ...manualShots, "/BUILD_ID", "/sw.js", ...chunks, ...landingImages];
+const paths = [...postalIndex, ...guideArtwork, ...emptyGuideArtwork, manualData, "/manual-content/ruri-index.json", "/manual-ruri-worker.js", "/manual-ruri-ort-1.31.1.wasm", "/ruri-license.txt", ...manualShots, "/BUILD_ID", "/sw.js", ...chunks, ...landingImages];
 const expected = new Map(paths.map((path) => [path, hash(readFileSync(assets + path))]));
 if (readFileSync(assets + "/BUILD_ID", "utf8").trim() !== buildId) {
   throw new Error("Worker and Next build IDs differ.");
@@ -63,11 +63,7 @@ async function verify() {
   // Limit concurrent reads; no API calls, account data or authentication.
   for (let offset = 0; offset < paths.length; offset += 6) {
     await Promise.all(paths.slice(offset, offset + 6).map(async (path) => {
-      // Workers Static Assets canonicalizes the .html file to its extensionless URL.
-      // Fetch the canonical path without following arbitrary redirects, and keep
-      // hashing against the original local asset.
-      const publicPath = path === "/analytics-frame.html" ? "/analytics-frame" : path;
-      const response = await get(publicPath);
+      const response = await get(path);
       const digest = hash(Buffer.from(await response.arrayBuffer()));
       if (digest !== expected.get(path)) throw new Error(path + " SHA-256 mismatch");
     }));

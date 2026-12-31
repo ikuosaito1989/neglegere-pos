@@ -1,4 +1,3 @@
-import {trackAnalytics} from "../lib/analytics";
 import { LoadingOverlay } from "./loading-overlay";
 import { startLoading,useVisibleLoading,yieldToBrowser } from "../lib/loading";
 import {prepareNavigation} from "../lib/navigation-preparation";
@@ -144,7 +143,7 @@ export function ReceiptIssuance({request,onClose}:{request:ReceiptRequest;onClos
   try{
    const result=await issueReceipt(request.scope,request.saleId,fields,id.current);
    if(!alive.current||!receiptScopeCurrent(request.scope))return;
-   confirmed=result;trackAnalytics("receipt_created");
+   confirmed=result;
    await yieldToBrowser();
    const pdf=await receiptPdf(result,fields);if(alive.current&&receiptScopeCurrent(request.scope))flushSync(()=>{setSnapshot(result);setIssued(true);setEditing(false);setFile(pdf);});
   }catch(e){if(isNavigationInterruption(e))return;reportPublicError(e);if(alive.current&&receiptScopeCurrent(request.scope))flushSync(()=>{if(confirmed){setSnapshot(confirmed);setIssued(true);setEditing(false);}setError(publicErrorMessage(e,"領収書を作成できませんでした"));});}

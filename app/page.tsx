@@ -1,5 +1,4 @@
 "use client";
-import {analyticsTab,trackAnalytics} from "../lib/analytics";
 import { publicErrorMessage } from "../lib/public-error";
 
 import dynamic from "next/dynamic";
@@ -90,7 +89,7 @@ export default function App() {
     const scope=tabScope();
     void prepareNavigation("ai-chat",()=>import("../components/help-overlay"),()=>{
       history.pushState({ ...history.state, posAiHelp: true }, "", location.href);
-      setHelpMounted(true);setHelpOpen(true);trackAnalytics("ai_open");
+      setHelpMounted(true);setHelpOpen(true);
     },()=>tabScope()===scope&&!history.state?.posAiHelp&&!history.state?.posManual,false).catch(fail);
   }
   function closeHelp() {
@@ -106,7 +105,7 @@ export default function App() {
     // Same URL: opening documentation never tears down a mounted cart/form.
     void prepareNavigation("manual",()=>import("../components/manual-overlay"),()=>{
       history.pushState({...history.state,posManual:true,guideDepth:0,guideY:0,guideView:{q:"",...(article?{article}:{})}},"",location.href);
-      setManualMounted(true);setManualOpen(true);trackAnalytics("manual_open");
+      setManualMounted(true);setManualOpen(true);
     },()=>tabScope()===scope&&!history.state?.posAiHelp&&!history.state?.posManual,false).catch(fail);
   }
   function closeManual(){
@@ -158,7 +157,7 @@ export default function App() {
     else visit(4,()=>{setSettingsAccountEntry(true);setSettingsMenuVisit(n=>n+1);});
   }
   const consumeAccountEntry=useCallback(()=>setSettingsAccountEntry(false),[setSettingsAccountEntry]);
-  useEffect(()=>{if(restored)analyticsTab(tab);},[restored,tab]);
+
   const external = useSharing(restored ? tab : undefined);
   const sharedId = useSyncExternalStore(
     subscribeToShop,

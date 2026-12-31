@@ -1,4 +1,3 @@
-import {trackAnalytics} from "../lib/analytics";
 import {GuideArt} from "./guide-art";
 import {useFormGuard} from "./unsaved-guard";
 import { RequiredMark, RequiredLegend } from "./required-field";
@@ -362,7 +361,7 @@ export function Products({
       setBackground(undefined);
       code(qrImage);
       set(p);
-      if(!existing)trackAnalytics("product_create_open");
+
       editing(existing);
       setImagePicker(false);
       setAddingCategory(false);setNewCategory("");
@@ -546,7 +545,7 @@ export function Products({
           onFiltersChange={filters => { setCategoryFilter(filters.category);setStock(filters.stock);setSort(filters.sort);setPage(0); }}
           scrollToTop
           query={query}
-          onQueryChange={value => { if(value.trim()&&!query.trim())trackAnalytics("product_search"); setQuery(value); setPage(0); }}
+          onQueryChange={value => {  setQuery(value); setPage(0); }}
           page={page}
           onPageChange={setPage}
           onDelete={canDelete && !busy ? deleteProduct : undefined}
@@ -660,7 +659,7 @@ export function Products({
             edit,
             photoChanged.current && (!edit || src !== initialPhoto.current) ? src : undefined,
           );
-          trackAnalytics(edit?"product_edit_saved":"product_create_saved");
+
           masterRequest.current++;
           // Commit the settled journal projection and list together, while
           // the operation overlay is still active. The stale LiveQuery can
@@ -706,9 +705,9 @@ export function Products({
           }}
         />
         <RequiredLegend />
-        
+
         <div className="product-code-card" aria-label="商品コード" role="group">
-            
+
             <Scanner onCapture={capture} scanCode={p.scanCode}
               scanCodeRegistered={edit && Boolean(p.scanCode && products.find(product => product.id === p.id)?.scanCode === p.scanCode)}
               disabled={busy || !canScanProducts} />
