@@ -69,7 +69,7 @@ test("LPの価格カード直後に匿名の7行比較表：SEからPCまで横�
   expect(await table.evaluate(e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=window.innerWidth+1})).toBe(true);
  }
  const comparison=page.locator(".lp-free-comparison");
- expect(await comparison.evaluate(e=>Boolean(e.previousElementSibling?.classList.contains("lp-start-cost-note-before-table")&&e.nextElementSibling?.classList.contains("lp-start-cost-growth-title")))).toBe(true);
+ expect(await comparison.evaluate(e=>Boolean(e.previousElementSibling?.classList.contains("lp-start-cost-note-before-table")&&e.nextElementSibling?.classList.contains("lp-fee-card")&&e.nextElementSibling?.nextElementSibling?.classList.contains("lp-start-cost-growth-title")))).toBe(true);
  await expect(table.locator("thead th")).toHaveText(["無料機能","ぽす","A社","B社","C社","D社"]);
  await expect(comparison.locator("a[href]")).toHaveCount(0);
  await comparison.locator("summary").click();

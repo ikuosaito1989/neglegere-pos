@@ -125,7 +125,14 @@ test("LPのカメラから商品認識まで実画面で順に表示",async({pag
      expect(a.x+a.width).toBeLessThan(b.x);expect(Math.abs(a.y-b.y)).toBeLessThan(2);
    }
    expect(Math.abs(a.width-b.width)).toBeLessThan(2);
-   expect(c.y).toBeGreaterThan(Math.max(a.y+a.height,b.y+b.height));expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
+   if(width>=980){
+     // PCでは3枚の会計画面を同じ行で比較できる。小さい画面は従来どおり縦方向。
+     expect(c.x).toBeGreaterThanOrEqual(b.x+b.width);
+     expect(c.y).toBeLessThan(b.y+b.height);
+   }else{
+     expect(c.y).toBeGreaterThan(Math.max(a.y+a.height,b.y+b.height));
+   }
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
    if(width===375||width===1440){const screenshot=testInfo.outputPath("lp-camera-"+width+".jpg");await visual.screenshot({path:screenshot,type:"jpeg",quality:78,animations:"disabled"});await testInfo.attach("actual-camera-"+width,{path:screenshot,contentType:"image/jpeg"});}
  }
 });
@@ -229,8 +236,8 @@ test("LPのQR決済は実画面とぽすの支払い不可の見本を表示す�
 });
 
 test("LP紹介動画は先頭の確認と途中再生に必要な範囲だけを返す", async ({request})=>{
-  const expected = readFileSync("public/lp/pos-story-78.mp4");
-  for (const file of ["cm-78-16x9.mp4", "cm-78-9x16.mp4", "cm-16x9.mp4", "cm-9x16.mp4"]) {
+  const expected = readFileSync("public/lp/pos-story-78-rev13.mp4");
+  for (const file of ["cm-78-r13-16x9.mp4", "cm-78-r13-9x16.mp4", "cm-78-16x9.mp4", "cm-78-9x16.mp4", "cm-16x9.mp4", "cm-9x16.mp4"]) {
     const path = "/lp/video/" + file;
     const first = await request.get(path, {headers:{Range:"bytes=0-1"}});
     expect(first.status()).toBe(206);
@@ -256,7 +263,7 @@ test("LP紹介動画はスマホでも横版、自動再生は表示中のみ、
   expect(requests).toHaveLength(0);
   await frame.scrollIntoViewIfNeeded();
   const video=frame.locator("video");
-  await expect(video).toHaveAttribute("src","/lp/video/cm-78-9x16.mp4");
+  await expect(video).toHaveAttribute("src","/lp/video/cm-78-r13-9x16.mp4");
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>el.readyState>=2)).toBe(true);
   await expect(page.locator("#lp-promo-title")).toContainText("約1分でわかる");
   await expect(page.locator(".lp-promo-caption")).toContainText("1分18秒");
@@ -264,10 +271,10 @@ test("LP紹介動画はスマホでも横版、自動再生は表示中のみ、
   expect(await video.evaluate((el:HTMLVideoElement)=>el.duration)).toBeCloseTo(78,1);
   expect(await video.evaluate((el:HTMLVideoElement)=>[el.videoWidth,el.videoHeight])).toEqual([1920,1080]);
   await expect(video).toHaveCSS("object-fit","contain");
-  await expect(page.locator(".lp-promo-caption a")).toHaveAttribute("href","/lp/video/cm-78-9x16.mp4");
+  await expect(page.locator(".lp-promo-caption a")).toHaveAttribute("href","/lp/video/cm-78-r13-9x16.mp4");
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>!el.paused&&el.currentTime>0)).toBe(true);
   expect(await video.evaluate((el:HTMLVideoElement)=>el.muted&&el.playsInline&&el.controls)).toBe(true);
-  expect(requests.every(url=>url.endsWith("cm-78-9x16.mp4"))).toBe(true);
+  expect(requests.every(url=>url.endsWith("cm-78-r13-9x16.mp4"))).toBe(true);
   await page.evaluate(()=>window.scrollTo(0,0));
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>el.paused)).toBe(true);
   await frame.scrollIntoViewIfNeeded();
@@ -288,11 +295,11 @@ test("動きを減らす設定では手動再生、PCでは横版だけを取得
   expect(requests).toHaveLength(0);
   await frame.getByRole("button",{name:"紹介動画を再生"}).click();
   const video=frame.locator("video");
-  await expect(video).toHaveAttribute("src","/lp/video/cm-78-16x9.mp4");
+  await expect(video).toHaveAttribute("src","/lp/video/cm-78-r13-16x9.mp4");
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>!el.paused&&el.currentTime>0)).toBe(true);
   expect(await video.evaluate((el:HTMLVideoElement)=>el.duration)).toBeCloseTo(78,1);
-  await expect(page.locator(".lp-promo-caption a")).toHaveAttribute("href","/lp/video/cm-78-16x9.mp4");
-  expect(requests.every(url=>url.endsWith("cm-78-16x9.mp4"))).toBe(true);
+  await expect(page.locator(".lp-promo-caption a")).toHaveAttribute("href","/lp/video/cm-78-r13-16x9.mp4");
+  expect(requests.every(url=>url.endsWith("cm-78-r13-16x9.mp4"))).toBe(true);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(1441);
 });
 
@@ -508,6 +515,17 @@ test("LPの初年度予算試算は仮定の条件とCSV移行を示す", async 
   await expect(cost).toContainText("商品・売上データをCSV出力");
   await expect(cost).toContainText("仮定の予算による試算");
   await expect(cost).not.toContainText("スマレジ");
+  const fee=cost.locator(".lp-fee-card"), csv=cost.locator(".lp-accounting-flow");
+  await expect(fee).toContainText("月100万円");
+  await expect(fee).toContainText("32,500円");
+  await expect(fee).toContainText("19,778円");
+  await expect(fee).toContainText("152,664");
+  await expect(fee).toContainText("12,722円");
+  await expect(csv).toContainText("仕訳CSV");
+  await expect(csv).toContainText("マネーフォワード クラウド");
+  await expect(csv).toContainText("freee会計");
+  await expect(csv).toContainText("弥生会計");
+  await expect(csv).toContainText("自動連携ではありません。");
   // Do not conflate the hypothetical dedicated-register cost with competitors.
   await expect(card.locator('a[href*="smaregi.jp"]')).toHaveCount(0);
   await expect(cost.locator('.lp-comparison-details a')).toHaveCount(0);

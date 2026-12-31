@@ -303,7 +303,7 @@ export default function LandingPage() {
               <div className="lp-fee-saving">
                 <span>年間の差</span><strong>152,664<small>円</small></strong><span>月12,722円の差</span>
               </div>
-              <p className="lp-fee-note">2026年12月時点の料金例。対象プランを1店舗で契約し、同じ決済額が12か月続く場合。消費税10%で試算。初期費用等は別途。決済サービスへの加盟店契約・入金確認が必要です。</p>
+              <p className="lp-fee-note">2026年12月時点の料金例。対象プランを1店舗で契約し、同じ決済額が12か月続く場合。消費税10%で試算。初期費用等は別途。対応するQR決済ブランドや機能は契約により異なります。加盟店契約・入金確認が必要です。</p>
             </div>
           </section>
           <h3 className="lp-start-cost-growth-title">成長に合わせて、次のステップへ。</h3>
