@@ -136,6 +136,77 @@ test("iPhone uses the home-screen layout without a logo bar", async (t) => {
   await expect(page.locator("body > main")).toHaveCSS("top", "16px");
 });
 
+for (const platform of ["ios", "android"]) {
+  test(`${platform} settings press retains the rounded group and full row geometry`, async (t) => {
+    const { page, button } = await device(
+      t,
+      platform === "ios" ? 375 : 320,
+      false,
+      platform,
+    );
+    await button("設定").click();
+    const client = await page.context().newCDPSession(page);
+    for (const name of [
+      "店舗情報",
+      "店舗に参加する",
+      "アカウント管理",
+      "決済方法",
+    ]) {
+      const row = button(name);
+      await row.evaluate((el) =>
+        el.scrollIntoView({ block: "center", behavior: "instant" }),
+      );
+      await expect
+        .poll(() =>
+          row.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            return el.contains(
+              document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2),
+            );
+          }),
+        )
+        .toBe(true);
+      const before = await row.boundingBox();
+      assert.ok(before);
+      const group = row.locator("..");
+      await expect(group).toHaveCSS("border-radius", "18px");
+      await expect(group).toHaveCSS("overflow", "hidden");
+      await client.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [
+          { x: before.x + before.width / 2, y: before.y + before.height / 2 },
+        ],
+      });
+      await expect(row).toHaveAttribute("data-pressed", "");
+      await expect(row).toHaveCSS("scale", "1");
+      await expect(row).toHaveCSS("filter", "none");
+      const expectedColor = await row.evaluate((el) => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--brand-muted)";
+        el.append(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      });
+      await expect(row).toHaveCSS("background-color", expectedColor);
+      assert.deepEqual(await row.boundingBox(), before);
+      await client.send("Input.dispatchTouchEvent", {
+        type: "touchCancel",
+        touchPoints: [],
+      });
+      await expect(row).not.toHaveAttribute("data-pressed", "");
+      await expect(row).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    }
+    await client.detach();
+    await button("アカウント管理").tap();
+    await expect(
+      page.getByRole("heading", { name: "アカウント管理", exact: true }),
+    ).toBeVisible();
+    await button("戻る").tap();
+    await expect(button("アカウント管理")).toBeVisible();
+  });
+}
+
 test("SE2 offline cold launch, checkout, persistence and explicit transfer", async (t) => {
   const { page, button } = await device(t);
   await button("商品").click();

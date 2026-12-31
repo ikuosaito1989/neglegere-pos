@@ -945,7 +945,7 @@ label:has(input[type="checkbox"]),
     filter 90ms ease-out;
 }
 :is(button, a, summary, input:is([type="button"], [type="submit"], [type="reset"]), [role="button"]):not(:disabled, [aria-disabled="true"]):is(:active, [data-pressed]) {
-  scale: 0.95;
+  scale: var(--control-press-scale, 0.95);
   filter: var(--control-press-filter, brightness(0.85));
 }
 .scanner.active button,
@@ -2252,10 +2252,16 @@ body[data-swiping="settle"] .back-preview {
 .settings-group { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .settings-group-title { margin: 0 4px; font-size: 14px; line-height: 1.4; font-weight: 700; color: var(--sub); }
 .settings-rows { display: grid; min-width:0; border:1px solid var(--line); border-radius:18px; background:var(--paper); overflow:hidden; box-shadow:var(--shadow); }
-.settings-rows > .setting-row { display:flex; align-items:center; gap:12px; width:100%; min-width:0; min-height:54px; padding:11px 14px; border:0; border-radius:0; background:transparent; color:var(--ink); text-align:start; text-decoration:none; font-size:15px; font-weight:600; box-shadow:none; cursor:pointer; }
+.settings-rows > .setting-row { --control-press-scale:1; --control-press-filter:none; display:flex; align-items:center; gap:12px; width:100%; min-width:0; min-height:54px; padding:11px 14px; border:0; border-radius:0; background:transparent; color:var(--ink); text-align:start; text-decoration:none; font-size:15px; font-weight:600; box-shadow:none; cursor:pointer; }
 .settings-rows > .setting-row + .setting-row { border-top:1px solid var(--line); }
 .settings-rows > .setting-row:focus-visible { outline:2px solid var(--sub); outline-offset:-3px; }
-.settings-rows > .setting-row:active:not(:disabled) { background:var(--brand-muted); transform:none; }
+/* Grouped rows fill a single rounded card. Individual-button scale/filter
+   would turn the pressed background into a dark inset rectangle. Keep the
+   row aligned with the dividers; the parent clips the outer rounded corners. */
+.settings-rows > .setting-row:not(:disabled, [aria-disabled="true"]):is(:active, [data-pressed]) {
+  background:var(--brand-muted);
+  transform:none;
+}
 .settings-rows > .setting-row:disabled { cursor:default; opacity:.55; }
 .setting-row-title { flex:1; min-width:0; }
 .setting-row-icon { flex:none; color:var(--ink); }
