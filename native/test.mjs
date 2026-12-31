@@ -401,13 +401,11 @@ if (process.env.POS_TEST_WEB_PORT) {
     assert.equal(JSON.parse(buffer).version, 16);
     await dest.button("設定").click();
     await dest.button("バックアップ").click();
-    await dest.page
-      .getByLabel("ファイルから復元")
-      .setInputFiles({
-        name: "web.json",
-        mimeType: "application/json",
-        buffer,
-      });
+    await dest.page.getByLabel("ファイルから復元").setInputFiles({
+      name: "web.json",
+      mimeType: "application/json",
+      buffer,
+    });
     await Promise.all([
       dest.page.waitForNavigation(),
       dest.button("続ける").click(),
@@ -423,3 +421,84 @@ if (process.env.POS_TEST_WEB_PORT) {
     );
   });
 }
+
+test("offline label PDF handed to share plugin with original page", async (t) => {
+  const { page, button } = await device(t);
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名").fill("合成商品");
+  await page.getByLabel("価格（円）").fill("350");
+  await button("保存する").click();
+  await expect(page.getByText("在庫 1")).toBeVisible();
+  await button("バーコード").click();
+  await button("印刷する商品を選ぶ").click();
+  await button("表示対象をすべて選択（1件）").click();
+  await button("決定").click();
+  await page.getByText(/プレビューを作成/).click();
+  await button("PDFを保存").click();
+  await page.waitForFunction(() => window.exports.length === 1);
+  const [{ uri, data }] = await page.evaluate(() => window.exports);
+  assert.match(uri, /\.pdf$/);
+  const { PDFDocument } = await import("pdf-lib");
+  assert.equal(
+    (await PDFDocument.load(Buffer.from(data, "base64"))).getPageCount(),
+    1,
+  );
+});
+test("local QR decoding rejects wrong origin and rechecks invite at joining", async (t) => {
+  const { page, button } = await device(t, 375, true);
+  const { default: QR } = await import("qrcode");
+  const received = [];
+  const stores = [
+    { id: crypto.randomUUID(), name: "合成一号店", role: "cashier" },
+    { id: crypto.randomUUID(), name: "合成二号店", role: "staff" },
+  ];
+  await page.route("https://neglegere.com/api/pos", async (route) => {
+    const { action, payload } = route.request().postDataJSON();
+    received.push(action);
+    if (action === "preview" || action === "join")
+      assert.equal(payload.code, "MOCKA234");
+    const json =
+      action === "preview"
+        ? { stores, expires: Date.now() + 300000 }
+        : action === "join"
+          ? { token: "b".repeat(64) }
+          : {
+              owner: false,
+              name: "合成",
+              stores,
+              members: [],
+              invitations: [],
+            };
+    await route.fulfill({
+      json,
+      headers: { "Access-Control-Allow-Origin": origin },
+    });
+  });
+  await button("設定").click();
+  await button("店舗に参加する").click();
+  const load = async (value) =>
+    page
+      .getByLabel("QR画像を読み込む", { exact: true })
+      .setInputFiles({
+        name: "sample.png",
+        mimeType: "image/png",
+        buffer: await QR.toBuffer(value, { width: 360 }),
+      });
+  await load("https://other.invalid/#invite=MOCKA234");
+  await expect(page.locator(".invite-error[role=alert]")).toContainText(
+    "商品や決済のQRは参加に使えません",
+  );
+  assert.deepEqual(received, []);
+  await load("https://pos.neglegere.com/#invite=MOCKA234");
+  await expect(
+    page.getByText("合成一号店 ・ レジのみ", { exact: true }),
+  ).toBeVisible();
+  assert.deepEqual(received, ["preview"]);
+  await page.getByPlaceholder("表示名").fill("合成");
+  await button("参加する").click();
+  await expect(
+    page.getByText("店舗に参加しました", { exact: true }),
+  ).toBeVisible();
+  assert.deepEqual(received.slice(0, 2), ["preview", "join"]);
+});
