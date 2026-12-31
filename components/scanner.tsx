@@ -33,6 +33,7 @@ export function Scanner({
   editOutOfStock,
   onCreateProduct,
   onCapture,
+  onSelectProduct,
   scanCode,
   scanCodeRegistered,
   disabled,
@@ -44,11 +45,17 @@ export function Scanner({
   onCreateProduct?: (handoff: ProductRegistrationHandoff) => void;
   add?: (p: Product) => boolean | Promise<boolean>;
   onCapture?: (value: ScannedCode) => boolean;
+  // Inventory uses the same exact-code and number lookup, but never the POS cart.
+  onSelectProduct?: (p: Product) => boolean;
   scanCode?: string | null;
   scanCodeRegistered?: boolean;
   disabled?: boolean;
 }) {
   const registration = !!onCapture;
+  const selecting = !!onSelectProduct;
+  const selectLatest=useRef(onSelectProduct);
+  const closeSelection=useRef<()=>void>(()=>{});
+  useEffect(()=>{selectLatest.current=onSelectProduct;},[onSelectProduct]);
   const [active, set] = useState(false),
     [box, mark] = useState<React.CSSProperties>(),
     [lit, light] = useState(false),
@@ -159,6 +166,14 @@ export function Scanner({
   }, []);
   const canEditStock = Boolean(editOutOfStock);
   const showProduct = useCallback((product: Product) => {
+    if(selecting){
+      // A counted product may legitimately have zero stock. Bypass checkout
+      // availability/cart rules and close the camera on the exact selection.
+      if(!activeRef.current||cameraScope.current!==productRegistrationScope()||!selectLatest.current?.(product))return false;
+      playSound(audio.current,latestSound.current);
+      closeSelection.current();
+      return true;
+    }
     const unavailable = insufficientStock(product);
     const canEdit = canEditStock && product.stock === 0;
     display(unavailable && !canEdit ? "" : product);
@@ -166,7 +181,7 @@ export function Scanner({
     playSound(audio.current, latestSound.current, unavailable);
 
     return !unavailable;
-  }, [display, canEditStock]);
+  }, [display, canEditStock, selecting]);
   const showUnregistered = useCallback((handoff?: ProductRegistrationHandoff) => {
 
     display("未登録の商品コードです");
@@ -336,6 +351,7 @@ export function Scanner({
     if (document.fullscreenElement === panel.current && panel.current)
       return document.exitFullscreen().catch(() => {});
   }, [display, resetNumber]);
+  useEffect(()=>{closeSelection.current=()=>{void stopCamera();};},[stopCamera]);
   async function createUnregisteredProduct() {
     const handoff = unregistered;
     if (!handoff || !onCreateProduct || openingRegistration.current) return;
@@ -810,7 +826,7 @@ export function Scanner({
             )}
           </div>
           <div className="scanTop">
-            <BackHeading slide={false} title={registration ? "商品バーコードをスキャン" : "スキャン"} onBack={stopCamera} />
+            <BackHeading slide={false} title={registration ? "商品バーコードをスキャン" : selecting?"在庫の商品をスキャン":"スキャン"} onBack={stopCamera} />
           </div>
           <div className="scanFoot">
           {!numberFocused && <ScanTools
@@ -878,7 +894,7 @@ export function Scanner({
                 同じ商品を再スキャン
               </button>
             )}
-            {!registration && !numberFocused && cart.length > 0 ? (
+            {!registration && !selecting && !numberFocused && cart.length > 0 ? (
               <div className="scanCart">
                 <button
                   type="button"
@@ -940,9 +956,9 @@ export function Scanner({
             <Button
               type="button"
               disabled={disabled}
-              variant={registration ? "outline" : "default"}
-              className={registration ? "productScanButton" : "startScan"}
-              aria-label={registration?"商品バーコードをスキャン":undefined}
+              variant={registration || selecting ? "outline" : "default"}
+              className={registration ? "productScanButton" : selecting ? "inventory-scan-button" : "startScan"}
+              aria-label={registration?"商品バーコードをスキャン":selecting?"バーコードを読む":undefined}
               onClick={startCamera}
             >
               {registration ? <>
@@ -950,7 +966,7 @@ export function Scanner({
                 <span className="productScanText">
                   <b>市販品のバーコード</b><small>そのままレジで使えます</small>
                 </span><span className="product-scan-icon"><ScanLine size={23} aria-hidden="true"/></span>
-              </> : <>
+              </> : selecting ? <><ScanLine size={22} aria-hidden="true"/><span>バーコードを読む</span></> : <>
                 <span className="scanIllustration" aria-hidden="true">
                   <QrCode strokeWidth={1.45} />
                   <Barcode strokeWidth={1.45} />

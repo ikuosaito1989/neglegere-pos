@@ -40,3 +40,4 @@
   .thread-drawer[data-search-focus] label{flex:none}
   .guide-paper[data-search-focus] .guide-search{flex:none}
 }
+.search-stock-grid button[data-stock=low][aria-pressed=true]{background:var(--warning-bg);color:var(--warning);border-color:var(--warning-line)}

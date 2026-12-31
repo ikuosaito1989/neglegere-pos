@@ -1,3 +1,4 @@
+import {stockMovement} from "./inventory-model";
 import { updateReportIndex } from "./report-index";
 import { currentShopId, sharedDestination } from "./shops";
 import { remoteId, mutate, checkoutShared, useShared, refresh, SharedNetworkError, type CheckoutAuthorization } from "../lib/shared";
@@ -43,7 +44,7 @@ export function saleLines(cart: Line[], gross: number, total: number) {
 export type CheckoutOptions = {discountMode?: DiscountMode;notes?:CheckoutNotes};
 
 const atomic = (run: () => Promise<void>) =>
-  db.transaction("rw", [db.products, db.sales, db.saleItems, db.cartDrafts, db.reportLedger, db.reportTotals], run);
+  db.transaction("rw", [db.products, db.sales, db.saleItems, db.cartDrafts, db.reportLedger, db.reportTotals,db.inventoryMovements], run);
 export function checkout(
   id: string,
   cart: Line[],
@@ -117,11 +118,10 @@ export function checkout(
         throw Error("商品が変更されました。カートを入れ直してください");
       if (current.stock !== null) {
         if (current.stock < q) throw Error(p.name + " の在庫が不足しています");
-        await db.products.update(p.id, {
-          stock: current.stock - q,
-          productUpdatedAt: current.productUpdatedAt??current.updatedAt,
-          updatedAt: Math.max(current.updatedAt + 1, Date.now()),
-        });
+        const updated={...current,stock:current.stock-q,productUpdatedAt:current.productUpdatedAt??current.updatedAt,updatedAt:Math.max(current.updatedAt+1,Date.now())};
+        await db.products.put(updated);
+        const movement=stockMovement(current,updated,"checkout",checkoutTime,id);
+        if(movement)await db.inventoryMovements.add(movement);
       }
       await db.saleItems.add(
         item.parse({
@@ -196,7 +196,7 @@ export function returnProducts(id: string, request: Refund, signature?: string, 
       if(!await refundRecorded(id,request,signature,scope)) return "confirmed-pending" as const;
     })();
   }
-  return withCartWriteLock(db.name,()=>db.transaction("rw",[db.products,db.sales,db.saleItems,db.refundSignatures,db.reportLedger,db.reportTotals],async () => {
+  return withCartWriteLock(db.name,()=>db.transaction("rw",[db.products,db.sales,db.saleItems,db.refundSignatures,db.reportLedger,db.reportTotals,db.inventoryMovements],async () => {
     if (scope) assertRefundScope(scope);
     if (sharedDestination(currentShopId))
       throw Error("部分返品は端末内の店舗で利用できます");
@@ -256,6 +256,8 @@ export function returnProducts(id: string, request: Refund, signature?: string, 
           updatedAt: Math.max(current.updatedAt + 1, now),
       });
       await db.products.put(updated);
+      const movement=stockMovement(current,updated,"returnProducts",now,request.id);
+      if(movement)await db.inventoryMovements.add(movement);
     }
     await db.sales.put(
       sale.parse({
@@ -300,11 +302,10 @@ export function cancelRefund(saleId: string, refundId: string) {
           throw Error(
             item.name + " の在庫が不足しているため返品を取り消せません",
           );
-        await db.products.update(current.id, {
-          stock: current.stock - line.quantity,
-          productUpdatedAt: current.productUpdatedAt??current.updatedAt,
-          updatedAt: Math.max(current.updatedAt + 1, now),
-        });
+        const updated={...current,stock:current.stock-line.quantity,productUpdatedAt:current.productUpdatedAt??current.updatedAt,updatedAt:Math.max(current.updatedAt+1,now)};
+        await db.products.put(updated);
+        const movement=stockMovement(current,updated,"cancelRefund",now,refundId);
+        if(movement)await db.inventoryMovements.add(movement);
       }
     }
     entry.cancelledAt = now;
@@ -330,12 +331,10 @@ export function cancel(id: string) {
       const p = await db.products.get(line.productId);
       if (!p || p.stock === null)
         throw Error("在庫管理を再開してから取り消してください");
-      await db.products.update(p.id, {
-        deleted: !!p.deleted && !!(await hasProductName(p.name, p.id)),
-        stock: p.stock + line.quantity,
-        productUpdatedAt:p.productUpdatedAt??p.updatedAt,
-        updatedAt: Math.max(p.updatedAt + 1, Date.now()),
-      });
+      const updated=product.parse({...p,deleted:!!p.deleted&&!!(await hasProductName(p.name,p.id)),stock:p.stock+line.quantity,productUpdatedAt:p.productUpdatedAt??p.updatedAt,updatedAt:Math.max(p.updatedAt+1,Date.now())});
+      await db.products.put(updated);
+      const movement=stockMovement(p,updated,"cancel",updated.updatedAt,id);
+      if(movement)await db.inventoryMovements.add(movement);
     }
     await db.sales.update(id, { void: true, updatedAt: Date.now() });
     await updateReportIndex(db,[id]);

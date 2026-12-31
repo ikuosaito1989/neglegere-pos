@@ -31,7 +31,7 @@ function matches(actual:Product,expected:Product){
   if(actual.id!==expected.id)return false;
   if(expected.deleted)return Boolean(actual.deleted);
   if(actual.deleted)return false;
-  return (["name","category","price","stock","taxRate","scanCode","cost","memo"] as const)
+  return (["name","category","price","stock","taxRate","scanCode","cost","memo","lowStockThreshold"] as const)
     .every(key=>expected[key]===undefined||Object.is(actual[key]??null,expected[key]??null));
 }
 // A grant signs these product fields, including whether stock is tracked.
@@ -170,7 +170,7 @@ export async function publishConfirmedTransaction(database:typeof databaseType,r
   }
   if(result.products.length)await database.products.bulkPut(result.products.map(row=>{
     if(scope.role!=="cashier")return row;
-    const {cost,memo,...safe}=row;void cost;void memo;return safe;
+    const {cost,memo,lowStockThreshold,...safe}=row;void cost;void memo;void lowStockThreshold;return safe;
   }));
   if(result.sales.length)await database.sales.bulkPut(result.sales);
   if(result.saleItems.length)await database.saleItems.bulkPut(result.saleItems);

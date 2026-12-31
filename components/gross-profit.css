@@ -1,0 +1,12 @@
+.gross-profit{display:grid;gap:12px;min-width:0}
+.gross-profit-total{padding:14px;border-radius:14px;border:1px solid var(--line);background:var(--brand-muted);display:grid;gap:6px}
+.gross-profit .total{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.gross-profit [data-negative]{color:var(--red)}
+.gross-profit-metrics{display:grid;gap:8px}
+.gross-profit-metrics .between{gap:10px;align-items:flex-start}
+.gross-profit-metrics b{text-align:end;overflow-wrap:anywhere}
+.gross-profit-product{padding:12px 0;border-bottom:1px solid var(--line);display:grid;gap:8px;min-width:0}
+.gross-profit-product h4{overflow-wrap:anywhere;font-weight:700}
+.gross-profit-product-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.gross-profit-product-values span{display:grid;gap:3px;min-width:0}
+.gross-profit-product-values b{overflow-wrap:anywhere}

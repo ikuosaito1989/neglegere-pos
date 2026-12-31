@@ -42,7 +42,7 @@ function matches(actual:Product|undefined,expected:Product){
   if(!actual||actual.deleted)return false;
   // Product number/updatedAt are server-assigned. Optional fields omitted by
   // an old client are not interpreted as an instruction to change them.
-  return (["name","category","price","stock","taxRate","scanCode","cost","memo"] as const).every(key=>expected[key]===undefined||Object.is(actual[key]??null,expected[key]??null));
+  return (["name","category","price","stock","taxRate","scanCode","cost","memo","lowStockThreshold"] as const).every(key=>expected[key]===undefined||Object.is(actual[key]??null,expected[key]??null));
 }
 export async function saveSharedProduct(item:Product,edit:boolean,src?:string){
   const scope=await writeScope();

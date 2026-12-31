@@ -52,6 +52,8 @@ export const queryViews = {
     barcode_registered: presence("市販バーコード登録"),
     image_registered: presence("商品画像・絵文字画像の登録（画像本体は不可）"),
     stock_managed: presence("在庫管理"),
+    low_stock_threshold:numeric("通知する数（在庫管理なし・未設定はnull）","個"),
+    low_stock:presence("設定した通知する数以下（在庫管理なし・未設定はnull）"),
     memo_present: presence("商品メモ登録（本文は不可）"),
     cost: numeric("現在の登録原価（未登録はnull）","円"),
     gross_profit: numeric("現在の税込販売価格と原価の差額（未登録はnull）","円"),
@@ -77,6 +79,11 @@ export const queryViews = {
     product_number: numeric("会計時の商品番号（未登録はnull）"),
     price: column("会計時の税込単価", "number", "円"),
     cost: numeric("会計時の登録単位原価（未登録はnull）","円"),
+    known_sales_amount:numeric("原価登録済み明細の純売上（不明はnull）","円"),
+    cogs_amount:numeric("販売時原価×純数量（不明はnull）","円"),
+    gross_profit_amount:numeric("原価登録済み明細の粗利（不明はnull）","円"),
+    unknown_cost_amount:numeric("原価不明明細の純売上","円"),
+    unknown_cost_count:numeric("原価不明明細の件数（会計・返品・取消明細）","件"),
     line_discount_amount: numeric("会計イベントの明細値引額（会計のみ、全体値引き配分含む）","円"),
     stock_managed: presence("会計時の在庫管理"),
     unregistered_item: presence("未登録商品による会計"),
@@ -93,6 +100,17 @@ export const queryViews = {
     quantity:numeric("返品記録の商品数量（取消済みも元の数量）","個"),
     restocked:presence("返品時の在庫戻し設定"),
     signed:presence("受領サイン有無（画像は不可、管理者のみ）")
+  },
+  inventory_movements:{
+    ...dateColumns,
+    name:column("変更時の商品名","text",undefined,true),
+    product_number:numeric("変更時の商品番号（未設定はnull）"),
+    kind:choice("在庫変更の操作","create","edit","delete","csv","checkout","returnProducts","cancelRefund","cancel","stocktake","receipt","adjustment"),
+    reason:choice("在庫変更の理由（未記録はnull）","receipt","damage","lost","other","stocktake"),
+    before:numeric("変更前在庫（管理なし等はnull）","個"),
+    after:numeric("変更後在庫（管理なし等はnull）","個"),
+    delta:numeric("在庫増減（前後のいずれかが不明ならnull）","個"),
+    cashier:column("操作時の担当表示名（不明はnull）","text",undefined,true),
   },
   cash_sessions:{
     opened_date:column("営業開始日","date"),
@@ -155,14 +173,23 @@ export const queryViews = {
   }
 } as const;
 export type QueryView = keyof typeof queryViews;
-export const querySources = ["products", "sales", "sale_lines","refunds","cash_sessions","cash_movements","categories","payment_methods","receipt_history","staff_members","store_status"] as const;
+export const querySources = ["products", "sales", "sale_lines","refunds","inventory_movements","cash_sessions","cash_movements","categories","payment_methods","receipt_history","staff_members","store_status"] as const;
 export const queryTitles:Record<QueryView,string> = {
-  products:"登録商品（現在）",sales:"会計・返品・取消",sale_lines:"商品別取引明細",refunds:"返品履歴",cash_sessions:"レジ締め・営業開始履歴",cash_movements:"現金入出金履歴",categories:"登録カテゴリー",payment_methods:"登録済み決済QR",receipt_history:"領収書の初回発行履歴",staff_members:"現在の店舗のスタッフ",store_status:"現在の店舗の状態"
+  products:"登録商品（現在）",sales:"会計・返品・取消",sale_lines:"商品別取引明細",refunds:"返品履歴",inventory_movements:"在庫変更履歴",cash_sessions:"レジ締め・営業開始履歴",cash_movements:"現金入出金履歴",categories:"登録カテゴリー",payment_methods:"登録済み決済QR",receipt_history:"領収書の初回発行履歴",staff_members:"現在の店舗のスタッフ",store_status:"現在の店舗の状態"
 };
 export function queryRequiresOwner(q:StoreQuery){
   return ["cash_sessions","cash_movements","staff_members"].includes(q.from) ||
     q.from==="refunds"&&usesQueryField(q,"signed") ||
     q.from==="store_status"&&["member_count","data_bytes","image_bytes","data_at_least","image_at_least"].some(f=>usesQueryField(q,f));
+}
+export const historicalGrossFields=["known_sales_amount","cogs_amount","gross_profit_amount","unknown_cost_amount","unknown_cost_count"] as const;
+const isGrossField=(field:string)=>historicalGrossFields.some(f=>f===field);
+export function usesHistoricalGross(q:StoreQuery){return q.from==="sale_lines"&&historicalGrossFields.some(f=>usesQueryField(q,f));}
+export function validHistoricalGross(q:StoreQuery){
+  if(!usesHistoricalGross(q))return true;
+  if(q.where.some(f=>isGrossField(f.field)||["cost","event"].includes(f.field))||q.groupBy.some(f=>isGrossField(f)||["cost","event"].includes(f)))return false;
+  if(q.select.some(f=>isGrossField(f.field)&&f.aggregate!=="sum"))return false;
+  return ["gross_profit_amount","unknown_cost_amount","unknown_cost_count"].every(f=>q.select.some(s=>s.field===f&&s.aggregate==="sum"));
 }
 export const usesQueryField=(q:StoreQuery,field:string)=>q.select.some(x=>x.field===field)||q.where.some(x=>x.field===field)||q.groupBy.includes(field);
 
@@ -334,7 +361,7 @@ export function validateStoreQuery(
     )
       return null;
   }
-  return q;
+  return validHistoricalGross(q)?q:null;
 }
 // Only the explicitly unambiguous stock question can accept the conventional
 // presentation defaults. An unrelated/extra condition never bypasses confirmation.
@@ -363,7 +390,7 @@ export const storeQueryTool = {
   description:
     "許可済み読み取り専用の仮想ビューを、SELECT/WHERE/GROUP BY/ORDER BY/LIMIT相当のJSONで検索・集計する。結果は選択中共有店舗の端末のみで計算。任意SQL、別店舗、更新、ID、外部アクセス不可。次が唯一のスキーマ。\n" +
     schemaText +
-    "\nproductsは現行商品のみ、salesは会計・返品・取消イベント、sale_linesは各商品明細イベント。refundsは取消済みも含む返品記録（通常の売上集計はsales）。cash_sessionsは営業開始・締め履歴、レジ締めした日はclose_date（status=closed、close_date not_null）、営業中の現在の理論現金残高だけ既存analyze_store cash。cash_movementsは入出金。receipt_historyは初回発行のみ、再発行回数は未記録。staff_membersは現在選択中店舗の登録スタッフ（管理者を含まない）。cash_sessions/cash_movements/staff_membersと集計系store_statusの容量やスタッフ数及びrefunds.signedは管理者のみ。支払い方法の設定はpayment_methods、売上の決済別はsales.payment。メモ等は登録有無だけ、本文・画像・署名・電話・住所・個人情報・IDは不可。現在の原価と粗利率はproducts、過去はsale_lines会計時の単位原価のみで、期間粗利など未対応指標は推測しない。売上は原則sum(net_amount)、一番売れた商品はsum(net_quantity)、商品価格はproducts.price。平均会計額はsalesのevent=saleを絞りavg(sale_amount)。現在選択中の店舗という表現は店舗名で絞り込まない。画像の登録有無はproducts.image_registered（画像データは不可）。品数はproductsでcount(*)。在庫の多い順などはnullを除外。日付はJSTの実日付で指定。「在庫が少ない商品は？」は在庫数が設定済みの現行商品の在庫数昇順10件（0も含む）を既定値としてconfirm=false。件数や順位の指定がないだけなら確認不要。具体的な条件は優先。対象・期間・指標の意味が特定できない真の曖昧・未対応の場合confirm=true。推測・別指標への代用はしない。",
+    "\nproductsは現行商品のみ、salesは会計・返品・取消イベント、sale_linesは各商品明細イベント。refundsは取消済みも含む返品記録（通常の売上集計はsales）。cash_sessionsは営業開始・締め履歴、レジ締めした日はclose_date（status=closed、close_date not_null）、営業中の現在の理論現金残高だけ既存analyze_store cash。cash_movementsは入出金。receipt_historyは初回発行のみ、再発行回数は未記録。staff_membersは現在選択中店舗の登録スタッフ（管理者を含まない）。cash_sessions/cash_movements/staff_membersと集計系store_statusの容量やスタッフ数及びrefunds.signedは管理者のみ。支払い方法の設定はpayment_methods、売上の決済別はsales.payment。メモ等は登録有無だけ、本文・画像・署名・電話・住所・個人情報・IDは不可。現在の原価と粗利率はproducts、過去の期間粗利はsale_linesのgross_profit_amount合計、unknown_cost_amount合計、unknown_cost_count合計を必ず併記。原価不明は粗利対象外として金額と件数を表示。粗利率はknown_sales_amount合計を追加し、粗利を割る。税込純売上と会計時原価の差額。コスト未登録・原価不明で絞り込まない。売上は原則sum(net_amount)、一番売れた商品はsum(net_quantity)、商品価格はproducts.price。平均会計額はsalesのevent=saleを絞りavg(sale_amount)。現在選択中の店舗という表現は店舗名で絞り込まない。画像の登録有無はproducts.image_registered（画像データは不可）。品数はproductsでcount(*)。在庫の多い順などはnullを除外。日付はJSTの実日付で指定。「在庫が少ない商品は？」は在庫数が設定済みの現行商品の在庫数昇順10件（0も含む）を既定値としてconfirm=false。件数や順位の指定がないだけなら確認不要。通知設定の対象（設定数以下）はproducts.low_stock=yes、未設定または管理なしはnull。inventory_movementsは導入後に実際に記録された在庫変更のみ（kind/reason、変更前後・差分、操作担当）。日付はJST。実施前の履歴や未確定の棚卸しは推測しない。具体的な条件は優先。対象・期間・指標の意味が特定できない真の曖昧・未対応の場合confirm=true。推測・別指標への代用はしない。",
   parameters: {
     type: "object",
     additionalProperties: false,

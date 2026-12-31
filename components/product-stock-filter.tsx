@@ -4,19 +4,20 @@ import { Button } from "./button";
 import {SearchFilterSheet} from "./search-focus";
 import {productSortOptions,type ProductSort} from "../lib/product-sort";
 import type {Product} from "../lib/db";
+import {isLowStock} from "../lib/inventory";
 
-export type StockFilter="all"|"available"|"empty"|"unmanaged";
+export type StockFilter="all"|"available"|"empty"|"unmanaged"|"low";
 export type ProductFilters={category?:string;stock:StockFilter;sort:ProductSort};
 export const defaultProductFilters:ProductFilters={stock:"all",sort:"updated-new"};
-export function matchesStock(product:Pick<Product,"stock">,filter:StockFilter){
-  return filter==="all" || (filter==="unmanaged"?product.stock===null:
+export function matchesStock(product:Pick<Product,"stock"|"lowStockThreshold">,filter:StockFilter){
+  return filter==="all" || (filter==="low"?isLowStock(product):filter==="unmanaged"?product.stock===null:
     product.stock!==null&&(filter==="available"?product.stock>0:product.stock<=0));
 }
 export function matchesProductFilter(p:Product,filter:ProductFilters){
   return (filter.category===undefined||p.category===filter.category)&&matchesStock(p,filter.stock);
 }
-export function ProductStockFilterSheet({initial,categories,products,apply,close,searchIncomplete=false}:{
-  initial:ProductFilters;categories:string[];products:Product[];searchIncomplete?:boolean;apply:(filters:ProductFilters)=>void;close:()=>void;
+export function ProductStockFilterSheet({initial,categories,products,apply,close,searchIncomplete=false,lowStockAvailable=true}:{
+  initial:ProductFilters;categories:string[];products:Product[];searchIncomplete?:boolean;lowStockAvailable?:boolean;apply:(filters:ProductFilters)=>void;close:()=>void;
 }){
   const [draft,setDraft]=useState(initial);
   const count=useMemo(()=>products.reduce((sum,p)=>sum+Number(matchesProductFilter(p,draft)),0),[products,draft.category,draft.stock]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -26,7 +27,7 @@ export function ProductStockFilterSheet({initial,categories,products,apply,close
       {categories.map(name=><option key={name} value={"category:"+name}>{name}</option>)}
     </select></label>
     <fieldset><legend>在庫状況</legend><div className="search-stock-grid">
-      {([["all","すべて"],["available","在庫あり"],["empty","在庫なし"],["unmanaged","在庫管理なし"]] as const).map(([value,label])=>
+      {([["all","すべて"],["available","在庫あり"],["empty","在庫なし"],["unmanaged","在庫管理なし"],["low","在庫が少ない"]] as const).filter(([value])=>value!=="low"||lowStockAvailable).map(([value,label])=>
         <Button key={value} type="button" variant="outline" data-stock={value} aria-pressed={draft.stock===value}
           onClick={()=>setDraft(d=>({...d,stock:value}))}>{draft.stock===value?<Check size={16} aria-hidden="true"/>:<Circle size={16} aria-hidden="true"/>}{label}</Button>)}
     </div></fieldset>

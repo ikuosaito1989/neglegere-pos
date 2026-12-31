@@ -1,16 +1,19 @@
 import type { Product, Sale, Item, PaymentQr } from "./db";
 import { activeRefunds, refundTotal, returnDay } from "./refunds";
 import type { DetailTarget } from "./store-questions";
-import { queryColumn, filterLiteral, queryTitles, usesQueryField, type StoreQuery } from "./store-query";
+import { queryColumn, filterLiteral, queryTitles, usesQueryField, usesHistoricalGross, validHistoricalGross, type StoreQuery } from "./store-query";
 import { presentQueryResult, type QueryPresentation } from "./query-presentation";
 import type { CashSession,CashMovement } from "./cash-model";
 import {productMargins} from "./product-details";
+import type {InventoryMovement} from "./inventory-model";
+import {grossLineAmounts} from "./gross-profit";
 
 
 type Cell = string | number | null;
-type Row = { values: Record<string, Cell>; target?: DetailTarget };
+type Row = { values: Record<string, Cell>; target?: DetailTarget; productIdentity?:string };
 export type QuerySupplement={
   productImageIds?: ReadonlySet<string>;
+  inventoryMovements?: InventoryMovement[];
   cashSessions?: CashSession[];
   cashMovements?: CashMovement[];
   categories?: {id:string;name:string;createdAt:number;updatedAt:number}[];
@@ -76,6 +79,7 @@ function makeRows(
   extra: QuerySupplement,
 ) {
   const rows: Row[] = [];
+  const gross=usesHistoricalGross(q);
   const push = (row: Row) => {
     if (rows.length >= QUERY_MAX_ROWS) throw Error("query-limit");
     rows.push(row);
@@ -95,6 +99,8 @@ function makeRows(
           barcode_registered:yesNo(!!p.scanCode),
           image_registered:extra.productImageIds?yesNo(extra.productImageIds.has(p.id)):null,
           stock_managed:yesNo(p.stock!==null),
+          low_stock_threshold:p.stock===null?null:p.lowStockThreshold??null,
+          low_stock:p.stock===null||p.lowStockThreshold==null?null:yesNo(p.stock<=p.lowStockThreshold),
           memo_present:yesNo(!!p.memo),
           cost:p.cost??null,
           gross_profit:margin?.gross??null,
@@ -110,6 +116,11 @@ function makeRows(
     return rows;
   }
   function add(values:Record<string,Cell>){tick();push({values});}
+  if(q.from==="inventory_movements"){
+    for(const movement of required(extra.inventoryMovements))add({...dates(movement.createdAt),name:movement.productName,product_number:movement.productNumber??null,
+      kind:movement.kind,reason:movement.reason??null,before:movement.before,after:movement.after,delta:movement.delta,cashier:movement.actor??null});
+    return rows;
+  }
   if(q.from==="cash_sessions"){
     for(const v of required(extra.cashSessions)){
       const summary=v.close?.summary;
@@ -239,6 +250,7 @@ function makeRows(
             product_number:item.productNumber??null,
             price: item.price,
             cost:item.cost??null,
+            ...(gross?grossLineAmounts(net,quantity,item.cost,kind==="sale"?1:-1):{}),
             line_discount_amount:kind==="sale"?item.price*quantity-net:null,
             stock_managed:yesNo(item.tracked),
             unregistered_item:yesNo(!!item.adHoc),
@@ -248,6 +260,7 @@ function makeRows(
             refund_quantity: kind === "sale" ? 0 : quantity,
           },
           target,
+          productIdentity:item.productId,
         });
       }
     }
@@ -327,6 +340,10 @@ export function describeStoreQuery(q: StoreQuery) {
 function format(q: StoreQuery, i: number, value: Cell) {
   const x = q.select[i];
   if (value === null) return "未設定・該当なし";
+  if(typeof value==="string"&&q.from==="inventory_movements"&&(x.field==="kind"||x.field==="reason")){
+    const labels:Record<string,string>={create:"商品登録",edit:"商品編集",delete:"商品削除",csv:"CSV取込",checkout:"会計",returnProducts:"返品",cancelRefund:"返品取消",cancel:"会計取消",stocktake:"棚卸し",receipt:"入荷",adjustment:"在庫調整",damage:"破損・廃棄",lost:"紛失",other:"その他"};
+    return labels[value]??value;
+  }
   if(typeof value==="string"&&queryColumn(q.from,x.field)?.enumValues){
     const labels:Record<string,string>={sale:"会計",refund:"返品",cancel:"取消",yes:"あり",no:"なし",open:"営業中",closed:"締め済み",active:"返品済み",cancelled:"返品取消済み",deposit:"入金",withdrawal:"出金",owner:"管理者",staff:"スタッフ",cashier:"レジのみ"};
     return labels[value]??value;
@@ -424,7 +441,7 @@ function resultCell(s: State, x: StoreQuery["select"][number], decimal=false): C
     case "count_distinct":
       return s.distinct?.size ?? 0;
     case "sum":
-      return s.sum;
+      return ["known_sales_amount","cogs_amount","gross_profit_amount"].includes(x.field)&&!s.n?null:s.sum;
     case "avg":
       return s.n ? s.sum / s.n / (decimal?100:1) : null;
     default:
@@ -441,6 +458,8 @@ export function executeStoreQuery(
   extra:QuerySupplement={},
 ): string {
   if (q.confirm) throw Error("query-confirm");
+  if(!validHistoricalGross(q))throw Error("query-integrity");
+  const gross=usesHistoricalGross(q);
   const tick = deadline();
   const rows = makeRows(q, products, sales, items, tick, extra);
   const filters = q.where.map((f) => ({
@@ -452,6 +471,7 @@ export function executeStoreQuery(
       cellCompare(r.values[f.field] ?? null, f.op, f.literal),
     );
   let unknownTime = false;
+  let grossUnknownCount=0,grossUnknownAmount=0,grossKnownCount=0;
   const byGroup = new Map<string, Bucket>();
   const grouped =
     q.groupBy.length > 0 || q.select.some((x) => x.aggregate !== "none");
@@ -475,6 +495,11 @@ export function executeStoreQuery(
         unknownTime = true;
       continue;
     }
+    if(gross){
+      const count=Number(r.values.unknown_cost_count),amount=Number(r.values.unknown_cost_amount);
+      if(count!==0&&count!==1||!Number.isSafeInteger(grossUnknownAmount+amount))throw Error("query-integrity");
+      grossUnknownCount+=count;grossUnknownAmount+=amount;grossKnownCount+=1-count;
+    }
     if (!grouped) {
       out.push({
         cells: q.select.map((x) => r.values[x.field] ?? null),
@@ -482,7 +507,8 @@ export function executeStoreQuery(
       });
       continue;
     }
-    const key = JSON.stringify(q.groupBy.map((f) => r.values[f] ?? null));
+    const productGrouped=gross&&q.groupBy.some(f=>f==="name"||f==="product_number");
+    const key = JSON.stringify(q.groupBy.map(f=>productGrouped&&(f==="name"||f==="product_number")?r.productIdentity:r.values[f]??null));
     let bucket = byGroup.get(key);
     if (!bucket) {
       if (byGroup.size >= QUERY_MAX_GROUPS) throw Error("query-limit");
@@ -496,6 +522,8 @@ export function executeStoreQuery(
       tick();
       out.push({ cells: b.cells.map((s, i) => resultCell(s, q.select[i],queryColumn(q.from,q.select[i].field)?.decimal)) });
     }
+  const grossRank=gross&&q.orderBy>=0&&q.select[q.orderBy].field==="gross_profit_amount";
+  if(grossRank)for(let i=out.length-1;i>=0;i--)if(out[i].cells[q.orderBy]===null)out.splice(i,1);
   if (q.orderBy >= 0)
     out.sort((a, b) => {
       tick();
@@ -532,6 +560,53 @@ export function executeStoreQuery(
   if ([...result].length > 175)
     return "条件が多く結果を正確に表示できないため、条件を絞って質問してください。";
   const details = result;
+  if(gross){
+    const idx=(field:string)=>q.select.findIndex(f=>f.field===field);
+    const moneyText=(v:Cell|undefined)=>v===null||v===undefined?"—":Number(v).toLocaleString("ja-JP")+"円";
+    const rateText=(r:Result)=>{
+      const profit=r.cells[idx("gross_profit_amount")],known=r.cells[idx("known_sales_amount")];
+      return typeof profit==="number"&&typeof known==="number"&&known>0
+        ?(profit/known*100).toLocaleString("ja-JP",{maximumFractionDigits:1})+"％":"—";
+    };
+    const missing="原価不明 "+grossUnknownCount.toLocaleString("ja-JP")+"件・純売上 "+grossUnknownAmount.toLocaleString("ja-JP")+"円を粗利から除外。";
+    const basis="税込純売上−会計時の登録原価（返品・取消反映）。";
+    const notes=[basis,missing];
+    const rows=out.slice(0,Math.min(20,selected));
+    const rowText=(r:Result,short=false)=>{
+      const group=q.select.map((f,i)=>f.aggregate==="none"?String(r.cells[i]??"—"):null).filter(Boolean).join("・");
+      const groupLabel=short?[...group].slice(0,40).join(""):group;
+      const fields=[
+        "粗利 "+moneyText(r.cells[idx("gross_profit_amount")]),
+        ...(idx("known_sales_amount")>=0?["対象売上 "+moneyText(r.cells[idx("known_sales_amount")]),"粗利率 "+rateText(r)]:[]),
+        ...(idx("cogs_amount")>=0?["原価 "+moneyText(r.cells[idx("cogs_amount")])]:[]),
+        ...(q.groupBy.length?["原価不明 "+Number(r.cells[idx("unknown_cost_count")]).toLocaleString("ja-JP")+"件・"+moneyText(r.cells[idx("unknown_cost_amount")])]:[]),
+        ...q.select.flatMap((f,i)=>f.aggregate!=="none"&&!["known_sales_amount","cogs_amount","gross_profit_amount","unknown_cost_amount","unknown_cost_count"].includes(f.field)
+          ?[columnLabel(q,f)+" "+format(q,i,r.cells[i])]:[]),
+      ];
+      return (groupLabel?groupLabel+"：":"")+fields.join(" ／ ");
+    };
+    const dateFilters=q.where.filter(f=>f.field==="date");
+    const range=dateFilters.map(f=>f.value+(f.op==="gte"?"以降":f.op==="lte"?"以前":f.op==="eq"?"":f.op==="gt"?"より後":f.op==="lt"?"より前":"")).join("・");
+    const scope=(range||"全期間")+(dateFilters.length<q.where.length?"（指定条件）":"");
+    const lead=scope+"： "+(grossKnownCount?"原価登録済み明細の粗利":grossUnknownCount?"原価登録済みの明細がないため粗利は未集計です。":"該当する取引はありません。");
+    if(grossRank&&grossUnknownCount)notes.push("順位は原価登録済み明細だけで比較。");
+    if(unknownTime)notes.push("時刻不明の返品は除外。");
+    if(selected>20)notes.push("ほか"+(selected-20)+"件");
+    if(q.includeTies&&selected>q.limit)notes.push("同率"+selected+"件");
+    // Keep all the critical coverage information in the saved answer even
+    // when a long historic product name or tied ranking is present.
+    let answer=lead+"\n"+basis+"\n"+missing+(grossRank&&grossUnknownCount?"\n登録済み明細で比較。":"");
+    let included=0;
+    if(grossKnownCount)for(const row of rows){
+      const next="\n"+rowText(row,true);
+      if([...answer+next].length>280)break;
+      answer+=next;included++;
+    }
+    if(grossKnownCount&&selected>included)answer+="\nほか"+(selected-included)+"件";
+    const presentation={lead,rows:grossKnownCount?rows.map(r=>rowText(r)):[],notes,details};
+    onPresentation?.(presentation);
+    return answer;
+  }
   const notes: string[] = [];
   if(q.from==="store_status"&&extra.storeStatus){
     if(usesQueryField(q,"data_bytes")&&extra.storeStatus.databaseAtLeast)notes.push("店舗データ量は表示上限以上（下限値）。");

@@ -16,6 +16,8 @@ const fieldNames: Record<string, string> = {
   weekday: "曜日", hour: "計上時刻", clock: "計上時刻",
   payment: "支払い方法", event: "取引種類", net_amount: "純売上",
   sale_amount: "会計時の売上", refund_amount: "返品・取消金額",
+  known_sales_amount:"原価登録済み売上",cogs_amount:"売上原価",gross_profit_amount:"原価登録済み明細の粗利",
+  unknown_cost_amount:"原価不明の売上",unknown_cost_count:"原価不明の明細件数",
   checkout_count: "会計件数", refund_count: "返品・取消件数",
   net_quantity: "純販売数量", sale_quantity: "販売数量",
   refund_quantity: "返品・取消数量", tax_rate: "内税率",
