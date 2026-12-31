@@ -1,0 +1,14 @@
+{
+  "appId": "com.neglegere.pos",
+  "appName": "ぽす",
+  "webDir": "www",
+  "server": {
+    "hostname": "pos.neglegere.invalid",
+    "iosScheme": "capacitor",
+    "androidScheme": "https"
+  },
+  "loggingBehavior": "none",
+  "android": {"allowMixedContent": false, "webContentsDebuggingEnabled": false},
+  "ios": {"contentInset": "never", "webContentsDebuggingEnabled": false},
+  "plugins": {"Keyboard": {"resize": "native", "resizeOnFullScreen": true}}
+}

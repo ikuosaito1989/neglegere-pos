@@ -1,3 +1,4 @@
+import { native, bearer } from "./platform";
 import Dexie from "dexie";
 import {logoutKey,logoutEpochKey,logoutApiLock,readLogout,writeLogout,logoutBlocked,type LogoutMarker} from "./logout-state";
 import {sessionHash} from "./shared-offline";
@@ -113,7 +114,7 @@ async function revoke(token:string){
   // already removed session gets the exact verified API denial below.
   const response=await fetch("https://neglegere.com/api/pos",{
     method:"POST",credentials:"omit",cache:"no-store",
-    headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+    headers:{"Content-Type":"application/json",Authorization:"Bearer "+bearer(token)},
     body:JSON.stringify({action:"logout"}),signal:AbortSignal.timeout(20000),
   });
   const result=await response.json();
@@ -152,6 +153,7 @@ async function run(marker:LogoutMarker){
       marker={...marker,phase:"cleanup",issue:undefined};writeLogout(marker);
     }
     await assertToken(marker,true);
+    if(native) await native.clearSession();
     localStorage.removeItem("pos.session");
     // Close the page's shared connection before deleting. Other same-origin
     // tabs receive the phase/epoch notification and Dexie's versionchange.
@@ -213,6 +215,7 @@ export async function recoverProtectedLogout(){
     if(!current||current.issue!=="protected"||current.phase==="checking")return;
     await assertToken(current,true);
     if(current.phase==="cleanup"){
+      if(native) await native.clearSession();
       localStorage.removeItem("pos.session");
       localStorage.setItem("pos.remote","");
       sessionStorage.removeItem("pos.remote");

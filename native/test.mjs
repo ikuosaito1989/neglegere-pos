@@ -1,0 +1,252 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { chromium, expect } from "@playwright/test";
+
+const origin = "https://pos.neglegere.invalid";
+const asset = (name) => new URL("./www/" + name, import.meta.url);
+test("only local POS assets are shipped", () => {
+  for (const path of ["sw.js", "manifest.webmanifest", "lp", "api", "_next"])
+    assert.ok(!existsSync(asset(path)));
+  for (const path of [
+    "index.html",
+    "base.css",
+    "pos.css",
+    "pos.js",
+    "reader.wasm",
+    "reader.js",
+    "product-reading-worker.js",
+    "readings/ipadic-readings-v1.txt.gz",
+  ])
+    assert.ok(readFileSync(asset(path)).length);
+  assert.doesNotMatch(
+    readFileSync(asset("pos.js"), "utf8"),
+    /googletagmanager|serviceWorker\.register|beforeinstallprompt|\/api\/analytics-region/,
+  );
+});
+
+async function device(t, width = 375, online = false) {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    viewport: { width, height: width === 375 ? 667 : 568 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  page.setDefaultTimeout(15000);
+  const errors = [],
+    requests = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (msg) => {
+    if (msg.type() === "error") console.error(msg.text().slice(0, 160));
+  });
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin)
+      return route.fulfill({
+        path: asset(url.pathname === "/" ? "index.html" : url.pathname.slice(1))
+          .pathname,
+      });
+    requests.push(url.origin + url.pathname);
+    await route.abort();
+  });
+  await page.addInitScript((online) => {
+    Object.defineProperty(navigator, "onLine", { value: online });
+    window.androidBridge = {};
+    window.callbacks = {};
+    window.exports = [];
+    const methods = {
+      App: ["addListener", "minimizeApp"],
+      Keyboard: ["addListener"],
+      Filesystem: ["writeFile", "appendFile", "getUri", "readdir"],
+      Share: ["share"],
+      Browser: ["open", "close"],
+      SecureStorage: [
+        "internalGetItem",
+        "internalSetItem",
+        "internalRemoveItem",
+      ],
+    };
+    window.Capacitor = {
+      PluginHeaders: Object.entries(methods).map(([name, names]) => ({
+        name,
+        methods: names.map((name) => ({
+          name,
+          rtype: name === "addListener" ? "callback" : "promise",
+        })),
+      })),
+      nativeCallback(plugin, method, options, callback) {
+        window.callbacks[options.eventName] = callback;
+        return "1";
+      },
+      async nativePromise(plugin, method, options) {
+        switch (method) {
+          case "open":
+            window.loginUrl = options.url;
+            break;
+          case "internalSetItem":
+            window.secure = options.data;
+            break;
+          case "internalGetItem":
+            return { data: window.secure };
+          case "readdir":
+            return { files: [] };
+          case "writeFile":
+            window.output = options.data;
+            break;
+          case "appendFile":
+            window.output += options.data;
+            break;
+          case "getUri":
+            return { uri: "file:///cache/" + options.path };
+          case "share":
+            window.exports.push({ uri: options.files[0], data: window.output });
+            break;
+        }
+      },
+    };
+  }, online);
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.addLocatorHandler(
+    page.getByRole("dialog", { name: "本日の営業開始" }),
+    (dialog) => dialog.getByRole("button", { name: "今回は使わない" }).click(),
+  );
+  await page.goto(origin);
+  await expect(button("商品")).toBeVisible();
+  t.after(() => {
+    assert.deepEqual(errors, []);
+    assert.deepEqual(requests, []);
+  });
+  return { page, button };
+}
+test("SE2 offline cold launch, checkout, persistence and explicit transfer", async (t) => {
+  const { page, button } = await device(t);
+  await button("商品").click();
+  await button("商品を登録").click();
+  await page.getByLabel("商品名").fill("合成商品");
+  await page.getByLabel("価格（円）").fill("350");
+  await button("保存する").click();
+  await expect(page.getByText("在庫 1")).toBeVisible();
+  await page.reload();
+  await button("レジ").click();
+  await button("商品一覧から追加").click();
+  await page.getByText("合成商品", { exact: true }).click();
+  await button("会計へ進む").click();
+  await button("丁度").click();
+  await button("会計を完了").click();
+  await expect(page.getByText(/会計完了/)).toBeVisible();
+  await button("商品").click();
+  await expect(page.getByText("在庫なし", { exact: true })).toBeVisible();
+  await button("設定").click();
+  await button("バックアップ").click();
+  await button("全データを保存").click();
+  await page.waitForFunction(() => window.exports.length === 1);
+  const [{ data, uri }] = await page.evaluate(() => window.exports);
+  assert.match(uri, /\.json$/);
+  const buffer = Buffer.from(data, "base64");
+  assert.doesNotMatch(buffer.toString(), /pos\.session|pos\.approval/);
+  const dest = await device(t, 320);
+  await dest.button("設定").click();
+  await dest.button("バックアップ").click();
+  await dest.page
+    .getByLabel("ファイルから復元")
+    .setInputFiles({
+      name: "transfer.json",
+      mimeType: "application/json",
+      buffer,
+    });
+  await Promise.all([
+    dest.page.waitForNavigation(),
+    dest.button("続ける").click(),
+  ]);
+  await dest.button("商品").click();
+  await expect(dest.page.getByText("合成商品", { exact: true })).toBeVisible();
+  await expect(dest.page.getByText("在庫なし", { exact: true })).toBeVisible();
+});
+test("320px tabs stay opaque and native back", async (t) => {
+  const { page, button } = await device(t, 320);
+  await page.evaluate(() => {
+    window.blanks = 0;
+    function sample() {
+      const main = document.querySelector("main");
+      if (!main?.innerText.trim() || getComputedStyle(main).opacity !== "1")
+        window.blanks++;
+      requestAnimationFrame(sample);
+    }
+    sample();
+  });
+  for (const name of ["商品", "バーコード", "レジ", "売上", "設定"]) {
+    await button(name).click();
+    await expect(button(name)).toBeInViewport();
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+  }
+  await expect(page.getByText("ホーム画面への追加方法")).toHaveCount(0);
+  await button("バックアップ").click();
+  await expect(button("全データを保存")).toBeVisible();
+  await page.evaluate(() => window.callbacks.backButton({}));
+  await expect(button("バックアップ")).toBeVisible();
+  assert.equal(await page.evaluate(() => window.blanks), 0);
+});
+test("external approval is bound to the initiating device and bearer stays out of web storage", async (t) => {
+  const { page, button } = await device(t, 375, true);
+  const token = "a".repeat(64),
+    nonce = "b".repeat(64);
+  let start,
+    authenticated = false,
+    exchanges = 0;
+  const { createHash } = await import("node:crypto");
+  const digest = (text) => createHash("sha256").update(text).digest("hex");
+  await page.route("https://neglegere.com/api/pos", async (route) => {
+    const request = route.request(),
+      { action, payload } = request.postDataJSON();
+    let json = {};
+    if (action === "begin") start = payload;
+    if (action === "exchange") {
+      exchanges++;
+      assert.equal(payload.nonce, nonce);
+      assert.equal(start, digest("begin:" + digest(payload.verifier)));
+      json = { token };
+    }
+    if (action === "account") {
+      authenticated = request.headers().authorization === "Bearer " + token;
+      json = { owner: true, stores: [], members: [], invitations: [] };
+    }
+    await route.fulfill({
+      json,
+      headers: { "Access-Control-Allow-Origin": origin },
+    });
+  });
+  await button("設定").click();
+  await button("アカウント管理").click();
+  await page.getByRole("button", { name: /Googleで管理者ログイン/ }).click();
+  await page.waitForFunction(() => window.loginUrl);
+  const url = new URL(await page.evaluate(() => window.loginUrl));
+  assert.equal(
+    url.origin + url.pathname,
+    "https://neglegere.com/api/pos/approve",
+  );
+  const callback =
+    "com.neglegere.pos://login#" + url.searchParams.get("native") + "." + nonce;
+  await page.evaluate(
+    (url) => window.callbacks.appUrlOpen({ url }),
+    callback.replace("login", "wrong"),
+  );
+  await page.evaluate((url) => window.callbacks.appUrlOpen({ url }), callback);
+  await page.waitForFunction(() =>
+    localStorage.getItem("pos.session")?.startsWith("session-"),
+  );
+  await page.evaluate((url) => window.callbacks.appUrlOpen({ url }), callback);
+  await expect.poll(() => authenticated).toBe(true);
+  assert.equal(exchanges, 1);
+  assert.equal(await page.evaluate(() => JSON.parse(window.secure)), token);
+  assert.ok(
+    !JSON.stringify(
+      await page.evaluate(() => [localStorage, sessionStorage]),
+    ).includes(token),
+  );
+});

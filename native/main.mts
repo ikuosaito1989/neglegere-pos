@@ -1,0 +1,87 @@
+import { App } from "@capacitor/app";
+import { Browser } from "@capacitor/browser";
+import { Capacitor } from "@capacitor/core";
+import { Keyboard } from "@capacitor/keyboard";
+import { createRoot } from "react-dom/client";
+import { createElement as h, Fragment } from "react";
+import { authorizeDevice } from "./session.mts";
+import { expireExports } from "./share.mts";
+
+async function start() {
+  if (!Capacitor.isNativePlatform()) throw Error();
+  await authorizeDevice();
+  void expireExports().catch(() => {}); // No exports on first launch.
+  await App.addListener("appStateChange", ({ isActive }) => {
+    if (isActive) window.dispatchEvent(new Event("pos:native-resume"));
+    else window.dispatchEvent(new Event("blur"));
+  });
+  if (Capacitor.getPlatform() === "android")
+    await App.addListener("backButton", () => {
+      const dialog = Array.from(
+        document.querySelectorAll<HTMLDialogElement>("dialog[open]"),
+      ).at(-1);
+      if (dialog) {
+        if (dialog.dispatchEvent(new Event("cancel", { cancelable: true })))
+          dialog.close();
+        return;
+      }
+      const back = Array.from(
+        document.querySelectorAll<HTMLButtonElement>("main button[data-back]"),
+      ).find((b) => b.getClientRects().length && !b.closest("[inert]"));
+      if (back) back.click();
+      else void App.minimizeApp();
+    });
+  await Keyboard.addListener("keyboardDidShow", () => {
+    document.activeElement?.scrollIntoView({ block: "nearest" });
+  });
+  document.addEventListener("click", (event) => {
+    const link =
+      event.target instanceof Element && event.target.closest("a[href]");
+    if (!(link instanceof HTMLAnchorElement) || event.defaultPrevented) return;
+    const url = new URL(link.href);
+    if (url.protocol === location.protocol && url.host === location.host) {
+      if (
+        !["/manual", "/help", "/local-ai", "/ruri-license.txt"].includes(
+          url.pathname,
+        )
+      )
+        return;
+      event.preventDefault();
+      void Browser.open({ url: "https://pos.neglegere.com" + url.pathname });
+    } else {
+      event.preventDefault();
+      if (
+        url.origin === "https://neglegere.com" &&
+        !url.username &&
+        !url.password
+      )
+        void Browser.open({ url: url.href });
+    }
+  });
+  const [{ default: POS }, { LogoutGate }, { ConfirmationDialog }] =
+    await Promise.all([
+      import("../app/page"),
+      import("../components/logout-gate"),
+      import("../components/confirmation-dialog"),
+    ]);
+  createRoot(document.body).render(
+    h(
+      Fragment,
+      null,
+      h(LogoutGate, {
+        children: [
+          h(POS, { key: "pos" }),
+          h(ConfirmationDialog, { key: "confirm" }),
+        ],
+      }),
+    ),
+  );
+}
+void start().catch(() => {
+  document.body.textContent =
+    "起動できませんでした。端末のロックを解除して、もう一度お試しください。";
+  const retry = document.createElement("button");
+  retry.textContent = "再試行";
+  retry.onclick = () => location.reload();
+  document.body.append(retry);
+});
