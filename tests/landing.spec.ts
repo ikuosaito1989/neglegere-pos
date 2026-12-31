@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import QR from "qrcode";
 import { writeBarcode } from "zxing-wasm/writer";
@@ -229,19 +229,20 @@ test("LPのQR決済は実画面とぽすの支払い不可の見本を表示す�
 });
 
 test("LP紹介動画は先頭の確認と途中再生に必要な範囲だけを返す", async ({request})=>{
-  for (const file of ["cm-16x9.mp4", "cm-9x16.mp4"]) {
+  const expected = readFileSync("public/lp/pos-story-78.mp4");
+  for (const file of ["cm-78-16x9.mp4", "cm-78-9x16.mp4", "cm-16x9.mp4", "cm-9x16.mp4"]) {
     const path = "/lp/video/" + file;
     const first = await request.get(path, {headers:{Range:"bytes=0-1"}});
     expect(first.status()).toBe(206);
     expect(first.headers()["content-type"]).toContain("video/mp4");
     expect(first.headers()["content-range"]).toMatch(/^bytes 0-1\/\d+$/);
-    expect((await first.body()).length).toBe(2);
+    expect(await first.body()).toEqual(expected.subarray(0, 2));
     const size = Number(first.headers()["content-range"].split("/")[1]);
-    expect(size).toBe(statSync("public/lp/pos-story-59.mp4").size);
+    expect(size).toBe(expected.length);
     const middle = await request.get(path, {headers:{Range:"bytes=512000-513023"}});
     expect(middle.status()).toBe(206);
     expect(middle.headers()["content-range"]).toBe("bytes 512000-513023/" + size);
-    expect((await middle.body()).length).toBe(1024);
+    expect(await middle.body()).toEqual(expected.subarray(512000, 513024));
   }
 });
 
@@ -255,16 +256,18 @@ test("LP紹介動画はスマホでも横版、自動再生は表示中のみ、
   expect(requests).toHaveLength(0);
   await frame.scrollIntoViewIfNeeded();
   const video=frame.locator("video");
-  await expect(video).toHaveAttribute("src","/lp/video/cm-9x16.mp4");
+  await expect(video).toHaveAttribute("src","/lp/video/cm-78-9x16.mp4");
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>el.readyState>=2)).toBe(true);
-  await expect(page.locator("#lp-promo-title")).toContainText("59秒でわかる");
-  expect(await video.evaluate((el:HTMLVideoElement)=>el.duration)).toBeCloseTo(59,1);
+  await expect(page.locator("#lp-promo-title")).toContainText("約1分でわかる");
+  await expect(page.locator(".lp-promo-caption")).toContainText("1分18秒");
+  await expect(video).toHaveAttribute("poster","/lp/video/cm-78-9x16.webp");
+  expect(await video.evaluate((el:HTMLVideoElement)=>el.duration)).toBeCloseTo(78,1);
   expect(await video.evaluate((el:HTMLVideoElement)=>[el.videoWidth,el.videoHeight])).toEqual([1920,1080]);
   await expect(video).toHaveCSS("object-fit","contain");
-  await expect(page.locator(".lp-promo-caption a")).toHaveAttribute("href","/lp/video/cm-9x16.mp4");
+  await expect(page.locator(".lp-promo-caption a")).toHaveAttribute("href","/lp/video/cm-78-9x16.mp4");
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>!el.paused&&el.currentTime>0)).toBe(true);
   expect(await video.evaluate((el:HTMLVideoElement)=>el.muted&&el.playsInline&&el.controls)).toBe(true);
-  expect(requests.every(url=>url.endsWith("cm-9x16.mp4"))).toBe(true);
+  expect(requests.every(url=>url.endsWith("cm-78-9x16.mp4"))).toBe(true);
   await page.evaluate(()=>window.scrollTo(0,0));
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>el.paused)).toBe(true);
   await frame.scrollIntoViewIfNeeded();
@@ -285,11 +288,11 @@ test("動きを減らす設定では手動再生、PCでは横版だけを取得
   expect(requests).toHaveLength(0);
   await frame.getByRole("button",{name:"紹介動画を再生"}).click();
   const video=frame.locator("video");
-  await expect(video).toHaveAttribute("src","/lp/video/cm-16x9.mp4");
+  await expect(video).toHaveAttribute("src","/lp/video/cm-78-16x9.mp4");
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>!el.paused&&el.currentTime>0)).toBe(true);
-  expect(await video.evaluate((el:HTMLVideoElement)=>el.duration)).toBeCloseTo(59,1);
-  await expect(page.locator(".lp-promo-caption a")).toHaveAttribute("href","/lp/video/cm-16x9.mp4");
-  expect(requests.every(url=>url.endsWith("cm-16x9.mp4"))).toBe(true);
+  expect(await video.evaluate((el:HTMLVideoElement)=>el.duration)).toBeCloseTo(78,1);
+  await expect(page.locator(".lp-promo-caption a")).toHaveAttribute("href","/lp/video/cm-78-16x9.mp4");
+  expect(requests.every(url=>url.endsWith("cm-78-16x9.mp4"))).toBe(true);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(1441);
 });
 
