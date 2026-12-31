@@ -33,6 +33,13 @@ function externalLink(url: URL) {
   );
 }
 
+// React replaces the static launch image on its first commit. Count from
+// the first paint opportunity, in parallel with device and module setup.
+const launchFrame = new Promise<void>((resolve) => {
+  if (document.documentElement.hasAttribute("data-pos-reload")) return resolve();
+  requestAnimationFrame(() => setTimeout(resolve, 450));
+});
+
 async function start() {
   if (!Capacitor.isNativePlatform()) throw Error();
   if (Capacitor.getPlatform() === "ios")
@@ -100,6 +107,7 @@ async function start() {
       import("../app/page"),
       import("../components/logout-gate"),
       import("../components/confirmation-dialog"),
+      launchFrame,
     ]);
   createRoot(document.body).render(
     h(

@@ -1,6 +1,7 @@
 {
   "appId": "com.neglegere.pos",
   "appName": "ぽす",
+  "backgroundColor": "#faf8f3",
   "webDir": "www",
   "server": {
     "hostname": "pos.neglegere.invalid",

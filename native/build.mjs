@@ -90,7 +90,10 @@ const css = await postcss([
 writeFileSync(out + "/base.css", css.css);
 writeFileSync(
   out + "/startup.js",
-  themeInitialization +
+  // A store switch or restore can reload the same WebView.
+  `if (performance.getEntriesByType("navigation")[0]?.type === "reload")
+    document.documentElement.dataset.posReload = "";
+  ` + themeInitialization +
     `
   if(localStorage.getItem("pos.remote")??sessionStorage.getItem("pos.remote"))document.documentElement.setAttribute("data-pos-remote","");
 ` +
@@ -103,7 +106,11 @@ writeFileSync(
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#faf8f3">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' https://neglegere.com/api/pos https://neglegere.com/api/pos/help https://opendata.neglegere.com https://huggingface.co https://*.hf.co; frame-src https://neglegere.com">
+<style>
+#pos-launch{position:fixed;inset:0;z-index:2147483647;background:#faf8f3 url(data:image/png;base64,${readFileSync("public/launch/750-1334-portrait.png").toString("base64")}) center/100vmin auto no-repeat}
+[data-pos-reload] #pos-launch{display:none}
+</style>
 <title>ぽす</title><script src="./startup.js"></script>
 <link rel="stylesheet" href="./base.css"><link rel="stylesheet" href="./pos.css">
-<script type="module" src="./pos.js"></script></head><body></body></html>`,
+<script type="module" src="./pos.js"></script></head><body><div id="pos-launch" aria-hidden="true"></div></body></html>`,
 );

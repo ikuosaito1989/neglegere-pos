@@ -115,6 +115,20 @@ async function device(t, width = 375, online = false, platform = "android", guid
   if (guideMode === "existing") {
     await page.addInitScript(() => localStorage.setItem("pos.tab", "2"));
   }
+  if (guideMode === "show") {
+    await page.addInitScript(() => {
+      window.launchFrames = [];
+      const sample = () => {
+        const launch = document.getElementById("pos-launch");
+        if (launch && document.elementFromPoint(innerWidth / 2, innerHeight / 2) === launch) {
+          const style = getComputedStyle(launch);
+          window.launchFrames.push([style.backgroundImage.startsWith('url("data:image/png;base64,'), launch.clientWidth === innerWidth, launch.clientHeight === innerHeight]);
+        }
+        if (!document.querySelector("main")) requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+  }
   await page.goto(origin);
   const guide = page.getByRole("dialog", { name: "はじめてガイド" });
   if (guideMode !== "existing") {
@@ -703,6 +717,8 @@ test("cloud AI login binds a browser callback to this app without Web storage", 
 for (const platform of ["ios", "android"]) {
   test(platform + " shows the offline five-page guide once on a clean launch", async (t) => {
     const {page, button, guide} = await device(t, platform === "ios" ? 375 : 320, false, platform, "show");
+    assert.deepEqual(await page.evaluate(() => window.launchFrames[0]), [true, true, true]);
+    await expect(page.locator("#pos-launch")).toHaveCount(0);
     for (let step = 1; step <= 5; step++) {
       await expect(guide.getByText(step + " / 5", {exact:true})).toBeVisible();
       const next = guide.getByRole("button", {name:step === 5 ? "はじめる" : "次へ"});
@@ -713,6 +729,7 @@ for (const platform of ["ios", "android"]) {
     await page.reload();
     await expect(button("商品一覧から追加")).toBeEnabled();
     await expect(guide).toHaveCount(0);
+    assert.deepEqual(await page.evaluate(() => window.launchFrames), []);
     await button("設定").click();
     await button("はじめてガイド").click();
     await expect(guide).toBeVisible();
