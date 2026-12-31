@@ -55,4 +55,16 @@ jobs:
         run: ./gradlew assembleDebug testDebugUnitTest
       - if: runner.os == 'macOS'
         working-directory: native/ios/App
-        run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO build
+      - if: runner.os == 'macOS'
+        run: bash native/ci/simulator.sh
+      - if: runner.os == 'Linux'
+        run: |
+          sudo chgrp "$(id -gn)" /dev/kvm
+          bash native/ci/emulator.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fresh-install-${{ runner.os }}
+          path: ${{ runner.temp }}/launch.png
+          if-no-files-found: error
+          retention-days: 3

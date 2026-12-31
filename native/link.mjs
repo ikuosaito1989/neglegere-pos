@@ -1,1 +1,2 @@
-export default "a";
+const Link = "a";
+export default Link;

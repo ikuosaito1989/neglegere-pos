@@ -9,7 +9,7 @@ async function present(options: ShareOptions) {
   } catch (error) {
     if (!(
       error instanceof Error &&
-      /^Share cancelle?d|^Share canceled|^Share dismissed/i.test(error.message)
+      /^Share (?:cancelled|canceled|dismissed)/i.test(error.message)
     ))
       throw error;
   }
