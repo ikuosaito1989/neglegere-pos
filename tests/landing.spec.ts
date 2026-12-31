@@ -237,7 +237,7 @@ test("LP紹介動画は先頭の確認と途中再生に必要な範囲だけを
     expect(first.headers()["content-range"]).toMatch(/^bytes 0-1\/\d+$/);
     expect((await first.body()).length).toBe(2);
     const size = Number(first.headers()["content-range"].split("/")[1]);
-    expect(size).toBe(statSync("public/lp/pos-story-46.mp4").size);
+    expect(size).toBe(statSync("public/lp/pos-story-59.mp4").size);
     const middle = await request.get(path, {headers:{Range:"bytes=512000-513023"}});
     expect(middle.status()).toBe(206);
     expect(middle.headers()["content-range"]).toBe("bytes 512000-513023/" + size);
@@ -257,8 +257,8 @@ test("LP紹介動画はスマホでも横版、自動再生は表示中のみ、
   const video=frame.locator("video");
   await expect(video).toHaveAttribute("src","/lp/video/cm-9x16.mp4");
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>el.readyState>=2)).toBe(true);
-  await expect(page.locator("#lp-promo-title")).toContainText("46秒でわかる");
-  expect(await video.evaluate((el:HTMLVideoElement)=>el.duration)).toBeCloseTo(46,1);
+  await expect(page.locator("#lp-promo-title")).toContainText("59秒でわかる");
+  expect(await video.evaluate((el:HTMLVideoElement)=>el.duration)).toBeCloseTo(59,1);
   expect(await video.evaluate((el:HTMLVideoElement)=>[el.videoWidth,el.videoHeight])).toEqual([1920,1080]);
   await expect(video).toHaveCSS("object-fit","contain");
   await expect(page.locator(".lp-promo-caption a")).toHaveAttribute("href","/lp/video/cm-9x16.mp4");
@@ -287,7 +287,7 @@ test("動きを減らす設定では手動再生、PCでは横版だけを取得
   const video=frame.locator("video");
   await expect(video).toHaveAttribute("src","/lp/video/cm-16x9.mp4");
   await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>!el.paused&&el.currentTime>0)).toBe(true);
-  expect(await video.evaluate((el:HTMLVideoElement)=>el.duration)).toBeCloseTo(46,1);
+  expect(await video.evaluate((el:HTMLVideoElement)=>el.duration)).toBeCloseTo(59,1);
   await expect(page.locator(".lp-promo-caption a")).toHaveAttribute("href","/lp/video/cm-16x9.mp4");
   expect(requests.every(url=>url.endsWith("cm-16x9.mp4"))).toBe(true);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(1441);

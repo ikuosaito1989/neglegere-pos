@@ -87,7 +87,7 @@ export function PromoVideo() {
     <section className="lp-section lp-promo" aria-labelledby="lp-promo-title">
       <div className="lp-section-heading">
         <p className="lp-kicker">HOW IT WORKS</p>
-        <h2 id="lp-promo-title">46秒でわかる、<br className="lp-mobile-break"/>スマホレジ「ぽす」。</h2>
+        <h2 id="lp-promo-title">59秒でわかる、<br className="lp-mobile-break"/>スマホレジ「ぽす」。</h2>
         <p>商品登録から値札づくり、会計、売上管理まで。<br className="lp-mobile-break"/>実際の操作をご覧ください。</p>
       </div>
       <div className="lp-promo-frame" ref={frame}>
@@ -111,7 +111,7 @@ export function PromoVideo() {
         )}
       </div>
       <div className="lp-promo-caption">
-        <p>{failed ? "動画を読み込めませんでした。再生するか、下のリンクから開いてください。" : "約46秒・音声は再生コントロールからオンにできます。"}</p>
+        <p>{failed ? "動画を読み込めませんでした。再生するか、下のリンクから開いてください。" : "約59秒・音声は再生コントロールからオンにできます。"}</p>
         <a data-pos-analytics="lp-video" href={base+(ratio??"16x9")+".mp4"} target="_blank" rel="noopener">動画を別画面で見る ↗</a>
       </div>
     </section>
