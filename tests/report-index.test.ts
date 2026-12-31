@@ -170,3 +170,95 @@ it("same-authorization full snapshot keeps valid report index and updates only c
   expect((await db.reportLedger.get("a"))?.tax[8]).toBe(0);
   expect((await db.reportLedger.get("b"))?.tax[8]).toBe(100);
 });
+
+import {finishGross,foldGrossBatch,grossAccumulator,grossRate,grossLineAmounts} from "../lib/gross-profit";
+import {readGrossPeriod,readGrossRows} from "../lib/gross-report-read";
+import {executeStoreQuery} from "../lib/query-runtime";
+import {validateStoreQuery} from "../lib/store-query";
+import {salesDocuments} from "../lib/sales-documents";
+it("period gross uses recorded cost and allocated net, reverses cross-date transactions, and separates unknown cost",async()=>{
+  const date=returnDay(now),period={start:date,end:date};
+  const sales=[
+    sale("old-refund",old,{total:900,refunds:[{id:"r",createdAt:old,returnDate:date,restock:false,lines:[{itemId:"old-refund",quantity:1,net:333}]}]}),
+    sale("old-void",old,{total:200,void:true,updatedAt:now}),
+    sale("cancelled",old,{total:120,refunds:[{id:"rc",createdAt:now,cancelledAt:now+1,restock:true,lines:[{itemId:"cancelled",quantity:1,net:120}]}]}),
+    sale("today",now,{total:1000,discount:200}),
+    sale("no-cost",now,{total:350}),
+    sale("zero-cost",now,{total:200}),
+    sale("zero-sale",now,{total:0}),
+  ];
+  const lines:Item[]=[
+    {...line("old-refund","old-refund",8),quantity:3,price:400,net:900,cost:100},
+    {...line("old-void","old-void",10),price:200,net:200,cost:50},
+    {...line("cancelled","cancelled"),price:120,net:120,cost:30},
+    {...line("today","today",10),quantity:3,price:400,net:1000,cost:200},
+    {...line("no-cost","no-cost"),price:350,net:350,cost:null},
+    {...line("zero-cost","zero-cost"),price:200,net:200,cost:0},
+    {...line("zero-sale","zero-sale"),price:0,net:0,cost:20},
+  ];
+  await db.sales.bulkPut(sales);await db.saleItems.bulkPut(lines);
+  const actual=await readGrossPeriod(period);
+  expect(actual.total).toEqual({sales:1017,knownSales:667,cogs:470,profit:197,knownCount:5,unknownSales:350,unknownCount:1});
+  expect(grossRate(actual.total)).toBeCloseTo(197/667*100);
+  expect(actual.products.find(r=>r.id==="Pno-cost")?.knownCount).toBe(0);
+  expect(actual.products.find(r=>r.id==="Pzero-cost")?.profit).toBe(200);
+  expect(actual.products.find(r=>r.id==="Pzero-sale")?.profit).toBe(-20);
+  expect(grossRate(actual.products.find(r=>r.id==="Pzero-sale")!)).toBeNull();
+  const acc=grossAccumulator();
+  foldGrossBatch(acc,sales,lines,period);
+  expect(finishGross(acc)).toEqual(actual);
+  // Multi-event sales appear twice in the date index across a period but
+  // must be folded exactly once, including their original sale and reversal.
+  const both={start:returnDay(old),end:date};
+  const indexKeys=await db.reportLedger.where("days").between(both.start,both.end,true,true).primaryKeys();
+  expect(indexKeys.filter(id=>id==="old-refund")).toHaveLength(2);
+  expect(indexKeys.filter(id=>id==="old-void")).toHaveLength(2);
+  const allAcc=grossAccumulator();foldGrossBatch(allAcc,sales,lines,both);
+  expect(await readGrossPeriod(both)).toEqual(finishGross(allAcc));
+  // Do not consult current product prices/costs or mutate stored sales.
+  expect(await db.sales.count()).toBe(7);
+  expect(await db.saleItems.count()).toBe(7);
+  expect(()=>grossLineAmounts(100,Number.MAX_SAFE_INTEGER,100,1)).toThrow("gross-integrity");
+});
+it("historical gross AI query refuses misleading filters, derives known-only rate and never ranks entirely unknown products",()=>{
+  const d=returnDay(now),sales=[sale("a",now,{total:100}),sale("b",now,{total:150}),sale("c",now,{total:200})];
+  const items=[
+    {...line("i1","a"),productId:"PA",name:"旧名",net:100,cost:50,productNumber:1},
+    {...line("i2","b"),productId:"PA",name:"新名",price:150,net:150,cost:50,productNumber:1},
+    {...line("i3","c"),productId:"PB",name:"原価不明",price:200,net:200,productNumber:2},
+  ];
+  const sel=(field:string)=>({field,aggregate:"sum"});
+  const base={from:"sale_lines",select:["gross_profit_amount","known_sales_amount","cogs_amount","unknown_cost_amount","unknown_cost_count"].map(sel),
+    where:[{field:"date",op:"eq",value:d}],groupBy:[],orderBy:-1,direction:"desc",limit:1,includeTies:false,confirm:false};
+  const q=validateStoreQuery(base,"今月の粗利率は？",[])!;
+  expect(q).not.toBeNull();
+  let presentation:import("../lib/query-presentation").QueryPresentation|undefined;
+  const answer=executeStoreQuery(q,[],sales,items,[],v=>presentation=v);
+  expect(answer).toContain("粗利 150円");expect(answer).toContain("粗利率 60％");
+  expect(answer).toContain("原価不明 1件・純売上 200円");
+  expect(presentation?.rows[0]).toContain("対象売上 250円");
+  const mixed=validateStoreQuery({...base,select:["gross_profit_amount","unknown_cost_amount","unknown_cost_count","net_amount"].map(sel)},"粗利と純売上",[])!;
+  expect(executeStoreQuery(mixed,[],sales,items)).toContain("純売上合計 450円");
+  expect(validateStoreQuery({...base,select:[sel("gross_profit_amount")]},"粗利",[])).toBeNull();
+  for(const field of ["event","cost","unknown_cost_count","gross_profit_amount"])expect(validateStoreQuery({...base,where:[...base.where,{field,op:"not_null",value:""}]},"粗利",[])).toBeNull();
+  const qRank=validateStoreQuery({...base,select:[{field:"name",aggregate:"none"},{field:"product_number",aggregate:"none"},sel("gross_profit_amount"),sel("unknown_cost_amount"),sel("unknown_cost_count")],groupBy:["name","product_number"],orderBy:2,limit:20},"粗利が高い商品は？",[])!;
+  expect(qRank).not.toBeNull();
+  const rank=executeStoreQuery(qRank,[],sales,items,[],v=>presentation=v);
+  expect(rank).toContain("粗利 150円");
+  expect(rank).not.toContain("粗利 —");
+  expect(presentation?.rows).toHaveLength(1);
+  const onlyUnknown=executeStoreQuery(qRank,[],[sales[2]],[items[2]]);
+  expect(onlyUnknown).toContain("未集計");expect(onlyUnknown).toContain("原価不明 1件");
+});
+it("gross indexed reads stream bounded sale batches and match the existing net sale document",async()=>{
+  const date=returnDay(now),period={start:date,end:date},other=returnDay(old);
+  const sales=Array.from({length:1203},(_,i)=>sale("gross"+i,i<1100?now:old,{total:100}));
+  const lines=sales.map((s,i)=>({...line(s.id,s.id),productId:"P"+(i%10),cost:i%2?undefined:20}));
+  await db.sales.bulkPut(sales);await db.saleItems.bulkPut(lines);await ensureReportIndex(db);
+  const actual=await db.transaction("r",[db.sales,db.saleItems,db.reportLedger,db.reportTotals],()=>readGrossRows(db,period));
+  expect(actual.total.sales).toBe(Number(salesDocuments(sales,lines,period).売上報告書.rows[1][1]));
+  expect(actual.total.knownCount).toBe(550);expect(actual.total.unknownCount).toBe(550);
+  expect(actual.total.profit).toBe(44000);
+  expect((await readGrossPeriod({start:other,end:other})).total.sales).toBe(10300);
+  expect(actual.products).toHaveLength(10);
+});

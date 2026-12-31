@@ -59,6 +59,7 @@ export type Account = {
   cashClosing?: boolean;
   productScanCodes?: boolean;
   productDetails?: boolean;
+  inventoryManagement?: true;
   checkoutDiscounts?: boolean;
   adHocCheckout?: boolean;
   checkoutNotes?: boolean;
@@ -292,7 +293,7 @@ async function apiRequest<T>(
   if(logoutBlocked())throw new SharedScopeError(logoutMessage);
   const lifecycle=capturePageLifecycle();
   if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
-  if (["logout", "leave", "deleteStore", "renameStore", "access", "staffDisplayName", "invite", "revoke", "share", "product", "importProductsCsv", "payment", "cashClosing", "cancel", "returnProducts", "cancelRefund"].includes(action)||(action==="storeProfile"&&typeof payload==="object"&&payload!==null&&"op" in payload&&payload.op==="set"))
+  if (["logout", "leave", "deleteStore", "renameStore", "access", "staffDisplayName", "invite", "revoke", "share", "product", "inventoryAdjust", "importProductsCsv", "payment", "cashClosing", "cancel", "returnProducts", "cancelRefund"].includes(action)||(action==="storeProfile"&&typeof payload==="object"&&payload!==null&&"op" in payload&&payload.op==="set"))
     await assertOnlineMutation();
   if(logoutBlocked())throw new SharedScopeError(logoutMessage);
   if(pageLifecycleEnded(lifecycle))throw new SharedNavigationInterrupted();
@@ -406,6 +407,7 @@ async function forgetSnapshot(db: typeof shopDatabase, guard:()=>void=()=>{},che
     for(const table of localReportTables(db)){guard();await table.clear();check?.touch("snapshot-save");}
     await db.sharedSync.clear();check?.touch("snapshot-save");
     await db.sharedCache.clear();check?.touch("snapshot-save");
+    await db.inventoryMovements.clear();await db.inventoryDrafts.clear();check?.touch("snapshot-save");
     guard();
   });
   await(check?check.atomic(operation):operation());
@@ -686,6 +688,7 @@ async function applyRead(
     const oldCache = await db.sharedCache.get("catalog");
     const same = sameScope(previous, shop, tokenHash);
     if(same && previous && result.version<Math.max(previous.version,previous.mutationVersion??previous.version))return;
+    if(!same){await db.inventoryMovements.clear();await db.inventoryDrafts.clear();check?.touch("snapshot-save");}
     const reportIds=new Set(result.delta?await affectedReportSaleIds(db,result.data,result.deleted):[]);
     const reportChange=(tableName:string)=>(before:unknown,after:unknown)=>{
       const key=tableName==="sales"?"id":"saleId";

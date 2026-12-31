@@ -999,7 +999,7 @@ it("署名付き返品は画像と売上明細を原子的に保持、取消と�
     await cancelRefund("a",request.id);
     const saved=await backup();
     const parsed=JSON.parse(saved);
-    expect(parsed.version).toBe(13);
+    expect(parsed.version).toBe(17);
     expect(validate(saved).refundSignatures).toHaveLength(1);
     await expect(restore(JSON.stringify({...parsed,refundSignatures:[]}),()=>true)).rejects.toThrow();
     await restore(saved,()=>true);
@@ -1690,7 +1690,7 @@ it("AIは締め履歴・開閉時点・担当・現金入出金を実記録で�
  expect(()=>executeStoreQuery(q,[],[],[])).toThrow("query-source-unavailable");
 });
 it("AI業務ビューは原価・商品番号・値引き・税率・返品取消・領収書・カテゴリー・決済設定・スタッフ・店舗を安全に投影",async()=>{
- const {validateStoreQuery,queryRequiresOwner,querySources,queryViews}=await import("../lib/store-query");
+ const {validateStoreQuery,queryRequiresOwner,querySources,queryViews,historicalGrossFields}=await import("../lib/store-query");
  const {executeStoreQuery}=await import("../lib/query-runtime");
  const t=Date.parse("2026-12-29T12:00:00+09:00");
  const product={...p,id:"P0000000000000001",name:"パン",productNumber:7,cost:100,price:300,category:"飲食",memo:"顧客氏名を含む秘密メモ"};
@@ -1725,7 +1725,15 @@ it("AI業務ビューは原価・商品番号・値引き・税率・返品取�
  expect(queryRequiresOwner(compile("refunds","amount","sum"))).toBe(false);
  expect([...querySources].sort()).toEqual(Object.keys(queryViews).sort());
  for(const from of querySources){
-   for(const field of Object.keys(queryViews[from]))expect(compile(from,field)).toBeTruthy();
+   for(const field of Object.keys(queryViews[from])){
+     if(from==="sale_lines"&&historicalGrossFields.some(f=>f===field)){
+       expect(compile(from,field)).toBeNull();
+       const fields=[...new Set([field,"gross_profit_amount","unknown_cost_amount","unknown_cost_count"])];
+       expect(validateStoreQuery({from,select:fields.map(f=>({field:f,aggregate:"sum"})),where:[],groupBy:[],orderBy:-1,direction:"desc",limit:20,includeTies:false,confirm:false},"質問",[])).toBeTruthy();
+       continue;
+     }
+     expect(compile(from,field)).toBeTruthy();
+   }
    for(const field of ["id","secret","src","memo","token","storeId","verifier","recipient","address","phone","signature"])expect(compile(from,field)).toBeNull();
  }
  expect(compile("products","gross_margin_rate","sum")).toBeNull();
@@ -1746,4 +1754,106 @@ it("AIの商品画像登録有無は同期確定の参照または旧版の主�
   expect([...await readImageRegistrationIds(db,true)]).toEqual([pending]);
   expect(get).not.toHaveBeenCalled();expect(full).not.toHaveBeenCalled();
  }finally{get.mockRestore();full.mockRestore();}
+});
+
+it("記録開始後だけ正確に在庫の作成・会計・返品・返品取消・会計取消・削除を記録",async()=>{
+  const {inventoryHistory}=await import("../lib/inventory");
+  let rows=await db.inventoryMovements.toArray();
+  expect(rows).toEqual([expect.objectContaining({productId:p.id,productName:p.name,kind:"create",before:null,after:3,delta:null})]);
+  await save({...await lookup(p.id) as typeof p,lowStockThreshold:0},true);
+  expect(await db.inventoryMovements.count()).toBe(1); // threshold-only change is not a stock movement
+  await buy();
+  const saleItem=(await db.saleItems.toArray())[0];
+  const refund={id:"test-inventory-refund",createdAt:Date.now(),restock:true,lines:[refundLine(saleItem,0,1,[])]};
+  await returnProducts("a",refund);
+  await returnProducts("a",refund); // exact refund retry is a no-op
+  await cancelRefund("a",refund.id);
+  await cancelRefund("a",refund.id); // cancellation retry is a no-op
+  await cancel("a");
+  await remove(p.id);
+  rows=await db.inventoryMovements.toArray();
+  expect(rows).toHaveLength(6);
+  expect(rows.map(r=>[r.kind,r.before,r.after,r.delta])).toEqual(expect.arrayContaining([
+    ["create",null,3,null],["checkout",3,1,-2],["returnProducts",1,2,1],
+    ["cancelRefund",2,1,-1],["cancel",1,3,2],["delete",3,3,0],
+  ]));
+  const first=await inventoryHistory({productId:p.id,limit:3});
+  const second=await inventoryHistory({productId:p.id,limit:3,cursor:first.nextCursor});
+  expect(first.movements).toHaveLength(3);expect(second.movements).toHaveLength(3);
+  expect(new Set([...first.movements,...second.movements].map(m=>m.id)).size).toBe(6);
+  expect(second.nextCursor).toBeUndefined();
+  const saved=await backup();
+  expect(validate(saved).inventoryMovements).toHaveLength(6);
+  await restore(saved,()=>true);
+  expect((await inventoryHistory({productId:p.id})).movements).toHaveLength(6);
+});
+
+it("棚卸しの未確認商品はそのまま・古い更新値は一括拒否・同数確認も記録・ID再送は差分重複なし",async()=>{
+  const {adjustInventory,loadInventoryDraft,saveInventoryDraft}=await import("../lib/inventory");
+  const other={...blank(),name:"棚卸し別商品",stock:8}, untouched={...blank(),name:"未確認商品",stock:7};
+  await save(other);await save(untouched);
+  const a=(await lookup(p.id))!,b=(await lookup(other.id))!;
+  const lines=[{productId:a.id,expectedUpdatedAt:a.updatedAt,expectedStock:3,stock:2,kind:"stocktake" as const},
+    {productId:b.id,expectedUpdatedAt:b.updatedAt,expectedStock:8,stock:8,kind:"stocktake" as const}];
+  const op=crypto.randomUUID();
+  await saveInventoryDraft({operationId:op,lines,updatedAt:1});
+  expect(await loadInventoryDraft()).toMatchObject({operationId:op,lines});
+  await save({...b,stock:9},true);
+  await expect(adjustInventory(lines,op)).rejects.toThrow("商品が更新されました");
+  expect((await lookup(a.id))?.stock).toBe(3);
+  expect(await db.inventoryMovements.where("operationId").equals(op).count()).toBe(0);
+  expect(await loadInventoryDraft()).toMatchObject({operationId:op,lines});
+  const b2=(await lookup(b.id))!,fixed=[lines[0],{...lines[1],stock:9,expectedStock:9,expectedUpdatedAt:b2.updatedAt}];
+  const op2=crypto.randomUUID();
+  await saveInventoryDraft({operationId:op2,lines:fixed,updatedAt:2});
+  await adjustInventory(fixed,op2);
+  expect(await loadInventoryDraft()).toBeUndefined();
+  expect((await lookup(a.id))?.stock).toBe(2);expect((await lookup(b.id))?.stock).toBe(9);
+  expect((await lookup(untouched.id))?.stock).toBe(7);
+  const movements=await db.inventoryMovements.where("operationId").equals(op2).toArray();
+  expect(movements).toEqual(expect.arrayContaining([
+    expect.objectContaining({productId:a.id,kind:"stocktake",before:3,after:2,delta:-1}),
+    expect.objectContaining({productId:b.id,kind:"stocktake",before:9,after:9,delta:0}),
+  ]));
+  await adjustInventory(fixed,op2);
+  expect(await db.inventoryMovements.where("operationId").equals(op2).count()).toBe(2);
+  await expect(adjustInventory([{...fixed[0],stock:1},fixed[1]],op2)).rejects.toThrow("同じ在庫変更ID");
+});
+
+it("低在庫0と未設定、CSV省略時の保持・空欄の解除、管理なしと旧バックアップ復元",async()=>{
+  const {isLowStock,adjustInventory}=await import("../lib/inventory");
+  const initial=(await lookup(p.id))!;
+  expect(isLowStock(initial)).toBe(false);
+  await save({...initial,lowStockThreshold:0},true);
+  expect(await lookup(p.id)).toMatchObject({lowStockThreshold:0});
+  await importRows(csv([{ID:p.id,商品名:p.name,価格:150,在庫:0}]));
+  expect(await lookup(p.id)).toMatchObject({lowStockThreshold:0,stock:0});
+  expect(isLowStock((await lookup(p.id))!)).toBe(true);
+  const exported=csv(productRows([(await lookup(p.id))!]));
+  expect(exported).toContain("通知する数");
+  await importRows(csv([{ID:p.id,商品名:p.name,価格:150,在庫:0,通知する数:""}]));
+  expect(isLowStock((await lookup(p.id))!)).toBe(false);
+  await save({...await lookup(p.id) as typeof p,lowStockThreshold:2},true);
+  const row=(await lookup(p.id))!;
+  await adjustInventory([{productId:p.id,expectedUpdatedAt:row.updatedAt,expectedStock:0,stock:3,kind:"receipt",reason:"receipt"}],crypto.randomUUID());
+  expect(isLowStock((await lookup(p.id))!)).toBe(false);
+  const current=(await lookup(p.id))!;
+  await adjustInventory([{productId:p.id,expectedUpdatedAt:current.updatedAt,expectedStock:3,stock:1,kind:"adjustment",reason:"damage"}],crypto.randomUUID());
+  expect(isLowStock((await lookup(p.id))!)).toBe(true);
+  await save({...await lookup(p.id) as typeof p,stock:null},true);
+  expect(await lookup(p.id)).toMatchObject({stock:null,lowStockThreshold:null});expect(isLowStock((await lookup(p.id))!)).toBe(false);
+  expect((await db.inventoryMovements.toArray()).map(m=>m.kind)).toEqual(expect.arrayContaining(["csv","receipt","adjustment","edit"]));
+  const old=JSON.parse(await backup());old.version=13;delete old.inventoryMovements;
+  await restore(JSON.stringify(old),()=>true);
+  expect(await db.inventoryMovements.count()).toBe(0); // no fake historical rows
+});
+
+it("在庫下書き・未確定書込みはバックアップから除外し、復元で破棄しない",async()=>{
+  const {saveInventoryDraft}=await import("../lib/inventory");
+  const current=(await lookup(p.id))!,operationId=crypto.randomUUID();
+  await saveInventoryDraft({operationId,lines:[{productId:p.id,expectedUpdatedAt:current.updatedAt,expectedStock:3,stock:2,kind:"stocktake"}],updatedAt:1});
+  const file=await backup();
+  expect(file).not.toContain("inventoryDrafts");expect(file).not.toContain("pendingInventoryAdjustments");
+  await expect(restore(file,()=>true)).rejects.toThrow("在庫管理の下書き");
+  expect(await db.inventoryDrafts.count()).toBe(1);
 });

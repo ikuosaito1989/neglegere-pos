@@ -2,7 +2,7 @@ import { native, bearer } from "./platform";
 import { assertSharedAvailable } from "./logout-state";
 import { lookup, lookupRange, type Lookup, type DetailTarget } from "./store-questions";
 import { executeStoreQuery, QUERY_MAX_ROWS, type QuerySupplement } from "./query-runtime";
-import {queryRequiresOwner,usesQueryField,type StoreQuery} from "./store-query";
+import {queryRequiresOwner,usesQueryField,usesHistoricalGross,type StoreQuery} from "./store-query";
 import type { QueryPresentation } from "./query-presentation";
 import { aggregateTool, toolRange } from "./tool-aggregate";
 import type { ToolAnalysisPlan } from "./tool-analysis-plan";
@@ -16,6 +16,7 @@ import { readOpenCash } from "./report-read";
 import { ensureReportIndex, readPeriodRows, historicalProductIds } from "./report-index";
 import {z} from "zod";
 import {profileAddress,storeProfileRecord} from "./store-profile-model";
+import {readInventoryQueryHistory} from "./inventory-query";
 
 
 export const prompts = [
@@ -234,10 +235,10 @@ async function withSnapshot<T>(version:number,cash:boolean,read:()=>Promise<T>,i
     guard();
     const snap=await database.sharedSync.get("snapshot");
     if(!snap||snap.shop.id!==store||snap.shop.role!==role||snap.tokenHash!==digest||snap.version!==version||
-       snap.dirtyProductIds?.length||await database.pendingSales.count()||await database.sharedImports.count()||await database.pendingProductSaves.count()||await database.pendingSettingsSaves.count())throw Error();
+       snap.dirtyProductIds?.length||await database.pendingSales.count()||await database.sharedImports.count()||await database.pendingProductSaves.count()||await database.pendingSettingsSaves.count()||await database.pendingInventoryAdjustments.count())throw Error();
     guard();
   };
-  const tables=[database.sharedSync,database.pendingSales,database.sharedImports,database.pendingProductSaves,database.pendingSettingsSaves];
+  const tables=[database.sharedSync,database.pendingSales,database.sharedImports,database.pendingProductSaves,database.pendingSettingsSaves,database.pendingInventoryAdjustments];
   if(indexed){
     await database.transaction("r",tables,validate);
     await ensureReportIndex(database,guard);
@@ -357,8 +358,10 @@ export async function readStoreQuery(query:StoreQuery,version:number,targets:Det
   if(role==="cashier"||queryRequiresOwner(query)&&role!=="owner")throw Error("管理者のみ確認できます");
   const account=useShared.getState().account!;
   const cash=query.from==="cash_sessions"||query.from==="cash_movements";
+  if((query.from==="inventory_movements"||query.from==="products"&&requiresField(query,["low_stock_threshold","low_stock"]))&&!account.inventoryManagement)
+    return "この機能のデータを確認できないため回答できません。";
   if(cash&&!account.cashClosing || query.from==="receipt_history"&&!account.receipts ||
-    ["products","sale_lines"].includes(query.from)&&requiresField(query,["cost","gross_profit","cost_rate","gross_margin_rate"])&&!account.productDetails)
+    ["products","sale_lines"].includes(query.from)&&(requiresField(query,["cost","gross_profit","cost_rate","gross_margin_rate"])||usesHistoricalGross(query))&&!account.productDetails)
     return "この機能のデータを確認できないため回答できません。";
   const guard=()=>{const current=identity();if(current.token!==token||current.store!==store||current.role!==role)throw Error();};
   const extra:QuerySupplement={};
@@ -393,6 +396,13 @@ export async function readStoreQuery(query:StoreQuery,version:number,targets:Det
       }
     }
     guard();
+  }
+  if(query.from==="inventory_movements"){
+    await withSnapshot(version,false,async()=>{});
+    const movements=await readInventoryQueryHistory(query,version,request=>api("inventoryHistory",request,store,15000,undefined,token),guard);
+    guard();
+    if(movements===null)return "在庫変更履歴が集計の安全上限を超えたため、期間を絞って質問してください。";
+    extra.inventoryMovements=movements;
   }
   if(query.from==="staff_members"){
     if(role!=="owner")throw Error();

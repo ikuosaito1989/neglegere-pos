@@ -21,7 +21,7 @@ import { ProductBackgroundEditor } from "./product-background-editor";
 import { ProductImagePicker } from "./product-image-picker";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Package, Plus, Copy, Trash2, ChevronRight, ExternalLink, Search, ImagePlus, X, Barcode, Check, Soup, CupSoda, Shirt, Gem, BookOpen, Gamepad2, HandHeart, Sparkles, Dumbbell, Flower2 } from "lucide-react";
+import { Bell, Package, Plus, Copy, Trash2, ChevronRight, ExternalLink, Search, ImagePlus, X, Barcode, Check, Soup, CupSoda, Shirt, Gem, BookOpen, Gamepad2, HandHeart, Sparkles, Dumbbell, Flower2 } from "lucide-react";
 import QR from "qrcode";
 import {
   blank,
@@ -42,6 +42,8 @@ import { Button } from "./button";
 import { Scanner } from "./scanner";
 import {createProductSearch} from "../lib/product-search";
 import {useProductSearchQuery} from "./product-search-query";
+import {InventoryScreen} from "./inventory";
+import {isLowStock,loadInventoryDraft,type InventoryDraft} from "../lib/inventory";
 import {useProductReadings,readingAliases,readingSearchStatus,readingResultCount,ReadingSearchFeedback} from "./product-reading-context";
 import {SearchFilterButton,SearchFocusHeader,useSearchFocus} from "./search-focus";
 import {matchesStock,ProductStockFilterSheet,type ProductFilters,type StockFilter} from "./product-stock-filter";
@@ -86,6 +88,7 @@ export function List({
   onQueryChange,
   page,
   onPageChange,
+  lowStockAvailable=false,
 }: {
   products: Product[];
   select: (p: Product) => void;
@@ -101,6 +104,7 @@ export function List({
   onQueryChange?: (query: string) => void;
   page?: number;
   onPageChange?: (page: number) => void;
+  lowStockAvailable?: boolean;
 }) {
   const [internalQuery, setInternalQuery] = useState("");
   const query = controlledQuery ?? internalQuery;
@@ -133,7 +137,7 @@ export function List({
         </div>
       </>}
       {filterOpen&&sort&&onFiltersChange&&<ProductStockFilterSheet initial={{category,stock,sort}} categories={categories}
-        products={groups.flat()} searchIncomplete={pending||readingStatus!=="ready"} apply={next=>{onFiltersChange(next);openFilter(false);}} close={()=>openFilter(false)}/>}
+        products={groups.flat()} lowStockAvailable={lowStockAvailable} searchIncomplete={pending||readingStatus!=="ready"} apply={next=>{onFiltersChange(next);openFilter(false);}} close={()=>openFilter(false)}/>}
       {!hideSearch&&query.trim()&&<small className="search-focus-hide">名前などの一致度順に表示し、同じ一致度内で並べ替えます。</small>}
       {!hideSearch&&(pending?<small role="status">検索中…</small>:<ReadingSearchFeedback status={readingStatus}/>)}
       <div className="search-focus-results" inert={pending} aria-busy={pending||undefined}>
@@ -146,6 +150,7 @@ export function List({
               {p.productNumber !== undefined && <>No.{formatProductNumber(p.productNumber)}{"　"}</>}{p.category}{" "}
               <span className="product-stock-status" data-in-stock={p.stock !== null && p.stock > 0 ? "" : undefined} data-out-of-stock={p.stock!==null&&p.stock<=0 ? "" : undefined}>{p.stock === null ? "在庫管理なし" : p.stock<=0 ? "在庫なし" : "在庫 " + p.stock}</span>
             </p>
+            {lowStockAvailable&&isLowStock(p)&&<span className="product-low-stock-badge"><Bell size={13} aria-hidden="true"/>在庫が少ない（通知する数：{p.lowStockThreshold}点）</span>}
             <ProductCodes product={p}/>
           </div>
           <b>{productPrice(p.price, p.taxRate)}</b>
@@ -227,6 +232,8 @@ export function Products({
   previewView?: ProductListView;
   onReturnView?: (view?: ProductListView) => void;
 }) {
+  const inventoryAvailable=useShared(state=>!remoteId ? !state.archived : state.account?.inventoryManagement===true&&state.active?.id===remoteId&&(state.active.role==="owner"||state.active.role==="staff")&&state.account.stores.some(shop=>shop.id===remoteId&&shop.role===state.active?.role));
+  const [inventoryScreen,setInventoryScreen]=useState<{scope:string;draft?:InventoryDraft}>();
   const canUseDetails = useShared(state => !remoteId || Boolean(state.account?.productDetails === true &&
     state.active?.id === remoteId && (state.active.role === "owner" || state.active.role === "staff") &&
     state.account.stores.some(shop => shop.id === remoteId && shop.role === state.active?.role)));
@@ -305,6 +312,26 @@ export function Products({
   const backgroundPermission = useShared(backgroundWriteAllowed);
   const online = useSyncExternalStore(subscribeNetwork, networkOnline, serverNetworkOnline);
   const canEditBackground = backgroundPermission && (!remoteId || online);
+  const inventoryWritable=inventoryAvailable&&backgroundPermission&&(!remoteId||online);
+  const lowStockCount=useMemo(()=>inventoryAvailable&&catalogConfirmed?products.filter(isLowStock).length:0,[products,inventoryAvailable,catalogConfirmed]);
+  function inventoryCurrent(scope:string) {
+    const state=useShared.getState();
+    return scope===listScope()&&backgroundWriteAllowed(state)&&(!remoteId||
+      navigator.onLine&&state.account?.inventoryManagement===true);
+  }
+  async function openInventory() {
+    if(!inventoryWritable||busy)return;
+    const scope=listScope();
+    try{
+      await prepareNavigation("inventory:home",()=>loadInventoryDraft(),value=>{
+        const scrollTop=getPageScrollPosition();
+        const main=listSection.current?.closest("main");
+        const previewTop=document.documentElement.hasAttribute("data-ios-standalone")?scrollTop:Math.max(0,-(main?.getBoundingClientRect().top??0));
+        onReturnView?.({query,page,category:categoryFilter,stock,sort,scrollTop,previewTop});
+        setInventoryScreen({scope,draft:value});
+      },()=>inventoryCurrent(scope));
+    }catch(error){fail(error);}
+  }
   function backgroundCurrent() {
     return Boolean(background && draft?.id === background.productId &&
       background.scope === draftScope.current && background.scope === listScope() && src === background.original && photoKind !== "emoji" &&
@@ -520,6 +547,10 @@ export function Products({
     finally{wait(false);}
   }
   const trulyEmpty=products.length===0&&catalogConfirmed&&(!remoteId||sharedSnapshot?.shop.id===remoteId)&&pendingSaves.length===0&&pendingSaveView.ready;
+  if(inventoryScreen)return <InventoryScreen key={inventoryScreen.scope} products={products}
+    initialDraft={inventoryScreen.draft} canWrite={inventoryWritable&&inventoryCurrent(inventoryScreen.scope)}
+    current={()=>inventoryCurrent(inventoryScreen.scope)}
+    onBack={()=>{setInventoryScreen(undefined);onReturnView?.(undefined);}}/>;
   if (!draft)
     return (
       <div className="product-list-layout">
@@ -527,6 +558,9 @@ export function Products({
           <Plus />
           商品を登録
         </Button>}
+        {lowStockCount>0&&<Button type="button" variant="outline" className="product-low-stock-alert" onClick={()=>{
+          setCategoryFilter(undefined);setQuery("");setStock("low");setPage(0);scrollToPageTop();
+        }}><Bell size={25} aria-hidden="true"/><span><strong>在庫が少ない商品があります</strong><small>設定した数以下の商品：{lowStockCount.toLocaleString("ja-JP")}件</small></span><ChevronRight size={18} aria-hidden="true"/></Button>}
         {!!pendingSaves.length&&<section className="stack" role="status">
           <h2>商品保存結果の確認が必要です</h2><p>保存結果が未確定の商品が {pendingSaves.length} 件あります。同じ商品番号・入力内容で結果を確認します。新規登録を繰り返さないでください。</p>
           {pendingSaves.map(entry=><div className="stack" key={entry.id}><strong>{entry.item.name}</strong>
@@ -535,6 +569,9 @@ export function Products({
           </div>)}
         </section>}
         <section ref={listSection} className="product-list-card">
+        {inventoryAvailable&&<div className="product-list-inventory-header"><h2>商品一覧</h2><Button type="button" variant="outline" disabled={!inventoryWritable||busy}
+          onClick={()=>void openInventory()}><Package size={18} aria-hidden="true"/>在庫管理</Button></div>}
+        {inventoryAvailable&&!inventoryWritable&&<small>在庫管理は同期・通信の確認後に利用できます。</small>}
         {products.length>0&&<small className="search-focus-hide">市販のバーコードも使えます。</small>}
         {trulyEmpty ? <div className="pos-empty-guide"><GuideArt name="first-guide/product"/><h2>まずは商品を登録しましょう</h2><p>商品名と価格を登録すると、レジや値札・QRコードで使えます。</p><Button type="button" onClick={()=>openFromList(blank())}><Plus/>商品を登録</Button></div> : <List
           products={products}
@@ -542,6 +579,7 @@ export function Products({
           sort={sort}
           categories={categories}
           stock={stock}
+          lowStockAvailable={inventoryAvailable}
           onFiltersChange={filters => { setCategoryFilter(filters.category);setStock(filters.stock);setSort(filters.sort);setPage(0); }}
           scrollToTop
           query={query}
@@ -555,9 +593,9 @@ export function Products({
           <details className="product-csv-actions">
             <summary>商品の一括登録・保存（CSV）</summary>
             <p>
-              商品番号,商品名,価格,在庫,カテゴリー,ID,読取コード,税率,原価,メモ（UTF-8）
+              商品番号,商品名,価格,在庫,カテゴリー,ID,読取コード,税率,原価,メモ{inventoryAvailable?",通知する数":""}（UTF-8）
               <br />
-              在庫の空欄は管理なし、原価の空欄は未設定。{canBulkImport && "同じIDは上書きします。"}
+              在庫の空欄は管理なし、原価の空欄は未設定。{inventoryAvailable&&"通知する数の空欄は通知なし。"}{canBulkImport && "同じIDは上書きします。"}
               {remoteId && canBulkImport && <>
                 <br />最大10,000件・約4MB。内容を確認してからまとめて登録します。
               </>}
@@ -566,7 +604,7 @@ export function Products({
               </>}
             </p>
             {canBulkImport && <><h3>ファイルから商品をまとめて登録</h3><small>最初は入力用CSVの見出しを保存し、例：商品名「クッキー」、価格100 のように入力してください。商品IDは既存商品の上書きに使う識別欄で、商品番号とは別です。</small>
-            <Button type="button" variant="outline" disabled={busy} onClick={()=>download(new Blob(["\uFEFF商品名,価格,在庫,カテゴリー,ID,読取コード,税率,原価,メモ\r\n"],{type:"text/csv;charset=utf-8"}),"商品登録テンプレート.csv")}>入力用CSVを保存</Button><input
+            <Button type="button" variant="outline" disabled={busy} onClick={()=>download(new Blob(["\uFEFF商品名,価格,在庫,カテゴリー,ID,読取コード,税率,原価,メモ"+(inventoryAvailable?",通知する数":"")+"\r\n"],{type:"text/csv;charset=utf-8"}),"商品登録テンプレート.csv")}>入力用CSVを保存</Button><input
               aria-label="CSV取込"
               disabled={busy}
               type="file"
@@ -655,6 +693,7 @@ export function Products({
               ...(canUseDetails ? { cost: parseProductCost(String(f.get("cost") ?? "")), memo: String(f.get("memo") ?? "") } : {}),
               taxRate: p.taxRate,
               stock: p.stock === null ? null : Number(f.get("stock")),
+              ...(inventoryAvailable ? { lowStockThreshold:p.stock===null||String(f.get("lowStockThreshold")??"")===""?null:Number(f.get("lowStockThreshold")) } : {lowStockThreshold:undefined}),
             },
             edit,
             photoChanged.current && (!edit || src !== initialPhoto.current) ? src : undefined,
@@ -799,6 +838,14 @@ export function Products({
           />{" "}
           在庫を管理しない
         </label>
+        {inventoryAvailable&&p.stock!==null&&<div className="product-low-stock-field">
+          <h3>在庫の通知</h3>
+          <label>通知する数（点）
+            <ClearableInput name="lowStockThreshold" inputMode="numeric" pattern="[0-9]{1,8}" placeholder="未設定"
+              defaultValue={p.lowStockThreshold==null?"":String(p.lowStockThreshold)}/>
+          </label>
+          <small>在庫が設定した数以下になると商品一覧でお知らせします。空欄は通知なし、0は在庫切れをお知らせします。</small>
+        </div>}
             <div className="product-code-number">
               <span>商品番号</span>
               {p.productNumber !== undefined

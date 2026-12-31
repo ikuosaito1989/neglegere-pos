@@ -5,7 +5,7 @@ import Image from "next/image";
 import {
   ArrowRight, Barcode, Check, ChevronDown, Wallet,
   ClipboardList, Printer, ScanLine, Smartphone, Users, WifiOff, ImageIcon, ReceiptText, Percent,
-  UserRoundCheck, Cloud, KeyRound, LockKeyhole, ShieldCheck, Globe, House,
+  UserRoundCheck, Cloud, KeyRound, LockKeyhole, ShieldCheck, Globe, House, FileSpreadsheet, BookOpen,
 } from "lucide-react";
 import { Logo } from "../../components/logo";
 import "./landing.css";
@@ -280,15 +280,53 @@ export default function LandingPage() {
               <p>この予算例なら、初年度に</p><strong>約50万円</strong><p>を、商品やお店づくりに。</p>
             </div>
           </div>
-          <p className="lp-start-cost-note lp-start-cost-note-before-table">※仮定の予算による試算であり、下の4社の料金や節約額ではありません。端末・通信・印刷・決済サービスの費用は含みません。</p>
+          <p className="lp-start-cost-note lp-start-cost-note-before-table">※仮定の予算による試算であり、比較表の4社の料金や節約額ではありません。端末・通信・印刷・決済サービスの費用は含みません。</p>
           <FreeFeatureComparison/>
+          <section className="lp-fee-card" aria-labelledby="lp-fee-title">
+            <div className="lp-fee-lead">
+              <p className="lp-kicker">PAYMENT FEES</p>
+              <h3 id="lp-fee-title">決済手数料も、<br/>もっとおトクに。</h3>
+              <p>ご契約のQR決済をそのまま利用。<br/>ぽす独自の追加決済手数料は <strong>0円。</strong></p>
+            </div>
+            <div className="lp-fee-comparison">
+              <p className="lp-fee-example">月100万円のQR決済・1店舗の税込月額費用例</p>
+              <dl className="lp-fee-rows">
+                <div className="lp-fee-row">
+                  <dt>POS連携決済例<small>3.25%（税込）</small></dt>
+                  <dd>32,500円</dd>
+                </div>
+                <div className="lp-fee-row lp-fee-direct">
+                  <dt>直接契約例<small>1.6% ＋ 月1,980円（税別）</small></dt>
+                  <dd>19,778円</dd>
+                </div>
+              </dl>
+              <div className="lp-fee-saving">
+                <span>年間の差</span><strong>152,664<small>円</small></strong><span>月12,722円の差</span>
+              </div>
+              <p className="lp-fee-note">2026年12月時点の料金例。対象プランを1店舗で契約し、同じ決済額が12か月続く場合。消費税10%で試算。初期費用等は別途。対応するQR決済ブランドや機能は契約により異なります。加盟店契約・入金確認が必要です。</p>
+            </div>
+          </section>
           <h3 className="lp-start-cost-growth-title">成長に合わせて、次のステップへ。</h3>
           <ol className="lp-start-cost-growth">
             <li><span aria-hidden="true">01</span><div><h4>スマホで小さくスタート</h4><p>まずは無料の「ぽす」で販売・在庫・売上管理。</p></div></li>
             <li><span aria-hidden="true">02</span><div><h4>売上が伸びたら、本格的な店舗運営へ</h4><p>必要になった時に、自分のお店に合うレジを選べます。</p></div></li>
             <li><span aria-hidden="true">03</span><div><h4>データを手元に。乗り換えにも安心。</h4><p>商品・売上データをCSV出力し、移行にも活用できます。</p></div></li>
           </ol>
-
+          <article className="lp-accounting-flow" aria-labelledby="lp-accounting-title">
+            <div className="lp-accounting-art" aria-hidden="true">
+              <div className="lp-accounting-node"><span className="lp-accounting-icon"><Smartphone size={35} strokeWidth={1.6}/><span className="lp-accounting-mini"><Check size={12}/></span></span><b>ぽす</b></div>
+              <ArrowRight className="lp-accounting-arrow" size={22}/>
+              <div className="lp-accounting-node"><span className="lp-accounting-icon lp-accounting-file"><FileSpreadsheet size={35} strokeWidth={1.6}/></span><b>仕訳CSV</b></div>
+              <ArrowRight className="lp-accounting-arrow" size={22}/>
+              <div className="lp-accounting-node"><span className="lp-accounting-icon"><BookOpen size={35} strokeWidth={1.6}/></span><b>会計ソフト</b></div>
+            </div>
+            <div className="lp-accounting-copy">
+              <h4 id="lp-accounting-title">売上データを会計ソフトへ。</h4>
+              <p>仕訳CSVを出力して、確定申告の準備もスムーズに。</p>
+              <div className="lp-accounting-services" aria-label="対応する仕訳CSV形式"><span>マネーフォワード クラウド</span><span>freee会計</span><span>弥生会計</span></div>
+              <small>CSV取込用の出力に対応。自動連携ではありません。取込先の設定をご確認ください。</small>
+            </div>
+          </article>
 
         </div>
       </section>

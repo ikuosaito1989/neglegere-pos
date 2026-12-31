@@ -6,7 +6,7 @@ import {markLegacyAuthenticatedHistory,deleteAuthenticatedManualHistory} from ".
 import {authorizedReload} from "./unsaved-drafts";
 
 export const remoteDatabasePrefix="neglegere-pos-remote-";
-const protectionTables=["pendingSales","cartDrafts","sharedImports","pendingProductSaves","pendingSettingsSaves"];
+const protectionTables=["pendingSales","cartDrafts","sharedImports","pendingProductSaves","pendingSettingsSaves","pendingInventoryAdjustments"];
 const operationLock="pos-shared-logout-operation";
 const protectedMessage="共有店舗に未同期の会計・保留・未確定の保存があります。すべての店舗で処理を完了してからログアウトしてください。";
 const checkMessage="共有店舗の保存状況を確認できませんでした。別の画面を閉じて、もう一度お試しください。";

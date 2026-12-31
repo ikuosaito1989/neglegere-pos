@@ -62,6 +62,7 @@ import { SalesTrend, useSalesDay } from "./sales-trend";
 import { SalesSummaryChart } from "./sales-summary-chart";
 import { readOverview, readReportHistory, readReportSummary, captureReportScope, type PreparedReports, type PreparedSummary, type HistoryPage } from "../lib/report-read";
 import { IndexedPager } from "./indexed-pager";
+import { GrossProfit, grossMonthPeriod, prepareGross, type PreparedGross } from "./gross-profit";
 export type { PreparedReports } from "../lib/report-read";
 export function prepareReports(){return readOverview(returnDay(Date.now()));}
 function HistoryPanel({initial,onBack,indexReady}:{initial:HistoryPage;onBack:()=>void;indexReady:boolean}){
@@ -77,6 +78,14 @@ function HistoryPanel({initial,onBack,indexReady}:{initial:HistoryPage;onBack:()
 }
 function SummaryPanel({initial,onBack,today,indexReady,children,exportButton,exportCard}:{initial:PreparedSummary;onBack:()=>void;today:string;indexReady:boolean;children:React.ReactNode;exportButton:React.ReactNode;exportCard:React.ReactNode}){
   const [mode,setMode]=useState(initial.mode);
+  const [gross,setGross]=useState<PreparedGross>();
+  const canGross=useShared(s=>!remoteId||Boolean(s.account?.productDetails));
+  const grossReady=useShared(s=>!remoteId||Boolean(s.account?.productDetails&&s.active?.id===remoteId&&!s.syncingInitial&&!s.syncError&&!s.pendingCount&&!s.offline&&!s.error));
+  function openGross(){
+    if(gross||!grossReady)return;
+    const scope=captureReportScope();
+    void prepareNavigation("report-gross",()=>prepareGross(grossMonthPeriod(today.slice(0,7))),setGross,scope.current,false).catch(fail);
+  }
   const [prepared,setPrepared]=useState(initial);
   const cache=useRef(prepared);
   const loaded=useLiveQuery(async()=>{const data=await readReportSummary(mode,cache.current,indexReady);cache.current=data;return data;},[mode,indexReady]);
@@ -91,13 +100,18 @@ function SummaryPanel({initial,onBack,today,indexReady,children,exportButton,exp
     <section><BackHeading title="売上の詳細" onBack={onBack}/>{exportButton}</section>
     <section>
       <h2>売上集計</h2>
+      {canGross&&<div className="grid grid-cols-2 gap-2" role="group" aria-label="売上集計の表示">
+        <Button type="button" variant={!gross?"default":"outline"} aria-pressed={!gross} onClick={()=>{cancelNavigationPreparation();setGross(undefined);}}>売上</Button>
+        <Button type="button" variant={gross?"default":"outline"} aria-pressed={!!gross} disabled={!grossReady} onClick={openGross}>粗利</Button>
+      </div>}
+      {gross&&canGross?(grossReady&&gross.scope.current()?<GrossProfit initial={gross} today={today}/>:<p role="status">同期を完了してから粗利を確認してください。</p>):<>
       <select aria-label="集計方法" value={mode} onChange={e=>change(e.target.value)}>
         {["日別","月別","商品別","支払い別","税率別"].map(x=><option key={x}>{x}</option>)}
       </select>
       <SalesSummaryChart rows={result.rows} mode={mode} today={today}/>
       <Paginated key={mode} items={result.rows} label="売上集計" render={page=>page.map((r,i)=>
         <div key={i} className="line"><b className="flex-1">{r.label}</b><small>{r.count} 点</small><b>{yen(r.value)}</b></div>
-      )}/>
+      )}/></>}
     </section>
     {exportCard}
     {children}

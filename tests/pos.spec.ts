@@ -969,7 +969,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   await button("全データを保存").click();
   const buffer = await readFile(await (await download).path());
   const data = JSON.parse(buffer.toString());
-  expect(data.version).toBe(16);
+  expect(data.version).toBe(18);
   expect(data.stores.map((store: { name: string }) => store.name)).toEqual([
     "本店",
     "支店",
@@ -1502,13 +1502,15 @@ test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照
         return route.fulfill({ headers, status: 400, json: { error: "送信失敗" } });
       store.source = payload.source;
       data = payload.data;
+      expect(payload.inventoryMovements).toEqual([expect.objectContaining({kind:"create",productName:"お茶",before:null,after:1,delta:null})]);
+      expect(payload.data).not.toHaveProperty("inventoryMovements");
       return route.fulfill({ headers, json: { id: store.id } });
     }
     if (action === "logout") return route.fulfill({ headers, json: {} });
     if (action === "read")
       return route.fulfill({ headers, json: { role: "owner", version: 1, data } });
     return route.fulfill({ headers, json: {
-      owner: true, stores: store.source ? [store] : [], members: [], invitations: [],
+      owner: true, inventoryManagement:true, stores: store.source ? [store] : [], members: [], invitations: [],
     } });
   });
   const button = (name: string) => page.getByRole("button", { name, exact: true });

@@ -37,7 +37,7 @@ test("設定からAIチャットを開き、文字数・根拠・上限と戻る
     }
     count++;
     expect(body.version).toMatch(/^[a-f0-9]{64}$/);
-    expect(body.mode).toBe("query-v2");
+    expect(body.mode).toBe("query-v3");
     expect(body.analysisNonce).toMatch(/^[0-9a-f-]{36}$/);
     expect(Object.keys(body).sort()).toEqual(
       count === 1
@@ -277,7 +277,7 @@ for (const role of ["owner","staff","cashier"]) test(role+" 店舗分析は質�
     }
     if(body.check)return route.fulfill({headers,json:{limit:30,remaining:27-count}});
     if(body.question){
-      expect(body.mode).toBe("query-v2");
+      expect(body.mode).toBe("query-v3");
       expect(Object.keys(body).every(k=>["id","mode","analysisNonce","version","context","question","history"].includes(k))).toBeTruthy();
       expect((body.history??[]).every((q:unknown)=>typeof q==="string")).toBeTruthy();
       if(body.question==="返品の方法は？")return route.fulfill({headers,json:{answer:"返品の操作案内",article:"return"}});
@@ -374,7 +374,7 @@ test("回答から指定した返品・商品・直近会計を開いて戻り�
     expect(JSON.stringify(body)).not.toMatch(/refund2|P0000000000000001|line1/);
     if(body.question){
       asks++;
-      expect(body.mode).toBe("query-v2");
+      expect(body.mode).toBe("query-v3");
       expect(Object.keys(body).every(k=>["id","mode","analysisNonce","version","context","question","history"].includes(k))).toBeTruthy();
       expect((body.history??[]).every((q:unknown)=>typeof q==="string")).toBeTruthy();
       if(body.question==="一番高い売り上げ教えて")return reply({analysis:{role:store.role,scope,version,query:{from:"sales",select:[{field:"date",aggregate:"none"},{field:"net_amount",aggregate:"sum"}],where:[],groupBy:["date"],orderBy:1,direction:"desc",limit:1,includeTies:true,confirm:true}}});
@@ -646,7 +646,7 @@ test("LunaのJSONクエリで現行商品の最高価格を取得し実データ
    const body=route.request().postDataJSON(),headers=cors(new URL(page.url()).origin),scope="f".repeat(64);
    if(body.check)return route.fulfill({headers,json:{limit:10,remaining:9}});
    if(body.question){
-     expect(body.mode).toBe("query-v2");
+     expect(body.mode).toBe("query-v3");
      expect(JSON.stringify(body)).not.toMatch(/秘密の商品|43210|P0000000000000001|分類A/);
      askCount++;
      return route.fulfill({headers,json:{analysis:{role:"owner",scope,version:1,query:askCount===1?query:{...query,storeId:"other"}}}});
@@ -736,7 +736,7 @@ test("レジ締め実績日をクラウドAIの認可済み共有店舗から回
    if(body.check)return route.fulfill({headers,json:{limit:10,remaining:9}});
    if(body.question){
      asked++;
-     expect(body.mode).toBe("query-v2");
+     expect(body.mode).toBe("query-v3");
      expect(JSON.stringify(body)).not.toMatch(/2026-12-28|cash-secret-id|非送信担当|別店舗/);
      return route.fulfill({headers,json:{analysis:{role:"owner",scope,version:1,query:{from:"cash_sessions",select:[{field:"close_date",aggregate:"none"}],where:[{field:"status",op:"eq",value:"closed"},{field:"close_date",op:"not_null",value:""}],groupBy:["close_date"],orderBy:0,direction:"desc",limit:20,includeTies:false,confirm:false}}}});
    }
@@ -753,4 +753,48 @@ test("レジ締め実績日をクラウドAIの認可済み共有店舗から回
  await input.fill("別店舗のレジ締めした日は？");await page.getByRole("button",{name:"送信"}).click();
  await expect(page.getByText("店舗の集計は、今開いている店舗だけ確認できます。",{exact:true})).toBeVisible();
  expect(asked).toBe(1);
+});
+
+test("期間粗利のAI回答は会計時原価と不明明細を認可済み端末で集計し、店舗データを送らない",async({page})=>{
+  const store={id:"eee00000-0000-4000-8000-000000000038",role:"owner",name:"合成粗利店舗"};
+  const other={id:"eee00000-0000-4000-8000-000000000039",role:"owner",name:"別店舗"};
+  const at=Date.parse("2026-12-29T12:00:00+09:00"),stamp={createdAt:at,updatedAt:at};
+  const sales=[{...stamp,id:"gross-secret-sale",total:1000,paid:1000,discount:0,method:"現金",void:false}];
+  const saleItems=[
+    {...stamp,id:"gross-secret-line",saleId:sales[0].id,productId:"P0000000000000001",name:"非送信粗利商品",price:800,net:800,cost:300,quantity:1,taxRate:0,tracked:false},
+    {...stamp,id:"gross-secret-line2",saleId:sales[0].id,productId:"P0000000000000002",name:"非送信原価不明品",price:200,net:200,quantity:1,taxRate:0,tracked:false}
+  ];
+  await page.addInitScript(id=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","a".repeat(64));},store.id);
+  await page.route("https://neglegere.com/api/pos",route=>route.fulfill({headers:{"access-control-allow-origin":"*"},json:route.request().postDataJSON().action==="account"?
+    {owner:true,productDetails:true,stores:[store,other],members:[],invitations:[]}:
+    {role:"owner",version:1,data:{products:[],sales,saleItems,categories:[],productImages:[],paymentQrs:[]}}}));
+  const scope="f".repeat(64);
+  let asked=0;
+  await page.route("https://neglegere.com/api/pos/help",route=>{
+    const body=route.request().postDataJSON(),headers=cors(new URL(page.url()).origin);
+    if(body.check)return route.fulfill({headers,json:{limit:10,remaining:9}});
+    if(body.question){
+      asked++;
+      expect(body.mode).toBe("query-v3");
+      expect(JSON.stringify(body)).not.toMatch(/gross-secret|非送信|P000000000000000|別店舗/);
+      return route.fulfill({headers,json:{analysis:{role:"owner",scope,version:1,query:{
+        from:"sale_lines",select:["gross_profit_amount","known_sales_amount","cogs_amount","unknown_cost_amount","unknown_cost_count"].map(field=>({field,aggregate:"sum"})),
+        where:[{field:"date",op:"gte",value:"2026-12-01"},{field:"date",op:"lte",value:"2026-12-31"}],groupBy:[],orderBy:-1,direction:"desc",limit:1,includeTies:false,confirm:false,
+      }}}});
+    }
+    expect(body.insight).toBe("check");
+    expect(body.store).toBe(store.id);
+    return route.fulfill({headers,json:{role:"owner",scope,version:1}});
+  });
+  await page.goto("/");
+  await expect(page.locator(".shop-select")).toContainText(store.name);
+  await page.getByRole("button",{name:"AIチャット",exact:true}).click();
+  await page.getByRole("textbox",{name:"質問"}).fill("今月の粗利は？");
+  await page.getByRole("button",{name:"送信"}).click();
+  await expect(page.getByText(/粗利 500円/)).toBeVisible();
+  await expect(page.getByText(/原価不明 1件・純売上 200円/)).toBeVisible();
+  await page.getByRole("textbox",{name:"質問"}).fill("別店舗の粗利は？");
+  await page.getByRole("button",{name:"送信"}).click();
+  await expect(page.getByText("店舗の集計は、今開いている店舗だけ確認できます。",{exact:true})).toBeVisible();
+  expect(asked).toBe(1);
 });

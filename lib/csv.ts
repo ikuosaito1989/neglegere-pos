@@ -1,14 +1,16 @@
+import {stockMovement,type InventoryMovement} from "./inventory-model";
 import { csvDownloadBlob } from "./csv-download";
 import { csvFormulaPrefix } from "./csv-safety";
 import { nextProductNumber } from "./product-number";
 import Papa from "papaparse";
 import { parseProductCost } from "./product-details";
 import {changedProductInfoTime} from "./product-updated-at";
-import { db, blank, stamp, product, productNameKey, type Product } from "./db";
+import { db, blank, stamp, product, productNameKey, type Product,captureLocalProductScope } from "./db";
 import { download } from "./store";
 import { assertTaxRateAvailable } from "./tax-rate";
 import { remoteId, useShared, canExportSharedProducts, withSharedOperation, previewSharedCsv, importSharedCsv, type CsvImportCounts, type SharedCsvPreview } from "./shared";
 import { sessionHash } from "./shared-offline";
+import {withCartWriteLock} from "./cart-drafts";
 export const csv = (rows: object[]) =>
   Papa.unparse(rows, { escapeFormulae: csvFormulaPrefix });
 export async function exportRows(rows: object[], name: string,assertCurrent=()=>{}) {
@@ -16,7 +18,7 @@ export async function exportRows(rows: object[], name: string,assertCurrent=()=>
   assertCurrent();
   download(blob,name+".csv");
 }
-export const productRows = (products: Product[]) =>
+export const productRows = (products: Product[],includeThreshold=true) =>
   products.map((p) => ({
     商品番号: p.productNumber ?? "",
     商品名: p.name,
@@ -28,6 +30,7 @@ export const productRows = (products: Product[]) =>
     税率: p.taxRate ?? 0,
     原価: p.cost ?? "",
     メモ: p.memo ?? "",
+    ...(includeThreshold?{通知する数:p.lowStockThreshold??""}:{}),
   }));
 
 // Export a single completed local snapshot, never the filtered/paginated UI
@@ -64,13 +67,13 @@ export async function exportSharedProductCsv() {
     });
     assertCurrent();
     if (!products.length) throw Error("保存する商品がありません");
-    await exportRows(productRows(products), "商品",assertCurrent);
+    await exportRows(productRows(products,useShared.getState().account?.inventoryManagement===true), "商品",assertCurrent);
   });
 }
 
 export const maxSharedCsvBytes = 4 * 1024 * 1024;
 const maxSharedCsvRows = 10000;
-const sharedHeaders = new Set(["商品番号", "商品名", "価格", "在庫", "カテゴリー", "ID", "読取コード", "税率", "原価", "メモ"]);
+const sharedHeaders = new Set(["商品番号", "商品名", "価格", "在庫", "カテゴリー", "ID", "読取コード", "税率", "原価", "メモ", "通知する数"]);
 
 type CsvRow = Record<string, string>;
 function parseRows(data: string, limited = Boolean(remoteId)) {
@@ -84,6 +87,7 @@ function parseRows(data: string, limited = Boolean(remoteId)) {
   if (errors.length || !rows.length || !meta.fields?.includes("商品名"))
     throw Error("CSVの見出しと列数を確認してください");
   if (limited) {
+    if(meta.fields?.includes("通知する数")&&!useShared.getState().account?.inventoryManagement)throw Error("在庫通知CSVを利用するには店舗を同期して最新版に更新してください");
     if (!meta.fields?.includes("価格") || meta.fields.some((header) => !sharedHeaders.has(header)) ||
         (meta.renamedHeaders && Object.keys(meta.renamedHeaders).length))
       throw Error("CSVの見出しを確認してください（商品名と価格は必須）");
@@ -96,6 +100,8 @@ function makeProduct(row: CsvRow, old?: Product) {
   if (!/^\d+$/.test(row.価格) || !/^\d*$/.test(row.在庫 ?? ""))
     throw Error("価格・在庫は半角整数を指定してください");
   const base = old ?? blank();
+  if(row.通知する数!==undefined&&!/^\d{0,8}$/.test(row.通知する数))throw Error("通知する数は0〜99,999,999の整数で入力してください");
+  const stock=row.在庫 === "" ? null : Number(row.在庫 ?? 1);
   return product.parse({
     ...base,
     ...(row.ID ? { id: row.ID } : {}),
@@ -106,12 +112,14 @@ function makeProduct(row: CsvRow, old?: Product) {
     ...(row.原価 !== undefined ? { cost: parseProductCost(row.原価) } : {}),
     ...(row.メモ !== undefined ? { memo: row.メモ } : {}),
     taxRate: row.税率 === undefined ? base.taxRate ?? 0 : Number(row.税率),
-    stock: row.在庫 === "" ? null : Number(row.在庫 ?? 1),
+    stock,
+    ...(row.通知する数!==undefined?{lowStockThreshold:row.通知する数===""?null:Number(row.通知する数)}:{}),
+    ...(stock===null&&(base.lowStockThreshold!=null||row.通知する数)?{lowStockThreshold:null}:{}),
     category: row.カテゴリー ?? "",
   });
 }
 
-function planImport(rows: CsvRow[], products: Product[], limited = Boolean(remoteId)) {
+function planImport(rows: CsvRow[], products: Product[], limited = Boolean(remoteId),journal=false) {
   const byId = new Map(products.map((p) => [p.id, p]));
   const names = new Map<string, Set<string>>();
   const codes = new Map<string, Set<string>>();
@@ -134,6 +142,7 @@ function planImport(rows: CsvRow[], products: Product[], limited = Boolean(remot
   const seen = new Set<string>();
   const categories = new Set<string>();
   const counts: CsvImportCounts = { rows: rows.length, inserted: 0, updated: 0 };
+  const movements:InventoryMovement[]=[];
   let highest = products.reduce((n,p) => Math.max(n,p.productNumber ?? 0),0);
   const now = Date.now();
   const supported = !limited || useShared.getState().account?.taxRateOne === true;
@@ -161,10 +170,11 @@ function planImport(rows: CsvRow[], products: Product[], limited = Boolean(remot
     counts[old ? "updated" : "inserted"]++;
     p.updatedAt = Math.max(Date.now(), p.updatedAt + 1);
     p.productUpdatedAt=changedProductInfoTime(p,old);
+    if(journal&&!limited){const movement=stockMovement(old,p,"csv",p.updatedAt);if(movement)movements.push(movement);}
     byId.set(p.id, p);
     changed.set(p.id, p);
   }
-  return { products: [...changed.values()], categories, counts };
+  return { products: [...changed.values()], categories, counts,movements };
 }
 
 export type CsvImportPreview = CsvImportCounts & { shared?: SharedCsvPreview; retry?: boolean };
@@ -187,14 +197,17 @@ export async function importRows(data: string, preview?: CsvImportPreview) {
       rows: preview.rows, inserted: preview.inserted, updated: preview.updated,
     });
   }
-  const rows = parseRows(data, false);
-  return db.transaction("rw", db.products, db.categories, async () => {
+  const rows = parseRows(data, false),guard=captureLocalProductScope();
+  return withCartWriteLock(db.name,()=>db.transaction("rw", db.products, db.categories,db.inventoryMovements, async () => {
+    guard();
     const previous = await db.products.toArray();
-    const plan = planImport(rows, previous);
+    const plan = planImport(rows, previous,false,true);
     const existingCategories = new Set((await db.categories.toArray()).map((c) => c.name));
     await db.categories.bulkAdd([...plan.categories].filter((name) => !existingCategories.has(name))
       .map((name) => ({ ...stamp(crypto.randomUUID()), name })));
     await db.products.bulkPut(plan.products);
+    await db.inventoryMovements.bulkAdd(plan.movements);
+    guard();
     return { ...plan.counts, synced: true };
-  });
+  }));
 }

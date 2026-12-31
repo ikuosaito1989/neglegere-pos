@@ -2,6 +2,7 @@
  * until explicitly mapped to an allowed projection or excluded with a reason.
  * Database tables are additionally enumerated in a test against Dexie. */
 import type {Product,Sale,Item,Refund,PaymentQr,Photo} from "./db";
+import type {InventoryMovement} from "./inventory-model";
 import type {CashSession,CashMovement,CashSummary,CashTotals} from "./cash-model";
 import type {ReceiptRecord,ReceiptFields} from "./receipt-model";
 import type {StoreProfile,StoreProfileRecord} from "./store-profile-model";
@@ -18,8 +19,13 @@ export const productCoverage={
  id:identifier,createdAt:"products.created_date",updatedAt:"products.updated_date (fallback only)",productUpdatedAt:"products.updated_date",
  productNumber:"products.product_number",deleted:"excluded: tombstones; active products only",
  name:"products.name",scanCode:"products.barcode_registered (presence, not arbitrary code)",price:"products.price",
- stock:"products.stock / stock_managed",taxRate:"products.tax_rate",cost:"products.cost / gross_profit / cost_rate / gross_margin_rate",memo:note+" (memo_present)",category:"products.category",
+ stock:"products.stock / stock_managed",lowStockThreshold:"products.low_stock_threshold / low_stock",taxRate:"products.tax_rate",cost:"products.cost / gross_profit / cost_rate / gross_margin_rate",memo:note+" (memo_present)",category:"products.category",
 } satisfies Coverage<Product>;
+export const inventoryMovementCoverage={
+ id:identifier,productId:identifier,productName:"inventory_movements.name",productNumber:"inventory_movements.product_number",
+ kind:"inventory_movements.kind",reason:"inventory_movements.reason (reason enum only)",before:"inventory_movements.before",after:"inventory_movements.after",delta:"inventory_movements.delta",
+ createdAt:"inventory_movements.date / month / weekday / hour / clock",actor:"inventory_movements.cashier (business display name)",operationId:identifier,
+} satisfies Coverage<InventoryMovement>;
 export const saleCoverage={
  id:identifier,createdAt:"sales.date / clock",updatedAt:"sales cancellation date when void",
  cashier:"sales.cashier",cashPayment:"sales.cash_payment",total:"sales.net_amount / sale_amount",
@@ -30,7 +36,7 @@ export const saleCoverage={
 export const itemCoverage={
  id:identifier,createdAt:snapshot,updatedAt:snapshot,saleId:identifier,productId:identifier,adHoc:"sale_lines.unregistered_item",
  productNumber:"sale_lines.product_number",name:"sale_lines.name",taxRate:"sale_lines.tax_rate",price:"sale_lines.price",
- cost:"sale_lines.cost (historical unit cost only)",quantity:"sale_lines.net_quantity/sale_quantity/refund_quantity",
+ cost:"sale_lines.cost / known_sales_amount / cogs_amount / gross_profit_amount / unknown_cost_amount / unknown_cost_count (recorded sale-time unit cost only)",quantity:"sale_lines.net_quantity/sale_quantity/refund_quantity",
  tracked:"sale_lines.stock_managed",net:"sale_lines.net_amount",lineDiscount:"sale_lines.line_discount_amount (total allocated reduction)",
 } satisfies Coverage<Item>;
 export const refundCoverage={
@@ -69,7 +75,7 @@ export const accountCoverage={
  adHocCheckout:feature,checkoutNotes:feature,offlineCheckout:feature,deltaSync:feature,batchProductImages:feature,targetedPayment:feature,
  renewOfflineGrant:feature,keysetSync:feature,productBulkImport:feature,refundSignatures:feature,receipts:feature,storeProfiles:feature,staffDisplayNames:feature,
  storageUsage:"store_status.data_bytes/image_bytes (current store only)",accountStorageUsage:"excluded: account-wide cross-store total is not selected-store data",
- accountHelpUsage:"excluded: account-wide quota; use chat UI or account settings, not store analysis",owner:auth,name:"excluded: account personal name",
+ accountHelpUsage:"excluded: account-wide quota; use chat UI or account settings, not store analysis",inventoryManagement:feature,owner:auth,name:"excluded: account personal name",
  stores:"selected store only; current store name and own role",members:"staff_members (owner only; selected store only)",invitations:"excluded: invitation codes/security and cross-store targets",
 } satisfies Coverage<Account>;
 export const memberCoverage={staff:identifier,role:"staff_members.role",name:"staff_members.display_name (business display name only)",store:auth,nameRevision:auth} satisfies Coverage<Account["members"][number]>;
@@ -83,5 +89,7 @@ export const aiTableCoverage={
  pendingSettingsSaves:"excluded not confirmed",pendingSales:"excluded pending; no analysis while unresolved",sharedImports:"excluded pending; no analysis while unresolved",
  sharedCache:auth,sharedSync:auth,sharedProofs:auth,sharedImageRefs:"products.image_registered from confirmed snapshot reference keys; cryptographic references and pending state excluded",refundSignatures:"excluded signatures; refund presence only, owner",
  cartDrafts:"excluded unfinished actor/device-only cart; not store-confirmed data",pendingProductSaves:"excluded not confirmed",
+ inventoryMovements:"inventory_movements only for authorized current shared store via version-bound history API; local-only history excluded from cloud AI",
+ inventoryDrafts:"excluded: unfinished inventory adjustments, local actor scope only",pendingInventoryAdjustments:"excluded: unconfirmed writes; no analysis while unresolved",
  reportLedger:"excluded derived index (canonical sales projection)",reportTotals:"existing safe cash / sales aggregate index",
 } satisfies Record<DbTableName,string>;
