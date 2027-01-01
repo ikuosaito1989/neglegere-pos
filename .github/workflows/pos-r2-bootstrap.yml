@@ -1,0 +1,48 @@
+name: POS R2 setup
+on:
+  push:
+    branches: [ops/pos-r2-bootstrap]
+    paths: [.github/workflows/pos-r2-bootstrap.yml]
+permissions: {}
+jobs:
+  setup:
+    if: github.repository == 'ikuosaito1989/neglegere-pos'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check R2 and prepare a private Standard bucket
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          const {ACCOUNT,TOKEN} = process.env;
+          if (!TOKEN || !/^[a-f0-9]{32}$/i.test(ACCOUNT)) throw Error('Missing Cloudflare configuration');
+          const name = 'neglegere-pos-updates';
+          const url = 'https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/r2/buckets';
+          async function call(method,path,body){
+            const response = await fetch(url+path,{
+              method,redirect:'error',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'},
+              body:body ? JSON.stringify(body):undefined, signal:AbortSignal.timeout(20000)
+            });
+            const data = await response.json();
+            console.log(method, path, response.status, data.errors?.map(e=>Number(e.code)));
+            if (!response.ok || !data.success){
+              const message = data.errors?.[0]?.message || '';
+              console.log('Enable R2 required:',/enable R2|subscribe to R2/i.test(message));
+              throw Error('Cloudflare rejected operation');
+            }
+            return data.result;
+          }
+          const list = await call('GET','?name_contains='+name);
+          if (!Array.isArray(list.buckets)) throw Error('Invalid response');
+          if (list.buckets.some(b=>b.name===name)) {
+            console.log('Existing bucket left unchanged');
+          } else {
+            await call('POST','',{name, storageClass:'Standard'});
+            const cors={rules:[{allowed:{origins:['capacitor://pos.neglegere.invalid','https://pos.neglegere.invalid'],methods:['GET']}}]};
+            await call('PUT','/'+name+'/cors',cors);
+            const check=await call('GET','/'+name+'/cors');
+            console.log('CORS rules:',check.rules.length);
+          }
+          JS
