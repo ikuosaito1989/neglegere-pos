@@ -10,5 +10,13 @@
   "loggingBehavior": "none",
   "android": {"allowMixedContent": false, "webContentsDebuggingEnabled": false},
   "ios": {"contentInset": "never", "webContentsDebuggingEnabled": false},
+  "includePlugins": [
+    "@aparajita/capacitor-secure-storage",
+    "@capacitor/app",
+    "@capacitor/browser",
+    "@capacitor/filesystem",
+    "@capacitor/keyboard",
+    "@capacitor/share"
+  ],
   "plugins": {"Keyboard": {"resize": "native", "resizeOnFullScreen": true}}
 }
