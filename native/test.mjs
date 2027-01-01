@@ -446,6 +446,22 @@ test("shared session survives reload, replays a lost checkout once with its UUID
     window.callbacks.appStateChange({ isActive: true }),
   );
   await expect.poll(() => ids.length).toBe(2);
+  // A replay request can arrive while the transaction is still pending.
+  // Advance the clock only after the confirmed catalog is durable.
+  await expect.poll(() => page.evaluate(id => new Promise((resolve, reject) => {
+    const request = indexedDB.open("neglegere-pos-remote-" + id);
+    request.onupgradeneeded = () => request.transaction.abort();
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction(["pendingSales", "sharedSync"], "readonly");
+      const pending = tx.objectStore("pendingSales").count();
+      const snapshot = tx.objectStore("sharedSync").get("snapshot");
+      tx.oncomplete = () => resolve([pending.result, snapshot.result?.version]);
+      tx.onabort = () => reject(tx.error);
+      db.close();
+    };
+  }), shop.id)).toEqual([0, 2]);
   await expect(waiting).toHaveCount(0);
   assert.ok(ids[0] && ids[0] === ids[1]);
   online = false;
