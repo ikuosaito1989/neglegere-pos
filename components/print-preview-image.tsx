@@ -20,7 +20,8 @@ export function PrintPreviewImage({ url, index, jpeg, width, height }: { url: st
   const current = useRef(initial);
   const visual=useRef<ReturnType<typeof motionValue<View>>|null>(null);
   const zoomOutput=useRef<HTMLOutputElement>(null);
-  function show(next: View) {
+  const visualPaint=useRef<(()=>void)|null>(null);
+  function show(next: View,immediate=false) {
     const el = stage.current;
     const zoom = Math.max(1, Math.min(4, next.zoom));
     const x = el ? limit(next.x, el.clientWidth * (zoom - 1) / 2) : 0;
@@ -29,6 +30,7 @@ export function PrintPreviewImage({ url, index, jpeg, width, height }: { url: st
     const value = { zoom, x, y };
     current.current = value;
     visual.current?.set(value);
+    if(immediate)visualPaint.current?.();
     const zoomChanged=previousZoom!==zoom;
     // Controls update only at zoom change and never on pan frames. The
     // visible percentage and transform are Motion-driven outside React.
@@ -44,7 +46,7 @@ export function PrintPreviewImage({ url, index, jpeg, width, height }: { url: st
       if(zoomOutput.current)zoomOutput.current.value=Math.round(v.zoom*100)+"%";
       el.toggleAttribute("data-zoomed",v.zoom>1);
     };
-    const unsubscribe=value.on("change",()=>frame.render(paint));paint();
+    const unsubscribe=value.on("change",()=>frame.render(paint));visualPaint.current=paint;paint();
     let pinch: { view: View; center: Point; distance: number } | undefined;
     let drag: { view: View; from: Point } | undefined;
     let pointer: number | undefined;
@@ -104,7 +106,7 @@ export function PrintPreviewImage({ url, index, jpeg, width, height }: { url: st
     el.addEventListener("pointerdown", mouseDown); el.addEventListener("pointermove", mouseMove);
     el.addEventListener("pointerup", resetMouse); el.addEventListener("pointercancel", resetMouse); el.addEventListener("lostpointercapture", resetMouse);
     return () => {
-      cancelFrame(paint);unsubscribe();value.destroy();visual.current=null;
+      cancelFrame(paint);unsubscribe();value.destroy();visual.current=null;visualPaint.current=null;
       resize.disconnect();
       el.removeEventListener("touchstart", start); el.removeEventListener("touchmove", move);
       el.removeEventListener("touchend", end); el.removeEventListener("touchcancel", reset);
@@ -119,14 +121,14 @@ export function PrintPreviewImage({ url, index, jpeg, width, height }: { url: st
     // button press toward the top, rather than magnifying blank page center.
     const y = current.current.zoom === 1 && next > 1 && stage.current
       ? stage.current.clientHeight * (next - 1) / 2 : current.current.y * ratio;
-    show({ zoom: next, x: current.current.x * ratio, y });
+    show({ zoom: next, x: current.current.x * ratio, y },true);
   };
   return <div className="print-zoom">
     <div className="print-zoom-controls" aria-label="プレビューの拡大・縮小" role="group">
       <Button type="button" size="icon" variant="outline" aria-label="縮小" disabled={view.zoom<=1} onClick={()=>changeZoom(current.current.zoom-.5)}><Minus size={20}/></Button>
       <output ref={zoomOutput} aria-live="polite" aria-label="表示倍率">{Math.round(view.zoom*100)}%</output>
       <Button type="button" size="icon" variant="outline" aria-label="拡大" disabled={view.zoom>=4} onClick={()=>changeZoom(current.current.zoom+.5)}><Plus size={20}/></Button>
-      <Button type="button" variant="ghost" disabled={view.zoom<=1} onClick={()=>show(initial)}><RotateCcw size={16}/>元に戻す</Button>
+      <Button type="button" variant="ghost" disabled={view.zoom<=1} onClick={()=>show(initial,true)}><RotateCcw size={16}/>元に戻す</Button>
     </div>
     <small className="print-zoom-note">指でつまむか、＋／−で拡大・縮小できます。拡大中はドラッグで移動できます（印刷倍率は変わりません）。</small>
     <div id="sheets" className="print-zoom-stage" ref={stage}
@@ -134,8 +136,8 @@ export function PrintPreviewImage({ url, index, jpeg, width, height }: { url: st
       onKeyDown={event=>{
         const delta: Record<string, Point> = { ArrowUp:{x:0,y:40}, ArrowDown:{x:0,y:-40}, ArrowLeft:{x:40,y:0}, ArrowRight:{x:-40,y:0}};
         const move = delta[event.key];
-        if (move && current.current.zoom>1) { event.preventDefault(); const v=current.current;show({ zoom:v.zoom, x:v.x+move.x, y:v.y+move.y }); }
-        if (event.key==="Escape" && current.current.zoom>1) { event.preventDefault(); show(initial); }
+        if (move && current.current.zoom>1) { event.preventDefault(); const v=current.current;show({ zoom:v.zoom, x:v.x+move.x, y:v.y+move.y },true); }
+        if (event.key==="Escape" && current.current.zoom>1) { event.preventDefault(); show(initial,true); }
       }}>
       <SkeletonImage width={width} height={height} src={url} alt={"プレビュー " + (index + 1)} draggable={false}
  data-jpeg={jpeg?"":undefined}/>

@@ -36,7 +36,8 @@ function play(node:Node,property:string,keys:string[]|number[],duration:number,
 function update(node:Node,property:string,target:string,duration:number,initial?:string){
   let values=targets.get(node);if(!values){values=new Map();targets.set(node,values);}
   const old=values.get(property);values.set(property,target);
-  if(old===target||!target||(!old&&!initial))return;
+  if(!target){stop(node,property);values.delete(property);return;}
+  if(old===target||(!old&&!initial))return;
   const from=active.get(node)?.has(property)?getComputedStyle(node).getPropertyValue(property):old??initial!;
   if(from!==target)play(node,property,[from,target],duration);
 }
@@ -53,16 +54,19 @@ function startLoop(node:Node){
   }
 }
 function install(){
-  const root=document.documentElement,loopNodes=new Set<Node>();
+  const root=document.documentElement,loopNodes=new Set<Node>(),visibleLoops=new Set<Node>();
   root.setAttribute("data-pos-motion-present","");
   const io=typeof IntersectionObserver==="function"?new IntersectionObserver(entries=>{
-    for(const entry of entries){const node=entry.target;if(!isNode(node))continue;if(entry.isIntersecting)startLoop(node);else stop(node);}
+    for(const entry of entries){const node=entry.target;if(!isNode(node))continue;if(entry.isIntersecting){visibleLoops.add(node);startLoop(node);}else {visibleLoops.delete(node);stop(node);}}
   }):undefined;
-  function remove(node:Node){stop(node);io?.unobserve(node);loopNodes.delete(node);seen.delete(node);targets.delete(node);}
+  const styleObserver=new MutationObserver(records=>{for(const record of records){const n=record.target;if(n instanceof HTMLElement&&n.isConnected&&n.matches(dynamic))visit(n);}});
+  const observedStyle=new Set<Node>();
+  function remove(node:Node){if(observedStyle.delete(node)){styleObserver.disconnect();for(const current of observedStyle)if(current.isConnected)styleObserver.observe(current,{attributes:true,attributeFilter:["style"]});}stop(node);io?.unobserve(node);loopNodes.delete(node);visibleLoops.delete(node);seen.delete(node);targets.delete(node);}
   function visit(node:Node,replay=false){
     if(!node.isConnected||node.closest("[data-back-chrome-render]"))return;
-    if(node.matches(loops)&&!loopNodes.has(node)){loopNodes.add(node);if(io)io.observe(node);else startLoop(node);}
-    if(!node.matches(loops)&&loopNodes.has(node)){io?.unobserve(node);loopNodes.delete(node);stop(node,"transform");stop(node,"background-position");stop(node,"rotate");stop(node,"opacity");}
+    if(node.matches(dynamic)&&!observedStyle.has(node)){observedStyle.add(node);styleObserver.observe(node,{attributes:true,attributeFilter:["style"]});}
+    if(node.matches(loops)&&!loopNodes.has(node)){loopNodes.add(node);if(io)io.observe(node);else{visibleLoops.add(node);startLoop(node);}}
+    if(!node.matches(loops)&&loopNodes.has(node)){io?.unobserve(node);loopNodes.delete(node);visibleLoops.delete(node);stop(node,"transform");stop(node,"background-position");stop(node,"rotate");stop(node,"opacity");}
     if(node.matches("dialog:not([open])")){seen.delete(node);stop(node,"transform");}
     if(replay&&node.matches(oneShot))seen.add(node);
     if(node.matches(oneShot)&&!seen.has(node)&&!replay){
@@ -74,10 +78,14 @@ function install(){
       else if(node.matches(".scanSheet"))play(node,"transform",["translateY(26px)","translateY(0px)"],.24,{restore:true});
       else if(node.matches("dialog[open]"))play(node,"transform",[`translateY(${node.matches(".shop-menu-panel")?24:26}px)`,"translateY(0px)"],node.matches(".shop-menu-panel")?.18:.2,{restore:true});
     }
-    if(node.matches(".loading-fill,.first-guide-progress>span")&&!node.matches(".loading-track[data-indeterminate] .loading-fill"))update(node,"width",node.style.width,node.matches(".loading-fill")?.2:.18);
+    if(node.matches(".loading-fill,.first-guide-progress>span")){
+      if(node.matches(".loading-track[data-indeterminate] .loading-fill")){stop(node,"width");targets.get(node)?.delete("width");}
+      else update(node,"width",node.style.width,node.matches(".loading-fill")?.2:.18);
+    }
     if(node.matches(".aim")){
       for(const property of ["left","top","width","height","transform"])update(node,property,node.style.getPropertyValue(property),.14);
       if(!node.matches(".checkoutAim"))update(node,"opacity",node.matches(".found")?"1":"0",.14);
+      else update(node,"background-color",node.matches(".found")?getComputedStyle(node).getPropertyValue("--camera-found").trim():"transparent",.14);
     }
     if(node.matches(".searchFrame:not(.checkoutSearchFrame)"))update(node,"opacity",node.getAttribute("data-found")==="true"?"0":"1",.16);
   }
@@ -102,10 +110,10 @@ function install(){
       }
     }
   });
-  observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:["open","class","style","data-found","data-skeleton-image","data-refreshing","data-indeterminate","data-focused-refund"]});
+  observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:["open","class","data-found","data-skeleton-image","data-refreshing","data-indeterminate","data-focused-refund"]});
   // Press feedback uses the existing touch candidate and actual control. Mouse
   // and keyboard maintain native semantics; no synthetic action is dispatched.
-  let pressed:Node|undefined;
+  let pressed:Node|undefined,pressPoint:{x:number;y:number;id:number}|undefined;
   function press(node:Node,down:boolean){
     if(!motionEnabled()||node.matches(":disabled,[aria-disabled=true]"))return;
     const css=getComputedStyle(node);
@@ -116,28 +124,35 @@ function install(){
     if(scale!=="1")play(node,"scale",[startScale,down?scale:"1"],.09,{restore:true});
     if(filter!=="none")play(node,"filter",[startFilter,down?filter:"brightness(1)"],.09,{restore:true});
   }
-  function release(){if(pressed){press(pressed,false);pressed=undefined;}}
+  function release(){if(pressed){press(pressed,false);pressed=undefined;}pressPoint=undefined;}
   function down(e:PointerEvent){
     release();
     if(!e.isPrimary||e.button!==0||!(e.target instanceof Element))return;
-    const node=e.target.closest(control);if(node&&isNode(node)){pressed=node;press(node,true);}
+    const node=e.target.closest(control);if(node&&isNode(node)){pressed=node;pressPoint={x:e.clientX,y:e.clientY,id:e.pointerId};press(node,true);}
   }
   function toggle(e:Event){
     const n=e.target;if(!(n instanceof HTMLInputElement)||n.type!=="checkbox")return;
-    play(n,"transform",[n.checked?"translateX(0px)":"translateX(14px)",n.checked?"translateX(14px)":"translateX(0px)"],.16,{pseudoElement:"::before"});
+    const from=active.get(n)?.has("transform")?getComputedStyle(n,"::before").transform:n.checked?"translateX(0px)":"translateX(14px)";
+    play(n,"transform",[from,n.checked?"translateX(14px)":"translateX(0px)"],.16,{pseudoElement:"::before"});
   }
   const listeners=new AbortController(),signal=listeners.signal;
   window.addEventListener("pointerdown",down,{capture:true,passive:true,signal});
   for(const name of ["pointerup","pointercancel","lostpointercapture","blur"])window.addEventListener(name,release,{capture:true,passive:true,signal});
+  window.addEventListener("pointermove",e=>{if(pressPoint&&e.pointerId===pressPoint.id&&Math.max(Math.abs(e.clientX-pressPoint.x),Math.abs(e.clientY-pressPoint.y))>8)release();},{capture:true,passive:true,signal});
+  window.addEventListener("keydown",e=>{
+    if(e.repeat||!(e.key==="Enter"||e.key===" ")||!(e.target instanceof Element))return;
+    const node=e.target.closest(control);if(node&&isNode(node)){release();pressed=node;press(node,true);}
+  },{capture:true,signal});
+  window.addEventListener("keyup",e=>{if(e.key==="Enter"||e.key===" ")release();},{capture:true,signal});
   document.addEventListener("change",toggle,{capture:true,signal});
   function visibility(){
-    if(!motionEnabled()){for(const node of active.keys())stop(node);pressed=undefined;}
-    else for(const node of loopNodes)if(node.getClientRects().length)startLoop(node);
+    if(!motionEnabled()){for(const node of active.keys())stop(node);pressed=undefined;pressPoint=undefined;}
+    else for(const node of visibleLoops)if(node.isConnected&&node.getClientRects().length)startLoop(node);
   }
   const media=matchMedia("(prefers-reduced-motion: reduce)");
   media.addEventListener("change",visibility);document.addEventListener("visibilitychange",visibility,{signal});
   scan(document.body,true);
-  return()=>{observer.disconnect();io?.disconnect();listeners.abort();media.removeEventListener("change",visibility);for(const node of active.keys())stop(node);loopNodes.clear();root.removeAttribute("data-pos-motion-present");};
+  return()=>{observer.disconnect();styleObserver.disconnect();observedStyle.clear();io?.disconnect();listeners.abort();media.removeEventListener("change",visibility);for(const node of active.keys())stop(node);loopNodes.clear();root.removeAttribute("data-pos-motion-present");};
 }
 /** The main POS, native bundle, and direct AI/manual URLs share one owner.
  * No animation controller is installed on the marketing LP. */

@@ -318,10 +318,12 @@ test("レジの青い大小枠・固定4:3範囲・QRとバーコードへの追
     await expect.poll(async () => Number(await page.locator("body").getAttribute("data-scan-crop-count"))).toBeGreaterThan(frameCount);
   };
   await expect(waiting).toHaveCSS("border-top-color", "rgb(50, 138, 255)");
-  await expect(waiting).toHaveCSS("animation-name", "focusBox");
-  await expect(waiting).toHaveCSS("animation-duration", "1s");
-  await expect(waiting).toHaveCSS("animation-iteration-count", "infinite");
-  await expect(waiting).toHaveCSS("animation-direction", "alternate");
+  const waitingMotion=()=>waiting.evaluate(el=>el.getAnimations().some(animation=>{
+    const effect=animation.effect as KeyframeEffect,timing=effect.getTiming(),keys=effect.getKeyframes();
+    return timing.duration===1000&&timing.iterations===Infinity&&timing.direction==="alternate"&&
+      keys.some(frame=>frame.transform==="scale(0.556)")&&keys.some(frame=>frame.transform==="scale(1)");
+  }));
+  await expect.poll(waitingMotion).toBe(true);
   const seek = (ms: number) => waiting.evaluate(async (el, ms) => {
     const animation = el.getAnimations()[0];
     animation.pause();
@@ -346,18 +348,20 @@ test("レジの青い大小枠・固定4:3範囲・QRとバーコードへの追
     await expect(frame).toHaveClass(/found/);
     await expect(waiting).toHaveCount(0);
     await expect(frame).toHaveCSS("animation-name", "none");
-    await expect(frame).toHaveCSS("transition-property", /width/);
+    // The detected rectangle may have settled already; only the waiting frame cycles.
+    expect(await frame.evaluate(el=>el.getAnimations().every(a=>a.effect?.getTiming().iterations!==Infinity))).toBe(true);
     await expect.poll(async () => (await frame.boundingBox())!.width).toBeLessThan(fixed.width - 5);
     expect(await relative()).toEqual(fixedRelative);
     await page.evaluate(() => { delete document.body.dataset.frameCode; });
     await panel.getByRole("button", { name: "閉じる", exact: true }).click();
     await expect(frame).toHaveCount(0);
     await expect(waiting).toHaveCount(1);
-    await expect(waiting).toHaveCSS("animation-name", "focusBox");
+    await expect.poll(waitingMotion).toBe(true);
     expect(await relative()).toEqual(fixedRelative);
   }
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await expect(waiting).toHaveCSS("animation-name", "none");
+  await expect.poll(()=>waiting.evaluate(el=>el.getAnimations().length)).toBe(0);
   await expect(waiting).toHaveCSS("transition-property", "none");
   await expect(waiting).toHaveCSS("border-top-color", "rgb(50, 138, 255)");
   for (const viewport of [{ width: 320, height: 568 }, { width: 667, height: 375 }, { width: 375, height: 667 }]) {

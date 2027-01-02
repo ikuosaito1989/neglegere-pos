@@ -150,9 +150,18 @@ export function slideDetailDialog(node: HTMLDialogElement, direction: Direction,
     complete=true;
     clearTimeout(timer);
     dialogAnimations.delete(node);
-    if(node.isConnected&&node.open)done?.();
     animation?.cancel();shade?.destroy();
-    node.style.transform=previous;
+    if(direction==="back"&&node.isConnected&&node.open){
+      // React can commit the dialog close in a later frame. Preserve the
+      // fully released position, and zero shade, until the real close rather
+      // than painting the previous position or its default dark backdrop.
+      node.style.transform=frames[frames.length-1];
+      if(swipeExit)node.style.setProperty("--back-scrim","0");
+      const restore=()=>{node.removeEventListener("close",restore);node.style.transform=previous;clearShade();if(dialogAnimations.get(node)===restore)dialogAnimations.delete(node);};
+      dialogAnimations.set(node,restore);node.addEventListener("close",restore,{once:true});
+      done?.();
+      if(!node.open||!node.isConnected)restore();
+    }else{node.style.transform=previous;if(node.isConnected&&node.open)done?.();}
   }
   try {
     const runDuration=gesture?Math.max(110,Math.min(220,220*(1-gesture.offset/gesture.width))):duration;
