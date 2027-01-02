@@ -29,3 +29,9 @@
 GitHub Actions の `Determine CI scope` にモード・理由を記録し、shadow/reuse は専用ステップに成功結果を残します。deploy の公開照合は常に必須です。PR証跡の runner はテストコードを実行せず、権限は read-only。
 
 導入前後の比較は、同等の機能PRに対する PR 開始から公開完了までの wall time と、PR/main の全試行に含まれる各 job の実行時間（分単位切上げの合計）を区別します。キュー待ち時間を課金分数と混同しません。GitHub REST API の run および jobs（`filter=all`）で実測し、公開済み shadow のログと比較します。shard で runner を増やす案は別の最適化候補であり、重複CI省略の実測と、全テストの重複・欠落/不安定化がないことを確認してから導入します。
+
+## 追加の安全な対象
+
+`AGENTS.md`、手動カテゴリ索引生成スクリプト、明示された既存 native アプリソース・説明・テストケース、共有検索シナリオは、上記の全PR／tree証拠がある場合だけ main の検証重複を省略できます。native変更または共有検索シナリオには、同じPRの最新 POS native workflow における bundle と Android（実エミュレーター起動を含む）の全必須step成功が追加で必要です。macOSは従来どおり手動のみ。各jobのGitHub checkout記録の実際のmerge commitがWeb証跡のsourceと完全一致することを確認し、候補コードの後続ログは証拠にしません。ログ不明・別commit・最新run失敗はfullです。
+
+対象はポリシーの明示リストに限定し、未知のnativeファイル、CI/workflow/設定/lockfile/nativeビルド／OTA／runner補助、一般テストfixtureや新規生成スクリプトはfullのままです。ポリシー更新版の初回はfull、最初の適格公開はshadowで全検証し、公開照合を通過してからreuse。Git/設定/lock/成功した実checkoutの同一性は検証しますが、GitHub-hostedランナーのOSイメージ自体の同一性は現スキーマの証明対象ではありません。

@@ -10,8 +10,10 @@ const REPOSITORY = "ikuosaito1989/neglegere-pos";
 const REPOSITORY_ID = 1501902757;
 const CI_PATH = ".github/workflows/ci.yml";
 const DEPLOY_PATH = ".github/workflows/deploy-pos.yml";
+const NATIVE_PATH = ".github/workflows/native.yml";
 const CI_ID = 459131035;
 const DEPLOY_ID = 468788320;
+const NATIVE_ID = 475215118;
 const FULL_STEPS = [
   "Set up Node", "Install dependencies", "Check deploy verifier", "Test CI policy",
   "Type check", "Lint", "Unit tests", "Build", "Install Chromium", "Browser tests", "Worker build"
@@ -27,6 +29,7 @@ const SHA = /^[0-9a-f]{40}$/;
 const POSITIVE = v => Number.isSafeInteger(v) && v > 0;
 const MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 const MAX_ARTIFACT = 32 * 1024;
+const MAX_NATIVE_LOG = 1024 * 1024;
 const time = value => typeof value === "string" ? Date.parse(value) : NaN;
 const repo = value => value?.id === REPOSITORY_ID && value.full_name === REPOSITORY;
 class PolicyError extends Error {}
@@ -63,14 +66,121 @@ function workflowRun(run, path, id, event) {
 // workflow, runner config, package scripts/lock, CI scripts, test fixtures,
 // and unknown root paths) additionally require a full main run. Test cases
 // themselves can change: they belong to the exact tree that passed all checks.
+// These are known POS app artifacts or test cases, not Web CI execution
+// machinery. A native path additionally requires successful exact native PR
+// evidence. Keep this list finite: no blanket native/, scripts/ or tests/ glob.
+const NATIVE_APP_PATHS = new Set([
+  "native/README.md", "native/main.mts", "native/help.mts", "native/image.mjs",
+  "native/link.mjs", "native/session.mts", "native/share.mts", "native/test.mjs",
+  "native/android/app/src/main/java/com/neglegere/pos/MainActivity.java",
+  "native/android/app/src/main/java/com/neglegere/pos/PosFeedbackPlugin.java",
+  "native/ios/App/App/AppDelegate.swift", "native/ios/App/App/SceneDelegate.swift",
+  "native/ios/App/App/Base.lproj/Main.storyboard"
+]);
+const SHARED_SEARCH_CASE = "tests/search-scroll-scenario.mjs";
+const NON_CONTROL_PATHS = new Set([
+  "AGENTS.md", "scripts/generate-product-category-vectors.mjs", SHARED_SEARCH_CASE
+]);
+function needsNativeProof(paths) {
+  return paths.some(path => NATIVE_APP_PATHS.has(path) || path === SHARED_SEARCH_CASE);
+}
 export function trustedChangePaths(paths) {
   return Array.isArray(paths) && paths.every(path =>
     typeof path === "string" && path.length > 0 && !/[\0\r\n]/.test(path) &&
     !path.split("/").some(p => !p || p === "." || p === "..") &&
     (/^(?:app|components|lib|public|docs)\//.test(path) ||
       /^tests\/[^/]+\.(?:spec|test)\.ts$/.test(path) ||
-      ["version.json", "README.md", "PLAN.md"].includes(path)));
+      ["version.json", "README.md", "PLAN.md"].includes(path) ||
+      NATIVE_APP_PATHS.has(path) || NON_CONTROL_PATHS.has(path)));
 }
+// Native CI runs independently on the PR. Main Web verification does not
+// execute native jobs; allowing a native app path never skips those PR jobs.
+// GitHub's latest run must be successful. "filter=latest" preserves a
+// successful job after a different failed job is rerun; each actual checkout
+// must still be the *same immutable merge commit* as the Web attestation.
+function nativeJobIdentity(job, run) {
+  return job?.run_id === run.id && POSITIVE(job.run_attempt) &&
+    job.run_attempt <= run.run_attempt && job.head_sha === run.head_sha &&
+    job.status === "completed";
+}
+const NATIVE_BUNDLE_STEPS = [
+  "Run actions/checkout@v4", "Run actions/setup-node@v4",
+  "Run npm ci && npm ci --prefix native", "Run npm --prefix native run check",
+  "Run node --test native/ci-policy.test.mjs",
+  "Run node --test native/ota/policy.test.mjs native/ota/solo-publish.test.mjs",
+  "Run npm --prefix native run sync", "Run npx playwright install --with-deps chromium",
+  "Run npm --prefix native test"
+];
+const NATIVE_ANDROID_STEPS = [
+  "Run actions/checkout@v4", "Run actions/setup-node@v4", "Run actions/setup-java@v4",
+  "Run npm ci && npm ci --prefix native", "Run npm --prefix native run sync",
+  "Run ./gradlew assembleDebug testDebugUnitTest",
+  'Run sudo chgrp "$(id -gn)" /dev/kvm', "Run actions/upload-artifact@v4"
+];
+
+// Only the first trusted checkout action, before setup-node and any candidate
+// code, may witness source identity. No grep of the whole log, no accepting a
+// PR's later echo, and no executing/downloading artifacts from native CI.
+// An unexpected log format or missing source remains fail-closed.
+export function nativeCheckoutMatches(log, pr, source) {
+  if (typeof log !== "string" || Buffer.byteLength(log) > MAX_NATIVE_LOG ||
+      !POSITIVE(pr) || !hash(source)) return false;
+  const lines = log.split("\n").map(line => line
+    .replace(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z /, "")
+    .replace(/\r$/, "").trimEnd());
+  const first = lines.findIndex(line => line.startsWith("##[group]Run "));
+  if (first < 0 || lines[first] !== "##[group]Run actions/checkout@v4") return false;
+  const second = lines.findIndex((line, index) => index > first && line.startsWith("##[group]Run "));
+  if (second <= first || lines[second] !== "##[group]Run actions/setup-node@v4") return false;
+  const checkout = lines.slice(first + 1, second);
+  const cmd = `[command]/usr/bin/git checkout --progress --force refs/remotes/pull/${pr}/merge`;
+  const refIndex = checkout.findIndex(line => line === cmd);
+  const witness = "[command]/usr/bin/git log -1 --format=%H";
+  const hashIndex = checkout.findIndex(line => line === witness);
+  return refIndex >= 0 && hashIndex > refIndex &&
+    checkout.filter(line => line === cmd).length === 1 &&
+    checkout.filter(line => line === witness).length === 1 &&
+    checkout[hashIndex + 1] === source;
+}
+
+function latestMergedPrRun(api, workflowId, workflowPath, pr, now, mergedAt) {
+  const runs = list(api(`actions/workflows/${workflowId}/runs?event=pull_request&head_sha=${pr.head.sha}&per_page=100`), "workflow_runs");
+  check(runs.length > 0 && runs.every(r => POSITIVE(r.id) && Number.isFinite(time(r.created_at))),
+    "no complete PR CI run list");
+  const run = [...runs].sort((a, b) => time(b.created_at) - time(a.created_at) || b.id - a.id)[0];
+  check(workflowRun(run, workflowPath, workflowId, "pull_request") &&
+    run.head_sha === pr.head.sha && run.head_branch === pr.head.ref &&
+    Array.isArray(run.referenced_workflows) && run.referenced_workflows.length === 0 &&
+    Array.isArray(run.pull_requests) &&
+    (run.pull_requests.length === 0 || (run.pull_requests.length === 1 &&
+      run.pull_requests[0].number === pr.number &&
+      run.pull_requests[0].head?.repo?.id === REPOSITORY_ID &&
+      run.pull_requests[0].head?.sha === pr.head.sha &&
+      run.pull_requests[0].base?.repo?.id === REPOSITORY_ID &&
+      run.pull_requests[0].base?.ref === "main")) &&
+    time(run.created_at) >= now - MAX_AGE && time(run.updated_at) <= mergedAt,
+    "latest PR CI is unsuccessful, old, ambiguous or completed after merge");
+  return run;
+}
+function verifyNativeProof({api, jobLog, pr, proof, now, mergedAt}) {
+  const run = latestMergedPrRun(api, NATIVE_ID, NATIVE_PATH, pr, now, mergedAt);
+  const jobs = list(api(`actions/runs/${run.id}/jobs?filter=latest&per_page=100`), "jobs");
+  const bundle = onlyJob(jobs, "bundle"), android = onlyJob(jobs, "platform (ubuntu-latest)");
+  const ios = onlyJob(jobs, "manual iOS");
+  const completed = (job, steps) => nativeJobIdentity(job, run) && job.conclusion === "success" &&
+    POSITIVE(job.id) && step(job, "Set up job") && step(job, "Complete job") &&
+    allSteps(job, steps) && regularStepSet(job, []) &&
+    time(job.started_at) >= time(run.created_at) && time(job.completed_at) <= mergedAt;
+  check(jobs.length === 3 && completed(bundle, NATIVE_BUNDLE_STEPS) &&
+    completed(android, NATIVE_ANDROID_STEPS) && nativeJobIdentity(ios, run) &&
+    ios.conclusion === "skipped" && (ios.steps === null || (Array.isArray(ios.steps) && ios.steps.length === 0)),
+    "latest native PR CI did not complete bundle and Android with manual iOS skipped");
+  check(typeof jobLog === "function" &&
+    nativeCheckoutMatches(jobLog(bundle.id), pr.number, proof.source) &&
+    nativeCheckoutMatches(jobLog(android.id), pr.number, proof.source),
+    "native PR checkout evidence unavailable or different from the Web tested merge");
+}
+
 const artifactName = run => `pos-ci-evidence-${run.id}-${run.run_attempt}`;
 export function proofScope(proof, run, pr, before, currentTree) {
   check(proof && typeof proof === "object" && !Array.isArray(proof) &&
@@ -88,7 +198,7 @@ export function proofScope(proof, run, pr, before, currentTree) {
 
 // api(path), artifact(run, metadata) and git helpers are read-only; inject
 // synthetic results in tests. No action artifact is extracted onto disk.
-export function decide({ event, eventName, ref, sha, now, lpOnly, api, artifact, git }) {
+export function decide({ event, eventName, ref, sha, now, lpOnly, api, artifact, git, jobLog }) {
   const result = (mode, reason) => ({ mode, reason });
   try {
     check(eventName === "push" && ref === "refs/heads/main" &&
@@ -134,23 +244,8 @@ export function decide({ event, eventName, ref, sha, now, lpOnly, api, artifact,
       mergedAt >= now - MAX_AGE,
       "not an eligible same-repository merged main PR");
 
-    const runs = list(api(`actions/workflows/${CI_ID}/runs?event=pull_request&head_sha=${pr.head.sha}&per_page=100`), "workflow_runs");
-    check(runs.length > 0 && runs.every(r => POSITIVE(r.id) && Number.isFinite(time(r.created_at))),
-      "no complete PR CI run list");
     // Do not cherry-pick an old success when a newer attempt/run failed.
-    const run = [...runs].sort((a, b) => time(b.created_at) - time(a.created_at) || b.id - a.id)[0];
-    check(workflowRun(run, CI_PATH, CI_ID, "pull_request") &&
-      run.head_sha === pr.head.sha && run.head_branch === pr.head.ref &&
-      Array.isArray(run.referenced_workflows) && run.referenced_workflows.length === 0 &&
-      Array.isArray(run.pull_requests) &&
-      (run.pull_requests.length === 0 || (run.pull_requests.length === 1 &&
-        run.pull_requests[0].number === pr.number &&
-        run.pull_requests[0].head?.repo?.id === REPOSITORY_ID &&
-        run.pull_requests[0].head?.sha === pr.head.sha &&
-        run.pull_requests[0].base?.repo?.id === REPOSITORY_ID &&
-        run.pull_requests[0].base?.ref === "main")) &&
-      time(run.created_at) >= now - MAX_AGE && time(run.updated_at) <= mergedAt,
-      "latest PR CI is unsuccessful, old, ambiguous or completed after merge");
+    const run = latestMergedPrRun(api, CI_ID, CI_PATH, pr, now, mergedAt);
 
     const jobs = list(api(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`), "jobs");
     const verify = onlyJob(jobs, "verify"), attest = onlyJob(jobs, "attest");
@@ -187,7 +282,7 @@ export function decide({ event, eventName, ref, sha, now, lpOnly, api, artifact,
       "GitHub tested merge commit and current main tree/parents do not match");
 
     if (scope === "lp") {
-      check(lpOnly === true && allSteps(verify, FULL_STEPS, "skipped") &&
+      check(lpOnly === true && !needsNativeProof(paths) && allSteps(verify, FULL_STEPS, "skipped") &&
         step(verify, LP_ONLY) && step(verify, SHADOW, "skipped") && step(verify, REUSED, "skipped") && regularStepSet(verify, [...FULL_STEPS, SHADOW, REUSED,
           "Post Set up Node"]),
         "partial LP verification cannot authorize a feature release");
@@ -196,6 +291,8 @@ export function decide({ event, eventName, ref, sha, now, lpOnly, api, artifact,
     check(allSteps(verify, FULL_STEPS) && step(verify, LP_ONLY, "skipped") &&
       step(verify, SHADOW, "skipped") && step(verify, REUSED, "skipped") && regularStepSet(verify, [LP_ONLY, SHADOW, REUSED]),
       "PR did not run every required full CI step");
+
+    if (needsNativeProof(paths)) verifyNativeProof({api, jobLog, pr, proof, now, mergedAt});
 
     const priorVerify = onlyJob(priorJobs, "verify / verify");
     // First workflow introduction is forced full by the control-file check.
@@ -272,7 +369,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       event: JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")),
       eventName: process.env.GITHUB_EVENT_NAME, ref: process.env.GITHUB_REF,
       sha: process.env.GITHUB_SHA, now: Date.now(), lpOnly: process.argv[2] === "true",
-      api: path => JSON.parse(githubApi(path)), artifact: readArtifact, git: gitReader()
+      api: path => JSON.parse(githubApi(path)), artifact: readArtifact, git: gitReader(),
+      jobLog: id => githubApi(`actions/jobs/${id}/logs`, false, MAX_NATIVE_LOG)
     });
   } catch {}
   console.log(JSON.stringify(decision));
