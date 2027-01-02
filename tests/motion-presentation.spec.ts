@@ -86,3 +86,28 @@ test("大量の非表示プレースホルダーはMotionループを起動せ�
   await page.evaluate(()=>document.querySelector("#motion-stress-fixture")?.remove());
   await expect(page.locator("#motion-stress-fixture")).toHaveCount(0);
 });
+
+test("ブラウザー側が取り消したシート演出は軽減切替で復活しない",async({page})=>{
+  // Pause the actual native Motion effect at birth so the test does not rely
+  // on winning a race against the intentionally short 110ms sheet entrance.
+  await page.addInitScript(()=>{
+    const original=Element.prototype.animate;
+    Element.prototype.animate=function(...args:Parameters<typeof original>){
+      const a=original.apply(this,args);
+      if(this instanceof HTMLDialogElement&&this.hasAttribute("data-sheet-panel")){
+        const effect=a.effect as KeyframeEffect;
+        if(effect.getKeyframes().some(frame=>frame.transform==="translateY(7px)"))a.pause();
+      }
+      return a;
+    };
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:/^店舗を切り替える：/}).click();
+  const dialog=page.getByRole("dialog",{name:"店舗を切り替える"});
+  await expect.poll(()=>dialog.evaluate(el=>el.getAnimations().length)).toBeGreaterThan(0);
+  await dialog.evaluate(el=>{for(const animation of el.getAnimations())animation.cancel();});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await expect.poll(()=>dialog.evaluate(el=>el.getAnimations().length)).toBe(0);
+  await expect(dialog).toHaveCSS("transform","none");
+  await page.keyboard.press("Escape");await expect(dialog).toBeHidden();
+});

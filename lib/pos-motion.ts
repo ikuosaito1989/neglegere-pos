@@ -47,8 +47,9 @@ export function nativeVisual(node:HTMLElement|SVGElement, property:string, keyfr
     const cancel=()=>{alive=false;unwatch?.();animation.cancel();};
     unwatch=watchInterruption(()=>{
       if(!alive)return;
-      if(options.repeat===Infinity)cancel();
-      else{unwatch?.();animation.complete();}
+      if(options.repeat===Infinity||!node.isConnected||animation.state==="idle"||
+        node instanceof HTMLDialogElement&&!node.open)cancel();
+      else{unwatch?.();try{animation.complete();}catch{cancel();}}
     });
     return {cancel};
   }catch{return;}
