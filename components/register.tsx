@@ -1,3 +1,4 @@
+import "./cart-discount.css";
 import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
 import {findBackControl} from "../lib/back-gesture";
 import {SkeletonRows,SkeletonBlock} from "./skeleton";
@@ -36,7 +37,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { PaymentQrCard } from "./payment-qr";
 import { paymentMethodChoices, isBuiltinPaymentMethod, samePaymentMethod, PaymentMethodUnavailableError } from "../lib/payment-methods";
 import { initialPaymentChoice } from "../lib/last-payment-method";
-import { useState, useCallback, useEffect, useRef, useMemo } from "react";
+import { useState, useCallback, useEffect, useRef, useMemo, useId } from "react";
 import { flushSync } from "react-dom";
 import {
   ShoppingBasket,
@@ -86,6 +87,7 @@ export function Register({
   onCreateProduct?: (handoff: ProductRegistrationHandoff) => void;
   onProducts?:()=>void;
 }) {
+  const discountGroupId=useId();
   useRegisterWakeLock(!preview);
   const [manualList,setManualList]=useState<{key:string;page:number}>();
   const [cartPage,setCartPage]=useState(0);
@@ -116,7 +118,7 @@ export function Register({
   const {products:loadedProducts,denied:catalogDenied}=useProductCatalog(catalogAllowed&&manual&&!preview);
   const products=loadedProducts??EMPTY_PRODUCTS;
   const readings=useProductReadingPreparation(loadedProducts,catalogAllowed&&manual&&!preview);
-  const { filtered, controls, filterKey,searchPending,readingStatus,searchAttach,searchAttribute,finishSearch } = useProductFilter(products,()=>setManualList(undefined),manual&&!preview,readings);
+  const { filtered, controls, relatedControls, filterKey,searchPending,readingStatus,searchAttach,searchAttribute,finishSearch } = useProductFilter(products,()=>setManualList(undefined),manual&&!preview,readings);
   // The ranking is frozen for this register visit; the app prepares a fresh
   // snapshot before the next visit. Only an explicit save or completed checkout
   // refreshes the current ordering (security changes take precedence).
@@ -561,7 +563,7 @@ export function Register({
                 />
               ) : (
                 !searchPending&&readingStatus==="ready"&&<p>{products.length?"該当する商品はありません。":"下の「商品」から商品を登録してください。"}</p>
-              )}</div></>}
+              )}{relatedControls}</div></>}
               </div>
             </section>
           )}
@@ -639,23 +641,23 @@ export function Register({
                   </div>
                 ))} />
               </div>
-              {discountsAvailable&&<label className="between">会計全体の値引き方法
-                <select aria-label="会計全体の値引き方法" disabled={cartEditDisabled} value={discountMode} onChange={event=>{
-                  const mode=event.target.value as DiscountMode;
-                  void mutateCartDraft(current=>({...current,discountMode:mode,discount:""})).catch(fail);
-                }}><option value="yen">金額（円）</option><option value="percent">割引率（%）</option></select>
-              </label>}
-              <label className="between">
-                {discountMode==="percent"?"割引（％）":"値引き（円）"}
-                <span className="w-28">
-                  <input inputMode="numeric" placeholder="0" value={discount} disabled={cartEditDisabled}
-                    onChange={event => {
-                      const value=event.target.value.normalize("NFKC");
-                      if(!/^\d{0,12}$/.test(value)||discountMode==="percent"&&Number(value)>100)return;
-                      void mutateCartDraft(current=>({...current,discount:value})).catch(fail);
-                    }} />
-                </span>
-              </label>
+              <div className="cart-discount-row">
+                <span>値引き</span>
+                {discountsAvailable?<div className="cart-discount-options" role="group" aria-label="会計全体の値引き方法">
+                  {(["yen","percent"] as const).map(mode=><label key={mode}>
+                    <input type="radio" name={discountGroupId} aria-label={mode==="yen"?"金額（円）":"割引率（%）"}
+                      checked={(discountMode??"yen")===mode} disabled={cartEditDisabled}
+                      onChange={()=>void mutateCartDraft(current=>({...current,discountMode:mode,discount:""})).catch(fail)}/>
+                    <span>{mode==="yen"?"円":"%"}</span>
+                  </label>)}
+                </div>:<span className="cart-discount-unit">円</span>}
+                <input aria-label={discountMode==="percent"?"割引（％）":"値引き（円）"} inputMode="numeric" placeholder="0" value={discount} disabled={cartEditDisabled}
+                  onChange={event => {
+                    const value=event.target.value.normalize("NFKC");
+                    if(!/^\d{0,12}$/.test(value)||discountMode==="percent"&&Number(value)>100)return;
+                    void mutateCartDraft(current=>({...current,discount:value})).catch(fail);
+                  }} />
+              </div>
               {calculation&&calculation.discount>0&&<div className="stack text-sm muted">
                 {calculation.gross!==calculation.subtotal&&<div className="between"><span>商品値引き合計</span><b>−{yen(calculation.gross-calculation.subtotal)}</b></div>}
                 {calculation.whole>0&&<div className="between"><span>会計全体の値引き</span><b>−{yen(calculation.whole)}</b></div>}

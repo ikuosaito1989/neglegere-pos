@@ -1,3 +1,4 @@
+import {BottomSheetGrip} from "./bottom-sheet";
 import {SkeletonImage,SkeletonBlock} from "./skeleton";
 import { formatProductNumber } from "../lib/product-number";
 import {useState} from "react";
@@ -62,11 +63,12 @@ export function ScanSheet({
   return (
     <div className="scanBackdrop">
       <div
-        className="scanSheet"
+        className="scanSheet" data-sheet-panel
         role="dialog"
         aria-modal="true"
         aria-label="スキャン結果"
       >
+        <BottomSheetGrip/>
         {typeof detail !== "string" ? (
           <>
             {!image||image.id!==productId||(!image.src&&image.remotePending&&(fetching||image.fetching!==fetching))?<SkeletonBlock className="scanProductImage"/>:image.src?<ScanProductPicture key={image.src} src={image.src} name={detail.name}/>:<span className="scanProductImage" aria-hidden="true"><Package size={30}/></span>}
@@ -89,7 +91,7 @@ export function ScanSheet({
             <p>別のコードで再度お試しください</p>
           </>
         )}
-        <button data-back onClick={close}>
+        <button type="button" data-back data-sheet-dismiss onClick={close}>
           {typeof detail === "string" ? "閉じる" : "キャンセル"}
         </button>
         {detail === "未登録の商品コードです" && createUnregistered && (

@@ -14,7 +14,7 @@ export function queryUsesReadings(query:string){
   return /^[\p{Script=Hiragana}ー ]+$/u.test(normalizeSearchText(query));
 }
 
-type Entry<T> = { row: T; text: string[]; codes: string[]; readings?:string[] };
+type Entry<T> = { row: T; text: string[]; codes: string[]; readings?:string[]; literalOnly?: string[] };
 type Search<T> = {
   search: (query: string) => T[];
   searchGroups: (query: string) => T[][];
@@ -54,6 +54,7 @@ function createSearch<T>(
   getText: (row: T) => readonly string[],
   getCodes: (row: T) => readonly string[] = () => [],
   getReadings?: (row:T)=>readonly string[],
+  getLiteralOnly?: (row:T)=>readonly string[],
 ): Search<T> {
   // Store only search fields and references to the caller's rows. No image/memo
   // copies, persistent index, network, AI, or module-level cache.
@@ -75,6 +76,7 @@ function createSearch<T>(
       text: getText(row).map(textValue).filter(Boolean),
       codes: getCodes(row).filter(Boolean).map(normalizeSearchText),
       readings:getReadings?.(row).map(textValue).filter(Boolean),
+      literalOnly:getLiteralOnly?.(row).map(textValue).filter(Boolean),
     }));
   }
   function searchGroups(query: string): T[][] {
@@ -84,20 +86,23 @@ function createSearch<T>(
     entries ??= prepare();
     const literal = new Set<Entry<T>>();
     let codeMatch = false;
+    const exactCodes:T[]=[];
     for (const entry of entries) {
       let rank = -1;
       const codeHit = entry.codes.some(code => code.includes(term));
       if (codeHit) codeMatch = true;
-      if (entry.text.includes(term) || entry.codes.includes(term)) rank = 0;
+      if(entry.codes.includes(term)){exactCodes.push(entry.row);literal.add(entry);continue;}
+      if (entry.text.includes(term)) rank = 0;
       else if (entry.text.some(field => field.startsWith(term)) ||
                (codeHit && entry.codes.some(code => code.startsWith(term)))) rank = 1;
-      else if (entry.text.some(field => field.includes(term)) || codeHit ||
+      else if (entry.text.some(field => field.includes(term)) || entry.literalOnly?.some(field=>field.includes(term)) || codeHit ||
                (term.includes(" ") && [...entry.text, ...entry.codes].join(" ").includes(term))) rank = 2;
       if (rank >= 0) {
         literal.add(entry);
         groups[rank].push(entry.row);
       }
     }
+    groups[0]=[...exactCodes,...groups[0]];
     // Original names and exact code hits always precede derived readings.
     // Readings are literal kana matches only, never approximate codes.
     if(getReadings&&!codeMatch&&queryUsesReadings(term)){
@@ -168,6 +173,7 @@ type ProductFields = {
   id: string;
   scanCode?: string | null;
   productNumber?: number;
+  memo?:string|null;
 };
 
 /** Product names/categories can be near matches; ID/JAN/number never can. */
@@ -177,5 +183,5 @@ export function createProductSearch<T extends ProductFields>(products: readonly 
     const raw = p.productNumber?.toString() ?? "";
     return [p.id, p.scanCode ?? "", raw, raw && "No." + raw,
       ...(padded !== raw ? [padded, "No." + padded] : [])];
-  },getReadings);
+  },getReadings,p=>[p.memo??""]);
 }

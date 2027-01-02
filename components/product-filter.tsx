@@ -1,6 +1,7 @@
 import { useMemo,useState } from "react";
 import type { Product } from "../lib/db";
 import {createProductSearch} from "../lib/product-search";
+import {RelatedProductResults,useProductSemanticSearch} from "./product-semantic-search";
 import {useProductSearchQuery} from "./product-search-query";
 import { ClearableInput } from "./clearable-input";
 import {readingAliases,useProductReadings,readingSearchStatus,readingResultCount,ReadingSearchFeedback} from "./product-reading-context";
@@ -20,13 +21,15 @@ export function useProductFilter(products: Product[],onFilterChange?:()=>void,en
   const search=useMemo(()=>enabled?createProductSearch(products,readingAliases(readings.rows)):undefined,[enabled,products,readings.rows]);
   const matches=useMemo(()=>search?.search(effectiveQuery)??products,[search,products,effectiveQuery]);
   const filtered=useMemo(()=>category==="all"?matches:matches.filter(p=>category==="category:"+p.category),[matches,category]);
+  const related=useProductSemanticSearch(products,pending?"":effectiveQuery,matches,enabled);
+  const relatedVisible=related.filter(p=>category==="all"||category==="category:"+p.category);
   const draftCount=useMemo(()=>draft===undefined?0:draft==="all"?matches.length:matches.filter(p=>draft==="category:"+p.category).length,[draft,matches]);
   const controls = (
     <>
       <SearchFocusHeader title="商品を検索" finish={finishSearch}/>
       <ClearableInput
         aria-label="商品検索"
-        placeholder="商品名・カテゴリー・商品番号・コードで検索"
+        placeholder="商品名・メモ・番号・コードで検索"
         type="search"
         value={query}
         onValueChange={value=>{if(value!==query)onFilterChange?.();setQuery(value);}}
@@ -46,5 +49,6 @@ export function useProductFilter(products: Product[],onFilterChange?:()=>void,en
       </SearchFilterSheet>}
     </>
   );
-  return { filtered, controls, filterKey: JSON.stringify([category,effectiveQuery]),searchPending:pending,readingStatus,searchAttach:attach,searchAttribute,finishSearch };
+  const relatedControls=<RelatedProductResults rows={relatedVisible} choose={value=>{onFilterChange?.();setQuery(value);}}/>;
+  return { filtered, controls, relatedControls, filterKey: JSON.stringify([category,effectiveQuery]),searchPending:pending,readingStatus,searchAttach:attach,searchAttribute,finishSearch };
 }

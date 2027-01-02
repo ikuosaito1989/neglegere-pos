@@ -703,7 +703,7 @@ for (const platform of ["ios", "android"]) {
       await send("touchMove", start + 14);
       await send("touchMove", end);
       await send("touchEnd");
-      await expect(page.locator("body[data-swiping]")).toHaveCount(0);
+      await expect(page.locator("body[data-back-gesture]")).toHaveCount(0);
     }
     await button("設定").click();
     await button("バックアップ").click();
@@ -737,14 +737,16 @@ for(const platform of ["ios","android"]){
     await expect(chat).toBeVisible();await page.waitForTimeout(350);
     await swipe(chat,8,185,20);await expect(chat).toBeVisible();
     await swipe(chat,8,185,10,100);await expect(chat).toBeVisible();
-    await swipe(chat);await expect(chat).not.toBeVisible();await expect(account).toBeVisible();
+    {const box=await chat.boundingBox();await swipe(chat,box.width*.58,185,box.width*.34);}
+    await expect(chat).not.toBeVisible();await expect(account).toBeVisible();
     await button("AIチャット").click();await page.getByLabel("AIの種類").selectOption("local");
     await expect(chat).toHaveAttribute("data-chat-model","local");
     await button("チャット履歴").click();
     const drawer=page.getByRole("dialog",{name:"チャット履歴",exact:true});
     await expect(drawer).toBeVisible();await page.waitForTimeout(350);
-    await swipe(drawer,8,230,140);await expect(drawer).not.toBeVisible();await expect(chat).toBeVisible();
-    await swipe(chat);await expect(chat).not.toBeVisible();await expect(account).toBeVisible();
+    {const box=await drawer.boundingBox();await swipe(drawer,box.width*.55,230,box.width*.37);}await expect(drawer).not.toBeVisible();await expect(chat).toBeVisible();
+    {const box=await chat.boundingBox();await swipe(chat,box.width*.58,185,box.width*.34);}
+    await expect(chat).not.toBeVisible();await expect(account).toBeVisible();
     await button("戻る").click();
     await page.getByRole("link",{name:"操作マニュアル",exact:true}).click();
     const dialog=page.getByRole("dialog",{name:"操作マニュアル",exact:true});

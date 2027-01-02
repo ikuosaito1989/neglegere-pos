@@ -49,7 +49,7 @@ export function usePullToRefresh(
       const dx = touch.clientX - start.clientX;
       const dy = touch.clientY - start.clientY;
       if (Math.max(Math.abs(dx), Math.abs(dy)) < 8 && !distance) return;
-      if (dy <= Math.abs(dx) || !event.cancelable || document.body.hasAttribute("data-swiping")) {
+      if (dy <= Math.abs(dx) || !event.cancelable || document.body.hasAttribute("data-back-gesture")) {
         reset();
         return;
       }
