@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { chromium, expect } from "@playwright/test";
 
+import { settings } from "./ota/config.mjs";
+const ota = settings();
+const manifest = process.env.OTA_MOCK && JSON.parse(process.env.OTA_MOCK);
 const origin = "https://pos.neglegere.invalid";
 const asset = (name) => new URL("./www/" + name, import.meta.url);
 test("only local POS assets are shipped", () => {
@@ -47,16 +50,23 @@ async function device(t, width = 375, online = false, platform = "android", guid
         path: asset(url.pathname === "/" ? "index.html" : url.pathname.slice(1))
           .pathname,
       });
+    if (ota && url.href === ota.endpoint + "/" + ota.compat + "/latest.json")
+      return route.fulfill({
+        status: manifest ? 200 : 404,
+        json: manifest || {},
+        headers: { "Access-Control-Allow-Origin": origin },
+      });
     requests.push(url.origin + url.pathname);
     await route.abort();
   });
-  await page.addInitScript(({ online, platform }) => {
+  await page.addInitScript(({ online, platform, mockId }) => {
     Object.defineProperty(navigator, "onLine", { value: online });
     if (platform === "ios") window.webkit = { messageHandlers: { bridge: {} } };
     else window.androidBridge = {};
     window.callbacks = {};
     window.exports = [];
     const methods = {
+      LiveUpdate: ["ready", "getNextBundle", "getBlockedBundles", "getBundles", "downloadBundle", "setNextBundle"],
       App: ["addListener", "minimizeApp"],
       Keyboard: ["addListener"],
       Filesystem: ["writeFile", "appendFile", "getUri", "readdir"],
@@ -82,6 +92,12 @@ async function device(t, width = 375, online = false, platform = "android", guid
       },
       async nativePromise(plugin, method, options) {
         switch (method) {
+          case "ready": return { currentBundleId: window.otaActive ? mockId : null, rollback: false };
+          case "getNextBundle": return { bundleId: window.otaActive ? mockId : null };
+          case "getBlockedBundles":
+          case "getBundles": return { bundleIds: [] };
+          case "downloadBundle": window.download = options; return;
+          case "setNextBundle": window.next = options; return;
           case "open":
             window.loginUrl = options.url;
             break;
@@ -106,7 +122,7 @@ async function device(t, width = 375, online = false, platform = "android", guid
         }
       },
     };
-  }, { online, platform });
+  }, { online, platform, mockId: manifest ? JSON.parse(manifest.payload).digest : null });
   const button = (name) => page.getByRole("button", { name, exact: true });
   await page.addLocatorHandler(
     page.getByRole("dialog", { name: "本日の営業開始" }),
@@ -444,6 +460,22 @@ test("shared session survives reload, replays a lost checkout once with its UUID
     window.callbacks.appStateChange({ isActive: true }),
   );
   await expect.poll(() => ids.length).toBe(2);
+  // A replay request can arrive while the transaction is still pending.
+  // Advance the clock only after the confirmed catalog is durable.
+  await expect.poll(() => page.evaluate(id => new Promise((resolve, reject) => {
+    const request = indexedDB.open("neglegere-pos-remote-" + id);
+    request.onupgradeneeded = () => request.transaction.abort();
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction(["pendingSales", "sharedSync"], "readonly");
+      const pending = tx.objectStore("pendingSales").count();
+      const snapshot = tx.objectStore("sharedSync").get("snapshot");
+      tx.oncomplete = () => resolve([pending.result, snapshot.result?.version]);
+      tx.onabort = () => reject(tx.error);
+      db.close();
+    };
+  }), shop.id)).toEqual([0, 2]);
   await expect(waiting).toHaveCount(0);
   assert.ok(ids[0] && ids[0] === ids[1]);
   online = false;
@@ -752,4 +784,39 @@ if (process.env.POS_COMPARE_PWA === "1") {
   for (const platform of ["ios", "android"]) {
     test("PWA parity " + platform, (t) => comparePwa(t, platform, device));
   }
+}
+
+if (manifest) for (const platform of ["ios","android"]) {
+  test("OTA smoke " + platform, async t => {
+    const { page, button } = await device(t, 375, true, platform, "existing");
+    const {digest, zipSignature} = JSON.parse(manifest.payload);
+    await page.waitForFunction(() => window.next);
+    const {download,next} = await page.evaluate(() => ({download:window.download,next:window.next}));
+    assert.equal(download.signature,zipSignature);
+    assert.equal(next.bundleId,digest);
+    await button("商品").click();
+    await button("商品を登録").click();
+    await page.getByLabel("商品名").fill("更新後も保持");
+    await page.getByLabel("価格（円）").fill("350");
+    await button("保存する").click();
+    await expect(page.getByText("在庫 1")).toBeVisible();
+    await button("レジ").click();
+    await button("商品一覧から追加").click();
+    await page.getByText("更新後も保持", {exact:true}).click();
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "next", {value:null, writable:true});
+      window.otaActive = true;
+    });
+    await page.reload();
+    await button("レジ").click();
+    await button("会計へ進む").click();
+    await button("丁度").click();
+    await button("会計を完了").click();
+    await expect(page.getByText(/会計完了/)).toBeVisible();
+    await button("商品").click();
+    await expect(page.getByText("在庫なし", { exact: true })).toBeVisible();
+    assert.equal(await page.evaluate(() => window.next),null);
+    await button("商品").click();
+    await expect(button("商品を登録")).toBeVisible();
+  });
 }

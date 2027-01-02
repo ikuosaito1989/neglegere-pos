@@ -1,3 +1,4 @@
+import { settings } from "./ota/config.mjs";
 import { build } from "esbuild";
 import {
   cpSync,
@@ -13,11 +14,13 @@ import tailwind from "@tailwindcss/postcss";
 import { themeInitialization } from "../lib/theme.ts";
 import { touchInitialization } from "../lib/touch-initialization.ts";
 
+const ota = settings();
 process.chdir(fileURLToPath(new URL("../", import.meta.url)));
 await import("../build.mjs");
 const out = "native/www";
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out);
+if (ota) cpSync("native/node_modules/@capawesome/capacitor-live-update/LICENSE", out + "/live-update-license.txt");
 const assets = [
   "pos-logo.webp",
   "neglegere-logo.webp",
@@ -46,6 +49,7 @@ const result = await build({
   format: "esm",
   target: ["safari16.4", "chrome111"],
   define: {
+    POS_OTA: JSON.stringify(ota),
     "process.env.NODE_ENV": '"production"',
     "process.env.NEXT_PUBLIC_POS_MONITORING": '"0"',
   },
@@ -105,7 +109,7 @@ writeFileSync(
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#faf8f3">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' https://neglegere.com/api/pos https://neglegere.com/api/pos/help https://opendata.neglegere.com https://huggingface.co https://*.hf.co; frame-src https://neglegere.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self'${ota ? ' '+ota.endpoint : ''} https://neglegere.com/api/pos https://neglegere.com/api/pos/help https://opendata.neglegere.com https://huggingface.co https://*.hf.co; frame-src https://neglegere.com">
 <style>
 #pos-launch{position:fixed;inset:0;z-index:2147483647;background:#faf8f3 url(data:image/png;base64,${readFileSync("public/launch/750-1334-portrait.png").toString("base64")}) center/100vmin auto no-repeat}
 [data-pos-reload] #pos-launch{display:none}

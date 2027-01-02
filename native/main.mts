@@ -1,3 +1,4 @@
+declare const POS_OTA: import("./ota/policy.mts").Config | null;
 import { markLocalGuidePending } from "../lib/first-guide-state";
 import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
@@ -122,6 +123,7 @@ async function start() {
     ),
   );
 }
+if (POS_OTA) void import("./ota/client.mts").then(m => m.startUpdates(POS_OTA)).catch(() => {});
 void start().catch(() => {
   document.body.textContent =
     "起動できませんでした。端末のロックを解除して、もう一度お試しください。";

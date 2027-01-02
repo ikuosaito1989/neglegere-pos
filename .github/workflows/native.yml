@@ -41,6 +41,7 @@ jobs:
       - run: npm ci && npm ci --prefix native
       - run: npm --prefix native run check
       - run: node --test native/ci-policy.test.mjs
+      - run: node --test native/ota/policy.test.mjs native/ota/solo-publish.test.mjs
       - run: npm --prefix native run sync
         if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
       - run: npx playwright install --with-deps chromium
