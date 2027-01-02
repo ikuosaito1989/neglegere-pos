@@ -396,6 +396,12 @@ test("LPの体験カメラは全画面で、ブラウザの戻る操作で停止
       const canvas=document.createElement("canvas");canvas.width=960;canvas.height=540;
       const ctx=canvas.getContext("2d")!;ctx.fillStyle="white";ctx.fillRect(0,0,960,540);
       const stream=canvas.captureStream(10);
+      // A real camera supplies frames after capture starts. Keep the fixture
+      // producing frames as well, even when CI schedules video.play later.
+      const frames=setInterval(()=>{
+        if(stream.getVideoTracks()[0]?.readyState!=="live"){clearInterval(frames);return;}
+        ctx.fillRect(0,0,960,540);
+      },100);
       Object.defineProperty(window,"activeDemoStream",{value:stream,configurable:true});
       return stream;
     }},configurable:true});
@@ -403,12 +409,24 @@ test("LPの体験カメラは全画面で、ブラウザの戻る操作で停止
   await page.goto("/lp/");
   const section=page.getByRole("region",{name:"スマホで、ピッ。"});
   await section.getByRole("button",{name:"カメラで試す"}).click();
-  await expect(section.locator("video")).toHaveAttribute("data-camera-ready","");
   const camera=page.getByRole("dialog",{name:"スキャン体験"});
   await expect(camera).toBeVisible();
-  const box=await camera.boundingBox();
-  expect(box?.width).toBe(390);
-  expect(box?.height).toBe(844);
+  async function assertFullscreen(){
+    // The full-screen scanner must not inherit the generic dialog rise.
+    await expect(camera).toHaveCSS("animation-name","none");
+    const box=await camera.boundingBox();
+    expect(box).not.toBeNull();
+    // Chromium's transformed geometry can differ at floating-point precision;
+    // require less than 0.005 CSS pixels of deviation (not whole-pixel rounding).
+    expect(box!.x).toBeCloseTo(0,2);
+    expect(box!.y).toBeCloseTo(0,2);
+    expect(box!.width).toBeCloseTo(390,2);
+    expect(box!.height).toBeCloseTo(844,2);
+  }
+  await assertFullscreen();
+  // This checks camera lifecycle and geometry, not an encoding-speed budget.
+  await expect(section.locator("video")).toHaveAttribute("data-camera-ready","",{timeout:15000});
+  await assertFullscreen();
   await page.goBack();
   await expect(camera).not.toBeVisible();
   await expect(section.getByRole("button",{name:"カメラで試す"})).toBeVisible();

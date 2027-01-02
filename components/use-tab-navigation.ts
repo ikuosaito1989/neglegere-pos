@@ -1,4 +1,4 @@
-import {activeBackSurface,backControlEnabled,backDirection,canStartBackGesture,completedBackGesture,findBackControl} from "../lib/back-gesture";
+import {activeBackSurface,backControlEnabled,backDirection,canStartBackGesture,completedBackGesture,consumeBackGesture,findBackControl,guardBackDragClick} from "../lib/back-gesture";
 import {guardUnsaved} from "../lib/unsaved-drafts";
 import {cancelPendingNavigation,cancelDetailPresentation} from "../lib/detail-transition";
 import { flushSync } from "react-dom";
@@ -110,6 +110,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     const back = findBackControl(main) as HTMLButtonElement|undefined;
     const destination = back ? tab : history.current.findLast((entry) => !disabled.includes(entry.tab))?.tab;
     if (destination === undefined || (back&&!backControlEnabled(back))) return;
+    guardBackDragClick(event);
     start.current = {
       touch,
       time: event.timeStamp,
@@ -176,8 +177,8 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     )
       return finish(false);
     const dx = end.clientX - g.touch.clientX;
-    const committed=completedBackGesture(dx,end.clientY-g.touch.clientY,event.timeStamp-g.time,surface.clientWidth);
-    if(committed&&event.cancelable)event.preventDefault();
+    const committed=completedBackGesture(dx,end.clientY-g.touch.clientY,event.timeStamp-g.time,surface.clientWidth,g.touch.clientX-surface.getBoundingClientRect().left);
+    if(committed)consumeBackGesture(event);
     finish(committed);
   }
   // Use document capture like the independent full-screen surfaces. A second

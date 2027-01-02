@@ -2054,13 +2054,21 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
   await expect(dialog).toBeVisible(); // short gesture
   await swipe(edgeX, startY, edgeX + 5, startY + 140);
   await expect(dialog).toBeVisible(); // vertical scrolling
-  await swipe(box.x + 105, startY, box.x + 250, startY);
-  await expect(dialog).toBeVisible(); // non-edge gesture
+  await swipe(box.x + 250, startY, box.x + 105, startY);
+  await expect(dialog).toBeVisible(); // leftward motion is not Back
   const searchBox = (await search.boundingBox())!;
   await swipe(searchBox.x + 4, searchBox.y + searchBox.height / 2, searchBox.x + 145, searchBox.y + searchBox.height / 2);
   await expect(dialog).toBeVisible(); // input gestures stay inside the input
   await search.blur();
   await finishSearch(dialog);
+  // A real right-side swipe on the picker heading also returns while
+  // preserving the chosen counts. Do not scroll or tap a quantity control.
+  const headingBox=(await dialog.locator(".print-picker-heading").boundingBox())!;
+  await swipe(box.x+box.width*.57,headingBox.y+headingBox.height/2,box.x+box.width-8,headingBox.y+headingBox.height/2);
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("main fieldset").getByText("2商品を選択中・5枚")).toBeVisible();
+  await opener.click();
+  await expect(dialog).toBeVisible();
   const results = (await dialog.locator(".print-picker-results").boundingBox())!;
   const x = results.x + 6;
   const y = results.y + Math.min(20, results.height / 2);
@@ -4348,14 +4356,14 @@ test("招待・スタッフ編集の権限比較が正確で選択を変えな�
   await help.click();
   await dialog.getByRole("button",{name:"閉じる",exact:true}).click();
   await expect(role).toBeChecked();
-  // Use the actual physical gesture from the modal's left edge.
+  // Use a physical gesture starting in the right half, not the edge.
   await help.click();
   await expect(dialog).toBeVisible();
   const box = (await dialog.boundingBox())!;
-  const x = box.x + 5, y = box.y + 25;
+  const x = box.x + box.width*.54, y = box.y + 65;
   const client = await context.newCDPSession(page);
   await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-  for (const distance of [35, 80, 130])
+  for (const distance of [25, 65, 110])
     await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + distance, y }] });
   await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await client.detach();

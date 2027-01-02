@@ -86,9 +86,14 @@ for (const shared of [false, true]) {
     // the local test and existing swipe suite check return/keyboard behavior.
     if (shared) return;
     await button("戻る").click();
+    // The real list is retained while editing; CSS/attribute assertions can
+    // pass on its hidden DOM before the return commits. Wait for operability.
+    await expect(row).toBeVisible();
+    await expect.poll(()=>row.evaluate(el=>!el.closest("[hidden],[inert]"))).toBe(true);
     await expect(row).not.toHaveAttribute("data-pressed", "");
     await expect(row).toHaveCSS("filter","none");
     await row.focus();
+    await expect(row).toBeFocused();
     await page.keyboard.press("ArrowLeft");
     await expect(page.locator(".product-swipe-row")).toHaveAttribute("data-open", "");
     await page.keyboard.press("Escape");

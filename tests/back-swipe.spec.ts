@@ -27,7 +27,7 @@ for(const mode of [{name:"375 PWA",w:375,h:667,installed:true},{name:"390 Web",w
     await swipe(page,chat,50,190,20);await expect(chat).toBeVisible();
     await swipe(page,chat,50,190,15,160);await expect(chat).toBeVisible();
     if(!mode.installed){await swipe(page,chat,5,190);await expect(chat).toBeVisible();}
-    await swipe(page,chat,50,190);await expect(chat).not.toBeVisible();
+    await swipe(page,chat,Math.round(mode.w*.58),190,Math.round(mode.w*.35));await expect(chat).not.toBeVisible();
     await expect(page.getByRole("heading",{name:"アカウント管理",exact:true})).toBeVisible();
     await button(page,"AIチャット").click();
     await page.getByLabel("AIの種類").selectOption("local");
@@ -37,22 +37,32 @@ for(const mode of [{name:"375 PWA",w:375,h:667,installed:true},{name:"390 Web",w
     await expect(drawer).toBeVisible();await page.waitForTimeout(300);
     // Swipe should close only the top-level drawer, not the whole chat.
     const results=await drawer.locator(".thread-results").boundingBox(),d=await drawer.boundingBox();if(!results||!d)throw Error("drawer results missing");
-    await swipe(page,drawer,48,results.y-d.y+8,125);await expect(drawer).not.toBeVisible();await expect(chat).toBeVisible();
-    await swipe(page,chat,50,190);await expect(chat).not.toBeVisible();
+    await swipe(page,drawer,Math.round(d.width*.55),results.y-d.y+8,Math.round(d.width*.37));await expect(drawer).not.toBeVisible();await expect(chat).toBeVisible();
+    await swipe(page,chat,Math.round(mode.w*.58),190,Math.round(mode.w*.35));await expect(chat).not.toBeVisible();
     // The underlying state and tab remain intact.
     await expect(page.getByRole("heading",{name:"アカウント管理",exact:true})).toBeVisible();
     await button(page,"戻る").click();
     await page.getByRole("link",{name:"操作マニュアル",exact:true}).click();
     const guide=page.getByRole("dialog",{name:"操作マニュアル",exact:true});
     const paper=guide.locator(".op-guide");
+    const swipeGuide=async()=>{
+      // Use the right half of a passive article/category heading, not the
+      // search input which rightfully owns its own text/IME gestures.
+      const heading=paper.locator(".guide-paper h2").first();
+      await heading.scrollIntoViewIfNeeded();
+      const hb=(await heading.boundingBox())!,pb=(await paper.boundingBox())!;
+      const x=pb.x+Math.round(mode.w*.58),y=hb.y+hb.height/2;
+      await expect.poll(()=>page.evaluate(({x,y})=>!!document.elementFromPoint(x,y)?.closest("h2"),{x,y})).toBe(true);
+      await swipe(page,paper,x-pb.x,y-pb.y,Math.round(mode.w*.35));
+    };
     await expect(guide).toBeVisible();await page.waitForTimeout(350);
     await guide.getByRole("link",{name:/商品 登録・在庫/}).click();
     await expect(guide.getByRole("heading",{name:"商品",exact:true})).toBeVisible();
     await guide.getByRole("link",{name:/商品を登録する/,exact:false}).first().click();
     await expect(guide.locator("article")).toBeVisible();
-    await page.waitForTimeout(350);await swipe(page,paper,50,180);await expect(guide.locator("article")).toHaveCount(0);await expect(guide.getByRole("heading",{name:"商品",exact:true})).toBeVisible();
-    await page.waitForTimeout(350);await swipe(page,paper,50,180);await expect(guide.getByRole("heading",{name:"機能別ガイド"})).toBeVisible();
-    await page.waitForTimeout(350);await swipe(page,paper,50,180);await expect(guide).not.toBeVisible();
+    await page.waitForTimeout(350);await swipeGuide();await expect(guide.locator("article")).toHaveCount(0);await expect(guide.getByRole("heading",{name:"商品",exact:true})).toBeVisible();
+    await page.waitForTimeout(350);await swipeGuide();await expect(guide.getByRole("heading",{name:"機能別ガイド"})).toBeVisible();
+    await page.waitForTimeout(350);await swipeGuide();await expect(guide).not.toBeVisible();
     await expect(button(page,"設定")).toHaveAttribute("aria-current","true");
   });
 }
@@ -66,7 +76,7 @@ test("直接Webのマニュアル・AIにも同じ戻る動作と入力保護",a
   const search=paper.locator("[data-search-focus]");
   await expect(search).toBeVisible();
   const qbox=await q.boundingBox();const rbox=await paper.boundingBox();if(!qbox||!rbox)throw Error("input missing");
-  await swipe(page,paper,qbox.x-rbox.x+4,qbox.y-rbox.y+10,140);
+  await swipe(page,paper,qbox.x-rbox.x+qbox.width*.55,qbox.y-rbox.y+qbox.height/2,qbox.width*.35);
   await expect(search).toBeVisible();await expect(q).toHaveValue("CSV");
   await swipe(page,search,42,120,180);await expect(search).toHaveCount(0);await expect(q).toHaveValue("CSV");
   await swipe(page,paper,50,180);await expect(paper.getByRole("heading",{name:"機能別ガイド"})).toBeVisible();
@@ -107,8 +117,43 @@ test("お客さま向けの会計表示をスワイプで戻しても会計し�
   await button(page,"お客さま向けに反転").click();
   const customer=page.getByRole("dialog",{name:"お客さま向け会計表示"});
   await expect(customer).toContainText("¥500");
-  await swipe(page,customer,50,160);await expect(customer).not.toBeVisible();
+  const customerBox=(await customer.boundingBox())!;
+  await swipe(page,customer,customerBox.width*.57,160,customerBox.width*.35);await expect(customer).not.toBeVisible();
   await expect(button(page,"会計を完了")).toBeVisible();
   await expect(page.getByRole("region",{name:"お支払い"})).toContainText("¥500");
   await expect(page.getByRole("status").filter({hasText:"会計完了"})).toHaveCount(0);
+});
+
+test("本文全域の右スワイプは元のボタンを誤作動せず、短距離・斜め・入力を守る",async({page})=>{
+  await page.setViewportSize({width:375,height:667});
+  await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
+  await page.goto("/");
+  await button(page,"設定").click();
+  const main=page.locator("body > main"),backup=button(page,"バックアップ");
+  await backup.evaluate(node=>node.scrollIntoView({block:"center",behavior:"instant"}));
+  const box=(await main.boundingBox())!,row=(await backup.boundingBox())!;
+  const x=box.width*.58,y=row.y-box.y+row.height/2;
+  // Real ordinary button; rejected drags must neither return nor activate it.
+  await expect.poll(()=>page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.closest("button")?.textContent?.trim(),{x:box.x+x,y:box.y+y})).toContain("バックアップ");
+  await swipe(page,main,x,y,15);await expect(backup).toBeVisible();
+  await swipe(page,main,x,y,-50);await expect(backup).toBeVisible();
+  await swipe(page,main,x,y,25,-100);await expect(backup).toBeVisible();
+  // A genuine tap following a rejected drag must not be swallowed.
+  await backup.tap();await expect(page.getByRole("heading",{name:"バックアップ",exact:true})).toBeVisible();
+  await button(page,"戻る").click();await expect(backup).toBeVisible();
+  await backup.scrollIntoViewIfNeeded();
+  const fresh=(await backup.boundingBox())!;const freshY=fresh.y-box.y+fresh.height/2;
+  // Stable actual right-half movement, beginning over an ordinary button.
+  // It returns to the previous tab without accidentally opening backup.
+  await swipe(page,main,x,freshY,box.width*.35);
+  await expect(page.getByRole("main",{name:"レジ"})).toBeVisible();
+  await expect(page.getByText("全データを保存",{exact:true})).toHaveCount(0);
+  await button(page,"商品").click();await button(page,"商品を登録").click();
+  const input=page.getByLabel("商品名",{exact:true});
+  await input.fill("入力保護");
+  await input.scrollIntoViewIfNeeded();
+  const ib=(await input.boundingBox())!,m=(await main.boundingBox())!;
+  await swipe(page,main,ib.x-m.x+ib.width*.55,ib.y-m.y+ib.height/2,ib.width*.35);
+  await expect(input).toHaveValue("入力保護");
+  await expect(page.getByRole("dialog",{name:"変更を破棄しますか？"})).toHaveCount(0);
 });

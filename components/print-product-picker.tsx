@@ -1,5 +1,6 @@
-import {backDirection,canStartBackGesture,completedBackGesture} from "../lib/back-gesture";
-import { useEffect, useId, useMemo, useRef, useState, type RefObject, type PointerEvent } from "react";
+import {findBackControl} from "../lib/back-gesture";
+import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { ChevronLeft, Package, Minus, Plus, Search } from "lucide-react";
 import type { Product } from "../lib/db";
 import { productPrice } from "../lib/store";
@@ -36,46 +37,11 @@ export function PrintProductPicker({
   onDecide?:()=>void;
 }) {
   const title = useId();
-  const gesture = useRef<{ id: number; x: number; y: number; time: number; target: Element } | null>(null);
-  function close() {
-    gesture.current = null;
-    dialog.current?.close();
-  }
-  function onPointerDown(event: PointerEvent<HTMLDialogElement>) {
-    if (event.pointerType !== "touch") return;
-    gesture.current = null;
-    // Touch browsers can retarget a nearby label/checkbox via fat-finger
-    // adjustment even when the actual finger started in the empty padding.
-    // The physical start location, not that adjusted activation target, must
-    // distinguish the edge from an actual input or control.
-    const target=event.currentTarget;
-    if(!event.isPrimary||!(event.target instanceof Element)||!canStartBackGesture(target,event.target,event.clientX,event.clientY,{edgeOnly:true,physicalTarget:true}))return;
-    gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp, target };
-    // Capture only an accepted touch, not controls or vertical scrolling. The
-    // pan-y touch action still allows the browser to cancel for vertical scroll.
-    try { target.setPointerCapture(event.pointerId); } catch { /* native bubbling remains usable */ }
-  }
-  function onPointerMove(event: PointerEvent<HTMLDialogElement>) {
-    const start = gesture.current;
-    if (!start || event.pointerId !== start.id) return;
-    const dx = event.clientX - start.x;
-    const dy = Math.abs(event.clientY - start.y);
-    if (backDirection(dx,dy)==="reject") {
-      gesture.current = null;
-      if (start.target.hasPointerCapture(event.pointerId))
-        start.target.releasePointerCapture(event.pointerId);
-    }
-  }
-  function onPointerUp(event: PointerEvent<HTMLDialogElement>) {
-    const start = gesture.current;
-    gesture.current = null;
-    if (!start || event.pointerId !== start.id || window.getSelection()?.toString()) return;
-    const dx = event.clientX - start.x;
-    const dy = Math.abs(event.clientY - start.y);
-    if (completedBackGesture(dx,dy,event.timeStamp-start.time,event.currentTarget.clientWidth)){
-      if(searchActive)finishSearch();else close();
-    }
-  }
+  function close() { dialog.current?.close(); }
+  // Reuse the same touch-only return action. Physical hit testing preserves
+  // actual inputs/checkboxes even when the browser retargets nearby controls.
+  useSurfaceBackSwipe(true,()=>dialog.current?.open?dialog.current:null,
+    surface=>findBackControl(surface,'button[aria-label="戻る"]'),false,true);
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [query, setQuery] = useState("");
   const {effectiveQuery:deferredQuery,pending:queryPending,compositionEvents}=useProductSearchQuery(query);
@@ -187,14 +153,7 @@ export function PrintProductPicker({
       className="print-product-picker search-focus-surface"
       data-search-focus={searchAttribute}
       aria-labelledby={title}
-      onPointerDownCapture={onPointerDown}
-      onPointerMoveCapture={onPointerMove}
-      onPointerUpCapture={onPointerUp}
-      onPointerCancel={() => { gesture.current = null; }}
-      onLostPointerCapture={(event) => {
-        if (event.target === gesture.current?.target && event.pointerId === gesture.current.id) gesture.current = null;
-      }}
-      onClose={() => { gesture.current = null; compositionEvents.onBlur();finishSearch(); }}
+      onClose={() => { compositionEvents.onBlur();finishSearch(); }}
     >
       <div className="print-picker-controls print-picker-compact search-focus-controls" tabIndex={-1}
         ref={container => container?.setAttribute("autofocus", "")}>

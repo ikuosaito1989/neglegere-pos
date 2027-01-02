@@ -1,6 +1,8 @@
 import { Check, X, CircleHelp } from "lucide-react";
-import { useId, useRef, type PointerEvent } from "react";
+import { useId, useRef } from "react";
 import { Button } from "./button";
+import { useSurfaceBackSwipe } from "./use-surface-back-swipe";
+import { findBackControl } from "../lib/back-gesture";
 
 // Matches shared-store authorization in app/page.tsx, components/reports.tsx,
 // components/sharing.tsx and voice-clone/server/pos/service.ts.
@@ -29,43 +31,9 @@ function PermissionMark({ allowed }: { allowed: boolean }) {
 export function RoleGuide({text=false}: {text?:boolean} = {}) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const gesture = useRef<{ id: number; x: number; y: number; time: number } | null>(null);
-  function close() {
-    gesture.current = null;
-    dialog.current?.close();
-  }
-  function onPointerDown(event: PointerEvent<HTMLDialogElement>) {
-    gesture.current = null;
-    if (event.pointerType !== "touch" || !event.isPrimary || window.getSelection()?.toString()) return;
-    const target = document.elementFromPoint(event.clientX, event.clientY);
-    const modal = event.currentTarget;
-    if (!target || !modal.contains(target) || target.closest("button,a,input,select,textarea,label")) return;
-    const rect = modal.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-    if (x < 0 || x > Math.min(38, rect.width * .15)) return;
-    gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
-    try { modal.setPointerCapture(event.pointerId); } catch { /* bubbling still works */ }
-  }
-  function onPointerMove(event: PointerEvent<HTMLDialogElement>) {
-    const start = gesture.current;
-    if (!start || start.id !== event.pointerId) return;
-    const dx = event.clientX - start.x;
-    const dy = Math.abs(event.clientY - start.y);
-    if (Math.max(Math.abs(dx), dy) < 8) return;
-    if (dx <= 0 || dy > dx * .55) {
-      gesture.current = null;
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  }
-  function onPointerUp(event: PointerEvent<HTMLDialogElement>) {
-    const start = gesture.current;
-    gesture.current = null;
-    if (!start || start.id !== event.pointerId || window.getSelection()?.toString()) return;
-    const dx = event.clientX - start.x;
-    const dy = Math.abs(event.clientY - start.y);
-    if (dy <= dx * .45 &&
-      (dx >= Math.min(112, event.currentTarget.clientWidth * .3) || (dx >= 48 && dx >= (event.timeStamp - start.time) * .45))) close();
-  }
+  function close() { dialog.current?.close(); }
+  useSurfaceBackSwipe(true,()=>dialog.current?.open?dialog.current:null,
+    surface=>findBackControl(surface,'button[aria-label="権限の説明を閉じる"]'),false,true);
   return (
     <>
       <button type="button" className={text?"invite-role-guide-link":"role-guide-trigger"} aria-label={text?"権限の詳細を見る":"権限について"} aria-haspopup="dialog"
@@ -79,9 +47,7 @@ export function RoleGuide({text=false}: {text?:boolean} = {}) {
         {text?<><span>権限の詳細を見る</span><CircleHelp size={18} aria-hidden="true"/></>:<CircleHelp size={21} aria-hidden="true" />}
       </button>
       <dialog className="role-guide-dialog" ref={dialog} aria-labelledby={id + "-title"} aria-describedby={id + "-description"}
-        onPointerDownCapture={onPointerDown} onPointerMoveCapture={onPointerMove} onPointerUpCapture={onPointerUp}
-        onPointerCancel={() => { gesture.current = null; }} onLostPointerCapture={() => { gesture.current = null; }}
-        onClose={() => { gesture.current = null; }}>
+        >
         <div className="role-guide-content" tabIndex={-1} ref={node => { node?.setAttribute("autofocus", ""); }}>
           <div className="role-guide-heading">
             <h2 id={id + "-title"}>権限について</h2>
