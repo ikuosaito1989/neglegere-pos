@@ -29,9 +29,10 @@ export function useQuickPreparation(enabled: boolean, tab: number): QuickSelecti
       const selected=currentSelection.current;
       const intersects=(part:ObsRange,key:string)=>rangesOverlap(part,{d:1,from:key,to:key});
       type ObsRange=ObservabilitySet[string];
-      const settingsPrefix="idb://"+db.name+"/settings/";
+      const imagePrefix="idb://"+db.name+"/productImages/",settingsPrefix="idb://"+db.name+"/settings/";
       if(Object.entries(parts).some(([name,range])=>{
         if(prefixes.some(prefix=>name.startsWith(prefix)))return true;
+        if(name.startsWith(imagePrefix))return !selected||selected.ids.some(id=>intersects(range,id));
         if(name.startsWith(settingsPrefix))return !selected||intersects(range,quickPinsKey(selected.scope));
         return false;
       })){currentSelection.current=undefined;invalidate();}

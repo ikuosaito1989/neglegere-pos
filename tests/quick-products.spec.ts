@@ -131,7 +131,7 @@ test("共有レジのみは売上が配布されなくても登録順と手動�
  await expect(page.getByRole("region",{name:"カート"})).toContainText("バナナ");
 });
 
-test("レジの初回・再入場は1万件でも番号付き売れ筋を同時表示し、写真に依存しない",async({page})=>{
+test("レジの初回・再入場は1万件でも実写真と番号付き売れ筋を安定表示し、読取失敗で形を変えない",async({page},info)=>{
  test.setTimeout(120000);
  await page.setViewportSize({width:375,height:667});
  // Collect only painted layouts: never a list-only card before the 3 tiles.
@@ -177,7 +177,9 @@ test("レジの初回・再入場は1万件でも番号付き売れ筋を同時�
  await page.reload();
  await expect(tiles(page).locator("b")).toHaveText(["クッキー","ミニポーチ","コーヒー"],{timeout:20000});
  await expect(tiles(page).locator(".quick-tile-number")).toHaveText(["No.10001","No.10002","No.10003"]);
- await expect(tiles(page).locator("img")).toHaveCount(0);
+ await expect(tiles(page).locator("img")).toHaveCount(2);
+ await expect(tiles(page).last().locator(".quick-tile-thumb svg")).toBeVisible();
+ await expect.poll(()=>tiles(page).locator("img").evaluateAll(imgs=>imgs.every(img=>img instanceof HTMLImageElement&&img.complete&&img.naturalWidth===96&&img.naturalHeight===96))).toBe(true);
  const frames=()=>page.evaluate(()=>(window as unknown as {quickFrames:number[][]}).quickFrames);
  await page.waitForTimeout(150);
  expect((await frames()).length).toBeGreaterThan(0);
@@ -195,8 +197,15 @@ test("レジの初回・再入場は1万件でも番号付き売れ筋を同時�
  expect((await frames()).every(frame=>frame[0]===3)).toBeTruthy();
  await page.emulateMedia({colorScheme:"dark"});
  await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
- await expect(tiles(page).locator("img")).toHaveCount(0);
+ await expect(tiles(page).locator("img")).toHaveCount(2);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+ for(const width of [320,375]){
+   await settledTileGeometry(page,width,667);
+   await page.screenshot({path:info.outputPath("quick-photos-"+width+".png"),animations:"disabled"});
+ }
+ await page.emulateMedia({colorScheme:"light"});
+ await expect(page.locator("html")).toHaveAttribute("data-theme","light");
+ await page.screenshot({path:info.outputPath("quick-photos-375-light.png"),animations:"disabled"});
  // A stock/price-safe quick add and the original three positions still work.
  await tiles(page).first().click();
  await expect(page.getByRole("region",{name:"カート"})).toContainText("クッキー");
@@ -239,11 +248,11 @@ async function settledTileGeometry(page:Page,width:number,height:number){
  await page.setViewportSize({width,height});
  await page.evaluate(async()=>{await document.fonts.ready;await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame)});
  const geometry=await tiles(page).evaluateAll(nodes=>nodes.map(node=>{
-  const r=node.getBoundingClientRect(),name=node.querySelector("b")!,number=node.querySelector(".quick-tile-number")!,price=node.querySelector(".quick-tile-price")!;
+  const r=node.getBoundingClientRect(),name=node.querySelector("b")!,number=node.querySelector(".quick-tile-number")!,price=node.querySelector(".quick-tile-price")!,photo=node.querySelector(".quick-tile-thumb")!.getBoundingClientRect();
   const nr=number.getBoundingClientRect(),pr=price.getBoundingClientRect(),title=name.getBoundingClientRect();
   const glyphs=(element:Element)=>{const range=document.createRange();range.selectNodeContents(element);return [...range.getClientRects()].map(x=>({left:x.left,right:x.right,top:x.top,bottom:x.bottom}));};
   const numberGlyphs=glyphs(number),priceGlyphs=glyphs(price);
-  return {height:r.height,y:r.y,nameHeight:title.height,nameY:title.y-r.y,numberY:nr.y-r.y,priceY:pr.y-r.y,
+  return {height:r.height,y:r.y,nameHeight:title.height,nameY:title.y-r.y,numberY:nr.y-r.y,priceY:pr.y-r.y,photoY:photo.y-r.y,photoFits:photo.width===24&&photo.height===24&&photo.bottom<=nr.top+1,
    numberWidth:number.clientWidth,numberScrollWidth:number.scrollWidth,numberHeight:number.clientHeight,numberScrollHeight:number.scrollHeight,
    numberFits:number.scrollWidth<=number.clientWidth+1&&number.scrollHeight<=number.clientHeight+1&&numberGlyphs.every(g=>g.left>=r.left-1&&g.right<=r.right+1&&g.bottom<=title.top+1),
    priceFits:price.scrollWidth<=price.clientWidth+1&&price.scrollHeight<=price.clientHeight+1&&priceGlyphs.every(g=>g.left>=pr.left-1&&g.right<=pr.right+1&&g.bottom<=r.bottom+1)
@@ -252,11 +261,12 @@ async function settledTileGeometry(page:Page,width:number,height:number){
  expect(geometry).toHaveLength(3);
  // Every number/price glyph remains within its own slot/card; names have one
  // physical line regardless of font metrics, and corresponding rows align.
- expect(geometry.every(row=>row.nameHeight<=15.5&&row.numberFits&&row.priceFits),JSON.stringify(geometry)).toBeTruthy();
+ expect(geometry.every(row=>row.nameHeight<=15.5&&row.numberFits&&row.priceFits&&row.photoFits),JSON.stringify(geometry)).toBeTruthy();
  for(const row of geometry){
   expect(Math.abs(row.y-geometry[0].y)).toBeLessThanOrEqual(1);
   expect(Math.abs(row.height-geometry[0].height)).toBeLessThanOrEqual(1);
   expect(Math.abs(row.nameY-geometry[0].nameY)).toBeLessThanOrEqual(1);
+  expect(Math.abs(row.photoY-geometry[0].photoY)).toBeLessThanOrEqual(1);
   expect(Math.abs(row.numberY-geometry[0].numberY)).toBeLessThanOrEqual(1);
   expect(Math.abs(row.priceY-geometry[0].priceY)).toBeLessThanOrEqual(1);
  }

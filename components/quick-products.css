@@ -1,14 +1,14 @@
-/* Three compact rows: the immutable number gets the entire width; the add
+/* Four compact rows: image geometry is isolated; the immutable number gets the entire width; the add
    affordance shares the price row, whose amount may wrap but never truncate.
    Keep all three cards aligned at 320px, independent of system font metrics. */
 .quick-products-body>.quick-products-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-.quick-products-grid .quick-product-tile{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(19px,auto) 15px minmax(17px,1fr);align-items:start;align-content:start;gap:4px;min-height:76px;padding:6px 7px}
+.quick-products-grid .quick-product-tile{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:24px minmax(19px,auto) 15px minmax(17px,1fr);align-items:start;align-content:start;gap:4px;min-height:104px;padding:6px 7px}
 .quick-products-grid .quick-tile-number-row{display:flex;align-items:flex-start;min-width:0;min-height:19px;padding-top:2px}
 .quick-products-grid .quick-tile-number{display:block;width:100%;min-width:0;min-height:1.2em;font-size:11px;line-height:1.2;color:var(--sub);font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
 .quick-products-grid .quick-tile-number-wide{font-size:10px}
 /* Older WebViews without subgrid get an expanded number row for unusually
    large numbers; no neighboring icon can consume their number width. */
-.quick-products-grid:has(.quick-tile-number-wide) .quick-product-tile{grid-template-rows:minmax(38px,auto) 15px minmax(17px,1fr)}
+.quick-products-grid:has(.quick-tile-number-wide) .quick-product-tile{grid-template-rows:24px minmax(38px,auto) 15px minmax(17px,1fr)}
 .quick-products-grid .quick-product-tile>b{display:block;min-width:0;height:15px;max-height:15px;font-size:12px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
 .quick-products-grid .quick-product-tile>b:has(.quick-tile-name-suffix){display:flex;align-items:center}
 .quick-tile-name-prefix{flex:1;min-width:0;overflow:hidden}
@@ -20,10 +20,15 @@
 /* Real shared rows adapt to font/user text-size differences and the actual
    wrapping height, so no hard-coded character threshold can clip numbers. */
 @supports(grid-template-rows:subgrid){
-  .quick-products-body>.quick-products-grid{grid-template-rows:auto 15px auto;row-gap:4px}
-  .quick-products-grid .quick-product-tile,.quick-products-grid:has(.quick-tile-number-wide) .quick-product-tile{grid-row:span 3;grid-template-rows:subgrid}
-  .quick-products-grid .quick-product-placeholder{grid-row:span 3}
+  .quick-products-body>.quick-products-grid{grid-template-rows:24px auto 15px auto;row-gap:4px}
+  .quick-products-grid .quick-product-tile,.quick-products-grid:has(.quick-tile-number-wide) .quick-product-tile{grid-row:span 4;grid-template-rows:subgrid}
+  .quick-products-grid .quick-product-placeholder{grid-row:span 4}
 }
-.quick-products-grid .quick-product-placeholder{min-height:76px;border:1px solid var(--line);border-radius:13px;background:var(--brand-muted,var(--line));opacity:.35}
+.quick-products-grid .quick-product-placeholder{min-height:104px;border:1px solid var(--line);border-radius:13px;background:var(--brand-muted,var(--line));opacity:.35}
 .register-preparation{min-height:12rem;display:grid;place-content:center;text-align:center;gap:1rem;padding:1.5rem}
 .quick-products-grid .quick-product-placeholder.pos-skeleton{opacity:1}
+
+.quick-products-grid .quick-tile-image-row{display:flex;align-items:center;min-height:24px;min-width:0}
+.quick-products-grid .quick-tile-thumb{display:grid;place-items:center;width:24px;height:24px;flex:none;border-radius:6px;overflow:hidden;background:var(--neutral-muted,var(--line));color:var(--ink)}
+.quick-products-grid .quick-tile-thumb img{display:block;width:24px;height:24px;object-fit:cover}
+.quick-products-grid .quick-tile-image-skeleton{width:24px;height:24px;border-radius:6px}
