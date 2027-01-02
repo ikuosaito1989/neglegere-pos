@@ -1,18 +1,20 @@
 import {test,expect,type Page} from "@playwright/test";
 type Invitation={id:string;targets:string;expires:number;consumed:number;revoked:number};
-async function fixture(page:Page){
+async function fixture(page:Page,holdTabAccount=false){
   const store={id:crypto.randomUUID(),name:"合成管理店舗",role:"owner"},staff=crypto.randomUUID();
   const member={store:store.id,staff,name:"合成スタッフ",role:"staff"};
   const invitations:Invitation[]=[];
   let reads=0,accounts=0,issueCalls=0,accessCalls=0,revokeCalls=0,roleLost=false,loseOnInvite=false,loseAfterAccess=false,accountAvailable=true;
+  let releaseTabAccount:()=>void=()=>{};const tabAccountGate=new Promise<void>(resolve=>releaseTabAccount=resolve);
+  const readCursors:(string|null)[]=[];
   await page.context().route("https://neglegere.com/**",route=>route.abort());
   await page.addInitScript(id=>{localStorage.setItem("pos.remote",id);localStorage.setItem("pos.session","e".repeat(64));Object.defineProperty(navigator,"standalone",{get:()=>true});},store.id);
   await page.route("https://neglegere.com/api/pos",async route=>{
     const headers={"access-control-allow-origin":"*","access-control-allow-headers":"authorization,content-type","access-control-allow-methods":"POST,OPTIONS"};
     if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
     const {action,payload}=route.request().postDataJSON();
-    if(action==="account"){accounts++;if(!accountAvailable)return route.abort("failed");return route.fulfill({headers,json:{owner:!roleLost,stores:[{...store,role:roleLost?"staff":"owner"}],members:roleLost?[]:[member],invitations:roleLost?[]:invitations,deltaSync:true}});}
-    if(action==="read"){reads++;return route.fulfill({headers,json:{role:roleLost?"staff":"owner",version:1,cursor:"v1",serverTime:Date.now(),...(payload?.cursor?{delta:true}:{}),data:{products:[]}}});}
+    if(action==="account"){accounts++;if(holdTabAccount&&accounts===2)await tabAccountGate;if(!accountAvailable)return route.abort("failed");return route.fulfill({headers,json:{owner:!roleLost,stores:[{...store,role:roleLost?"staff":"owner"}],members:roleLost?[]:[member],invitations:roleLost?[]:invitations,deltaSync:true}});}
+    if(action==="read"){reads++;readCursors.push(payload?.cursor??null);return route.fulfill({headers,json:{role:roleLost?"staff":"owner",version:1,cursor:"v1",serverTime:Date.now(),...(payload?.cursor?{delta:true}:{}),data:{products:[]}}});}
     if(action==="access"){accessCalls++;expect(payload.staff).toBe(staff);member.role=payload.role;if(loseAfterAccess)accountAvailable=false;return route.fulfill({headers,json:{}});}
     if(action==="invite"){
       issueCalls++;
@@ -24,13 +26,32 @@ async function fixture(page:Page){
     throw Error("Unexpected fixture action "+action);
   });
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
-  const open=async()=>{await page.goto("/");await expect(button("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});await button("設定").click();await button("スタッフ・招待").click();};
+  const open=async()=>{
+    await page.goto("/");
+    await expect(button("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});
+    await expect.poll(()=>reads).toBe(1);
+    await button("設定").click();
+    // Explicit tab navigation intentionally revalidates the current store.
+    // This background account→delta read may still be in flight when the
+    // Settings menu becomes interactive; it is not a roster mutation.
+    // Reproduce the timing race by holding the second account response, then
+    // wait for the actual delta publication before the performance baseline.
+    if(holdTabAccount){
+      try{await expect.poll(()=>accounts).toBe(2);expect(reads).toBe(1);}
+      finally{releaseTabAccount();}
+    }
+    await expect.poll(()=>reads).toBe(2);
+    expect(readCursors).toEqual([null,"v1"]);
+    await expect(page.locator(".settings-storage-source .shop-storage-tag")).toHaveText("クラウド保存");
+    await button("スタッフ・招待").click();
+  };
   return {store,member,button,open,counts:()=>({reads,accounts,issueCalls,accessCalls,revokeCalls}),loseOnInvite(){loseOnInvite=true;},loseAfterAccess(){loseAfterAccess=true;},restoreAccount(){accountAvailable=true;}};
 }
 
 test("権限変更・招待発行・取消後はアカウント一覧のみ確認し店舗データを再取得しない",async({page})=>{
-  const f=await fixture(page);await f.open();
+  const f=await fixture(page,true);await f.open();
   const initial=f.counts();
+  expect(initial).toEqual({reads:2,accounts:2,accessCalls:0,issueCalls:0,revokeCalls:0});
   await page.getByRole("button",{name:/スタッフ一覧/}).click();
   await page.getByRole("button",{name:/合成スタッフ.*権限を編集/}).click();
   await page.getByRole("group",{name:"スタッフの権限"}).getByRole("radio",{name:/レジのみ/}).check();

@@ -1,3 +1,4 @@
+import {createLocalShopThroughSettings} from "./support/create-local-shop";
 import {test,expect,type Page} from "@playwright/test";
 import {createHash} from "node:crypto";
 import {firstGuideKey} from "../lib/first-guide-state";
@@ -8,9 +9,7 @@ const token="a".repeat(64),hash=createHash("sha256").update(token).digest("hex")
 const origin="https://neglegere.com/api/pos";
 const cors={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, content-type","access-control-allow-methods":"POST, OPTIONS"};
 async function newShop(page:Page,name:string){
-  await page.locator(".shop-select").click();await button(page,"店舗管理").click();await button(page,"店舗を追加").click();
-  await page.getByLabel("店舗名",{exact:true}).fill(name);
-  await Promise.all([page.waitForNavigation(),button(page,"追加して切り替え").click()]);
+  await createLocalShopThroughSettings(page,name);
   await expect(guide(page)).toBeVisible({timeout:20000});
   await expect(page.locator(".shop-select")).toContainText(name);
 }

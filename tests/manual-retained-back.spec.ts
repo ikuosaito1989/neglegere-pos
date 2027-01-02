@@ -41,6 +41,13 @@ for(const variant of [{width:320,height:568,embedded:false},{width:390,height:84
     const first=await drag(page,front,false);
     try{
       await expect(host.locator("[data-back-retained-active]")).toHaveCount(1);
+      // The first touchmove makes the retained pane active synchronously.
+      // Motion paints the most recent pointer offset on the next render
+      // frame; wait for that real geometry while the finger is still down.
+      await expect.poll(()=>host.evaluate(el=>{
+        const r=el.querySelector<HTMLElement>("[data-back-retained-active]"),f=el.querySelector<HTMLElement>("[data-back-retained-front]");
+        return r&&f?f.getBoundingClientRect().x-r.getBoundingClientRect().x:-1;
+      }),{timeout:2000,intervals:[16,32,50,100]}).toBeGreaterThan(first.dx-3);
       const frame=await host.evaluate(el=>{
         const r=el.querySelector<HTMLElement>("[data-back-retained-active]")!,f=el.querySelector<HTMLElement>("[data-back-retained-front]")!;
         return {rear:r.dataset.testOriginal,heading:r.querySelector("h1")?.textContent,front:f.getBoundingClientRect().x-rearX(r),dim:r.style.filter,duplicate:el.querySelectorAll("[data-back-retained-active]").length};

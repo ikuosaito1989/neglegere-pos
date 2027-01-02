@@ -1,3 +1,4 @@
+import {createLocalShopThroughSettings} from "./support/create-local-shop";
 import {selectRegisterPickerProduct} from "./support/register-picker";
 import release from "../version.json";
 import QR from "qrcode";
@@ -6196,11 +6197,7 @@ test("スキャンの商品番号を現在の店舗の最大桁に制限し過�
   await camera.getByRole("button",{name:"戻る",exact:true}).click();
   // Store selection reloads its own local database: no previous catalogue or
   // max-number value may be inherited by a new store.
-  await page.locator(".shop-select").click();
-  await btn("店舗管理").click();
-  await btn("店舗を追加").click();
-  await page.getByLabel("店舗名",{exact:true}).fill("桁数別店舗");
-  await Promise.all([page.waitForNavigation(),btn("追加して切り替え").click()]);
+  await createLocalShopThroughSettings(page,"桁数別店舗");
   await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
   await expect(page.locator(".shop-select span")).toHaveText("桁数別店舗");
   await btn("レジ").click();
