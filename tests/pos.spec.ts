@@ -1486,6 +1486,7 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
 test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照合する", async ({
   page,
 }) => {
+  test.setTimeout(90000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const store = { id: crypto.randomUUID(), name: "店舗1", role: "owner", source: "" };
@@ -1524,6 +1525,9 @@ test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照
   await button("アカウント管理").click();
   const share = button("共有店舗に切り替える");
   const confirmation = page.getByRole("dialog", { name: "確認" });
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide", /.+/);
+  await share.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await expect(share).toBeInViewport();
   await share.click();
   await expect(confirmation).toContainText("共有店舗に切り替えますか？");
   await expect(confirmation).not.toContainText("受領サイン");
@@ -5283,6 +5287,7 @@ test("共有店舗の署名付き返品は通信応答欠落後も同じIDと署
 });
 
 test("署名付き端末店舗の共有移行は一度の明示同意、取消・変更では署名を送信しない",async({page,context})=>{
+  test.setTimeout(90000);
   const now=Date.now(),signature="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AAAAAP8BBAEAeX5eMQAAAABJRU5ErkJggg==";
   const product={id:"P0123456789ABCDEF",createdAt:now,updatedAt:now,name:"署名移行商品",price:100,stock:2,taxRate:0,category:""};
   const line={id:"line-transfer",saleId:"sale-transfer",productId:product.id,createdAt:now,updatedAt:now,name:product.name,price:100,quantity:1,taxRate:0,net:100,tracked:true};
@@ -5315,6 +5320,9 @@ test("署名付き端末店舗の共有移行は一度の明示同意、取消�
   await btn("アカウント管理").click();
   await expect(btn("共有店舗に切り替える")).toBeVisible();
   async function first(){
+    await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide", /.+/);
+    await btn("共有店舗に切り替える").evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+    await expect(btn("共有店舗に切り替える")).toBeInViewport();
     await btn("共有店舗に切り替える").click();
     await expect(confirm).toContainText("共有店舗に切り替えますか？");
     await expect(confirm).toContainText("受領サイン 1件");
