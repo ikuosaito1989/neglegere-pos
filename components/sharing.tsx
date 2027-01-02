@@ -851,11 +851,10 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     stop();
     if (
       !await confirmAction(
-        `「${name}」を共有店舗に切り替えますか？\n\nクラウド保存で、機種変更も安心。複数端末で使えます。\n\n商品編集・管理には通信が必要です。`,
+        `「${name}」を共有店舗に切り替えますか？\n\nクラウド保存で、機種変更も安心。複数端末で使えます。${localSignatures.length?"\n受領サイン "+localSignatures.length+"件も保存します（管理者のみ閲覧）。":""}\n\n商品編集・管理には通信が必要です。`,
       )
     )
       return;
-    if(localSignatures.length && !await confirmAction("受領サイン "+localSignatures.length+"件も共有店舗へ移行しますか？\n署名は共有店舗の管理者のみ閲覧できます。キャンセルした場合、店舗と署名は端末内に残ります。")) return;
     stop=startLoading("共有店舗に切り替え中…");
     await withCartWriteLock(db.name,async()=>{
     await assertNoCartDrafts(db);

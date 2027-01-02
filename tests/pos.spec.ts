@@ -1525,6 +1525,8 @@ test("共有成功後だけ店舗を一本化し、旧版の共有元もIDで照
   const share = button("共有店舗に切り替える");
   const confirmation = page.getByRole("dialog", { name: "確認" });
   await share.click();
+  await expect(confirmation).toContainText("共有店舗に切り替えますか？");
+  await expect(confirmation).not.toContainText("受領サイン");
   await confirmation.getByRole("button", { name: "キャンセル" }).click();
   expect(calls).toBe(0);
   await share.click();
@@ -5280,7 +5282,7 @@ test("共有店舗の署名付き返品は通信応答欠落後も同じIDと署
   expect((attempts[3] as {request:unknown}).request).toEqual((attempts[4] as {request:unknown}).request);
 });
 
-test("署名付き端末店舗の共有移行は別途明示同意し、キャンセルでは署名を送信しない",async({page,context})=>{
+test("署名付き端末店舗の共有移行は一度の明示同意、取消・変更では署名を送信しない",async({page,context})=>{
   const now=Date.now(),signature="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AAAAAP8BBAEAeX5eMQAAAABJRU5ErkJggg==";
   const product={id:"P0123456789ABCDEF",createdAt:now,updatedAt:now,name:"署名移行商品",price:100,stock:2,taxRate:0,category:""};
   const line={id:"line-transfer",saleId:"sale-transfer",productId:product.id,createdAt:now,updatedAt:now,name:product.name,price:100,quantity:1,taxRate:0,net:100,tracked:true};
@@ -5314,11 +5316,27 @@ test("署名付き端末店舗の共有移行は別途明示同意し、キャ�
   await expect(btn("共有店舗に切り替える")).toBeVisible();
   async function first(){
     await btn("共有店舗に切り替える").click();
-    await confirm.getByRole("button",{name:"続ける"}).click();
-    await expect(confirm).toContainText("受領サイン");
+    await expect(confirm).toContainText("共有店舗に切り替えますか？");
+    await expect(confirm).toContainText("受領サイン 1件");
+    await expect(confirm).toContainText("管理者のみ閲覧");
   }
+  const signatureRows=(replacement?:typeof signatures)=>page.evaluate(replacement=>new Promise<unknown[]>((resolve,reject)=>{
+    const req=indexedDB.open("neglegere-pos");req.onerror=()=>reject(req.error);req.onsuccess=()=>{
+      const db=req.result,tx=db.transaction("refundSignatures",replacement?"readwrite":"readonly"),table=tx.objectStore("refundSignatures");
+      if(replacement){table.clear();for(const row of replacement)table.put(row);}
+      const rows=table.getAll();tx.oncomplete=()=>{db.close();resolve(rows.result);};tx.onabort=()=>reject(tx.error);
+    };
+  }),replacement);
   await first();await confirm.getByRole("button",{name:"キャンセル"}).click();
-  expect(payloads).toHaveLength(0);
+  expect(payloads).toHaveLength(0);expect(await signatureRows()).toEqual(signatures);
+  // A concurrent change to the signature set invalidates the exact consent
+  // snapshot. Restore the synthetic record afterwards, never upload it under
+  // a consent for a different set.
+  await first();await signatureRows([]);
+  await confirm.getByRole("button",{name:"続ける"}).click();
+  await expect(page.getByText(/署名またはログイン状態が変更されました/)).toBeVisible();
+  expect(payloads).toHaveLength(0);await signatureRows(signatures);
+  await expect(page.getByText(/署名またはログイン状態が変更されました/)).toBeHidden();
   await first();
   await page.evaluate(()=>localStorage.setItem("pos.session","b".repeat(64)));
   await confirm.getByRole("button",{name:"続ける"}).click();
@@ -5326,6 +5344,7 @@ test("署名付き端末店舗の共有移行は別途明示同意し、キャ�
   expect(payloads).toHaveLength(0);
   await page.evaluate(()=>localStorage.setItem("pos.session","a".repeat(64)));
   await first();await confirm.getByRole("button",{name:"続ける"}).click();
+  await expect(confirm).toBeHidden();
   await expect.poll(()=>payloads.length).toBe(1);
   expect(payloads[0].refundSignaturesConfirmed).toBe(true);
   expect(payloads[0].refundSignatures).toEqual(signatures);
