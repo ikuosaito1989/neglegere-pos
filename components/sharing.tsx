@@ -862,10 +862,13 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
     const hasNotes=(snapshot.sales as Sale[]).some(s=>s.memo||s.discountReason);
     const hasDiscounts=(snapshot.sales as Sale[]).some(s=>s.cartDiscount)||(snapshot.saleItems as Item[]).some(i=>i.lineDiscount);
     const hasAdHoc=(snapshot.saleItems as Item[]).some(i=>i.adHoc);
-    if(hasNotes||hasDiscounts||hasAdHoc){
+    const hasWebP=(snapshot.productImages as {src:string}[]).some(photo=>photo.src.startsWith("data:image/webp;"));
+    if(hasNotes||hasDiscounts||hasAdHoc||hasWebP){
       const capabilities=await api<Account>("account");
       if(hasNotes&&!capabilities.checkoutNotes||hasDiscounts&&!capabilities.checkoutDiscounts||hasAdHoc&&!capabilities.adHocCheckout)
         throw Error("新しい会計履歴の共有に対応するまで端末内に保存します");
+      if(hasWebP&&!capabilities.productImageWebP)
+        throw Error("商品画像の新形式に対応するまで端末内に保存します");
     }
     const {refundSignatures, receiptRecords, inventoryMovements = [], ...data} = snapshot;
     const hasInventory=inventoryMovements.length>0||(data.products as {lowStockThreshold?:number|null}[]).some(p=>p.lowStockThreshold!=null);

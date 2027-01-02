@@ -1,3 +1,4 @@
+import {dismissCenteredDialog} from "../lib/dialog-dismiss";
 import { Check, X, CircleHelp } from "lucide-react";
 import { useId, useRef } from "react";
 import { Button } from "./button";
@@ -30,7 +31,7 @@ function PermissionMark({ allowed }: { allowed: boolean }) {
 export function RoleGuide({text=false}: {text?:boolean} = {}) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  function close() { dialog.current?.close(); }
+  function close() { dismissCenteredDialog(dialog.current); }
   useSurfaceBackSwipe(true,()=>dialog.current?.open?dialog.current:null,{allowLinks:false,physicalTarget:true});
   return (
     <>
@@ -44,7 +45,7 @@ export function RoleGuide({text=false}: {text?:boolean} = {}) {
         }}>
         {text?<><span>権限の詳細を見る</span><CircleHelp size={18} aria-hidden="true"/></>:<CircleHelp size={21} aria-hidden="true" />}
       </button>
-      <dialog className="role-guide-dialog" ref={dialog} aria-labelledby={id + "-title"} aria-describedby={id + "-description"}
+      <dialog className="role-guide-dialog" ref={dialog} aria-labelledby={id + "-title"} aria-describedby={id + "-description"} onCancel={event=>{event.preventDefault();close();}}
         >
         <div className="role-guide-content" tabIndex={-1} ref={node => { node?.setAttribute("autofocus", ""); }}>
           <div className="role-guide-heading">

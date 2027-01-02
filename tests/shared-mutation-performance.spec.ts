@@ -4,9 +4,10 @@ import {skipOptionalCashOpening} from "./support/cash-opening";
 test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);context.on("page",p=>void skipOptionalCashOpening(p));});
 import {createHash} from "node:crypto";
 import QR from "qrcode";
+import sharp from "sharp";
 import type {Product,Photo} from "../lib/db";
 
-test("共有店舗の画像は未取得でも編集時に消さず、自己アップロードを再ダウンロードしない",async({page,context})=>{
+for(const webp of [false,true])test("共有店舗の画像は未取得でも編集時に消さず、自己アップロードを再ダウンロードしない "+(webp?"WebP capability":"legacy API"),async({page,context})=>{
   test.setTimeout(120000);
   const store={id:crypto.randomUUID(),name:"合成試験店舗",role:"owner"};
   const stamp=Date.now()-1000;
@@ -28,7 +29,7 @@ test("共有店舗の画像は未取得でも編集時に消さず、自己ア�
     const headers={"access-control-allow-origin":"*","access-control-allow-headers":"authorization,content-type","access-control-allow-methods":"POST,OPTIONS"};
     if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
     const {action,payload}=route.request().postDataJSON();
-    if(action==="account")return route.fulfill({headers,json:{owner:true,stores:[store],members:[],invitations:[],productDetails:true,offlineCheckout:true,deltaSync:true,batchProductImages:true}});
+    if(action==="account")return route.fulfill({headers,json:{owner:true,stores:[store],members:[],invitations:[],productDetails:true,offlineCheckout:true,deltaSync:true,batchProductImages:true,...(webp?{productImageWebP:true}:{})}});
     if(action==="read"){
       const changed=payload?.cursor!=="v"+version,products=changed||payload?.forceProductIds?.length?[...rows.values()]:[];
       return route.fulfill({headers,json:{role:"owner",version,cursor:"v"+version,serverTime:Date.now(),...(payload?.cursor?{delta:true}:{}),data:{products},productImageRefs:changed?[...photos.values()].map(meta):[],deleted:{},offlineGrant:{...grant,proofs:Object.fromEntries(products.map(p=>[p.id,"synthetic-proof"]))}}});
@@ -81,7 +82,9 @@ test("共有店舗の画像は未取得でも編集時に消さず、自己ア�
     await button("保存する").click();
     await expect.poll(()=>payloads.length).toBe(2);
     const created=payloads[1].item.id;
-    expect(payloads[1].src).toMatch(/^data:image\/jpeg;base64,/);
+    expect(payloads[1].src).toMatch(webp?/^data:image\/webp;base64,/:/^data:image\/jpeg;base64,/);
+    const metaImage=await sharp(Buffer.from(payloads[1].src!.split(",")[1],"base64")).metadata();
+    expect(Math.max(metaImage.width!,metaImage.height!)).toBeLessThanOrEqual(640);
     await expect(page.getByText("新規画像商品",{exact:true})).toBeVisible();
     await expect.poll(()=>page.evaluate(({id,created})=>new Promise<{pending:number,src:string}|null>((resolve,reject)=>{
       const request=indexedDB.open("neglegere-pos-remote-"+id);request.onerror=()=>reject(request.error);

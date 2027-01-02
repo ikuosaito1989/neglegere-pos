@@ -1,3 +1,4 @@
+import {dismissCenteredDialog} from "../lib/dialog-dismiss";
 import {RequiredMark,RequiredLegend,ActionReason} from "./required-field";
 import {useCallback,useEffect,useLayoutEffect,useRef,useState,useId} from "react";
 import {flushSync} from "react-dom";
@@ -68,7 +69,7 @@ export function AccountingExport({today}:{today:string}){
   const valid=dateValid(period.start)&&dateValid(period.end)&&period.start<=period.end;
   function invalidate(){setEvents(undefined);setChecked(false);setError("");setEditingGeneric(false);setAccountOpen(false);}
   function change(next:JournalSettings){setSettings(next);setChecked(false);setError("");}
-  function close(){if(!lock.current)dialog.current?.close();}
+  function close(){if(!lock.current)dismissCenteredDialog(dialog.current);}
   async function open(){
     if(lock.current||opened)return;
     lock.current=true;

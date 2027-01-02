@@ -152,9 +152,13 @@ for(const mode of [
        f.width>=f.viewportWidth-1&&f.height>=f.viewportHeight-1)).toBe(true);
    }
    const entered=slides.filter(s=>normalize(s.frames[0].transform)==="translate3d(100%,0,0)"&&normalize(s.frames[1].transform)==="translate3d(0,0,0)");
-   const exited=slides.filter(s=>normalize(s.frames[1].transform)==="translate3d(100%,0,0)");
+   // A resolved pixel endpoint and a percentage endpoint are equivalent
+   // only if the actual full-width panel reaches the viewport's right edge.
+   // Classify exit by the real sought effect geometry, not CSS serialization.
+   const exited=slides.filter(s=>s.sought[4].x>=s.sought[4].viewportWidth-1);
    expect(entered.length).toBeGreaterThan(0);
    expect(exited.length).toBeGreaterThan(0);
+   expect(entered.length+exited.length).toBe(slides.length);
    // Exact-time browser samples must cover the whole opaque translation
    // with ordered geometry and genuine intermediate positions. Rapid back
    // may start mid-entry, but at least one ordinary exit must traverse the

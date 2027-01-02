@@ -1,4 +1,5 @@
 "use client";
+import {dismissCenteredDialog} from "../lib/dialog-dismiss";
 import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
 import {GuideArt} from "./guide-art";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
@@ -30,7 +31,7 @@ export function FirstGuideDialog({onDismiss}:{onDismiss:()=>void}){
     catch{queueMicrotask(()=>dismissRef.current());}
     return()=>{if(node.open)node.close();};
   },[]);
-  function dismiss(){if(dismissed.current)return;dismissed.current=true;dialog.current?.close();onDismiss();}
+  function dismiss(){if(dismissed.current)return;dismissed.current=true;const modal=dialog.current;if(!modal?.open){onDismiss();return;}dismissCenteredDialog(modal,()=>{modal.close();dismissRef.current();});}
   function move(delta:number){
     const next=step+delta;if(next<0||next>=slides.length)return;
     // At page one the Back control is removed. Move focus before that

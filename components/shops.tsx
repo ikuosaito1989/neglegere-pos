@@ -1,4 +1,4 @@
-import {BottomSheetGrip} from "./bottom-sheet";
+import {BottomSheetGrip,dismissBottomSheet} from "./bottom-sheet";
 
 import {shopNameError,validShopName} from "../lib/shop-name";
 import {markLocalGuidePending} from "../lib/first-guide-state";
@@ -100,9 +100,9 @@ export function ShopSwitcher({ onHelp,onCloud,onManagement }: { onHelp?: () => v
           {shared&&<span className="shop-select-role">・ {labels[shared.role]}</span>}
           <ChevronDown size={16} aria-hidden="true" />
         </button>
-        <dialog data-sheet-panel ref={menu} className="shop-menu-panel" aria-label="店舗を切り替える" onClick={e=>{if(e.target===e.currentTarget)menu.current?.close();}}>
+        <dialog data-sheet-panel ref={menu} className="shop-menu-panel" aria-label="店舗を切り替える" onCancel={e=>{e.preventDefault();dismissBottomSheet(menu.current,()=>menu.current?.close());}} onClick={e=>{if(e.target===e.currentTarget)dismissBottomSheet(menu.current,()=>menu.current?.close());}}>
           <div className="shop-sheet-content"><BottomSheetGrip/>
-          <header><h2>店舗を切り替える</h2><button type="button" data-sheet-dismiss aria-label="閉じる" onClick={()=>menu.current?.close()}><X/></button></header>
+          <header><h2>店舗を切り替える</h2><button type="button" data-sheet-dismiss aria-label="閉じる" onClick={()=>dismissBottomSheet(menu.current,()=>menu.current?.close())}><X/></button></header>
           <div className="shop-sheet-list" aria-label="店舗一覧">
           {remoteId && (offline || pendingCount > 0) ? <p>最新の店舗データの確認・保存が完了すると店舗を切り替えられます。</p> : <>
           {account && account.stores.length > 0 && (

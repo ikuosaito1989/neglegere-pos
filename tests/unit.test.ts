@@ -1,4 +1,5 @@
-import {backDirection,completedBackGesture,backReleaseVelocity,recordBackMotion,type BackMotionSample} from "../lib/back-gesture";
+import {detailMotionSeconds,releaseSpringEase} from "../lib/motion-timing";
+import {backDirection,completedBackGesture,backReleaseVelocity,backDragVelocity,recordBackMotion,type BackMotionSample} from "../lib/back-gesture";
 import "fake-indexeddb/auto";
 import { defaults, printLayout, printPageCount, snapshotPrint, printPDF, type PrintSnapshot } from "../lib/print";
 import { PDFDocument } from "pdf-lib";
@@ -1880,6 +1881,8 @@ it("在庫下書き・未確定書込みはバックアップから除外し、�
 
 it("mobile Back accepts short deliberate horizontal flicks and rejects jitter, slow short and diagonal motion",()=>{
   expect(backDirection(6,9)).toBe("pending");
+  expect(backDirection(7,0)).toBe("pending");
+  expect(backDirection(8,0)).toBe("right");
   expect(backDirection(12,7)).toBe("right");
   expect(backDirection(-12,2)).toBe("reject");
   expect(backDirection(12,15)).toBe("reject");
@@ -1899,4 +1902,16 @@ it("mobile Back accepts short deliberate horizontal flicks and rejects jitter, s
   expect(backReleaseVelocity(samples,30,200)).toBe(0);
   recordBackMotion(samples,20,210);
   expect(backReleaseVelocity(samples,20,210)).toBe(0);
+  const reversal:BackMotionSample[]=[{dx:0,time:0},{dx:100,time:35},{dx:90,time:65}];
+  expect(backDragVelocity(reversal,90,70)).toBeLessThanOrEqual(0);
+  expect(backReleaseVelocity(reversal,90,70)).toBe(0);
+  expect(detailMotionSeconds).toBe(.26);
+  for(const velocity of [-1500,0,1500]){
+    const ease=releaseSpringEase(300,velocity);
+    const values=Array.from({length:101},(_,i)=>ease(i/100));
+    expect(values[0]).toBe(0);expect(values.at(-1)).toBe(1);
+    expect(values.every((value,index)=>index===0||value>=values[index-1])).toBe(true);
+    expect(values.slice(1,-1).every(value=>value>0&&value<1)).toBe(true);
+  }
+  expect(releaseSpringEase(300,1500)(.05)).toBeGreaterThan(releaseSpringEase(300,0)(.05));
 });

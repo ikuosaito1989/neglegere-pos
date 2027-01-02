@@ -1,4 +1,5 @@
 "use client";
+import {slideDetailDialog} from "../lib/detail-transition";
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from "react";
 import {createPortal} from "react-dom";
 import {ArrowLeft,Maximize2} from "lucide-react";
@@ -61,10 +62,11 @@ function ImageDialog({figure,src,close}:{figure:ManualFigureData;src:string;clos
     d.showModal();back.current?.focus({preventScroll:true});
     return()=>{if(d.open)d.close();if(focus?.isConnected)focus.focus({preventScroll:true});};
   },[]);
+  const dismiss=()=>{const node=dialog.current;if(node?.open)slideDetailDialog(node,"back",close);};
   return createPortal(<dialog ref={dialog} className="manual-image-dialog" aria-label="操作画面の拡大表示"
-    onCancel={e=>{e.preventDefault();e.stopPropagation();close();}}>
+    onCancel={e=>{e.preventDefault();e.stopPropagation();dismiss();}}>
     <div className="manual-image-toolbar" role="group" aria-label="画像の操作">
-      <button type="button" className="icon-btn manual-image-back" aria-label="画像を閉じる" data-back="" ref={back} onClick={close}><ArrowLeft size={24} aria-hidden="true"/></button>
+      <button type="button" className="icon-btn manual-image-back" aria-label="画像を閉じる" data-back="" ref={back} onClick={dismiss}><ArrowLeft size={24} aria-hidden="true"/></button>
       <strong>画面例</strong>
     </div>
     <div className="manual-image-full">

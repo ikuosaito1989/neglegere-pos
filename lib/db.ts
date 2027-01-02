@@ -1,3 +1,4 @@
+import {validProductImage} from "./product-image";
 import {changedProductInfoTime} from "./product-updated-at";
 import type {ProductReading} from "./product-readings";
 import { assertSharedAvailable, logoutEpochChanged, readLogout, subscribeLogout } from "./logout-state";
@@ -90,9 +91,10 @@ export const item = meta.extend({
   lineDiscount: discountSpecSchema.optional(),
 });
 export const photo = meta.extend({
-  src: z.string().regex(/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/),
+  src: z.string().refine(validProductImage,"商品画像の形式または容量が不正です"),
 });
-export const paymentQr = photo.extend({
+export const paymentQr = meta.extend({
+  src: z.string().regex(/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/),
   name: z.string().trim().min(1).max(40),
 });
 export type PaymentQr = z.infer<typeof paymentQr>;
@@ -258,13 +260,13 @@ export function captureLocalProductScope(){
     if(sharedDestination(currentShopId)||typeof window!=="undefined"&&(stamp!==localShopSelectionStamp()||localStorage.getItem("pos.remote")))throw Error("店舗を確認して開き直してください");
   };
 }
-export async function save(input: Product, edit = false, src?: string) {
+export async function save(input: Product, edit = false, src?: string, rememberTax?:true) {
   const p = product.parse(input);
   if (remoteId) {
     if(p.lowStockThreshold!==undefined&&useShared.getState().account?.inventoryManagement!==true)throw Error("在庫通知に対応するまで店舗を同期して最新版へ更新してください");
     if(p.stock===null&&p.lowStockThreshold!=null)p.lowStockThreshold=null;
     if (!p.deleted) assertTaxRateAvailable(p.taxRate, Date.now(), useShared.getState().account?.taxRateOne === true);
-    return saveSharedProduct(p, edit, src);
+    return saveSharedProduct(p, edit, src, rememberTax);
   }
   const guard=captureLocalProductScope();
   const {withCartWriteLock}=await import("./cart-drafts");

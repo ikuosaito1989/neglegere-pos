@@ -25,7 +25,7 @@ export function BackHeading({
         data-back="screen"
         disabled={disabled}
         aria-label="戻る"
-        onClick={() => slide ? protect(() => void detailTransition("back", onBack)) : onBack()}
+        onClick={() => slide ? protect(() => void detailTransition("back", onBack,{interactiveBack:true})) : onBack()}
       >
         <ChevronLeft />
       </Button>

@@ -3,7 +3,9 @@
  * Never await decorative motion before starting a read or write. */
 import { animate, motionValue, NativeAnimation, frame, cancelFrame, type AnimationPlaybackControlsWithThen, type NativeAnimationOptions } from "motion";
 
-export const motionEase = {out:"easeOut" as const, detail:[.22,.76,.23,1] as [number,number,number,number], glass:[.20,.77,.24,1] as [number,number,number,number]} ;
+import {detailMotionEase,releaseSpringEase} from "./motion-timing";
+
+export const motionEase = {out:"easeOut" as const, detail:detailMotionEase, glass:[.20,.77,.24,1] as [number,number,number,number]} ;
 export function motionEnabled(){
   return typeof document !== "undefined" && !document.hidden && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
@@ -67,12 +69,16 @@ export function createMotionTrack(initial:number, paint:(number:number)=>void){
   function cancel(){revision++;unwatch?.();unwatch=undefined;animation?.stop();animation=undefined;cancelFrame(render);}
   function jump(next:number){if(disposed)return;cancel();value.jump(next);cancelFrame(render);render();}
   function follow(next:number){if(disposed)return;if(animation)cancel();value.set(next);}
-  function settle(target:number,duration=.13,done?:()=>void,ease:"easeOut"|"linear"|"easeInOut"="easeOut",spring=false){
+  function settle(target:number,duration=.13,done?:()=>void,ease:"easeOut"|"linear"|"easeInOut"="easeOut",spring=false,velocity?:number){
     if(disposed)return;
     cancel();const id=revision;
     const complete=()=>{if(disposed||revision!==id)return;unwatch?.();unwatch=undefined;animation=undefined;value.jump(target);cancelFrame(render);render();done?.();};
     if(!motionEnabled()||Math.abs(value.get()-target)<.01){complete();return;}
-    animation=animate(value,target,{...(spring?{type:"spring" as const,duration,bounce:0}:{duration,ease}),onComplete:complete});
+    // Motion's duration/bounce solver ignores velocity. Normalize a
+    // critically-damped release curve to the same duration as entry/exit
+    // while preserving the actual starting position and bounded velocity.
+    const release=velocity!==undefined&&spring?{duration,ease:releaseSpringEase(target-value.get(),velocity,duration)}:undefined;
+    animation=animate(value,target,{...(release??(spring?{type:"spring" as const,duration,bounce:0}:{duration,ease})),onComplete:complete});
     unwatch=watchInterruption(()=>{if(disposed||revision!==id)return;animation?.stop();complete();});
   }
   function destroy(){if(disposed)return;disposed=true;cancel();unsubscribe();value.destroy();}

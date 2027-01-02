@@ -371,7 +371,7 @@ body:has(.help-chat[data-active]) {
 .thread-actions .danger{color:var(--red)}
 .help-chat footer .thread-drawer a{display:flex;padding-top:18px;border-top:1px solid var(--line);text-decoration:none}
 .help-chat .thread-drawer small{text-align:left}
-@media(prefers-reduced-motion:no-preference){.help-chat .thread-drawer[open]{animation:drawer-in .2s ease-out}}
+@media(prefers-reduced-motion:no-preference){.help-chat .thread-drawer[open]{animation:drawer-in .26s cubic-bezier(.22,.76,.23,1)}}
 @keyframes drawer-in{from{transform:translateX(-100%)}to{transform:translateX(0)}}
 @media(max-height:520px){.help-chat .thread-drawer[open]{gap:4px;overflow:auto}.thread-results{flex:none;overflow:visible}.help-chat .welcome{padding:0}}
 

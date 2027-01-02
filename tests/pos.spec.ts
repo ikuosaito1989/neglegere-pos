@@ -631,6 +631,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await expect(page.getByText("未登録の商品コードです")).toBeVisible();
   await expect.poll(notes).toEqual([330, 165]);
   await button("閉じる").click();
+  await expect(panel.locator(".scanSheet")).toHaveCount(0);
   await page.waitForTimeout(1100);
   expect(await notes()).toEqual([330, 165]);
   await expect(page.getByText("未登録の商品コードです")).toHaveCount(0);
@@ -643,6 +644,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await expect(page.getByText("未登録の商品コードです")).toBeVisible();
   await expect.poll(notes).toEqual([330, 165, 330, 165]);
   await button("閉じる").click();
+  await expect(panel.locator(".scanSheet")).toHaveCount(0);
   await panel.locator("input[type=file]").setInputFiles({
     name: "registered.png",
     mimeType: "image/png",
@@ -651,6 +653,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await expect(button("カートに入れる")).toBeVisible();
   await expect.poll(notes).toEqual([330, 165, 330, 165, 2800]);
   await button("キャンセル").click();
+  await expect(panel.locator(".scanSheet")).toHaveCount(0);
   await expect(button("カートを見る")).toHaveCount(0);
   await page.evaluate(() => delete document.body.dataset.blank);
   await expect(panel.getByText("¥100")).toBeVisible();
@@ -680,6 +683,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
     panel.getByRole("img", { name: "緑茶の商品画像" }),
   ).toBeVisible();
   await button("キャンセル").click();
+  await expect(panel.locator(".scanSheet")).toHaveCount(0);
   await expect(button("カートを見る")).toContainText("カートを見る");
   await button("カートを見る").click();
   await expect(page.getByRole("region", { name: "カート" })).toBeFocused();
@@ -734,6 +738,7 @@ test("fullscreen only scanner releases camera on cart, checkout and exit", async
   await page.evaluate(() => (document.body.dataset.blank = "second"));
   await button("QR・バーコードをスキャン").click();
   await button("キャンセル").click();
+  await expect(panel.locator(".scanSheet")).toHaveCount(0);
   await expect(button("カートを見る")).toHaveCount(0);
   await button("戻る").click();
   await expect(button("QR・バーコードをスキャン")).toBeVisible();
@@ -2214,6 +2219,7 @@ test("レジ締めの営業開始・現金照合・再起動・店舗切替", as
   await expect(closeReview).toContainText("¥-10");
   await page.screenshot({path:info.outputPath("cash-close-review.png"),animations:"disabled"});
   await closeReview.getByRole("button",{name:"戻って修正"}).click();
+  await expect(closeReview).toBeHidden();
   await expect(page.getByLabel("実際の現金残高（円）")).toHaveValue("5240");
   await button("レジ締めを確定する").click();
   await closeReview.getByRole("button", { name: "レジ締めを確定する" }).click();
@@ -2338,6 +2344,7 @@ test("未登録の商品バーコードから新規登録へ移動し、カー�
   await expect(result).toContainText("未登録の商品コードです");
   await expect(registerHelp).toHaveCount(0);
   await button("閉じる").click();
+  await expect(result).toHaveCount(0);
   await expect(camera).toBeVisible();
   await photo.setInputFiles({ name: "new.png", mimeType: "image/png", buffer: globalImage });
   await expect(result).toContainText("別のコードで再度お試しください");
@@ -2346,6 +2353,7 @@ test("未登録の商品バーコードから新規登録へ移動し、カー�
   await expect(registerHelp).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   expect(requests).toBe(0);
   await button("閉じる").click();
+  await expect(result).toHaveCount(0);
   await expect(camera).toBeVisible();
   await photo.setInputFiles({ name: "new2.png", mimeType: "image/png", buffer: globalImage });
   await expect(registerHelp).toBeVisible();
@@ -6274,10 +6282,12 @@ test("商品ごとの円・率値引きと会計全体率割引を併用して�
   const dialog=page.getByRole("dialog",{name:"商品値引き"});
   await dialog.getByLabel("値引き金額（円）").fill("25");
   await dialog.getByRole("button",{name:"値引きを反映"}).click();
+  await expect(dialog).toBeHidden();
   await button("値引き商品Bの商品値引き").click();
   await dialog.getByLabel("値引き方法").selectOption("percent");
   await dialog.getByLabel("割引率（%）",{exact:true}).fill("10");
   await dialog.getByRole("button",{name:"値引きを反映"}).click();
+  await expect(dialog).toBeHidden();
   await page.getByRole("group",{name:"会計全体の値引き方法"}).getByRole("radio",{name:"割引率（%）"}).click();
   await page.getByLabel("割引（％）").fill("15");
   await expect(page.getByLabel("合計金額（円）")).toHaveValue("387");
@@ -6293,6 +6303,7 @@ test("商品ごとの円・率値引きと会計全体率割引を併用して�
   await expect(receipt).toContainText("10％対象（税込）");
   await expect(receipt).toContainText("8％対象（税込）");
   await receipt.getByRole("button",{name:"閉じる"}).click();
+  await expect(receipt).toBeHidden();
   await page.getByLabel("お預かり（円）").fill("500");
   await button("会計を完了").click();
   await expect(page.getByText(/会計完了/)).toBeVisible();

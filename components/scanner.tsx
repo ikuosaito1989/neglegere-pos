@@ -79,7 +79,8 @@ export function Scanner({
   const [locked, lock] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   // The live camera is portaled outside main. Register its actual Back once;
-  // target, video, numbers and native camera operations keep ownership.
+  // The live video is not an interactive player. Its camera surface and scan
+  // frame may return; active number editing/scan actions retain ownership.
   useSurfaceBackSwipe(active,()=>panel.current);
 
   const { cart, message } = usePOS();
@@ -948,6 +949,16 @@ export function Scanner({
                 void add?.(p);
               }}
               close={() => display("")}
+              cancelBusy={() => {
+                // Cancel the pending photo result as soon as the sheet accepts
+                // dismissal. Keep the old opaque sheet and live scan paused
+                // until Motion finishes; never discard a newer read/scope.
+                const cancelled=++version.current;
+                const scope=cameraScope.current;
+                return ()=>{
+                  if(activeRef.current&&scope===cameraScope.current&&cancelled===version.current) display("");
+                };
+              }}
             />
           )}
         </>

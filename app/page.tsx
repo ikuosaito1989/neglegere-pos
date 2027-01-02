@@ -422,7 +422,7 @@ export default function App() {
                 disabled={disabledTabs.includes(i)}
                 onClick={() => {
                   if (i === 4 && tab === 4) guardUnsaved(() => {flushSync(()=>{setSettingsAccountEntry(false);setSettingsShopEntry(undefined);setSettingsMenuVisit(n => n + 1);});visit(i);});
-                  else visit(i,()=>{setSettingsAccountEntry(false);setSettingsShopEntry(undefined);});
+                  else visit(i,()=>{setSettingsAccountEntry(false);setSettingsShopEntry(undefined);},false,true);
                 }}
               >
                 <I />

@@ -86,10 +86,10 @@ test("印刷選択では10,040件でも現在ページの登録写真を表示�
  await expect(page.locator(".print-picker-entry")).toContainText("1商品を選択中・3枚");
 });
 
-test("共有店の印刷写真は認可済み画像の到着だけを観測し、旧セッションの画像は表示しない",async({page,context},info)=>{
+for(const webp of [false,true])test("共有店の印刷写真は認可済み画像の到着だけを観測し、旧セッションの画像は表示しない"+(webp?" WebP":" JPEG"),async({page,context},info)=>{
  test.setTimeout(90000);
  const origin=new URL(info.project.use.baseURL!).origin,store={id:crypto.randomUUID(),name:"検証印刷店",role:"owner"};
- const image=await jpeg("#287a30"),productId="P0000000000000001";
+ const image=webp?"data:image/webp;base64,"+(await sharp({create:{width:64,height:64,channels:3,background:"#287a30"}}).webp().toBuffer()).toString("base64"):await jpeg("#287a30"),productId="P0000000000000001";
  const products=[{id:productId,name:"一味",productNumber:1,price:100,stock:10,taxRate:0,category:"",createdAt:1,updatedAt:2},{id:"P0000000000000002",name:"写真なし",productNumber:2,price:200,stock:10,taxRate:0,category:"",createdAt:1,updatedAt:1}];
  const ref={id:productId,createdAt:1,updatedAt:1};
  const header={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, content-type","access-control-allow-methods":"POST, OPTIONS"};

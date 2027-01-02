@@ -1,4 +1,5 @@
 "use client";
+import {dismissCenteredDialog} from "../lib/dialog-dismiss";
 import {useUnsavedGuard} from "./unsaved-guard";
 import {RequiredMark, RequiredLegend, ActionReason} from "./required-field";
 import { useRef, useState, useSyncExternalStore } from "react";
@@ -42,8 +43,8 @@ export function AdHocItemEntry({disabled, add}: {disabled:boolean; add:(line:Lin
   return <>
     <Button variant="outline" disabled={disabled||!available} aria-haspopup="dialog" onClick={open}><Plus size={20}/>未登録商品を追加</Button>
     {selected && !available && <small>共有店舗で未登録商品を会計するには、オンラインで利用できる状態にしてください。</small>}
-    <dialog ref={dialog} className="receipt-preview receipt-editor ad-hoc-editor" aria-label="未登録商品を追加" onClose={()=>setOpened(false)} onCancel={e=>{e.preventDefault();if(!busy)guard(()=>dialog.current?.close());}}>{opened&&<>
-      <div className="between"><h2>未登録商品を追加</h2><Button variant="ghost" size="icon" aria-label="閉じる" disabled={busy} onClick={()=>guard(()=>dialog.current?.close())}><X/></Button></div>
+    <dialog ref={dialog} className="receipt-preview receipt-editor ad-hoc-editor" aria-label="未登録商品を追加" onClose={()=>setOpened(false)} onCancel={e=>{e.preventDefault();if(!busy)guard(()=>dismissCenteredDialog(dialog.current));}}>{opened&&<>
+      <div className="between"><h2>未登録商品を追加</h2><Button variant="ghost" size="icon" aria-label="閉じる" disabled={busy} onClick={()=>guard(()=>dismissCenteredDialog(dialog.current))}><X/></Button></div>
       <p className="muted text-sm">今回の会計だけに追加します。商品登録・在庫管理は行いません。</p>
       <form className="stack" onSubmit={submit}>
         <RequiredLegend />

@@ -27,6 +27,7 @@ test("数量を直接入力し、在庫・キャンセル・再起動を確認�
   await expect(dialog).toContainText("¥3,600");
   await page.screenshot({path:info.outputPath("quantity-375.png"),animations:"disabled"});
   await dialog.getByRole("button",{name:"キャンセル",exact:true}).click();
+  await expect(dialog).toBeHidden();
   await expect(open).toHaveText("2");
   await open.click();await qty.fill("12");await apply.click();
   await expect(open).toHaveText("12");

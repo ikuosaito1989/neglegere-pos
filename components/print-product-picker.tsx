@@ -1,3 +1,5 @@
+import {slideDetailDialog} from "../lib/detail-transition";
+import {dismissCenteredDialog} from "../lib/dialog-dismiss";
 import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { ChevronLeft, Minus, Plus, Search } from "lucide-react";
@@ -49,6 +51,7 @@ export function PrintProductPicker({
     return()=>observer.disconnect();
   },[dialog]);
   function close() { dialog.current?.close(); }
+  function dismiss(){const node=dialog.current;if(node?.open)slideDetailDialog(node,"back",()=>node.close());}
   // Reuse the same touch-only return action. Physical hit testing preserves
   // actual inputs/checkboxes even when the browser retargets nearby controls.
   useSurfaceBackSwipe(true,()=>dialog.current?.open?dialog.current:null,{allowLinks:false,physicalTarget:true});
@@ -165,13 +168,14 @@ export function PrintProductPicker({
       className="print-product-picker search-focus-surface"
       data-search-focus={searchAttribute}
       aria-labelledby={title}
+      onCancel={event=>{event.preventDefault();if(searchActive)finishSearch();else dismiss();}}
       onClose={() => { compositionEvents.onBlur();finishSearch(); }}
     >
       <div className="print-picker-controls print-picker-compact search-focus-controls" tabIndex={-1}
         ref={container => container?.setAttribute("autofocus", "")}>
         <SearchFocusHeader title="印刷する商品を検索" finish={finishSearch}/>
         <div className="print-picker-heading search-focus-hide">
-          <Button type="button" size="icon" variant="ghost" data-back="screen" aria-label="戻る" onClick={close}><ChevronLeft /></Button>
+          <Button type="button" size="icon" variant="ghost" data-back="screen" aria-label="戻る" onClick={dismiss}><ChevronLeft /></Button>
           <h2 id={title}>印刷する商品</h2>
         </div>
         <small className="print-picker-total search-focus-hide">全{products.length.toLocaleString("ja-JP")}商品</small>
@@ -261,13 +265,13 @@ export function PrintProductPicker({
           <option value="all">すべて</option><option value="selected">選択済み</option>
         </select></label>
       </SearchFilterSheet>}
-      {!catalog&&<dialog ref={bulkDialog} className="print-picker-bulk-dialog" aria-labelledby={bulkTitle}>
+      {!catalog&&<dialog onCancel={event=>{event.preventDefault();dismissCenteredDialog(bulkDialog.current);}} ref={bulkDialog} className="print-picker-bulk-dialog" aria-labelledby={bulkTitle}>
         <h2 id={bulkTitle}>一括枚数</h2>
         <p>現在選択している{selectedCount}商品すべての枚数を設定します（1〜500枚）。</p>
         <label>枚数<RequiredMark/><input type="number" inputMode="numeric" required min={1} max={500} value={bulkCount} onChange={e=>setBulkCount(e.target.value)} aria-describedby={!bulkCountValid?bulkReason:undefined}/></label>
         {(!selectedCount||!bulkCountValid)&&<small id={bulkReason} role="status">{!selectedCount?"印刷する商品を選んでください":"1〜500枚の整数を入力してください"}</small>}
         <Button type="button" disabled={!selectedCount||!bulkCountValid} aria-describedby={!selectedCount||!bulkCountValid?bulkReason:undefined} onClick={applyCopies}>反映</Button>
-        <Button type="button" variant="outline" onClick={()=>bulkDialog.current?.close()}>キャンセル</Button>
+        <Button type="button" variant="outline" onClick={()=>dismissCenteredDialog(bulkDialog.current)}>キャンセル</Button>
       </dialog>}
     </dialog>
   );

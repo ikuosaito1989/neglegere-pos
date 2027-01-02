@@ -5,7 +5,7 @@ import {logoutBlocked} from "./logout-state";
 import {publishConfirmedProduct} from "./shared-confirmed-mutation";
 import {capturePageLifecycle,pageLifecycleEnded,isNavigationInterruption} from "./page-lifecycle";
 
-export type PendingProductSave={id:string;store:string;tokenHash:string;actor?:string;role:"owner"|"staff";item:Product;edit:boolean;src?:string;createdAt:number};
+export type PendingProductSave={id:string;store:string;tokenHash:string;actor?:string;role:"owner"|"staff";item:Product;edit:boolean;src?:string;createdAt:number;rememberTax?:true};
 export class ProductSaveUncertain extends Error {constructor(){super("商品を保存したか確認できませんでした。入力内容は保持されています。商品保存結果を確認してください。");this.name="ProductSaveUncertain";}}
 // UI-only settlement evidence. Preserve the original error and durable
 // journal semantics; a definitive rejection can retire only its exact row.
@@ -28,6 +28,17 @@ const writeScope=async()=>{
   if(!current())throw Error("店舗または権限を確認し、開き直してください");
   return {store,token,tokenHash,actor,role,current};
 };
+// A device preference has the same authorization boundary as a product write.
+export async function captureSharedProductPreferenceScope(){
+  const scope=await writeScope(),database=db.name;
+  const verify=()=>{
+    const account=useShared.getState().account;
+    if(!scope.current()||db.name!==database||!account?.stores.some(store=>store.id===scope.store&&store.role===scope.role))
+      throw Error("店舗または権限を確認し、開き直してください");
+  };
+  verify();
+  return {database,key:JSON.stringify([scope.store,scope.actor?"actor:"+scope.actor:"session:"+scope.tokenHash,scope.role]),verify};
+}
 function owned(entry:PendingProductSave,scope:Awaited<ReturnType<typeof writeScope>>){return entry.store===scope.store&&entry.role===scope.role&&(entry.tokenHash===scope.tokenHash||Boolean(entry.actor&&scope.actor===entry.actor));}
 export async function pendingProductSaves(){
   if(!remoteId)return [];
@@ -44,7 +55,7 @@ function matches(actual:Product|undefined,expected:Product){
   // an old client are not interpreted as an instruction to change them.
   return (["name","category","price","stock","taxRate","scanCode","cost","memo","lowStockThreshold"] as const).every(key=>expected[key]===undefined||Object.is(actual[key]??null,expected[key]??null));
 }
-export async function saveSharedProduct(item:Product,edit:boolean,src?:string){
+export async function saveSharedProduct(item:Product,edit:boolean,src?:string,rememberTax?:true){
   const scope=await writeScope();
   const initial=await db.pendingProductSaves.get(item.id);
   if(initial){
@@ -75,7 +86,7 @@ export async function saveSharedProduct(item:Product,edit:boolean,src?:string){
       if(!scope.current())throw new ProductSaveUncertain();
       // Durable record BEFORE dispatch: power loss, page suspension and missing
       // response are indistinguishable from a server commit. Preserve all fields.
-      const staged:PendingProductSave={id:item.id,store:scope.store,tokenHash:scope.tokenHash,actor:scope.actor,role:scope.role,item,edit,src,createdAt:existing?.createdAt??Date.now()};
+      const staged:PendingProductSave={id:item.id,store:scope.store,tokenHash:scope.tokenHash,actor:scope.actor,role:scope.role,item,edit,src,createdAt:existing?.createdAt??Date.now(),...((existing?existing.rememberTax:rememberTax)&&!edit?{rememberTax:true as const}:{})};
       await db.pendingProductSaves.put(staged);
       try{
         if(!scope.current())throw new ProductSaveUncertain();
@@ -127,7 +138,7 @@ export async function saveSharedProduct(item:Product,edit:boolean,src?:string){
   }
   return settled;
 }
-export async function confirmPendingProductSave(entry:PendingProductSave){return saveSharedProduct(entry.item,entry.edit,entry.src);}
+export async function confirmPendingProductSave(entry:PendingProductSave){return saveSharedProduct(entry.item,entry.edit,entry.src,entry.rememberTax);}
 
 /** Explicitly abandon only the retained input, never the server product.
  * Required for a concurrent edit/ID conflict that cannot be confirmed as ours. */

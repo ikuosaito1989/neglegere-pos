@@ -255,7 +255,9 @@ async function settledTileGeometry(page:Page,width:number,height:number){
   const nr=number.getBoundingClientRect(),pr=price.getBoundingClientRect(),title=name.getBoundingClientRect();
   const glyphs=(element:Element)=>{const range=document.createRange();range.selectNodeContents(element);return [...range.getClientRects()].map(x=>({left:x.left,right:x.right,top:x.top,bottom:x.bottom}));};
   const numberGlyphs=glyphs(number),priceGlyphs=glyphs(price);
-  return {height:r.height,y:r.y,nameHeight:title.height,nameY:title.y-r.y,numberY:nr.y-r.y,priceY:pr.y-r.y,photoY:photo.y-r.y,photoFits:photo.width===24&&photo.height===24&&photo.bottom<=nr.top+1,
+  return {height:r.height,y:r.y,nameHeight:title.height,nameY:title.y-r.y,numberY:nr.y-r.y,priceY:pr.y-r.y,photoY:photo.y-r.y,photoFits:photo.width===24&&photo.height===24&&photo.right<=nr.left+1&&photo.bottom<=title.top+1,
+   textStyle:getComputedStyle(name).textOverflow==="ellipsis"&&getComputedStyle(name).whiteSpace==="nowrap"&&getComputedStyle(name).marginTop==="4px"&&Number(getComputedStyle(name).fontWeight)>=700&&Number(getComputedStyle(number).fontWeight)===400&&Number(getComputedStyle(price).fontWeight)===400,
+   plusFits:!!node.querySelector(".quick-tile-plus")&&node.querySelector(".quick-tile-plus")!.getBoundingClientRect().right<=r.right+1,
    numberWidth:number.clientWidth,numberScrollWidth:number.scrollWidth,numberHeight:number.clientHeight,numberScrollHeight:number.scrollHeight,
    numberFits:number.scrollWidth<=number.clientWidth+1&&number.scrollHeight<=number.clientHeight+1&&numberGlyphs.every(g=>g.left>=r.left-1&&g.right<=r.right+1&&g.bottom<=title.top+1),
    priceFits:price.scrollWidth<=price.clientWidth+1&&price.scrollHeight<=price.clientHeight+1&&priceGlyphs.every(g=>g.left>=pr.left-1&&g.right<=pr.right+1&&g.bottom<=r.bottom+1)
@@ -264,7 +266,7 @@ async function settledTileGeometry(page:Page,width:number,height:number){
  expect(geometry).toHaveLength(3);
  // Every number/price glyph remains within its own slot/card; names have one
  // physical line regardless of font metrics, and corresponding rows align.
- expect(geometry.every(row=>row.nameHeight<=15.5&&row.numberFits&&row.priceFits&&row.photoFits),JSON.stringify(geometry)).toBeTruthy();
+ expect(geometry.every(row=>row.nameHeight<=15.5&&row.numberFits&&row.priceFits&&row.photoFits&&row.textStyle&&row.plusFits),JSON.stringify(geometry)).toBeTruthy();
  for(const row of geometry){
   expect(Math.abs(row.y-geometry[0].y)).toBeLessThanOrEqual(1);
   expect(Math.abs(row.height-geometry[0].height)).toBeLessThanOrEqual(1);
@@ -281,7 +283,7 @@ async function useWideCardFont(page:Page){
  // to exercise actual wrapping, not an assumed fixed character width.
  return page.addStyleTag({content:".quick-products-grid .quick-product-tile{font-family:'DejaVu Sans Mono',monospace!important;letter-spacing:.75px!important}"});
 }
-test("長い似た商品名の末尾・商品番号と大きな金額を小画面で判別できる",async({page},info)=>{
+test("長い商品名は末尾の三点リーダー、番号と大きな金額は省略せず小画面で判別できる",async({page},info)=>{
  await seed(page);
  await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
   const req=indexedDB.open("neglegere-pos");
@@ -295,8 +297,8 @@ test("長い似た商品名の末尾・商品番号と大きな金額を小画�
  }));
  await page.reload();
  await expect(tiles(page)).toHaveCount(3);
- await expect(tiles(page).first()).toContainText("500ml");
- await expect(tiles(page).nth(1)).toContainText("350ml");
+ await expect(tiles(page).first().locator("b")).toHaveText("同じ名前のとても長い合成飲料500ml");
+ await expect(tiles(page).nth(1).locator("b")).toHaveText("同じ名前のとても長い合成飲料350ml");
  await expect(tiles(page).first()).toContainText("No.10003");
  await expect(tiles(page).nth(1)).toContainText("No.10002");
  // A genuinely unnumbered legacy record must never receive an invented No.

@@ -1,4 +1,4 @@
-import {BottomSheetGrip} from "./bottom-sheet";
+import {BottomSheetGrip,dismissBottomSheet} from "./bottom-sheet";
 import { Logo } from "./logo";
 import { useEffect,useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -100,12 +100,13 @@ export function InstallGuide({inert=false}:{inert?:boolean}={}) {
         ref={dialog}
         aria-labelledby="install-title"
         onClose={() => showManual(false)}
+        onCancel={event=>{event.preventDefault();dismissBottomSheet(dialog.current,()=>dialog.current?.close());}}
       >
         <BottomSheetGrip/>
         <button type="button" data-sheet-dismiss
           className="install-close"
           aria-label="閉じる"
-          onClick={() => dialog.current?.close()}
+          onClick={() => dismissBottomSheet(dialog.current,()=>dialog.current?.close())}
         >
           <X size={18} />
         </button>
@@ -162,7 +163,7 @@ export function InstallGuide({inert=false}:{inert?:boolean}={}) {
         )}
         <button
           className="install-later"
-          onClick={() => dialog.current?.close()}
+          onClick={() => dismissBottomSheet(dialog.current,()=>dialog.current?.close())}
         >
           あとで
         </button>

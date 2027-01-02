@@ -169,3 +169,41 @@ test("F03: サーバー確定・応答消失後の期限切れではクラウド
   expect(writes).toEqual([{id:prior,replay:false},{id:prior,replay:true}]);expect(stock).toBe(4);
   expect((await rows<{id:string}>(page,"sales")).map(s=>s.id)).toEqual([prior]);
 });
+
+// The user recording showed a successful item-add notification sitting
+// directly over the fixed checkout button, despite pointer-events:none.
+for(const [width,height] of [[320,568],[375,667]]){
+  test("商品追加の通知中でも会計へ進むが見えて押せる "+width,async({page},info)=>{
+    await page.setViewportSize({width,height});
+    await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true,configurable:true}));
+    await page.goto("/");
+    await button(page,"商品").click();await button(page,"商品を登録").click();
+    const name="合成通知確認商品";
+    await page.getByLabel("商品名",{exact:true}).fill(name);
+    await page.getByLabel("価格（円）").fill("100");await button(page,"保存する").click();
+    await button(page,"レジ").click();
+    const quick=page.getByRole("group",{name:"売れ筋商品"});
+    const product=quick.getByRole("button").filter({hasText:name});
+    await expect(product).toBeVisible();
+    await product.tap();
+    const toast=page.getByRole("status").filter({hasText:name+" を追加しました"});
+    const cta=button(page,"会計へ進む");
+    await expect(toast).toBeVisible();await expect(cta).toBeEnabled();
+    // Hit testing alone would pass because the old snackbar ignored pointer
+    // events; verify the painted rectangles don't overlap in the same frame.
+    expect(await page.evaluate(()=>{
+      const toast=document.querySelector(".notification-toast")?.getBoundingClientRect();
+      const bar=document.querySelector(".checkout-sticky-cart")?.getBoundingClientRect();
+      const nav=document.querySelector("body>nav")?.getBoundingClientRect();
+      if(!toast||!bar||!nav)return false;
+      return toast.top>=0&&toast.bottom<=innerHeight&&toast.bottom<=bar.top&&bar.bottom<=nav.top+2;
+    })).toBe(true);
+    await expect(page.locator(".checkout-total-label")).toContainText("1点");
+    await expect(page.getByLabel("合計金額（円）")).toHaveValue("100");
+    await page.screenshot({path:info.outputPath("checkout-notice-"+width+".png")});
+    await expect(toast).toBeVisible();
+    await cta.tap();
+    await expect(page.getByRole("heading",{name:"お支払い"})).toBeVisible();
+    await expect(button(page,"会計を完了")).toBeDisabled();
+  });
+}

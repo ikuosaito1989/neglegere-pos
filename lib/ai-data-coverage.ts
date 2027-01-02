@@ -72,7 +72,7 @@ export const profileRecordCoverage={name:"store_status.name",revision:auth,profi
 export const sharedShopCoverage={id:identifier,name:"store_status.name (selected store only)",source:auth,role:"store_status.role (current actor only)"} satisfies Coverage<SharedShop>;
 export const accountCoverage={
  taxRateOne:feature,canManageStores:feature,cashClosing:feature,productScanCodes:feature,productDetails:feature,checkoutDiscounts:feature,
- adHocCheckout:feature,checkoutNotes:feature,offlineCheckout:feature,deltaSync:feature,batchProductImages:feature,targetedPayment:feature,
+ adHocCheckout:feature,checkoutNotes:feature,offlineCheckout:feature,deltaSync:feature,batchProductImages:feature,productImageWebP:feature,targetedPayment:feature,
  renewOfflineGrant:feature,keysetSync:feature,productBulkImport:feature,refundSignatures:feature,receipts:feature,storeProfiles:feature,staffDisplayNames:feature,
  storageUsage:"store_status.data_bytes/image_bytes (current store only)",accountStorageUsage:"excluded: account-wide cross-store total is not selected-store data",
  accountHelpUsage:"excluded: account-wide quota; use chat UI or account settings, not store analysis",inventoryManagement:feature,owner:auth,name:"excluded: account personal name",identity:"excluded: owner private login identity (email, name, provider); account UI only, never passed to AI",

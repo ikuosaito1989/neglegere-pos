@@ -1,3 +1,4 @@
+import {useProductImagePriority} from "./use-product-image-priority";
 import {useState,useSyncExternalStore,type ReactNode} from "react";
 import {ImageOff,Package} from "lucide-react";
 import {useLiveQuery} from "dexie-react-hooks";
@@ -30,6 +31,7 @@ export function PrintPickerImages({page,open,children}:{
   const fetching=useShared(s=>!!s.active&&s.imageFetchStore===s.active.id&&!s.offline&&!s.error);
   const ids=page.map(p=>p.id);
   const key=JSON.stringify(ids);
+  useProductImagePriority(ids,open&&Boolean(scope));
   const result=useLiveQuery(async()=>{
     if(!open||!scope||authorizedCatalogScope()!==scope)return undefined;
     try{

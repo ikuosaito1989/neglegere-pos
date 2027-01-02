@@ -1,3 +1,4 @@
+import {slideDetailDialog} from "../lib/detail-transition";
 import {useRetainedBackScreen} from "./use-retained-back-screen";
 import {ActionReason,RequiredMark} from "./required-field";
 import { interactionFeedback } from "../lib/interaction-feedback";
@@ -461,7 +462,7 @@ export function Register({
             className="customer-view"
             aria-label="お客さま向け会計表示"
           >
-            <BackHeading slide={false} onBack={() => customerView.current?.close()} />
+            <BackHeading slide={false} onBack={() => {const node=customerView.current;if(node?.open)slideDetailDialog(node,"back",()=>node.close());}} />
             <div className="customer-view-content">
               <div className="text-center">
                 <p>お会計金額</p>

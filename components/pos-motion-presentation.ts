@@ -1,6 +1,7 @@
 "use client";
 import { useLayoutEffect } from "react";
 import { motionEnabled, nativeVisual, type MotionHandle } from "../lib/pos-motion";
+import {detailMotionSeconds,detailMotionEase} from "../lib/motion-timing";
 
 type Node=HTMLElement|SVGElement;
 const control='button,a,summary,input:is([type=button],[type=submit],[type=reset]),[role=button]';
@@ -19,7 +20,7 @@ function stop(node:Node,name?:string){
   if(!entries.size)active.delete(node);
 }
 function play(node:Node,property:string,keys:string[]|number[],duration:number,
-    options:{repeat?:number;repeatType?:"reverse";delay?:number;times?:number[];ease?:"linear"|"easeOut"|"easeInOut";pseudoElement?:string;restore?:boolean}={}){
+    options:{repeat?:number;repeatType?:"reverse";delay?:number;times?:number[];ease?:"linear"|"easeOut"|"easeInOut"|[number,number,number,number];pseudoElement?:string;restore?:boolean}={}){
   stop(node,property);
   const before=node.style.getPropertyValue(property),priority=node.style.getPropertyPriority(property);
   const effect=nativeVisual(node,property,keys,{duration,...options,onComplete:()=>{
@@ -74,9 +75,9 @@ function install(){
       if(node.matches(".quantity,.notification-toast svg"))play(node,"scale",[.8,1.18,1],.25,{times:[0,.55,1],restore:true});
       else if(node.matches(".help-detail [data-focused-refund]"))play(node,"box-shadow",[`0 0 0 3px ${getComputedStyle(node).getPropertyValue("--brand-ink").trim()}`,"0 0 0 3px transparent"],1.5,{restore:true});
       else if(node.matches(".help-typing")){play(node,"transform",["translateY(5px)","translateY(0px)"],.14,{restore:true});play(node,"opacity",[.5,1],.14,{restore:true});}
-      else if(node.matches(".thread-drawer"))play(node,"transform",["translateX(-100%)","translateX(0%)"],.2,{restore:true});
-      else if(node.matches(".scanSheet"))play(node,"transform",["translateY(26px)","translateY(0px)"],.24,{restore:true});
-      else if(node.matches("dialog[open]"))play(node,"transform",[`translateY(${node.matches(".shop-menu-panel")?24:26}px)`,"translateY(0px)"],node.matches(".shop-menu-panel")?.18:.2,{restore:true});
+      else if(node.matches(".thread-drawer"))play(node,"transform",["translateX(-100%)","translateX(0%)"],detailMotionSeconds,{restore:true,ease:detailMotionEase});
+      else if(node.matches(".scanSheet"))play(node,"transform",["translateY(26px)","translateY(0px)"],detailMotionSeconds,{restore:true,ease:detailMotionEase});
+      else if(node.matches("dialog[open]"))play(node,"transform",[`translateY(${node.matches(".shop-menu-panel")?24:26}px)`,"translateY(0px)"],detailMotionSeconds,{restore:true,ease:detailMotionEase});
     }
     if(node.matches(".loading-fill,.first-guide-progress>span")){
       if(node.matches(".loading-track[data-indeterminate] .loading-fill")){stop(node,"width");targets.get(node)?.delete("width");}

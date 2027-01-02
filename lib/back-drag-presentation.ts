@@ -1,4 +1,5 @@
 import { createMotionTrack } from "./pos-motion";
+import { detailMotionSeconds } from "./motion-timing";
 
 /** Live presentation only. Never construct another React screen, touch IndexedDB,
  * change the selected tab, or authorize an operation. */
@@ -11,7 +12,7 @@ const retainedWitnesses=new WeakMap<HTMLElement,()=>boolean>();
 export function registerBackListWitness(node:HTMLElement,current:()=>boolean){retainedWitnesses.set(node,current);return()=>{retainedWitnesses.delete(node);if(active?.retained===node)active.stop();};}
 type Saved={node:HTMLElement;style:string|null};
 type Position={node:HTMLElement;apply:(dx:number)=>void};
-let active:{move:(dx:number)=>void;stop:()=>void;settle:()=>void;release:()=>Release;node:HTMLElement;retained?:HTMLElement}|undefined;
+let active:{move:(dx:number)=>void;stop:()=>void;settle:(velocity?:number)=>void;complete:(velocity:number,done:()=>void)=>void;interrupt:()=>void;release:()=>Release;node:HTMLElement;retained?:HTMLElement}|undefined;
 export function captureBackListGeometry(node:HTMLElement|null):Geometry|undefined{
   if(!node||!node.getClientRects().length)return;
   const rect=node.getBoundingClientRect(),host=node.closest("main")??node.closest("dialog[open]")??node.parentElement,main=host?.getBoundingClientRect(),nav=host?.matches("body > main:not(.op-guide)")?document.querySelector("body > nav")?.getBoundingClientRect():undefined;
@@ -48,7 +49,7 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
   if(retained&&!current?.())return;
   if(document.hidden||matchMedia("(prefers-reduced-motion: reduce)").matches||document.fullscreenElement||
      node.getAnimations?.().some(animation=>animation.playState==="running")||!node.getClientRects().length)return;
-  const rect=node.getBoundingClientRect(),saved:Saved[]=[save(node)],positions:Position[]=[];
+  const rect=node.getBoundingClientRect(),hostWidth=(node.closest("main")??node.closest("dialog[open]")??node).getBoundingClientRect().width,travelWidth=Math.max(rect.width,Math.min(innerWidth,hostWidth),node instanceof HTMLDialogElement?innerWidth-Math.max(0,rect.left):0),saved:Saved[]=[save(node)],positions:Position[]=[];
   if(rect.width<100||rect.height<100)return;
   // A horizontal translate is compositor-friendly unless it would establish a
   // new containing block for fixed descendants. Preserve those exact rectangles
@@ -130,39 +131,68 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
   root.dataset.posBackLive="";
   node.dataset.backLive="";
   const isDialog=node instanceof HTMLDialogElement;
-  const dim=(dx:number)=>.14*(1-Math.max(0,Math.min(1,dx/rect.width)));
+  const progress=(dx:number)=>Math.max(0,Math.min(1,dx/travelWidth));
+  const dim=(dx:number)=>.14*(1-progress(dx));
   const shade=(dx:number)=>{
     const amount=dim(dx);
     if(isDialog)node.style.setProperty("--back-scrim",String(amount));
     if(showingRetained&&retained){
       retained.style.filter="brightness("+String(1-amount)+")";
-      if(rearChrome)rearChrome.style.filter=retained.style.filter;
+      // Move only the authentic retained pane and its inert chrome. The paper
+      // stays viewport-sized and opaque, so parallax never exposes a blank seam.
+      const shift=-Math.min(travelWidth*.22,96)*(1-progress(dx));
+      retained.style.setProperty("translate",shift+"px 0","important");
+      if(rearChrome)for(const child of Array.from(rearChrome.children)){
+        const chromeChild=child as HTMLElement;chromeChild.style.filter=retained.style.filter;chromeChild.style.setProperty("translate",shift+"px 0");
+      }
+      if(frontPaper)frontPaper.style.boxShadow="-8px 0 20px rgba(0,0,0,"+String(.10*(1-progress(dx)))+")";
       if(rearPaper)rearPaper.style.filter=retained.style.filter;
     }
   };
   shade(0);
   let offset=0,requested=0,stopped=false;
+  let pendingCommit:(()=>void)|undefined;
   const track=createMotionTrack(0,dx=>{
     if(showingRetained&&!current?.()){stop();return;}
-    offset=Math.max(0,Math.min(rect.width,dx));positions.forEach(position=>position.apply(offset));shade(offset);
+    offset=Math.max(0,Math.min(travelWidth,dx));positions.forEach(position=>position.apply(offset));shade(offset);
   });
-  const move=(dx:number)=>{requested=Math.max(0,Math.min(rect.width,dx));track.follow(requested);};
+  const move=(dx:number)=>{requested=Math.max(0,Math.min(travelWidth,dx));track.follow(requested);};
   function stop(){
-    if(stopped)return;stopped=true;track.destroy();
+    if(stopped)return;stopped=true;pendingCommit=undefined;track.destroy();
     window.removeEventListener("resize",stop);window.visualViewport?.removeEventListener("resize",stop);
     node.removeAttribute("data-back-live");rearChrome?.remove();rearPaper?.remove();frontPaper?.remove();
     if(showingRetained){retained?.removeAttribute("data-back-retained-active");if(retained)retained.scrollTop=priorRetainedScroll;}
-    saved.reverse().forEach(restore);root.style.overflowX=overflow;root.removeAttribute("data-pos-back-live");
+    saved.reverse().forEach(restore);root.style.overflowX=overflow;root.removeAttribute("data-pos-back-live");root.removeAttribute("data-pos-back-settling");
     if(active?.node===node)active=undefined;
   }
-  function settle(){
+  function settle(velocity=0){
     if(stopped)return;
     if(offset<1){stop();return;}
-    // Settle the exact same geometry and single shadow as live tracking.
-    track.jump(offset);requested=0;track.settle(0,.24,stop,"easeOut",true);
+    // Use the last painted position, not a pending touch sample. A spring
+    // begins on that same frame; releasing or reversing never snaps to x=0.
+    track.jump(offset);requested=0;
+    const duration=detailMotionSeconds;
+    track.settle(0,duration,stop,"easeOut",true,Math.max(-1200,Math.min(0,velocity*1000)));
   }
+  function complete(velocity:number,done:()=>void){
+    if(stopped)return;
+    root.dataset.posBackSettling="";
+    node.style.pointerEvents="none";
+    track.jump(offset);requested=travelWidth;
+    pendingCommit=()=>{
+      if(stopped||!pendingCommit)return;
+      pendingCommit=undefined;
+      // A new genuine touch may finish the previous accepted transition
+      // synchronously, but this callback can never run twice.
+      track.jump(travelWidth);
+      if(!stopped)done();
+    };
+    const duration=detailMotionSeconds;
+    track.settle(travelWidth,duration,()=>pendingCommit?.(),"easeOut",true,Math.max(0,Math.min(1700,velocity*1000)));
+  }
+  function interrupt(){if(pendingCommit)pendingCommit();else stop();}
   window.addEventListener("resize",stop);window.visualViewport?.addEventListener("resize",stop);
-  active={node,retained,move,stop,settle,release:()=>({node,offset:requested,width:rect.width,retained:showingRetained,dim:isDialog||showingRetained?dim(requested):0,expires:performance.now()+750})};
+  active={node,retained,move,stop,settle,complete,interrupt,release:()=>({node,offset:requested,width:travelWidth,retained:showingRetained,dim:isDialog||showingRetained?dim(requested):0,expires:performance.now()+750})};
 }
 /** Find the current registered sibling pair, never a retained ancestor whose
  * actual Back would exit a different hierarchy. Keep the existing product
@@ -202,7 +232,7 @@ export function moveSurfaceBackDrag(surface:HTMLElement,control:HTMLElement,dx:n
       dialog.matches(".pos-manual-dialog")&&Number(history.state?.guideDepth??0)===0);
     // Multi-step first guide has the same sheet across steps. Keep its existing
     // one-step presentation instead of showing an unrelated underlying page.
-    if(dialog&&dialog.matches(".first-guide")||dialog?.matches(".pos-manual-dialog")&&!full)return false;
+    if(dialog&&dialog.matches(".first-guide-dialog")||dialog?.matches(".pos-manual-dialog")&&!full)return false;
     liveMove(full?dialog:surface);
   }
   active?.move(dx);return !!active;
@@ -210,11 +240,26 @@ export function moveSurfaceBackDrag(surface:HTMLElement,control:HTMLElement,dx:n
 export function cancelBackDragPresentation(){const had=!!active;clearTimeout(historyReleaseTimer);historyReleaseTimer=0;active?.stop();return had;}
 export function moveExistingBackDrag(dx:number){active?.move(dx);}
 export function clearBackRelease(){release=undefined;clearTimeout(historyReleaseTimer);historyReleaseTimer=0;}
-export function settleBackDragPresentation(){active?.settle();}
-export function finishBackDragPresentation(keepRelease:boolean,awaitHistory=false,fallback?:HTMLElement){
+export function settleBackDragPresentation(velocity=0){active?.settle(velocity);}
+export function interruptBackDragForTouch(){const had=!!active;active?.interrupt();return had;}
+/** Finish the last real visual distance, then invoke the same guarded Back
+ * exactly once. A retained authorization witness or a route change may
+ * cancel it at any time. No DOM reset/duplicate snapshot is painted between
+ * the final translated frame and its real destination. */
+export function completeBackDragPresentation(velocity:number,valid:()=>boolean,commit:()=>void,awaitHistory=false){
+  const presentation=active;
+  if(!presentation||!valid())return false;
+  presentation.complete(velocity,()=>{
+    if(active!==presentation)return;
+    if(document.hidden||!valid()){presentation.stop();return;}
+    finishBackDragPresentation(true,awaitHistory);
+    commit();
+  });
+  return true;
+}
+export function finishBackDragPresentation(keepRelease:boolean,awaitHistory=false){
   clearBackRelease();
   if(active&&keepRelease)release=active.release();
-  else if(keepRelease&&fallback)release={node:fallback,offset:0,width:fallback.clientWidth,retained:false,dim:0,expires:performance.now()+750};
   if(active&&release&&awaitHistory){
     // The manual's same-document history.back is asynchronous. Hold the
     // actual dragged surface until that popstate commits its destination.

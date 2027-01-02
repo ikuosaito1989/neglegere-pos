@@ -762,9 +762,19 @@ for (const platform of ["ios", "android"]) {
     await swipe(25);
     await expect(button("全データを保存")).toBeVisible();
     await swipe(240);
-    await expect(button("バックアップ")).toBeVisible({ timeout: 2000 });
-    const box = await button("バックアップ").boundingBox();
-    await swipe(240, box.x + 3, box.y + box.height / 2);
+    // The authentic previous screen can be visually exposed during the
+    // completion spring, but is not yet the active screen. Measure a real
+    // contact only after commit, never a negative-x retained row.
+    await expect(page.locator("[data-pos-back-settling],[data-back-retained-active],[data-back-live]")).toHaveCount(0);
+    await expect(button("全データを保存")).toHaveCount(0);
+    const backup=button("バックアップ");
+    await expect(backup).toBeVisible({ timeout: 2000 });
+    await backup.scrollIntoViewIfNeeded();
+    const box = await backup.boundingBox();
+    assert.ok(box);
+    const x=box.x+3,y=box.y+box.height/2;
+    await expect.poll(()=>backup.evaluate((row,{x,y})=>row.contains(document.elementFromPoint(x,y)),{x,y})).toBe(true);
+    await swipe(240, x, y);
     await expect(page.locator("body > main")).toHaveAttribute("aria-label", "レジ", { timeout: 2000 });
   });
 }
@@ -1540,8 +1550,20 @@ for(const platform of ["ios","android"])test(platform+" right flick from text in
   const input=page.getByLabel("商品名",{exact:true});
   await expect(input).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
-  await input.scrollIntoViewIfNeeded();
-  const box=await input.boundingBox(),x=box.x+box.width*.45,y=box.y+box.height/2,dx=box.width*.4;
+  let x=0,y=0,dx=0;
+  async function measureInput(){
+    await input.scrollIntoViewIfNeeded();
+    await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+    await expect.poll(async()=>{
+      const point=await input.evaluate(el=>{
+        const r=el.getBoundingClientRect(),x=r.left+r.width*.45,y=r.top+r.height/2;
+        return el.contains(document.elementFromPoint(x,y))?{x,y,dx:r.width*.4}:null;
+      });
+      if(point){({x,y,dx}=point);return true;}
+      return false;
+    },{message:"the actual native input receives the gesture",timeout:8000}).toBe(true);
+  }
+  await measureInput();
   const client=await page.context().newCDPSession(page);
   async function flick(distance,dy=0,ms=100){
     const ts=Date.now()/1000-ms/1000-.1;
@@ -1558,9 +1580,13 @@ for(const platform of ["ios","android"])test(platform+" right flick from text in
   await input.evaluate(el=>el.setSelectionRange(5,5));
   await flick(12);await expect(input).toBeVisible();
   await flick(dx,0,220);
-  await expect(page.getByRole("dialog",{name:"変更を破棄しますか？"})).toBeVisible();
-  await button("編集を続ける").click();await expect(input).toHaveValue("合成未保存");
-  await input.fill("");await input.blur();
+  const guard=page.getByRole("dialog",{name:"変更を破棄しますか？"});
+  await expect(guard).toBeVisible();
+  await button("編集を続ける").click();await expect(guard).toHaveCount(0);
+  await expect(input).toHaveValue("合成未保存");
+  await input.click();await expect(input).toBeFocused();
+  await input.fill("");await expect(input).toHaveValue("");await input.blur();
+  await measureInput();
   await flick(dx);await expect(button("商品を登録")).toBeVisible();
   await client.detach();
 });
@@ -1629,14 +1655,16 @@ for(const platform of ["ios","android"]) test(platform+" native tab glass follow
   await button("設定").click();await expect(button("設定")).toHaveAttribute("aria-current","true");
   const mark=page.locator(".tab-marker");await expect(mark).not.toHaveAttribute("data-glass-moving","");
   await page.evaluate(()=>{
-    const w=window;w.tabLensFrames=[];const end=performance.now()+950;
-    function frame(now){const m=document.querySelector(".tab-marker"),lens=m.querySelector(".tab-glass-shape"),b=m.getBoundingClientRect();w.tabLensFrames.push({x:b.x,scale:lens.getBoundingClientRect().width/b.width,moving:m.hasAttribute("data-glass-moving"),screen:document.querySelector("main")?.getAttribute("aria-label")});if(now<end)requestAnimationFrame(frame);}
+    // Native input/commit may take longer under a loaded renderer. Observe
+    // real compositor frames through the actual screen commit and settle.
+    const w=window;w.tabLensFrames=[];const start=performance.now();let committed;
+    function frame(now){const m=document.querySelector(".tab-marker"),lens=m.querySelector(".tab-glass-shape"),b=m.getBoundingClientRect(),screen=document.querySelector("main")?.getAttribute("aria-label");w.tabLensFrames.push({x:b.x,scale:lens.getBoundingClientRect().width/b.width,moving:m.hasAttribute("data-glass-moving"),screen});if(screen==="レジ")committed??=now;if(now<start+15000&&(!committed||now<committed+950))requestAnimationFrame(frame);}
     requestAnimationFrame(frame);
   });
   await button("レジ").tap();
   await expect(button("レジ")).toHaveAttribute("aria-current","true");
   await expect(page.getByRole("main",{name:"レジ",exact:true})).toBeVisible();
-  await expect.poll(()=>page.evaluate(()=>window.tabLensFrames.some(f=>f.moving&&f.scale>1.1&&f.screen==="レジ"))).toBe(true);
+  await expect.poll(()=>page.evaluate(()=>window.tabLensFrames.some(f=>f.moving&&f.scale>1.1&&f.screen==="レジ")),{timeout:15000}).toBe(true);
   await expect(mark).not.toHaveAttribute("data-glass-moving","");
   const box=await mark.boundingBox(),selected=await button("レジ").boundingBox();assert.ok(Math.abs(box.x+box.width/2-selected.x-selected.width/2)<2);
   await page.emulateMedia({reducedMotion:"reduce"});
@@ -1713,4 +1741,162 @@ test("native iOS restored product startup keeps one opaque logo loader through s
    assert.ok(trace.frames>5);assert.equal(trace.waits,1);
    assert.deepEqual([trace.overlaps,trace.uncovered,trace.changed,trace.skeletonLogo],[0,0,0,0]);
  }finally{release();}
+});
+
+for(const platform of ["ios","android"])test(platform+" native media back from camera frame and actual print paper preserves exclusive gestures",async(t)=>{
+  const width=platform==="ios"?375:320;
+  const {page,button}=await device(t,width,false,platform);
+  await button("商品").click();await button("商品を登録").click();
+  await page.getByLabel("商品名",{exact:true}).fill("メディア戻り合成商品");await page.getByLabel("価格（円）").fill("250");await button("保存する").click();
+  await page.evaluate(()=>{
+    window.mediaBackStreams=[];
+    Object.defineProperty(navigator,"mediaDevices",{configurable:true,value:{getUserMedia:async()=>{
+      const canvas=document.createElement("canvas");canvas.width=480;canvas.height=360;
+      const ctx=canvas.getContext("2d");ctx.fillStyle="white";ctx.fillRect(0,0,480,360);
+      const stream=canvas.captureStream(15);window.mediaBackStreams.push(stream);
+      const timer=setInterval(()=>{if(!stream.active)clearInterval(timer);else ctx.fillRect(0,0,480,360);},60);
+      return stream;
+    }}});
+  });
+  const client=await page.context().newCDPSession(page);
+  const scanner=page.locator("body > .scanner.active");
+  async function openCamera(){await button("QR・バーコードをスキャン").click();await expect(scanner.locator("video[data-camera-ready]")).toBeVisible({timeout:30000});}
+  async function ended(){await expect(scanner).toHaveCount(0);await expect.poll(()=>page.evaluate(()=>window.mediaBackStreams.every(s=>s.getTracks().every(t=>t.readyState==="ended")))).toBe(true);}
+  async function pointFor(node,xFraction=.3,yFraction=.5,exact=false){
+    if(exact){
+      // A prepared image may already be present in the destination DOM
+      // while Chromium still paints the outgoing View Transition snapshot.
+      // Wait for the real paper, not just its DOM visibility or dimensions.
+      await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/,{timeout:15000});
+      await node.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+      let point,diagnostic;
+      await expect.poll(async()=>{
+        const result=await node.evaluate((el,{xFraction,yFraction})=>{
+          const r=el.getBoundingClientRect(),x=r.left+r.width*xFraction;
+          const top=Math.max(90,r.top+8),bottom=Math.min(innerHeight-130,r.bottom-8);
+          const center=Math.max(top,Math.min(bottom,r.top+r.height*yFraction));
+          const points=[center];for(let y=top;y<=bottom;y+=12)points.push(y);
+          for(const y of points)if(y>=top&&y<=bottom&&[-34,0,34].every(offset=>document.elementFromPoint(x+offset,y)===el))return {point:{x,y}};
+          return {point:null,diagnostic:{rect:r.toJSON(),top,bottom,hit:document.elementFromPoint(x,center)?.outerHTML.slice(0,120),transition:document.documentElement.dataset.posDetailSlide??null,inert:!!el.closest("[inert]")}};
+        },{xFraction,yFraction});
+        point=result.point;diagnostic=result.diagnostic;
+        return !!point;
+      },{timeout:15000,message:"Wait for the actual visible paper to own the center and both pinch points"}).toBe(true);
+      if(!point)throw Error("media point hit "+JSON.stringify(diagnostic));
+      return point;
+    }
+    return node.evaluate((el,{xFraction,yFraction})=>{
+      const r=el.getBoundingClientRect(),x=r.left+r.width*xFraction,y=r.top+r.height*yFraction;
+      const hit=document.elementFromPoint(x,y);if(!hit||!el.contains(hit))throw Error("media point hit "+hit?.outerHTML.slice(0,120));
+      return{x,y};
+    },{xFraction,yFraction});
+  }
+  async function drag(point,dx,dy=0,ms=95){
+    const base=Date.now()/1000-ms/1000-.2;
+    for(const [type,part] of [["touchStart",0],["touchMove",.3],["touchMove",1],["touchEnd",1]])
+      await client.send("Input.dispatchTouchEvent",{type,timestamp:base+ms*part/1000,touchPoints:type==="touchEnd"?[]:[{x:point.x+dx*part,y:point.y+dy*part,id:0}]});
+  }
+  await button("レジ").click();await openCamera();
+  const frame=scanner.locator(".target"),at=await pointFor(frame);
+  await drag(at,12);await expect(scanner).toBeVisible();
+  await drag(at,10,80);await expect(scanner).toBeVisible();
+  const number=scanner.locator("#scan-product-number");await expect(number).toBeEnabled();await number.fill("001");
+  const result=page.getByRole("dialog",{name:"スキャン結果"});await expect(result).toContainText("メディア戻り合成商品");
+  if(platform==="android")await page.evaluate(()=>window.callbacks.backButton({canGoBack:true}));
+  else await result.getByRole("button",{name:"キャンセル",exact:true}).click();
+  await expect(result).toHaveCount(0);await expect(scanner).toBeVisible();
+  await drag(await pointFor(frame),Math.round(width*.42));await ended();
+  await expect(page.getByRole("region",{name:"カート"})).toContainText("カートは空です");
+  await openCamera();
+  if(platform==="android")await page.evaluate(()=>window.callbacks.backButton({canGoBack:true}));
+  else await drag(await pointFor(scanner.locator(".scanCamera"),.18,.18),Math.round(width*.48));
+  await ended();
+  await button("バーコード").click();await button("印刷する商品を選ぶ").click();
+  await page.getByLabel("メディア戻り合成商品の枚数").fill("2");await button("決定").click();
+  await page.getByRole("button",{name:/プレビューを作成/}).click();
+  const preview=page.locator("#preview"),paper=preview.getByRole("region",{name:"用紙プレビュー"}),image=paper.locator("img");
+  await expect(preview).toBeVisible();await expect.poll(()=>image.evaluate(el=>el.complete&&el.naturalWidth>0)).toBe(true);
+  await expect(image).toHaveCSS("pointer-events","none");
+  await paper.scrollIntoViewIfNeeded();
+  const p=await pointFor(paper,.35,.45,true);
+  // Two fingers still belong to the paper; neither touch may start Back.
+  await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:p.x-18,y:p.y,id:0},{x:p.x+18,y:p.y,id:1}]});
+  await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:p.x-34,y:p.y,id:0},{x:p.x+34,y:p.y,id:1}]});
+  await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  await expect(paper).toHaveAttribute("data-zoomed","");await expect(preview).toBeVisible();
+  const before=await image.evaluate(el=>el.style.transform);
+  await drag(await pointFor(paper,.35,.45,true),55);await expect(preview).toBeVisible();
+  await expect.poll(()=>image.evaluate(el=>el.style.transform)).not.toBe(before);
+  await button("元に戻す").click();await expect(paper).not.toHaveAttribute("data-zoomed",/.*/);
+  await paper.scrollIntoViewIfNeeded();await drag(await pointFor(paper,.3,.45,true),Math.round(width*.42));
+  await expect(preview).toHaveCount(0);await expect(page.locator(".print-picker-entry")).toContainText("1商品を選択中・2枚");
+  await client.detach();
+});
+
+for(const platform of ["ios","android"])test(platform+" native cancelled photo decode never acknowledges an old result",async t=>{
+  const {page,button}=await device(t,platform==="ios"?375:320,false,platform);
+  await page.evaluate(()=>{
+    window.photoCancelNotes=[];
+    window.photoCancelStreams=[];
+    Object.defineProperty(navigator,"mediaDevices",{configurable:true,value:{getUserMedia:async()=>{
+      const c=document.createElement("canvas");c.width=480;c.height=360;
+      const ctx=c.getContext("2d");ctx.fillStyle="white";ctx.fillRect(0,0,480,360);
+      const stream=c.captureStream(15);window.photoCancelStreams.push(stream);
+      const timer=setInterval(()=>{if(stream.active)ctx.fillRect(0,0,480,360);else clearInterval(timer);},60);
+      return stream;
+    }}});
+    const start=OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start=function(when){
+      window.photoCancelNotes.push(this.frequency.value);start.call(this,when);
+    };
+    // Hold only a successful response from the real native bundled QR
+    // decoder. Live camera frames have a transfer list, unlike a photo.
+    const OriginalWorker=window.Worker;
+    window.Worker=new Proxy(OriginalWorker,{
+      construct(target,args){
+        const worker=Reflect.construct(target,args);
+        if(String(args[0])!=="/reader.js")return worker;
+        let onmessage=null,photo=false;
+        const post=worker.postMessage.bind(worker);
+        worker.postMessage=(...params)=>{photo=params.length===1;Reflect.apply(post,worker,params);};
+        Object.defineProperty(worker,"onmessage",{get:()=>onmessage,set:fn=>{onmessage=fn;}});
+        worker.addEventListener("message",event=>{
+          if(!photo||document.body.dataset.holdPhoto!=="yes"||!event.data.single){onmessage?.(event);return;}
+          delete document.body.dataset.holdPhoto;document.body.dataset.heldPhotoCode=event.data.single;
+          const observer=new MutationObserver(()=>{
+            if(!document.querySelector(".scanSheet[data-sheet-closing]"))return;
+            observer.disconnect();document.body.dataset.photoReleasedDuringDismiss="yes";onmessage?.(event);
+          });
+          observer.observe(document.body,{subtree:true,attributes:true,attributeFilter:["data-sheet-closing"]});
+        });
+        return worker;
+      }
+    });
+  });
+  await button("商品").click();await button("商品を登録").click();
+  await page.getByLabel("商品名",{exact:true}).fill("取消の写真商品");await page.getByLabel("価格（円）").fill("100");
+  const src=await page.getByAltText("商品QR").getAttribute("src");
+  const file={name:"registered.png",mimeType:"image/png",buffer:Buffer.from(src.split(",")[1],"base64")};
+  await button("保存する").click();await button("レジ").click();await button("QR・バーコードをスキャン").click();
+  const camera=page.locator("body > .scanner.active"),photo=camera.locator("input[type=file]"),result=camera.getByRole("dialog",{name:"スキャン結果"});
+  const notes=()=>page.evaluate(()=>window.photoCancelNotes);
+  const scanFeedback=()=>page.evaluate(()=>window.feedbackEvents.filter(kind=>kind==="scan"||kind==="error"));
+  await expect(camera.locator("video")).toHaveAttribute("data-camera-ready","",{timeout:30000});
+  await page.evaluate(()=>{document.body.dataset.holdPhoto="yes";});
+  await photo.setInputFiles(file);await expect(result.getByText("写真を確認中…")).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>document.body.dataset.heldPhotoCode),{timeout:15000}).toMatch(/^P/);
+  assert.deepEqual(await notes(),[]);assert.deepEqual(await scanFeedback(),[]);
+  if(platform==="android")await page.evaluate(()=>window.callbacks.backButton({canGoBack:true}));
+  else await result.getByRole("button",{name:"閉じる",exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>document.body.dataset.photoReleasedDuringDismiss)).toEqual("yes");
+  await expect(result).toHaveCount(0);await expect(camera).toBeVisible();
+  await expect(camera.locator("video")).toHaveAttribute("data-camera-ready","");
+  assert.deepEqual(await notes(),[]);assert.deepEqual(await scanFeedback(),[]);
+  await expect(button("カートを見る")).toHaveCount(0);
+  await photo.setInputFiles(file);await expect(result).toContainText("取消の写真商品",{timeout:15000});
+  await expect.poll(notes).toEqual([2800]);await expect.poll(scanFeedback).toEqual(["scan"]);
+  await result.getByRole("button",{name:"カートに入れる",exact:true}).click();
+  await expect(button("カートを見る")).toBeVisible();await button("カートを見る").click();
+  await expect(camera).toHaveCount(0);await expect.poll(()=>page.evaluate(()=>window.photoCancelStreams.every(s=>s.getTracks().every(track=>track.readyState==="ended")))).toBe(true);
+  await expect(page.getByRole("region",{name:"カート"})).toContainText("取消の写真商品");
 });

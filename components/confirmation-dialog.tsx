@@ -1,4 +1,5 @@
 "use client";
+import {dismissCenteredDialog} from "../lib/dialog-dismiss";
 
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
@@ -37,6 +38,7 @@ export function ConfirmationDialog() {
     if(dialog.current?.open){expectedClose.current++;dialog.current.close();}
     current.resolve(confirmed);
   }
+  const cancel=()=>dismissCenteredDialog(dialog.current,()=>settle(false));
   useEffect(() => {
     if (request && !dialog.current?.open) {
       dialog.current?.showModal();
@@ -50,22 +52,22 @@ export function ConfirmationDialog() {
       onClick={event => {
         if (!request?.discard || event.target !== event.currentTarget) return;
         const box = event.currentTarget.getBoundingClientRect();
-        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) settle(false);
+        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) cancel();
       }}
       aria-labelledby="confirmation-title"
       aria-describedby="confirmation-message"
-      onCancel={event=>{event.preventDefault();settle(false);}}
+      onCancel={event=>{event.preventDefault();cancel();}}
       onClose={()=>{if(expectedClose.current>0){expectedClose.current--;return;}settle(false);}}
     >
       <h2 id="confirmation-title" style={request?.discard?{justifyContent:"center",textAlign:"center"}:undefined}>{request?.discard ? "変更を破棄しますか？" : "確認"}</h2>
       {request?.rows&&<div className="confirmation-summary">{request.rows.map(row=><div key={row.label} data-state={row.state}><span>{row.label}</span><strong>{row.amount}</strong></div>)}</div>}
       <p id="confirmation-message">{request?.message}</p>
       {request?.discard ? <>
-        <Button key="continue-edit" autoFocus onClick={() => settle(false)}>編集を続ける</Button>
+        <Button key="continue-edit" autoFocus onClick={cancel}>編集を続ける</Button>
         <Button key="discard-edit" variant="outline" style={{color:"var(--red)",borderColor:"var(--red)"}} onClick={() => settle(true)}>破棄して戻る</Button>
       </> : <>
         <Button onClick={() => settle(true)}>{request?.confirmLabel??"続ける"}</Button>
-        <Button autoFocus variant="outline" onClick={() => settle(false)}>{request?.cancelLabel??"キャンセル"}</Button>
+        <Button autoFocus variant="outline" onClick={cancel}>{request?.cancelLabel??"キャンセル"}</Button>
       </>}
     </dialog>
   );
