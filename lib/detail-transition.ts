@@ -1,3 +1,4 @@
+import { createMotionTrack, nativeVisual, motionEase, type MotionHandle } from "./pos-motion";
 import { flushSync } from "react-dom";
 import {captureDetailScroll} from "./scroll";
 import {cancelBackDragPresentation,clearBackRelease,takeBackRelease} from "./back-drag-presentation";
@@ -5,8 +6,7 @@ import {cancelBackDragPresentation,clearBackRelease,takeBackRelease} from "./bac
 type Direction = "forward" | "back";
 type DetailUpdate=()=>void|false;
 const duration=260;
-const easing="cubic-bezier(.22,.76,.23,1)";
-let active:{apply:()=>void;discard:()=>void;transition:ViewTransition}|undefined;
+let active:{apply:()=>void;discard:()=>void;transition:ViewTransition;effects:MotionHandle[]}|undefined;
 let cancelPreparation=()=>{};
 export function setNavigationCancellation(handler:()=>void){cancelPreparation=handler;}
 export function cancelPendingNavigation(){cancelPreparation();}
@@ -17,6 +17,7 @@ function reduced(){
 function clearDetail(root:HTMLElement){
   root.removeAttribute("data-pos-detail-slide");
   root.removeAttribute("data-pos-detail-ready");
+  root.removeAttribute("data-pos-motion-snapshot");
   root.style.removeProperty("--pos-back-from");root.style.removeProperty("--pos-back-new-from");root.style.removeProperty("--pos-detail-duration");
 }
 function interruptDetail(root:HTMLElement,apply=true){
@@ -24,6 +25,7 @@ function interruptDetail(root:HTMLElement,apply=true){
   if(!prior)return;
   active=undefined;
   if(apply)prior.apply();else prior.discard();
+  for(const effect of prior.effects)effect.cancel();
   prior.transition.skipTransition();
   clearDetail(root);
 }
@@ -75,17 +77,35 @@ export async function detailTransition(direction:Direction,update:DetailUpdate,o
   let transition:ViewTransition;
   try { transition=document.startViewTransition(apply); }
   catch { try{apply();}finally{clearDetail(root);}return; }
-  const entry={apply,discard,transition};active=entry;
+  const entry={apply,discard,transition,effects:[] as MotionHandle[]};active=entry;
   let interacted=false;
   const cancel=()=>{if(active===entry&&applied){interacted=true;transition.skipTransition();}};
   window.addEventListener("pointerdown",cancel,{capture:true,passive:true});
   window.addEventListener("touchstart",cancel,{capture:true,passive:true});
   window.addEventListener("wheel",cancel,{capture:true,passive:true});
-  void transition.ready.catch(()=>undefined);
+  void transition.ready.then(()=>{
+    if(active!==entry||interacted)return;
+    // Keep browser snapshot ownership and synchronous authorization discard.
+    // Motion controls only the WAAPI pseudo-element presentation. A WebView
+    // without pseudo animations retains the original proven CSS fallback.
+    const width=Math.min(innerWidth,document.querySelector("body > main")?.getBoundingClientRect().width??innerWidth);
+    const old=direction==="forward"?["translateX(0px)",`translateX(${-width*.25}px)`]:["translateX(0px)",`translateX(${width}px)`];
+    const next=direction==="forward"?[`translateX(${width}px)`,"translateX(0px)"]:[`translateX(${-width*.25}px)`,"translateX(0px)"];
+    const settings={duration:duration/1000,ease:motionEase.detail};
+    const effects=[
+      nativeVisual(root,"transform",old,{...settings,pseudoElement:"::view-transition-old(root)"}),
+      nativeVisual(root,"transform",next,{...settings,pseudoElement:"::view-transition-new(root)"}),
+      ...(direction==="back"?[nativeVisual(root,"filter",["brightness(.86)","brightness(1)"],{...settings,pseudoElement:"::view-transition-new(root)"})]:[])
+    ];
+    entry.effects=effects.filter((e):e is MotionHandle=>!!e);
+    if(entry.effects.length===effects.length)root.setAttribute("data-pos-motion-snapshot","");
+    else {for(const e of entry.effects)e.cancel();entry.effects=[];}
+  }).catch(()=>undefined);
   void transition.finished.catch(()=>undefined).finally(()=>{
     window.removeEventListener("pointerdown",cancel,true);
     window.removeEventListener("touchstart",cancel,true);
     window.removeEventListener("wheel",cancel,true);
+    for(const effect of entry.effects)effect.cancel();
     if(active===entry){active=undefined;clearDetail(root);if(!interacted)scroll?.after();}
   });
   await transition.updateCallbackDone;
@@ -108,18 +128,20 @@ export function slideDetailDialog(node: HTMLDialogElement, direction: Direction,
   }
   if (reduced() || typeof node.animate !== "function") { clearShade();done?.(); return; }
   const frames = direction === "forward"
-    ? [{transform:"translate3d(100%,0,0)",opacity:1},{transform:"translate3d(0,0,0)",opacity:1}]
-    : [{transform:currentTransform&&currentTransform!=="none"?currentTransform:"translate3d(0,0,0)",opacity:1},{transform:"translate3d(100%,0,0)",opacity:1}];
+    ? ["translate3d(100%,0,0)","translate3d(0,0,0)"]
+    : [currentTransform&&currentTransform!=="none"?currentTransform:"translate3d(0,0,0)","translate3d(100%,0,0)"];
+  const previous=node.style.transform;
   let complete=false;
   let timer:number|undefined;
-  let animation:Animation|undefined;
+  let animation:MotionHandle|undefined;
+  let shade:ReturnType<typeof createMotionTrack>|undefined;
   function cancel(){
     if(complete)return;
     complete=true;
     clearTimeout(timer);
     dialogAnimations.delete(node);
     clearShade();
-    animation?.cancel();
+    animation?.cancel();shade?.destroy();node.style.transform=previous;
   }
   function finish(){
     if(complete)return;
@@ -129,21 +151,21 @@ export function slideDetailDialog(node: HTMLDialogElement, direction: Direction,
     clearTimeout(timer);
     dialogAnimations.delete(node);
     if(node.isConnected&&node.open)done?.();
-    if(direction==="forward")animation?.cancel();
+    animation?.cancel();shade?.destroy();
+    node.style.transform=previous;
   }
   try {
     const runDuration=gesture?Math.max(110,Math.min(220,220*(1-gesture.offset/gesture.width))):duration;
     if(swipeExit){
       // Establish the released alpha before transitioning it to zero, while
       // the only actual foreground leaves and the single real page remains.
-      void getComputedStyle(node,"::backdrop").backgroundColor;
-      node.style.setProperty("--back-scrim-duration",runDuration+"ms");
-      node.style.setProperty("--back-scrim","0");
+      shade=createMotionTrack(gesture.dim,alpha=>node.style.setProperty("--back-scrim",String(alpha)));
+      shade.settle(0,runDuration/1000,undefined,"linear");
     }
-    animation=node.animate(frames,{duration:runDuration,easing,fill:"both"});
+    animation=nativeVisual(node,"transform",frames,{duration:runDuration/1000,ease:motionEase.detail,onComplete:finish});
+    if(!animation){finish();return;}
     dialogAnimations.set(node,cancel);
     timer=window.setTimeout(finish,runDuration+40);
-    void animation.finished.then(finish,finish);
     return animation;
   }catch{finish();}
 }

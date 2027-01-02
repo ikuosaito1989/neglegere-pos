@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { createMotionTrack } from "../lib/pos-motion";
 import { refresh } from "../lib/shared";
 
 const threshold = 64;
@@ -17,13 +18,16 @@ export function usePullToRefresh(
 
     let start: Touch | undefined;
     let distance = 0;
-    function show(height: number) {
-      indicator!.style.height = height ? height + "px" : "";
+    const track=createMotionTrack(0,height=>{indicator!.style.height=height?height+"px":"";});
+    let disposed=false;
+    function show(height: number,animate=false) {
+      if(disposed)return;
+      if(animate)track.settle(height,.13);else track.jump(height);
     }
     function reset() {
       start = undefined;
       distance = 0;
-      if (!refreshing.current) show(0);
+      if (!refreshing.current) show(0,true);
     }
     function touchStart(event: TouchEvent) {
       reset();
@@ -64,14 +68,14 @@ export function usePullToRefresh(
       }
       refreshing.current = true;
       reset();
-      show(44);
+      show(44,true);
       indicator!.setAttribute("data-refreshing", "");
       void refresh().catch(() => {
         // The shared store screen displays the refresh error.
       }).finally(() => {
         refreshing.current = false;
         indicator!.removeAttribute("data-refreshing");
-        show(0);
+        show(0,true);
       });
     }
 
@@ -80,6 +84,7 @@ export function usePullToRefresh(
     main.addEventListener("touchend", touchEnd);
     main.addEventListener("touchcancel", reset);
     return () => {
+      disposed=true;track.destroy();indicator.style.removeProperty("height");
       main.removeEventListener("touchstart", touchStart);
       main.removeEventListener("touchmove", touchMove);
       main.removeEventListener("touchend", touchEnd);

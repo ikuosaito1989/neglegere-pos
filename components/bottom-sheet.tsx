@@ -2,6 +2,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { activeBackSurface, backControlEnabled } from "../lib/back-gesture";
 import "./bottom-sheet.css";
+import { createMotionTrack, nativeVisual, type MotionHandle } from "../lib/pos-motion";
 import { dismissActiveKeyboard } from "../lib/keyboard-dismiss";
 
 type Drag = {id:number; x:number; y:number; t:number; control:HTMLButtonElement; fromGrip:boolean; engaged:boolean; keyboardFirst:boolean};
@@ -29,7 +30,22 @@ export function BottomSheetGrip(){
     let drag:Drag|null=null;
     let interruption:AbortController|null=null;
     let blockClickUntil=0;
-    const clear=()=>{interruption?.abort();interruption=null;drag=null;surface.removeAttribute("data-sheet-dragging");surface.style.removeProperty("--sheet-offset");};
+    const track=createMotionTrack(0,value=>surface.style.setProperty("--sheet-offset",value+"px"));
+    let entrance:MotionHandle|undefined;
+    const clear=()=>{interruption?.abort();interruption=null;drag=null;surface.removeAttribute("data-sheet-dragging");track.settle(0,.13,()=>surface.style.removeProperty("--sheet-offset"));};
+    const closed=()=>{entrance?.cancel();entrance=undefined;surface.style.removeProperty("transform");clear();track.jump(0);};
+    // Observe the actual top-layer open state, including reused dialogs.
+    // A 7px entrance retains the original grip's immediate hit target.
+    let wasOpen=false;
+    const syncOpen=()=>{
+      const open=surface instanceof HTMLDialogElement&&surface.open;
+      if(open&&!wasOpen){
+        entrance?.cancel();
+        entrance=nativeVisual(surface,"transform",["translateY(7px)","translateY(0px)"],{duration:.11,ease:"easeOut",onComplete:()=>{surface.style.removeProperty("transform");entrance=undefined;}});
+      }else if(!open&&wasOpen)closed();
+      wasOpen=open;
+    };
+    const observer=new MutationObserver(syncOpen);observer.observe(surface,{attributes:true,attributeFilter:["open"]});syncOpen();
     const control=()=>surface.querySelector<HTMLButtonElement>("button[data-sheet-dismiss]");
     // Quantity/amount editors preselect their input on open. The dedicated grip
     // is outside that field; it must work without requiring a tap to blur.
@@ -38,7 +54,7 @@ export function BottomSheetGrip(){
       return Boolean(document.getSelection()?.toString())&&!(fromGrip&&(focused instanceof HTMLInputElement||focused instanceof HTMLTextAreaElement));
     }
     function begin(id:number,x:number,y:number,t:number,target:EventTarget|null) {
-      clear();
+      clear();track.jump(0);
       if(!handle.getClientRects().length||!(target instanceof Element)||!surface.contains(target)||!activeBackSurface(surface)||
         target.closest("dialog,[role=dialog]")!==surface||target.closest(controls)||
         selected(handle.contains(target))||(!handle.contains(target)&&!atScrollStart(target,surface)))return;
@@ -72,7 +88,7 @@ export function BottomSheetGrip(){
       // Motion follows the finger; no fading, content remount, or rerender per pixel.
       if(g.keyboardFirst)return;
       surface.dataset.sheetDragging="";
-      surface.style.setProperty("--sheet-offset",Math.max(0,Math.min(dy,surface.clientHeight))+"px");
+      track.jump(Math.max(0,Math.min(dy,surface.clientHeight)));
     }
     function end(id:number,x:number,y:number,t:number,event:Event){
       const g=drag;clear();
@@ -100,12 +116,12 @@ export function BottomSheetGrip(){
     surface.addEventListener("touchmove",tm,{passive:false,signal});
     surface.addEventListener("touchend",te,{passive:false,signal});
     surface.addEventListener("touchcancel",clear,{signal});
-    surface.addEventListener("close",clear,{signal});
+    surface.addEventListener("close",closed,{signal});
     surface.addEventListener("click",click,{capture:true,signal});
     grip.addEventListener("pointerdown",pd,{signal});grip.addEventListener("pointermove",pm,{signal});
     grip.addEventListener("pointerup",pu,{signal});grip.addEventListener("pointercancel",pc,{signal});
     grip.addEventListener("lostpointercapture",pc,{signal});
-    return()=>{controller.abort();clear();};
+    return()=>{observer.disconnect();controller.abort();closed();track.destroy();surface.style.removeProperty("--sheet-offset");};
   },[]);
   return <div ref={ref} className="pos-sheet-grip" aria-hidden="true"><span/></div>;
 }

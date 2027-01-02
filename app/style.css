@@ -1879,11 +1879,11 @@ body[data-back-gesture]:not(:has([data-back-live]))::after {
   min-width: 0;
   background: var(--paper);
   touch-action: pan-y;
-  transition: transform .18s ease;
 }
-.product-swipe-content[data-dragging] { transition: none; }
+
 .product-swipe-content:focus-visible { outline-offset: -3px; }
 .product-swipe-delete {
+  visibility:hidden;
   position: absolute;
   right: 2px;
   top: 50%;
@@ -1904,7 +1904,7 @@ body[data-back-gesture]:not(:has([data-back-live]))::after {
 }
 .product-swipe-delete:focus-visible { outline-offset: -3px; }
 @media (prefers-reduced-motion: reduce) {
-  .product-swipe-content { transition: none; }
+
 }
 
 /* Photo background editor: isolated cross-origin frame, mounted only on demand. */
@@ -2427,6 +2427,10 @@ body[data-back-gesture]:not(:has([data-back-live]))::after {
 :root[data-pos-detail-slide="forward"]::view-transition-new(root) { animation: pos-slide-new-forward 260ms cubic-bezier(.22,.76,.23,1) both; z-index: 2; }
 :root[data-pos-detail-slide="back"]::view-transition-old(root) { animation: pos-slide-old-back var(--pos-detail-duration, 260ms) cubic-bezier(.22,.76,.23,1) both; z-index: 2; }
 :root[data-pos-detail-slide="back"]::view-transition-new(root) { animation: pos-slide-new-back var(--pos-detail-duration, 260ms) cubic-bezier(.22,.76,.23,1) both; z-index: 1; }
+/* Motion drives the same two opaque snapshots after ready; legacy WebViews
+   that lack WAAPI pseudo-elements keep the guarded native CSS fallback. */
+:root[data-pos-motion-snapshot]::view-transition-old(root),
+:root[data-pos-motion-snapshot]::view-transition-new(root){animation:none!important;}
 @keyframes pos-slide-old-forward { from{transform:translateX(0)}to{transform:translateX(calc(var(--pos-detail-width) * -.25))} }
 @keyframes pos-slide-new-forward { from{transform:translateX(var(--pos-detail-width))}to{transform:translateX(0)} }
 @keyframes pos-slide-old-back { from{transform:translateX(var(--pos-back-from, 0px))}to{transform:translateX(var(--pos-detail-width))} }

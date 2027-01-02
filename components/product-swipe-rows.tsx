@@ -3,6 +3,7 @@ import { Copy, Pencil, Trash2, X } from "lucide-react";
 import { BottomSheetGrip } from "./bottom-sheet";
 import { Button } from "./button";
 import { activeBackSurface, backControlEnabled, suppressCompatibilityClick } from "../lib/back-gesture";
+import { createMotionTrack } from "../lib/pos-motion";
 import { interactionFeedback } from "../lib/interaction-feedback";
 import "./product-actions.css";
 import type { Product } from "../lib/db";
@@ -79,17 +80,33 @@ function SwipeRow({ product, open, onOpen, onSelect, onDelete, onActions, childr
   onActions?: () => void;
   children: ReactNode;
 }) {
-  const [drag, setDrag] = useState<number>();
+  const target=useRef(open?-revealWidth:0);
+  const track=useRef<ReturnType<typeof createMotionTrack>|null>(null);
+  const deleteButton=useRef<HTMLButtonElement>(null);
   const gesture = useRef<{ id: number; x: number; y: number; horizontal: boolean; started:number } | undefined>(undefined);
   const suppressClick = useRef(false);
   const rowButton = useRef<HTMLButtonElement>(null);
   const contactGuard=useRef<AbortController|undefined>(undefined);
   const touchContext=useRef(-Infinity);
-  useEffect(()=>()=>contactGuard.current?.abort(),[]);
+  useLayoutEffect(()=>{
+    const button=rowButton.current,remove=deleteButton.current;
+    if(!button||!remove)return;
+    const t=createMotionTrack(target.current,x=>{
+      button.style.transform=`translateX(${x}px)`;
+      remove.style.visibility=x<-.1||target.current<0?"visible":"hidden";
+    });
+    track.current=t;t.jump(target.current);
+    return()=>{contactGuard.current?.abort();t.destroy();track.current=null;};
+  },[]);
+  useLayoutEffect(()=>{
+    target.current=open?-revealWidth:0;
+    if(!gesture.current?.horizontal)track.current?.settle(target.current,.18);
+  },[open]);
   function reset() {
     contactGuard.current?.abort();contactGuard.current=undefined;
     gesture.current = undefined;
-    setDrag(undefined);
+    rowButton.current?.removeAttribute("data-dragging");
+    track.current?.settle(target.current,.18);
   }
   function move(event: PointerEvent<HTMLDivElement>) {
     const g = gesture.current;
@@ -105,7 +122,8 @@ function SwipeRow({ product, open, onOpen, onSelect, onDelete, onActions, childr
       // prematurely cancelling this gesture on mobile Chromium.
       g.horizontal = true;
     }
-    setDrag(Math.max(-revealWidth, Math.min(0, (open ? -revealWidth : 0) + dx)));
+    rowButton.current?.setAttribute("data-dragging","");
+    track.current?.jump(Math.max(-revealWidth, Math.min(0, (open ? -revealWidth : 0) + dx)));
   }
   function finish(event: PointerEvent<HTMLDivElement>) {
     const g = gesture.current;
@@ -161,8 +179,7 @@ function SwipeRow({ product, open, onOpen, onSelect, onDelete, onActions, childr
       <button className="line text-left product-swipe-content" ref={rowButton}
         type="button" aria-keyshortcuts={onActions?"ArrowLeft ArrowRight Escape Shift+F10":"ArrowLeft ArrowRight Escape"}
         aria-haspopup={onActions?"dialog":undefined}
-        data-dragging={drag !== undefined ? "" : undefined}
-        style={{ transform: `translateX(${drag ?? (open ? -revealWidth : 0)}px)` }}
+
         onClick={() => open ? onOpen(false) : onSelect()}
         onKeyDown={event => {
           if(onActions&&(event.key==="ContextMenu"||(event.shiftKey&&event.key==="F10"))){event.preventDefault();onActions();return;}
@@ -173,9 +190,9 @@ function SwipeRow({ product, open, onOpen, onSelect, onDelete, onActions, childr
         }}>
         {children}
       </button>
-      <button type="button" className="product-swipe-delete" aria-label={product.name + "を削除"}
+      <button type="button" ref={deleteButton} className="product-swipe-delete" aria-label={product.name + "を削除"}
         aria-hidden={!open} tabIndex={open ? 0 : -1} disabled={!open}
-        style={{ visibility: open || (drag ?? 0) < 0 ? "visible" : "hidden" }}
+
         onClick={onDelete}
         onKeyDown={event => {
           if (event.key === "Escape" || event.key === "ArrowRight") {

@@ -1,3 +1,5 @@
+import { createMotionTrack } from "./pos-motion";
+
 /** Live presentation only. Never construct another React screen, touch IndexedDB,
  * change the selected tab, or authorize an operation. */
 type Geometry={x:number;top:number;width:number;bottom:number;viewportWidth:number;viewportHeight:number};
@@ -8,7 +10,7 @@ export function hasBackReleaseAwaitingHistory(){return !!historyReleaseTimer&&!!
 const retainedWitnesses=new WeakMap<HTMLElement,()=>boolean>();
 export function registerBackListWitness(node:HTMLElement,current:()=>boolean){retainedWitnesses.set(node,current);return()=>{retainedWitnesses.delete(node);if(active)active.stop();};}
 type Saved={node:HTMLElement;style:string|null};
-type Position={node:HTMLElement;apply:(dx:number)=>void;transition:string};
+type Position={node:HTMLElement;apply:(dx:number)=>void};
 let active:{move:(dx:number)=>void;stop:()=>void;settle:()=>void;release:()=>Release;node:HTMLElement}|undefined;
 export function captureBackListGeometry(node:HTMLElement|null):Geometry|undefined{
   if(!node||!node.getClientRects().length)return;
@@ -35,11 +37,11 @@ function positioned(node:HTMLElement,rect:DOMRect):Position{
     // actual left after pinning width/insets, rather than assuming viewport.
     node.style.setProperty("left","0px","important");
     const base=rect.left-node.getBoundingClientRect().left;
-    return {node,apply:dx=>node.style.setProperty("left",base+dx+"px","important"),transition:"left"};
+    return {node,apply:dx=>node.style.setProperty("left",base+dx+"px","important")};
   }
   const base=style.position==="relative"&&Number.isFinite(parseFloat(style.left))?parseFloat(style.left):0;
   if(style.position==="static")node.style.position="relative";
-  return {node,apply:dx=>node.style.setProperty("left",base+dx+"px","important"),transition:"left"};
+  return {node,apply:dx=>node.style.setProperty("left",base+dx+"px","important")};
 }
 function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]){
   const current=retained?retainedWitnesses.get(retained):undefined;
@@ -57,7 +59,7 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
   // All actual foreground chrome shares the same X displacement.
   for(const entry of chromeRects){
     saved.push(save(entry.el));
-    positions.push({node:entry.el,apply:dx=>entry.el.style.setProperty("translate",dx+"px 0","important"),transition:"translate"});
+    positions.push({node:entry.el,apply:dx=>entry.el.style.setProperty("translate",dx+"px 0","important")});
   }
   if(fixed.length){
     const position=positioned(node,rect);positions.push(position);position.apply(0);
@@ -66,7 +68,7 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
     }
   }else{
     if(getComputedStyle(node).translate!=="none"&&getComputedStyle(node).translate!=="0px")return;
-    positions.push({node,apply:dx=>node.style.setProperty("translate",dx+"px 0","important"),transition:"translate"});
+    positions.push({node,apply:dx=>node.style.setProperty("translate",dx+"px 0","important")});
   }
   if(!sameRect(rect,node.getBoundingClientRect())||[...fixedRects,...chromeRects].some(entry=>!sameRect(entry.rect,entry.el.getBoundingClientRect()))){saved.reverse().forEach(restore);return;}
   let showingRetained=false;const priorRetainedScroll=retained?.scrollTop??0;let rearChrome:HTMLElement|undefined;let rearPaper:HTMLElement|undefined;let frontPaper:HTMLElement|undefined;
@@ -111,7 +113,7 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
           frontPaper=document.createElement("div");frontPaper.dataset.backFrontPaper="";
           frontPaper.setAttribute("aria-hidden","true");frontPaper.inert=true;
           Object.assign(frontPaper.style,{left:bounds.left+"px",width:bounds.width+"px"});host.append(frontPaper);
-          positions.push({node:frontPaper,apply:dx=>frontPaper?.style.setProperty("translate",dx+"px 0"),transition:"translate"});
+          positions.push({node:frontPaper,apply:dx=>frontPaper?.style.setProperty("translate",dx+"px 0")});
           showingRetained=true;
         }
       }
@@ -132,11 +134,14 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
     }
   };
   shade(0);
-  let frame=0,timer=0,offset=0,requested=0,stopped=false;
-  function paint(){frame=0;if(showingRetained&&!current?.()){stop();return;}offset=requested;positions.forEach(position=>position.apply(offset));shade(offset);}
-  const move=(dx:number)=>{requested=Math.max(0,Math.min(rect.width,dx));if(!frame)frame=requestAnimationFrame(paint);};
+  let offset=0,requested=0,stopped=false;
+  const track=createMotionTrack(0,dx=>{
+    if(showingRetained&&!current?.()){stop();return;}
+    offset=dx;positions.forEach(position=>position.apply(offset));shade(offset);
+  });
+  const move=(dx:number)=>{requested=Math.max(0,Math.min(rect.width,dx));track.follow(requested);};
   function stop(){
-    if(stopped)return;stopped=true;cancelAnimationFrame(frame);clearTimeout(timer);
+    if(stopped)return;stopped=true;track.destroy();
     window.removeEventListener("resize",stop);window.visualViewport?.removeEventListener("resize",stop);
     node.removeAttribute("data-back-live");rearChrome?.remove();rearPaper?.remove();frontPaper?.remove();
     if(showingRetained){retained?.removeAttribute("data-back-retained-active");if(retained)retained.scrollTop=priorRetainedScroll;}
@@ -145,12 +150,9 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
   }
   function settle(){
     if(stopped)return;
-    cancelAnimationFrame(frame);frame=0;
     if(offset<1){stop();return;}
-    for(const position of positions)position.node.style.setProperty("transition",position.transition+" 130ms ease-out","important");
-    if(isDialog)node.style.setProperty("--back-scrim-duration","130ms");
-    if(showingRetained&&retained){retained.style.transition="filter 130ms ease-out";if(rearChrome)rearChrome.style.transition=retained.style.transition;if(rearPaper)rearPaper.style.transition=retained.style.transition;}
-    requested=0;paint();timer=window.setTimeout(stop,165);
+    // Settle the exact same geometry and single shadow as live tracking.
+    track.jump(offset);requested=0;track.settle(0,.13,stop);
   }
   window.addEventListener("resize",stop);window.visualViewport?.addEventListener("resize",stop);
   active={node,move,stop,settle,release:()=>({node,offset:requested,width:rect.width,retained:showingRetained,dim:isDialog||showingRetained?dim(requested):0,expires:performance.now()+750})};
