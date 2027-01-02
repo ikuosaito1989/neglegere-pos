@@ -1,17 +1,19 @@
 "use client";
+import { createMotionTrack, nativeVisual, motionEnabled } from "../lib/pos-motion";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 function enter(node: HTMLElement | null, name: string) {
-  if (!node || document.hidden || !node.closest("[data-active]") ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const stop = () => {
-    node.classList.remove(name);
-    node.removeEventListener("animationend", stop);
-    node.removeEventListener("animationcancel", stop);
-  };
-  node.addEventListener("animationend", stop);
-  node.addEventListener("animationcancel", stop);
+  if (!node || !motionEnabled() || !node.closest("[data-active]")) return;
+  const element=node;
+  const reply=name==="reply-enter",duration=reply?.2:.17;
   node.classList.add(name);
+  const opacity=nativeVisual(node,"opacity",[reply?.35:.5,1],{duration,ease:"easeOut"});
+  const transform=nativeVisual(node,"transform",["translateY(5px)","translateY(0px)"],{duration,ease:"easeOut",onComplete:stop});
+  function stop(){
+    opacity?.cancel();transform?.cancel();element.classList.remove(name);
+    element.style.removeProperty("opacity");element.style.removeProperty("transform");
+  }
+  if(!opacity||!transform)stop();
   return stop;
 }
 // Stable callback refs ensure historical answers never replay the animation.
@@ -30,10 +32,10 @@ export function useConversationScroll(active: boolean, turns: Turn[]) {
   const follow = useRef(true), previousTop = useRef(0);
   const pending = useRef<{ id: string; animate: boolean; typingSeen: boolean } | null>(null);
   const anchor = useRef<string | null>(null);
-  const animation = useRef(0);
+  const animation = useRef<ReturnType<typeof createMotionTrack>|null>(null);
   const cancel = useCallback(() => {
-    if (animation.current) cancelAnimationFrame(animation.current);
-    animation.current = 0;
+    animation.current?.destroy();
+    animation.current = null;
   }, []);
   const scroll = useCallback((target: () => number, animate: boolean) => {
     cancel();
@@ -45,7 +47,7 @@ export function useConversationScroll(active: boolean, turns: Turn[]) {
       previousTop.current = node.scrollTop;
     };
     const finish = () => {
-      animation.current = 0;
+      animation.current?.destroy();animation.current = null;
       setAway(!follow.current && endOf(node) - node.scrollTop > 40);
     };
     if (!animate || document.hidden ||
@@ -53,15 +55,9 @@ export function useConversationScroll(active: boolean, turns: Turn[]) {
         Math.abs(target() - from) < 2) {
       apply(target()); finish(); return;
     }
-    const start = performance.now();
-    const tick = (now: number) => {
-      const progress = Math.min(1, (now - start) / 200);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      apply(from + (target() - from) * eased);
-      if (progress < 1) animation.current = requestAnimationFrame(tick);
-      else finish();
-    };
-    animation.current = requestAnimationFrame(tick);
+    const track=createMotionTrack(0,progress=>apply(from+(target()-from)*progress));
+    animation.current=track;
+    track.settle(1,.2,finish);
   }, [cancel]);
   const startTurn = useCallback((id: string) => {
     cancel();

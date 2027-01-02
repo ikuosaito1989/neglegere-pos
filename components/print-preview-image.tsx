@@ -1,4 +1,5 @@
 import {SkeletonImage} from "./skeleton";
+import { motionValue, frame, cancelFrame } from "motion";
 import { useEffect, useRef, useState } from "react";
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import { Button } from "./button";
@@ -17,18 +18,33 @@ export function PrintPreviewImage({ url, index, jpeg, width, height }: { url: st
   const stage = useRef<HTMLDivElement>(null);
   const [view, setView] = useState(initial);
   const current = useRef(initial);
+  const visual=useRef<ReturnType<typeof motionValue<View>>|null>(null);
+  const zoomOutput=useRef<HTMLOutputElement>(null);
   function show(next: View) {
     const el = stage.current;
     const zoom = Math.max(1, Math.min(4, next.zoom));
     const x = el ? limit(next.x, el.clientWidth * (zoom - 1) / 2) : 0;
     const y = el ? limit(next.y, el.clientHeight * (zoom - 1) / 2) : 0;
+    const previousZoom=current.current.zoom;
     const value = { zoom, x, y };
     current.current = value;
-    setView(value);
+    visual.current?.set(value);
+    const zoomChanged=previousZoom!==zoom;
+    // Controls update only at zoom change and never on pan frames. The
+    // visible percentage and transform are Motion-driven outside React.
+    if(zoomChanged&&(zoom===1||zoom===4||previousZoom===1||previousZoom===4))setView(value);
   }
   useEffect(() => {
     const el = stage.current;
     if (!el) return;
+    const value=motionValue(current.current);visual.current=value;
+    const paint=()=>{
+      const v=value.get(),image=el.querySelector("img");
+      if(image)image.style.transform=`translate(${v.x}px,${v.y}px) scale(${v.zoom})`;
+      if(zoomOutput.current)zoomOutput.current.value=Math.round(v.zoom*100)+"%";
+      el.toggleAttribute("data-zoomed",v.zoom>1);
+    };
+    const unsubscribe=value.on("change",()=>frame.render(paint));paint();
     let pinch: { view: View; center: Point; distance: number } | undefined;
     let drag: { view: View; from: Point } | undefined;
     let pointer: number | undefined;
@@ -88,6 +104,7 @@ export function PrintPreviewImage({ url, index, jpeg, width, height }: { url: st
     el.addEventListener("pointerdown", mouseDown); el.addEventListener("pointermove", mouseMove);
     el.addEventListener("pointerup", resetMouse); el.addEventListener("pointercancel", resetMouse); el.addEventListener("lostpointercapture", resetMouse);
     return () => {
+      cancelFrame(paint);unsubscribe();value.destroy();visual.current=null;
       resize.disconnect();
       el.removeEventListener("touchstart", start); el.removeEventListener("touchmove", move);
       el.removeEventListener("touchend", end); el.removeEventListener("touchcancel", reset);
@@ -106,22 +123,22 @@ export function PrintPreviewImage({ url, index, jpeg, width, height }: { url: st
   };
   return <div className="print-zoom">
     <div className="print-zoom-controls" aria-label="プレビューの拡大・縮小" role="group">
-      <Button type="button" size="icon" variant="outline" aria-label="縮小" disabled={view.zoom<=1} onClick={()=>changeZoom(view.zoom-.5)}><Minus size={20}/></Button>
-      <output aria-live="polite" aria-label="表示倍率">{Math.round(view.zoom*100)}%</output>
-      <Button type="button" size="icon" variant="outline" aria-label="拡大" disabled={view.zoom>=4} onClick={()=>changeZoom(view.zoom+.5)}><Plus size={20}/></Button>
+      <Button type="button" size="icon" variant="outline" aria-label="縮小" disabled={view.zoom<=1} onClick={()=>changeZoom(current.current.zoom-.5)}><Minus size={20}/></Button>
+      <output ref={zoomOutput} aria-live="polite" aria-label="表示倍率">{Math.round(view.zoom*100)}%</output>
+      <Button type="button" size="icon" variant="outline" aria-label="拡大" disabled={view.zoom>=4} onClick={()=>changeZoom(current.current.zoom+.5)}><Plus size={20}/></Button>
       <Button type="button" variant="ghost" disabled={view.zoom<=1} onClick={()=>show(initial)}><RotateCcw size={16}/>元に戻す</Button>
     </div>
     <small className="print-zoom-note">指でつまむか、＋／−で拡大・縮小できます。拡大中はドラッグで移動できます（印刷倍率は変わりません）。</small>
-    <div id="sheets" className="print-zoom-stage" ref={stage} data-zoomed={view.zoom>1?"":undefined}
+    <div id="sheets" className="print-zoom-stage" ref={stage}
       aria-label="用紙プレビュー" role="region" tabIndex={0}
       onKeyDown={event=>{
         const delta: Record<string, Point> = { ArrowUp:{x:0,y:40}, ArrowDown:{x:0,y:-40}, ArrowLeft:{x:40,y:0}, ArrowRight:{x:-40,y:0}};
         const move = delta[event.key];
-        if (move && view.zoom>1) { event.preventDefault(); show({ zoom:view.zoom, x:view.x+move.x, y:view.y+move.y }); }
-        if (event.key==="Escape" && view.zoom>1) { event.preventDefault(); show(initial); }
+        if (move && current.current.zoom>1) { event.preventDefault(); const v=current.current;show({ zoom:v.zoom, x:v.x+move.x, y:v.y+move.y }); }
+        if (event.key==="Escape" && current.current.zoom>1) { event.preventDefault(); show(initial); }
       }}>
       <SkeletonImage width={width} height={height} src={url} alt={"プレビュー " + (index + 1)} draggable={false}
-        style={{ transform: `translate(${view.x}px,${view.y}px) scale(${view.zoom})` }} data-jpeg={jpeg?"":undefined}/>
+ data-jpeg={jpeg?"":undefined}/>
     </div>
   </div>;
 }

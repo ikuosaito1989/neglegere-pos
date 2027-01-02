@@ -3032,3 +3032,11 @@ html[data-ios-standalone],html[data-ios-standalone] body {overscroll-behavior-x:
 [data-back-chrome-render] nav > div{background:var(--paper);-webkit-backdrop-filter:none;backdrop-filter:none;}
 [data-back-rear-paper],[data-back-front-paper]{position:fixed;top:0;bottom:0;background:var(--bg);z-index:0;pointer-events:none!important;}
 [data-back-front-paper]{z-index:2;}
+
+/* Motion takes ownership after the POS's first layout; existing CSS is a
+   pre-hydration/platform fallback only. No generic page opacity animation. */
+:root[data-pos-motion-present] :is(.searchFrame,.scanSheet,.quantity,.notification-toast svg,.clearable-spinner,.pull-refresh[data-refreshing] svg,.loading-track[data-indeterminate] .loading-fill,.pos-skeleton,img[data-skeleton-image="loading"],dialog[open]:not([data-sheet-panel])){animation:none!important}
+:root[data-pos-motion-present] :is(.searchFrame,.aim,.loading-fill,.first-guide-progress>span,.product-swipe-content){transition:none!important}
+:root[data-pos-motion-present] :is(button,a,summary,input:is([type=button],[type=submit],[type=reset]),[role=button]){transition:none!important}
+:root[data-pos-motion-present] input[type=checkbox]::before{transition:none!important}
+:root[data-pos-motion-present] dialog[data-back-live]::backdrop,:root[data-pos-motion-present] dialog[data-back-exit]::backdrop{transition:none!important}

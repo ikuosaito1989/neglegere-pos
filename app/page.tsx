@@ -1,4 +1,5 @@
 "use client";
+import {usePosMotionPresentation} from "../components/pos-motion-presentation";
 import { publicErrorMessage } from "../lib/public-error";
 
 import dynamic from "next/dynamic";
@@ -62,6 +63,7 @@ const allTabsEnabled: number[] = [];
 const tabScope=()=>db.name+":"+(localStorage.getItem("pos.session")??"")+":"+(useShared.getState().active?.role??"local");
 const subscribeToShop = () => () => {};
 export default function App() {
+  usePosMotionPresentation();
   useStorageMonitoring();
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsMenuVisit, setSettingsMenuVisit] = useState(0);

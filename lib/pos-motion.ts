@@ -12,18 +12,19 @@ export type MotionHandle = {cancel:()=>void};
 /** Native compositor motion via Motion. The owner can release every effect
  * synchronously (including viewport pseudo-elements) on scope invalidation.
  * The low-level NativeAnimation API uses milliseconds, unlike animate(). */
-export function nativeVisual<T extends string|number>(node:HTMLElement, property:string, keyframes:T[],
-  options:Omit<NativeAnimationOptions<T>,"element"|"name"|"keyframes"|"duration"> & {duration:number}):MotionHandle|undefined {
+export function nativeVisual(node:HTMLElement|SVGElement, property:string, keyframes:(string|number)[],
+  options:Omit<NativeAnimationOptions,"element"|"name"|"keyframes"|"duration"> & {duration:number}):MotionHandle|undefined {
   if(!motionEnabled()||!node.isConnected||typeof node.animate!=="function")return;
   try{
     const before=options.pseudoElement?new Set(document.getAnimations()):undefined;
-    const animation=new NativeAnimation<T>({element:node,name:property,keyframes,...options,duration:options.duration*1000});
+    let alive=true;
+    const animation=new NativeAnimation({element:node,name:property,keyframes,...options,duration:options.duration*1000,delay:(options.delay??0)*1000,onComplete:()=>{if(alive)options.onComplete?.();}});
     // Never animate an actual document element when a WebView silently ignores
     // the pseudo-element option. Cancel before paint.
     if(options.pseudoElement&&!document.getAnimations().some(a=>!before?.has(a)&&(a.effect as KeyframeEffect|null)?.pseudoElement===options.pseudoElement)){
       animation.cancel();return;
     }
-    return {cancel:()=>animation.cancel()};
+    return {cancel:()=>{alive=false;animation.cancel();}};
   }catch{return;}
 }
 
@@ -38,7 +39,7 @@ export function createMotionTrack(initial:number, paint:(number:number)=>void){
   const unsubscribe=value.on("change",()=>frame.render(render));
   function cancel(){revision++;animation?.stop();animation=undefined;cancelFrame(render);}
   function jump(next:number){if(disposed)return;cancel();value.jump(next);cancelFrame(render);render();}
-  function follow(next:number){if(disposed)return;value.set(next);}
+  function follow(next:number){if(disposed)return;if(animation)cancel();value.set(next);}
   function settle(target:number,duration=.13,done?:()=>void,ease:"easeOut"|"linear"|"easeInOut"="easeOut"){
     if(disposed)return;
     cancel();const id=revision;

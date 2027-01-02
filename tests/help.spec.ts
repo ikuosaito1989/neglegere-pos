@@ -142,10 +142,15 @@ test("送信直後に入力欄を空にし、回答待ちを3点で表示する"
   await input.fill("次の質問");
   await expect(page.getByRole("button", { name: "送信" })).toBeDisabled();
   await page.evaluate(() => {
-    document.addEventListener("animationstart", event => {
-      if (event.animationName === "help-reply-pop" && event.target instanceof HTMLElement)
-        event.target.dataset.popped = "true";
-    });
+    const observer=new MutationObserver(records=>{
+      for(const record of records){
+        const node=record.target;
+        if(node instanceof HTMLElement&&node.matches(".reply-enter")&&node.getAnimations().some(a=>{
+          const effect=a.effect as KeyframeEffect;
+          return effect.getComputedTiming().duration===200&&effect.getKeyframes().some(frame=>Number(frame.opacity)===.35);
+        }))node.dataset.popped="true";
+      }
+    });observer.observe(document.body,{subtree:true,attributes:true,attributeFilter:["class"]});
   });
   release();
   await expect(page.locator(".reply[data-popped]")).toContainText("最初の回答");
