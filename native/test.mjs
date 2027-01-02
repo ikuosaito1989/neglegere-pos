@@ -67,10 +67,13 @@ async function device(t, width = 375, online = false, platform = "android", guid
     else window.androidBridge = {};
     window.callbacks = {};
     window.exports = [];
+    window.feedbackEvents=[];
+    window.keyboardHides=0;
     const methods = {
       LiveUpdate: ["ready", "getNextBundle", "getBlockedBundles", "getBundles", "downloadBundle", "setNextBundle"],
       App: ["addListener", "minimizeApp"],
-      Keyboard: ["addListener"],
+      Keyboard: ["addListener", "hide"],
+      PosFeedback: ["acknowledge"],
       Filesystem: ["writeFile", "appendFile", "getUri", "readdir"],
       Share: ["share"],
       Browser: ["open", "close"],
@@ -94,6 +97,8 @@ async function device(t, width = 375, online = false, platform = "android", guid
       },
       async nativePromise(plugin, method, options) {
         switch (method) {
+          case "acknowledge": window.feedbackEvents.push(options.kind); return;
+          case "hide": window.keyboardHides++; return;
           case "ready": return { currentBundleId: window.otaActive ? mockId : null, rollback: false };
           case "getNextBundle": return { bundleId: window.otaActive ? mockId : null };
           case "getBlockedBundles":
@@ -1106,3 +1111,60 @@ test("native manual uses bundled image skeleton with stable dimensions", async t
     const after=await image.boundingBox();assert.ok(Math.abs(after.width-before.width)<2&&Math.abs(after.height-before.height)<2);
   }finally{release();}
 });
+
+for(const platform of ["ios","android"]){
+  test(platform+" native touch feedback and keyboard dismiss are optional and do not change sales",async t=>{
+    const {page,button}=await device(t,platform==="ios"?375:320,false,platform);
+    await button("商品").click();await button("商品を登録").click();
+    const nameInput=page.getByLabel("商品名",{exact:true});await nameInput.fill("触覚テスト");
+    await page.evaluate(()=>window.callbacks.keyboardDidShow({keyboardHeight:220}));
+    await expect(page.locator("html")).toHaveAttribute("data-pos-keyboard-open","");
+    await page.getByRole("heading",{name:"新規商品"}).tap();
+    await expect(nameInput).toHaveValue("触覚テスト");await expect(nameInput).not.toBeFocused();
+    await expect.poll(()=>page.evaluate(()=>window.keyboardHides)).toBe(1);
+    await page.evaluate(()=>window.callbacks.keyboardDidHide({}));
+    await page.getByLabel("価格（円）").fill("350");
+    await button("保存する").click();
+    const row=page.locator(".product-swipe-content");await expect(row).toHaveAttribute("aria-haspopup","dialog");
+    const c=await page.context().newCDPSession(page);
+    const b=await row.boundingBox(),point={x:b.x+b.width/2,y:b.y+b.height/2,id:1};
+    await c.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point]});
+    await page.waitForTimeout(640);await c.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    const menu=page.getByRole("dialog",{name:"触覚テストの操作"});
+    await expect(menu).toBeVisible();assert.deepEqual(await page.evaluate(()=>window.feedbackEvents),["menu"]);
+    await menu.getByRole("button",{name:"商品操作を閉じる"}).click();
+    // Use a synthetic camera stream, never the user's camera. The actual
+    // product-number acquisition and scanner result are still exercised.
+    await page.evaluate(()=>Object.defineProperty(navigator,"mediaDevices",{configurable:true,value:{getUserMedia:async()=>{
+      const canvas=document.createElement("canvas");canvas.width=480;canvas.height=360;
+      const ctx=canvas.getContext("2d");ctx.fillStyle="white";ctx.fillRect(0,0,480,360);
+      const stream=canvas.captureStream(15);const timer=setInterval(()=>{if(!stream.active)clearInterval(timer);else ctx.fillRect(0,0,480,360);},60);return stream;
+    }}}));
+    await button("レジ").click();await button("QR・バーコードをスキャン").click();
+    const number=page.locator("#scan-product-number");await expect(number).toBeEnabled();
+    await number.fill("001");await expect(page.getByRole("dialog",{name:"スキャン結果"})).toContainText("触覚テスト");
+    await expect.poll(()=>page.evaluate(()=>window.feedbackEvents)).toEqual(["menu","scan"]);
+    await button("カートに入れる").click();await button("カートを見る").click();
+    await button("会計へ進む").click();
+    await page.getByRole("button",{name:/会計メモ・値引き理由/}).click();
+    const sheet=page.getByRole("dialog",{name:"会計メモ・値引き理由"}),memo=sheet.getByLabel("会計メモ",{exact:true});
+    await memo.fill("残すメモ");await page.evaluate(()=>window.callbacks.keyboardDidShow({keyboardHeight:220}));
+    await expect(page.locator("html")).toHaveAttribute("data-pos-keyboard-open","");
+    const g=await sheet.locator(".pos-sheet-grip").boundingBox(),start={x:g.x+g.width/2,y:g.y+g.height/2,id:1};
+    await c.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[start]});
+    for(let i=1;i<=4;i++)await c.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{...start,y:start.y+115*i/4}]});
+    await c.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await expect(sheet).toBeVisible();await expect(memo).toHaveValue("残すメモ");
+    await expect.poll(()=>page.evaluate(()=>window.keyboardHides)).toBe(2);
+    await page.evaluate(()=>window.callbacks.keyboardDidHide({}));
+    await sheet.getByRole("button",{name:"メモを反映"}).click();
+    await button("丁度").click();await button("会計を完了").click();
+    await expect(page.getByText(/会計完了/)).toBeVisible();
+    assert.deepEqual(await page.evaluate(()=>window.feedbackEvents),["menu","scan","checkout"]);
+    await button("商品").click();await expect(page.getByText("在庫なし",{exact:true})).toBeVisible();
+    assert.deepEqual(await page.evaluate(()=>window.feedbackEvents),["menu","scan","checkout"]);
+    await button("レジ").click();await button("QR・バーコードをスキャン").click();
+    await expect(number).toBeEnabled();await number.fill("001");
+    await expect.poll(()=>page.evaluate(()=>window.feedbackEvents)).toEqual(["menu","scan","checkout","error"]);
+  });
+}

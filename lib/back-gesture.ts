@@ -62,7 +62,7 @@ export function consumeBackGesture(event:TouchEvent){
   event.stopPropagation();
   suppressCompatibilityClick();
 }
-function suppressCompatibilityClick(){
+export function suppressCompatibilityClick(){
   dismissCompatibilityClick?.();
   const stop=()=>{
     document.removeEventListener("click",click,true);

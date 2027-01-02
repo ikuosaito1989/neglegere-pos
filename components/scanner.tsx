@@ -1,3 +1,4 @@
+import { interactionFeedback } from "../lib/interaction-feedback";
 import { openCamera,codeReader } from "../lib/capture";
 import { maskedErrorType } from "../lib/public-error";
 import { BackHeading } from "./back-heading";
@@ -171,6 +172,7 @@ export function Scanner({
       // A counted product may legitimately have zero stock. Bypass checkout
       // availability/cart rules and close the camera on the exact selection.
       if(!activeRef.current||cameraScope.current!==productRegistrationScope()||!selectLatest.current?.(product))return false;
+      interactionFeedback("scan");
       playSound(audio.current,latestSound.current);
       closeSelection.current();
       return true;
@@ -179,6 +181,7 @@ export function Scanner({
     const canEdit = canEditStock && product.stock === 0;
     display(unavailable && !canEdit ? "" : product);
     if (unavailable && !canEdit) notify("在庫が不足しています");
+    interactionFeedback(unavailable ? "error" : "scan");
     playSound(audio.current, latestSound.current, unavailable);
 
     return !unavailable;
@@ -186,6 +189,7 @@ export function Scanner({
   const showUnregistered = useCallback((handoff?: ProductRegistrationHandoff) => {
 
     display("未登録の商品コードです");
+    interactionFeedback("error");
     playSound(audio.current, latestSound.current, true);
     if (!handoff) return;
     const shown = version.current;
@@ -376,6 +380,7 @@ export function Scanner({
     registrationDone.current = true;
     // Keep the accepted tone alive after the camera effect tears down.
     if (onCapture(value)) {
+      interactionFeedback("scan");
       const successAudio = audio.current;
       audio.current = null;
       try {

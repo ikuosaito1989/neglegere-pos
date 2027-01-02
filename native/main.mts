@@ -3,8 +3,11 @@ import {activeBackSurface,backControlEnabled,findBackControl,topOpenDialog} from
 import { markLocalGuidePending } from "../lib/first-guide-state";
 import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
+import { installInteractionFeedback, type FeedbackKind } from "../lib/interaction-feedback";
+const feedback = registerPlugin<{acknowledge(options:{kind:FeedbackKind}):Promise<void>}>("PosFeedback");
 import { Keyboard } from "@capacitor/keyboard";
+import { dismissActiveKeyboard } from "../lib/keyboard-dismiss";
 import { createRoot } from "react-dom/client";
 import { createElement as h, Fragment } from "react";
 import { authorizeDevice } from "./session.mts";
@@ -44,6 +47,7 @@ const launchFrame = new Promise<void>((resolve) => {
 
 async function start() {
   if (!Capacitor.isNativePlatform()) throw Error();
+  if (Capacitor.isPluginAvailable("PosFeedback")) installInteractionFeedback(kind => feedback.acknowledge({kind}));
   if (Capacitor.getPlatform() === "ios")
     document.documentElement.setAttribute("data-ios-standalone", "");
   // Only a clean app sandbox creates the initial local shop. Never change
@@ -68,6 +72,7 @@ async function start() {
   });
   if (Capacitor.getPlatform() === "android")
     await App.addListener("backButton", () => {
+      if (dismissActiveKeyboard()) return;
       const dialog=topOpenDialog();
       if (dialog) {
         if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
@@ -80,7 +85,14 @@ async function start() {
       else void App.minimizeApp();
     });
   await Keyboard.addListener("keyboardDidShow", () => {
+    window.dispatchEvent(new Event("pos:native-keyboard-show"));
     document.activeElement?.scrollIntoView({ block: "nearest" });
+  });
+  await Keyboard.addListener("keyboardDidHide", () => {
+    window.dispatchEvent(new Event("pos:native-keyboard-hide"));
+  });
+  window.addEventListener("pos:hide-native-keyboard", () => {
+    void Keyboard.hide().catch(() => {});
   });
   document.addEventListener("click", (event) => {
     const link =
