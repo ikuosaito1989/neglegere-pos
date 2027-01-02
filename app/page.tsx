@@ -22,6 +22,7 @@ import { useSharing, ExternalInvite, Sharing } from "../components/sharing";
 import { ShopSwitcher } from "../components/shops";
 import { usePullToRefresh } from "../components/use-pull-to-refresh";
 import { useTabNavigation } from "../components/use-tab-navigation";
+import { TabGlassMarker } from "../components/tab-glass-marker";
 import {useNativeLaunch,useNativeCheckpoint} from "../components/use-native-resume";
 import { Logo } from "../components/logo";
 import { UpdateNotice } from "../components/app-update";
@@ -379,11 +380,7 @@ export default function App() {
       )}
       <nav aria-label="メインメニュー" inert={blocked}>
         <div {...menu}>
-          <span
-            aria-hidden="true"
-            className="tab-marker"
-            style={{ transform: `translateX(${tab * 100}%)` }}
-          />
+          <TabGlassMarker tab={tab} tabs={tabs} icons={icons} disabled={disabledTabs} enabled={restored&&!blocked}/>
           {tabs.map((t, i) => {
             const I = icons[i];
             return (

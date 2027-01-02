@@ -28,7 +28,8 @@ test("レジの売れ筋から即時追加・在庫制限・固定の順番変�
  await page.setViewportSize({width:375,height:667});
  await seed(page);
  await expect(tiles(page).locator("b")).toHaveText(["コーヒー","マフィン","紅茶"]);
- await expect(page.locator(".quick-tile-thumb .lucide-package")).toHaveCount(3);
+ await expect(tiles(page).locator(".quick-tile-number")).toHaveText(["No.10003","No.10002","No.10004"]);
+ await expect(tiles(page).locator("img")).toHaveCount(0);
  await expect(page.getByRole("button",{name:"商品一覧から追加",exact:true})).toBeVisible();
  await tiles(page).first().click();
  await expect(page.getByRole("region",{name:"カート"})).toContainText("コーヒー");
@@ -115,18 +116,22 @@ test("共有レジのみは売上が配布されなくても登録順と手動�
  await page.goto("/");
  await expect(page.locator(".shop-select")).toContainText("権限検証店舗");
  await expect(tiles(page).locator("b")).toHaveText(["りんご","みかん","ぶどう"]);
+ await expect(tiles(page).locator(".quick-tile-number")).toHaveText(["No.10001","No.10002","No.10003"]);
+ await expect(tiles(page).locator("img")).toHaveCount(0);
+ for(const width of [320,375]){await page.setViewportSize({width,height:667});const rows=await tiles(page).evaluateAll(nodes=>nodes.map(node=>{const r=node.getBoundingClientRect();return {y:r.y,height:r.height,name:node.querySelector("b")!.getBoundingClientRect().height}}));expect(rows.every(row=>row.y===rows[0].y&&row.height===rows[0].height&&row.name<=15.5)).toBeTruthy();expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);}
  await button(page,"商品一覧から追加").click();
  await page.getByRole("button",{name:/固定商品を編集/}).click();
  await page.getByRole("button",{name:/バナナ.*固定/}).click();
  await button(page,"固定を保存").click();
  await button(page,"戻る").click();
  await expect(tiles(page).locator("b")).toHaveText(["バナナ","りんご","みかん"]);
+ await expect(tiles(page).locator(".quick-tile-number")).toHaveText(["No.10004","No.10001","No.10002"]);
  expect(writes).toBe(0);
  await tiles(page).first().click();
  await expect(page.getByRole("region",{name:"カート"})).toContainText("バナナ");
 });
 
-test("レジの初回・再入場は1万件でも売れ筋カードと商品写真を同時表示する",async({page})=>{
+test("レジの初回・再入場は1万件でも番号付き売れ筋を同時表示し、写真に依存しない",async({page})=>{
  test.setTimeout(120000);
  await page.setViewportSize({width:375,height:667});
  // Collect only painted layouts: never a list-only card before the 3 tiles.
@@ -171,16 +176,8 @@ test("レジの初回・再入場は1万件でも売れ筋カードと商品写�
  }));
  await page.reload();
  await expect(tiles(page).locator("b")).toHaveText(["クッキー","ミニポーチ","コーヒー"],{timeout:20000});
- await expect.poll(()=>page.locator(".quick-tile-thumb img").evaluateAll(images=>images.map(image=>(image as HTMLImageElement).naturalWidth))).toEqual([96,96]);
- await expect(page.locator(".quick-tile-thumb").nth(2).locator(".lucide-package")).toBeVisible();
- const thumbs=page.locator(".quick-tile-thumb");
- for(let i=0;i<3;i++){
-  const image=await thumbs.nth(i).boundingBox();
-  const plus=await page.locator(".quick-tile-plus").nth(i).boundingBox();
-  expect(image?.width).toBe(24);
-  expect(image?.height).toBe(24);
-  expect(Math.abs((image?.y??0)-(plus?.y??0))).toBeLessThanOrEqual(1);
- }
+ await expect(tiles(page).locator(".quick-tile-number")).toHaveText(["No.10001","No.10002","No.10003"]);
+ await expect(tiles(page).locator("img")).toHaveCount(0);
  const frames=()=>page.evaluate(()=>(window as unknown as {quickFrames:number[][]}).quickFrames);
  await page.waitForTimeout(150);
  expect((await frames()).length).toBeGreaterThan(0);
@@ -198,7 +195,7 @@ test("レジの初回・再入場は1万件でも売れ筋カードと商品写�
  expect((await frames()).every(frame=>frame[0]===3)).toBeTruthy();
  await page.emulateMedia({colorScheme:"dark"});
  await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
- await expect(page.locator(".quick-tile-thumb").nth(2).locator(".lucide-package")).toBeVisible();
+ await expect(tiles(page).locator("img")).toHaveCount(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
  // A stock/price-safe quick add and the original three positions still work.
  await tiles(page).first().click();
@@ -237,6 +234,40 @@ test("準備済みの共有売れ筋は通信断で即失効し、同じレジ�
  expect(writes).toBe(0);
 });
 
+
+async function settledTileGeometry(page:Page,width:number,height:number){
+ await page.setViewportSize({width,height});
+ await page.evaluate(async()=>{await document.fonts.ready;await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame)});
+ const geometry=await tiles(page).evaluateAll(nodes=>nodes.map(node=>{
+  const r=node.getBoundingClientRect(),name=node.querySelector("b")!,number=node.querySelector(".quick-tile-number")!,price=node.querySelector(".quick-tile-price")!;
+  const nr=number.getBoundingClientRect(),pr=price.getBoundingClientRect(),title=name.getBoundingClientRect();
+  const glyphs=(element:Element)=>{const range=document.createRange();range.selectNodeContents(element);return [...range.getClientRects()].map(x=>({left:x.left,right:x.right,top:x.top,bottom:x.bottom}));};
+  const numberGlyphs=glyphs(number),priceGlyphs=glyphs(price);
+  return {height:r.height,y:r.y,nameHeight:title.height,nameY:title.y-r.y,numberY:nr.y-r.y,priceY:pr.y-r.y,
+   numberWidth:number.clientWidth,numberScrollWidth:number.scrollWidth,numberHeight:number.clientHeight,numberScrollHeight:number.scrollHeight,
+   numberFits:number.scrollWidth<=number.clientWidth+1&&number.scrollHeight<=number.clientHeight+1&&numberGlyphs.every(g=>g.left>=r.left-1&&g.right<=r.right+1&&g.bottom<=title.top+1),
+   priceFits:price.scrollWidth<=price.clientWidth+1&&price.scrollHeight<=price.clientHeight+1&&priceGlyphs.every(g=>g.left>=pr.left-1&&g.right<=pr.right+1&&g.bottom<=r.bottom+1)
+  };
+ }));
+ expect(geometry).toHaveLength(3);
+ // Every number/price glyph remains within its own slot/card; names have one
+ // physical line regardless of font metrics, and corresponding rows align.
+ expect(geometry.every(row=>row.nameHeight<=15.5&&row.numberFits&&row.priceFits),JSON.stringify(geometry)).toBeTruthy();
+ for(const row of geometry){
+  expect(Math.abs(row.y-geometry[0].y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(row.height-geometry[0].height)).toBeLessThanOrEqual(1);
+  expect(Math.abs(row.nameY-geometry[0].nameY)).toBeLessThanOrEqual(1);
+  expect(Math.abs(row.numberY-geometry[0].numberY)).toBeLessThanOrEqual(1);
+  expect(Math.abs(row.priceY-geometry[0].priceY)).toBeLessThanOrEqual(1);
+ }
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+}
+async function useWideCardFont(page:Page){
+ // Linux distributions/CJK fallbacks and accessibility spacing have
+ // different glyph widths. Use a wider fallback than our normal system font
+ // to exercise actual wrapping, not an assumed fixed character width.
+ return page.addStyleTag({content:".quick-products-grid .quick-product-tile{font-family:'DejaVu Sans Mono',monospace!important;letter-spacing:.75px!important}"});
+}
 test("長い似た商品名の末尾・商品番号と大きな金額を小画面で判別できる",async({page},info)=>{
  await seed(page);
  await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
@@ -246,6 +277,7 @@ test("長い似た商品名の末尾・商品番号と大きな金額を小画�
    const tx=req.result.transaction("products","readwrite"),table=tx.objectStore("products");
    tx.oncomplete=()=>{req.result.close();resolve()};tx.onabort=()=>reject(tx.error);
    for(const [n,suffix] of [[3,"500ml"],[2,"350ml"]] as const){const get=table.get("P"+String(n).padStart(16,"0"));get.onsuccess=()=>table.put({...get.result,name:"同じ名前のとても長い合成飲料"+suffix,price:98765432});}
+   const legacy=table.get("P0000000000000004");legacy.onsuccess=()=>{const row=legacy.result;delete row.productNumber;table.put({...row,name:"一味"});};
   };
  }));
  await page.reload();
@@ -254,14 +286,42 @@ test("長い似た商品名の末尾・商品番号と大きな金額を小画�
  await expect(tiles(page).nth(1)).toContainText("350ml");
  await expect(tiles(page).first()).toContainText("No.10003");
  await expect(tiles(page).nth(1)).toContainText("No.10002");
+ // A genuinely unnumbered legacy record must never receive an invented No.
+ await expect(tiles(page).last().locator("b")).toHaveText("一味");
+ await expect(tiles(page).last().locator(".quick-tile-number")).toHaveText("");
  for(const [width,height] of [[320,568],[360,640],[375,667],[390,844],[844,390]]){
-  await page.setViewportSize({width,height});
-  for(const tile of [tiles(page).first(),tiles(page).nth(1)]){
-   await expect(tile.locator(".quick-tile-price")).toHaveText("¥98,765,432");
-   expect(await tile.locator(".quick-tile-price").evaluate(el=>el.scrollWidth<=el.clientWidth&&el.scrollHeight<=el.clientHeight+1)).toBeTruthy();
-  }
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  await settledTileGeometry(page,width,height);
+  for(const tile of [tiles(page).first(),tiles(page).nth(1)])await expect(tile.locator(".quick-tile-price")).toHaveText("¥98,765,432");
  }
+ const wide=await useWideCardFont(page);
+ for(const [width,height] of [[320,568],[375,667],[844,390]])await settledTileGeometry(page,width,height);
+ await wide.evaluate(el=>{el.parentNode?.removeChild(el);});
  await page.setViewportSize({width:320,height:568});
  await page.screenshot({path:info.outputPath("quick-long-amount-320.png"),animations:"disabled"});
+});
+
+test("短い商品も実番号を表示し、割当上限の番号を切らない",async({page},info)=>{
+ await seed(page);
+ await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
+  const req=indexedDB.open("neglegere-pos");
+  req.onerror=()=>reject(req.error);
+  req.onsuccess=()=>{
+   const tx=req.result.transaction("products","readwrite"),table=tx.objectStore("products");
+   tx.oncomplete=()=>{req.result.close();resolve()};tx.onabort=()=>reject(tx.error);
+   for(const [n,name,number,price] of [[3,"丸美屋 のりたま ふりかけ 大袋",10038,180],[2,"コカ・コーラ 1.5L",10020,200],[4,"一味",Number.MAX_SAFE_INTEGER,100]] as const){
+    const get=table.get("P"+String(n).padStart(16,"0"));get.onsuccess=()=>table.put({...get.result,name,productNumber:number,price});
+   }
+  };
+ }));
+ await page.reload();
+ await expect(tiles(page).locator(".quick-tile-number")).toHaveText(["No.10038","No.10020","No.9007199254740991"]);
+ await expect(tiles(page).last().locator("b")).toHaveText("一味");
+ for(const width of [320,375])await settledTileGeometry(page,width,667);
+ const wide=await useWideCardFont(page);
+ for(const width of [320,375])await settledTileGeometry(page,width,667);
+ await wide.evaluate(el=>{el.parentNode?.removeChild(el);});
+ await page.setViewportSize({width:375,height:667});
+ await page.screenshot({path:info.outputPath("quick-number-375.png"),animations:"disabled"});
+ await tiles(page).last().click();
+ await expect(page.getByRole("region",{name:"カート"})).toContainText("一味");
 });

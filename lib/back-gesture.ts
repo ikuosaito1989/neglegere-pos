@@ -1,6 +1,23 @@
 import { native } from "./platform";
 
 type StartOptions = {allowLinks?:boolean;physicalTarget?:boolean};
+type BackInput=HTMLInputElement|HTMLTextAreaElement;
+// A text control may start a deliberate horizontal return, but not while
+// composing, selecting text, or using a native picker/slider/stepper.
+export function backGestureInput(target:Element):BackInput|undefined {
+  const el=target.closest("input,textarea");
+  if(el instanceof HTMLTextAreaElement&&!el.disabled&&!el.readOnly)return el;
+  if(el instanceof HTMLInputElement&&!el.disabled&&!el.readOnly&&/^(text|search|tel|url|email|password|number)$/.test(el.type))return el;
+}
+export function backInputProtected(input:BackInput|undefined) {
+  if(document.documentElement.hasAttribute("data-pos-composing"))return true;
+  return !!input&&(!input.isConnected||input.disabled||input.readOnly||
+    (document.activeElement===input&&input.selectionStart!==null&&input.selectionEnd!==input.selectionStart));
+}
+export function backInputMoveAllowed(input:BackInput|undefined,elapsed:number,started:boolean){
+  return !backInputProtected(input)&&(!input||started||elapsed<350);
+}
+
 // WebKit can deliver the text node itself as a touch origin. Resolve it to
 // its real parent, never to an unrelated element inferred from coordinates.
 export function backGestureElement(target:EventTarget|null){
@@ -27,6 +44,14 @@ export function findBackControl(surface:HTMLElement, selector="button[data-back]
 export function backControlEnabled(control:HTMLElement){
   return control.isConnected&&!control.matches(":disabled,[aria-disabled=true]")&&!control.closest("[inert]");
 }
+// Only Apple's mobile browser/PWA compositor has an independent physical
+// history swipe even when CSS scroll overshoot is disabled. Native POS
+// explicitly disables WKWebView history gestures. Other touch hosts may
+// start from the edge; OS interruptions deliver touchcancel instead.
+export function osOwnsBackEdge(){
+  return !native&&(/iPhone|iPad|iPod/i.test(navigator.userAgent)||
+    navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+}
 export function canStartBackGesture(surface:HTMLElement,target:Element,clientX:number,clientY:number,options:StartOptions={}){
   if(!activeBackSurface(surface)||!surface.contains(target)||hasBackTextSelection(surface))return false;
   const hit=options.physicalTarget?document.elementFromPoint(clientX,clientY):target;
@@ -34,11 +59,13 @@ export function canStartBackGesture(surface:HTMLElement,target:Element,clientX:n
   const dialog=hit.closest("dialog[open]");
   if(dialog&&dialog!==surface&&!dialog.contains(surface))return false;
   const box=surface.getBoundingClientRect();
-  const installed=document.documentElement.hasAttribute("data-ios-standalone");
-  // Browser/OS owns its physical left edge. Everywhere else on the actual
-  // application surface may begin a return, including the right half.
-  if(clientX<box.left||clientX>box.right||clientY<box.top||clientY>box.bottom||(!native&&!installed&&clientX<32))return false;
-  if(hit.closest("input,textarea,select,[contenteditable],[role=slider],[role=checkbox],[role=radio],[role=switch],canvas,video,.product-swipe-row[data-open],.product-swipe-delete,.print-zoom-stage,.first-guide-art,.generic-drag,.print-picker-copy,.cart-quantity-stepper,.scanner.active .target,.scanFoot,.payment-completion-action,.checkout-sticky-cart,[data-back-swipe-ignore],[data-sheet-panel]"))return false;
+
+  // Do not reserve the edge on Android, native, or desktop touch surfaces
+  // simply because a standalone layout attribute is present.
+  if(clientX<box.left||clientX>box.right||clientY<box.top||clientY>box.bottom||(osOwnsBackEdge()&&clientX<32))return false;
+  if(hit.closest("select,[contenteditable],[role=slider],[role=checkbox],[role=radio],[role=switch],canvas,video,.product-swipe-row[data-open],.product-swipe-delete,.print-zoom-stage,.first-guide-art,.generic-drag,.print-picker-copy,.cart-quantity-stepper,.scanNumber,.scanner.active .target,.scanFoot,.payment-completion-action,.checkout-sticky-cart,[data-back-swipe-ignore],[data-sheet-panel]"))return false;
+  if(hit.closest("input,textarea")&&!backGestureInput(hit))return false;
+  if(backInputProtected(backGestureInput(hit)))return false;
   // A label's ordinary text and a disclosure/link title are swipe origins.
   // Their taps remain native; only a moved touch suppresses activation.
   const label=hit.closest<HTMLLabelElement>("label");

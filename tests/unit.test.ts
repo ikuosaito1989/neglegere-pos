@@ -857,6 +857,25 @@ it("limits labels to exactly 100 pages and catalogs to exactly 900 products", ()
   expect(printPageCount(900, catalog)).toBe(100);
   expect(() => printPageCount(901, catalog)).toThrow("900商品");
 });
+it("square QR mini labels use an independent physical size and existing page/copy limits",async()=>{
+  const {miniQrDimensions,miniQrKind}=await import("../lib/label");
+  const o={...defaults, kind:miniQrKind, size:"小",long:80,short:20};
+  expect(miniQrDimensions("中",99)).toEqual([30,30]);
+  expect(printLayout(o)).toMatchObject({width:30,height:30,cols:6,rows:9,capacity:54});
+  expect(printLayout({...o,miniSize:"小"})).toMatchObject({width:20,height:20,capacity:140});
+  expect(printLayout({...o,miniSize:"大"})).toMatchObject({width:40,height:40,capacity:35});
+  expect(printLayout({...o,miniSize:"カスタム",miniEdge:32.5})).toMatchObject({width:32.5,height:32.5,capacity:48});
+  expect(()=>printLayout({...o,miniSize:"カスタム",miniEdge:19.9})).toThrow("20mm以上");
+  expect(()=>printLayout({...o,miniSize:"カスタム",miniEdge:Infinity})).toThrow("20mm以上");
+  expect(()=>printLayout({...o,miniSize:"カスタム",miniEdge:201})).toThrow("用紙に収まる");
+  expect(printPageCount(5400,o)).toBe(100);
+  expect(()=>printPageCount(5401,o)).toThrow("100ページ");
+  expect(printLayout({...o,kind:"シール"})).toMatchObject({width:40,height:20});
+  const snapshot=await snapshotPrint([p],{[p.id]:2},{...o,photo:true,price:true,name:false},new AbortController().signal);
+  expect(snapshot.photos.size).toBe(0);
+  expect(snapshot.products.map(item=>item.id)).toEqual([p.id,p.id]);
+  expect(snapshot.options.kind).toBe(miniQrKind);
+});
 it("creates an immutable selection snapshot, keeps input order and copies", async () => {
   const another = { ...blank(), name: "別商品", category: "A", taxRate: 8 as const };
   const initial = [p, another];

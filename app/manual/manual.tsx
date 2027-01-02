@@ -1,9 +1,7 @@
 "use client";
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ArrowLeft, BookOpen, Package, Barcode, ScanLine, ChartColumn, Settings, ChevronRight, Search, X, Lightbulb } from "lucide-react";
-import {SkeletonImage} from "../../components/skeleton";
-import {native} from "../../lib/platform";
-import imageSizes from "./image-sizes.json";
+import {ManualFigure} from "../../components/manual-figure";
 import {FirstGuideDialog} from "../../components/first-guide";
 import {SearchFocusHeader,useSearchFocus} from "../../components/search-focus";
 import { ManualRuriSearch } from "../../components/manual-ruri-search";
@@ -14,16 +12,6 @@ import {findBackControl} from "../../lib/back-gesture";
 import { detailTransition } from "../../lib/detail-transition";
 import { getPageScrollPosition, scrollToPagePosition } from "../../lib/scroll";
 
-const manualImageSource=(src:string)=>native&&src.startsWith("/lp/")?src.replace("/lp/","/manual-shots/lp-"):src;
-function ManualFigureImage({src,alt}:{src:string;alt:string}){
-  const size=(imageSizes as Record<string,number[]>)[src];
-  const [width,height]=size??[390,844];
-  // CSS width:auto and height:auto have no box while a lazy image has no
-  // intrinsic dimensions. Use the actual screenshot ratio and the existing
-  // 24rem cap to reserve exactly the final responsive display rectangle.
-  return <SkeletonImage src={manualImageSource(src)} alt={alt} loading="lazy" width={width} height={height}
-    style={{width:`min(100%, ${width}px, ${24*width/height}rem)`,height:"auto",aspectRatio:`${width} / ${height}`}}/>;
-}
 const icons = { start: BookOpen, products: Package, print: Barcode, register: ScanLine, sales: ChartColumn, settings: Settings };
 type View = { category?: string; article?: string; q: string; ai?: boolean };
 const home: View = {q:""};
@@ -153,7 +141,7 @@ export function Manual({ localAiOnly=false, embedded=false, active=true, onExit 
     <div className="guide-toolbar"><a href={fallback?href(fallback):"/"} aria-label="戻る" onClick={back}><ArrowLeft size={21}/></a><h1>{localAiOnly ? "オフラインAI" : article ? "操作マニュアル" : category?.title ?? "操作マニュアル"}</h1></div>
     {article ? <article className="guide-paper">
       <p className="guide-eyebrow">{guide.categories.find(x=>x.id===article.category)?.title}　›　{article.section}</p><h2 className="guide-article-title">{article.title}</h2><p className="guide-lead">{article.purpose}</p>
-      <h2>操作手順</h2><ol className="guide-steps">{article.steps.map((s,i)=><li key={i}><span aria-hidden="true">{i+1}</span><div>{s}{article.figure.step===i+1 && <figure><ManualFigureImage src={article.figure.src} alt={article.figure.alt}/><figcaption>画面例 · {article.figure.alt}</figcaption></figure>}</div></li>)}</ol>
+      <h2>操作手順</h2><ol className="guide-steps">{article.steps.map((s,i)=><li key={i}><span aria-hidden="true">{i+1}</span><div>{s}{article.figure.step===i+1 && <ManualFigure articleId={article.id}/>}</div></li>)}</ol>
 
       <aside><Lightbulb size={18} aria-hidden="true"/><div><strong>操作のポイント</strong><p>{article.notice}</p></div></aside>
       <h2>関連する操作</h2><div className="guide-list">{article.related.map(id=>row(id))}</div>

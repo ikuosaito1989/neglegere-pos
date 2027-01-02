@@ -1,3 +1,4 @@
+import type {DefaultProductCategory} from "./product-category-default";
 // Public static product masters. Keep this source contract in sync with the
 // private POS translation service; no credentials are sent to these APIs.
 export const productMasterSources = [
@@ -16,6 +17,7 @@ export type ProductMasterCandidate = {
   source: ProductMasterSource;
   name: string;
   brands: string;
+  categoryHint?: DefaultProductCategory;
 };
 
 export const productMasterLabels: Record<ProductMasterSource, string> = {
@@ -110,6 +112,22 @@ export function hasJapaneseName(name: string) {
   return /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(name);
 }
 
+// Only explicit, fixed taxonomy tags and dedicated media datasets are
+// trusted. Open Facts combines several domains; a mere "food" source or
+// unknown/cross-domain tag is not a food-vs-drink classification.
+function categoryHint(source:ProductMasterSource,row:Record<string,unknown>):DefaultProductCategory|undefined{
+  if(source==="madb-game-jan"||source==="gamepres-jan")return "おもちゃ";
+  if(source==="madb-anime-jan"||source==="musicbrainz-release-jan")return "本・CD";
+  if(source!=="open-facts-jan")return;
+  if(row._source==="beauty")return "美容・コスメ";
+  if(row._source!=="food")return;
+  const tags=new Set([row.categories_tags,row.food_groups_tags,row.main_category].flatMap(value=>
+    (Array.isArray(value)?value:[value]).flatMap(v=>typeof v==="string"?v.split(",").map(t=>t.trim()):[])));
+  const beverage=["en:beverages","en:beverages-and-beverages-preparations","en:non-alcoholic-beverages","en:alcoholic-beverages","en:colas","en:soft-drinks","en:waters","en:milks"].some(tag=>tags.has(tag));
+  const food=["en:snacks","en:sweet-snacks","en:biscuits-and-cakes","en:biscuits","en:meals","en:breads","en:desserts","en:confectioneries","en:chocolates","en:cereals-and-potatoes","en:fruits-and-vegetables"].some(tag=>tags.has(tag));
+  return beverage===food?undefined:beverage?"飲料":"食品";
+}
+
 function candidate(source: ProductMasterSource, row: Record<string, unknown>): ProductMasterCandidate | null {
   let name = "", brands = "";
   switch (source) {
@@ -134,7 +152,8 @@ function candidate(source: ProductMasterSource, row: Record<string, unknown>): P
     case "musicbrainz-release-jan":
       name = text(row.name); break;
   }
-  return name ? { source, name, brands } : null;
+  const hint=categoryHint(source,row);
+  return name ? { source, name, brands, ...(hint?{categoryHint:hint}:{}) } : null;
 }
 
 function extract(source: ProductMasterSource, code: string, payload: unknown) {

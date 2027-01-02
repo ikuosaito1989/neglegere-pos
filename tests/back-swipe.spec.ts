@@ -1,4 +1,6 @@
 import {test,expect,type Page,type Locator} from "@playwright/test";
+import {createRequire} from "node:module";
+const decodePNG=createRequire(process.cwd()+"/package.json")("pngjs").PNG.sync.read as (bytes:Buffer)=>{width:number;height:number;data:Buffer};
 import {skipOptionalCashOpening} from "./support/cash-opening";
 test.beforeEach(async({page})=>{await skipOptionalCashOpening(page);
   await page.route("https://neglegere.com/api/pos/help",r=>r.fulfill({status:401,json:{},headers:{"Access-Control-Allow-Origin":new URL(page.url()).origin,"Access-Control-Allow-Credentials":"true"}}));
@@ -26,7 +28,9 @@ for(const mode of [{name:"375 PWA",w:375,h:667,installed:true},{name:"390 Web",w
     await page.waitForTimeout(350);
     await swipe(page,chat,50,190,20);await expect(chat).toBeVisible();
     await swipe(page,chat,50,190,15,160);await expect(chat).toBeVisible();
-    if(!mode.installed){await swipe(page,chat,5,190);await expect(chat).toBeVisible();}
+    await swipe(page,chat,5,190);await expect(chat).not.toBeVisible(); // no Apple OS gesture on Chromium
+    await button(page,"AIチャット").click();await expect(chat).toBeVisible();
+    await expect.poll(()=>chat.evaluate(el=>el.closest("dialog")!.getAnimations().every(a=>a.playState!=="running"))).toBe(true);
     await swipe(page,chat,Math.round(mode.w*.58),190,Math.round(mode.w*.35));await expect(chat).not.toBeVisible();
     await expect(page.getByRole("heading",{name:"アカウント管理",exact:true})).toBeVisible();
     await button(page,"AIチャット").click();
@@ -76,9 +80,11 @@ test("直接Webのマニュアル・AIにも同じ戻る動作と入力保護",a
   const search=paper.locator("[data-search-focus]");
   await expect(search).toBeVisible();
   const qbox=await q.boundingBox();const rbox=await paper.boundingBox();if(!qbox||!rbox)throw Error("input missing");
+  await q.evaluate(el=>(el as HTMLInputElement).setSelectionRange(0,3));
   await swipe(page,paper,qbox.x-rbox.x+qbox.width*.55,qbox.y-rbox.y+qbox.height/2,qbox.width*.35);
   await expect(search).toBeVisible();await expect(q).toHaveValue("CSV");
-  await swipe(page,search,42,120,180);await expect(search).toHaveCount(0);await expect(q).toHaveValue("CSV");
+  await q.evaluate(el=>(el as HTMLInputElement).setSelectionRange(3,3));
+  await swipe(page,paper,qbox.x-rbox.x+qbox.width*.55,qbox.y-rbox.y+qbox.height/2,qbox.width*.35);await expect(search).toHaveCount(0);await expect(q).toHaveValue("CSV");
   await swipe(page,paper,50,180);await expect(paper.getByRole("heading",{name:"機能別ガイド"})).toBeVisible();
   await page.goto("/help");
   const chat=page.locator(".help-chat[data-active]");await expect(chat).toBeVisible();
@@ -153,6 +159,7 @@ test("本文全域の右スワイプは元のボタンを誤作動せず、短�
   await input.fill("入力保護");
   await input.scrollIntoViewIfNeeded();
   const ib=(await input.boundingBox())!,m=(await main.boundingBox())!;
+  await input.evaluate(el=>(el as HTMLInputElement).setSelectionRange(0,4));
   await swipe(page,main,ib.x-m.x+ib.width*.55,ib.y-m.y+ib.height/2,ib.width*.35);
   await expect(input).toHaveValue("入力保護");
   await expect(page.getByRole("dialog",{name:"変更を破棄しますか？"})).toHaveCount(0);
@@ -270,3 +277,222 @@ test("商品フォームのラベル文字上から短く戻っても未保存�
   await button(page,"編集を続ける").click();
   await expect(input).toHaveValue("保持する未保存入力");
 });
+
+for(const mode of [{w:320,h:568,installed:false},{w:375,h:667,installed:true}]){
+  test("入力欄からの明確な右フリックと戻りの描画 "+mode.w,async({page})=>{
+    await page.setViewportSize({width:mode.w,height:mode.h});
+    if(mode.installed)await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
+    await page.goto("/");
+    await button(page,"商品").click();await button(page,"商品を登録").click();
+    const name=page.getByLabel("商品名",{exact:true}),main=page.locator("body > main");
+    await expect(name).toBeVisible();await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+    await name.scrollIntoViewIfNeeded();const focus=await name.boundingBox(),box=await main.boundingBox();
+    if(!focus||!box)throw Error("missing input");
+    const x=focus.x+focus.width*.48,y=focus.y+focus.height/2,dx=Math.min(90,focus.width*.4);
+    const c=await page.context().newCDPSession(page);
+    const send=(type:"touchStart"|"touchMove"|"touchEnd",offset=0,dy=0)=>c.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x:x+offset,y:y+dy}]});
+    const flick=async(dx:number,dy=0)=>{await send("touchStart");await send("touchMove",dx,dy);await send("touchEnd");};
+    await flick(15);await expect(name).toBeVisible();
+    await flick(20,45);await expect(name).toBeVisible();
+    // Focused field, IME owns its composition. Actual text selection also
+    // remains native and never initiates a Back.
+    await name.fill("未保存");
+    await name.evaluate(el=>el.dispatchEvent(new CompositionEvent("compositionstart",{bubbles:true})));
+    await flick(dx);await expect(name).toHaveValue("未保存");
+    await name.evaluate(el=>el.dispatchEvent(new CompositionEvent("compositionend",{bubbles:true})));
+    await name.evaluate(el=>(el as HTMLInputElement).setSelectionRange(0,3));
+    await flick(dx);await expect(name).toHaveValue("未保存");
+    await name.evaluate(el=>(el as HTMLInputElement).setSelectionRange(3,3));
+    await flick(dx);
+    const confirm=page.getByRole("dialog",{name:"変更を破棄しますか？"});await expect(confirm).toBeVisible();
+    await button(page,"編集を続ける").click();await expect(name).toHaveValue("未保存");
+    await name.fill("");await name.blur();
+    await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+    // Record task-by-task paint positions. The old surface must not snap
+    // back to origin between the drawn gesture and the ready list.
+    await send("touchStart");await send("touchMove",dx);
+    await expect.poll(()=>page.locator("[data-back-live]").count()).toBe(1);
+    await expect.poll(()=>page.locator("[data-back-live]").evaluate(el=>el.getBoundingClientRect().x)).toBeGreaterThan(30);
+    await page.evaluate(()=>{
+      const outgoing=document.querySelector<HTMLElement>("[data-back-live]")!;
+      const initial=outgoing.getBoundingClientRect().x;
+      const samples:{old:number|null;slide:boolean;destination:boolean}[]=[];
+      const sample=()=>{
+        samples.push({old:outgoing.isConnected&&outgoing.getClientRects().length?outgoing.getBoundingClientRect().x:null,
+          slide:document.documentElement.hasAttribute("data-pos-detail-slide"),
+          destination:!!document.querySelector(".product-list-layout:not([hidden])")});
+        if(samples.length<40)requestAnimationFrame(sample);
+      };
+      (window as Window&{backPaint?:unknown}).backPaint={samples,initial};requestAnimationFrame(sample);
+    });
+    await send("touchEnd");await c.detach();
+    await expect(button(page,"商品を登録")).toBeVisible();
+    await page.waitForTimeout(700);
+    const paint=await page.evaluate(()=>(window as Window&{backPaint?:{samples:{old:number|null;slide:boolean;destination:boolean}[];initial:number}}).backPaint!);
+    expect(paint.samples.length).toBeGreaterThan(5);
+    expect(paint.samples.some(s=>s.destination)).toBeTruthy();
+    expect(paint.samples.every(s=>!s.slide&&(s.old===null||s.old>=paint.initial-1))).toBeTruthy();
+  });
+}
+
+
+for(const width of [320,375])test("戻り背面だけ薄暗く1枚、離指・履歴待ち・キャンセルで重複や再暗転なし "+width,async({page})=>{
+  await page.setViewportSize({width,height:width===320?568:667});
+  await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
+  await page.goto("/");await button(page,"設定").click();
+  const background=decodePNG(await page.screenshot({scale:"css"}));
+  const luminance=(png:ReturnType<typeof decodePNG>,x:number,y:number)=>{
+    let sum=0;for(let dy=0;dy<5;dy++)for(let dx=0;dx<5;dx++){
+      const i=((y+dy)*png.width+x+dx)*4;
+      sum+=(png.data[i]+png.data[i+1]+png.data[i+2])/3;
+    }return sum/25;
+  };
+  await button(page,"AIチャット").click();
+  const chat=page.getByRole("dialog",{name:"AIチャット"});await expect(chat).toBeVisible();
+  await expect.poll(()=>chat.evaluate(el=>el.getAnimations().every(a=>a.playState!=="running"))).toBe(true);
+  const foreground=decodePNG(await page.screenshot({scale:"css"}));
+  const client=await page.context().newCDPSession(page);
+  const down=async(surface:Locator,y:number)=>{
+    const r=(await surface.boundingBox())!;
+    const x=r.x+Math.max(35,r.width*.18),sy=r.y+y;
+    await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y:sy}]});return {x,sy};
+  };
+  const move=async(point:{x:number;sy:number},dx:number)=>{
+    await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:point.x+dx,y:point.sy}]});
+    await expect.poll(()=>page.locator("[data-back-live]").count()).toBe(1);
+    await expect.poll(()=>page.locator("[data-back-live]").evaluate(el=>el.getBoundingClientRect().x)).toBeGreaterThan(dx-2);
+  };
+  const point=await down(chat,185);
+  await move(point,50);
+  const small=decodePNG(await page.screenshot({scale:"css"}));
+  await move(point,110);
+  const large=decodePNG(await page.screenshot({scale:"css"}));
+  const normal=luminance(background,5,210),dim1=luminance(small,5,210),dim2=luminance(large,5,210);
+  expect(dim1/normal).toBeGreaterThan(.84);expect(dim1/normal).toBeLessThan(.96);
+  expect(dim2).toBeGreaterThan(dim1+1);expect(dim2).toBeLessThan(normal+1);
+  expect(Math.abs(luminance(large,118,210)-luminance(foreground,8,210))).toBeLessThan(3);
+  // Real revealed settings page exists only once; foreground and chrome
+  // are not recreated as a second translated screenshot.
+  await expect(page.locator("body > main")).toHaveCount(1);
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+  await expect(page.locator("dialog[data-back-live]")).toHaveCount(1);
+  const alpha=(s:string)=>Number(s.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)/)?.[1]??(s==="transparent"?0:1));
+  await chat.evaluate(node=>{
+    const dialog=node as HTMLDialogElement;
+    const initial=dialog.getBoundingClientRect().x;
+    const samples:{open:boolean;x:number;backdrop:string}[]=[];
+    (window as Window&{dialogPaint?:unknown}).dialogPaint={samples,initial};
+    function sample(){
+      samples.push({open:dialog.open,x:dialog.getBoundingClientRect().x,backdrop:getComputedStyle(dialog,"::backdrop").backgroundColor});
+      if(samples.length<40)requestAnimationFrame(sample);
+    }requestAnimationFrame(sample);
+  });
+  await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  await expect(chat).not.toBeVisible();await page.waitForTimeout(650);
+  const dialogPaint=await page.evaluate(()=>(window as Window&{dialogPaint?:{samples:{open:boolean;x:number;backdrop:string}[];initial:number}}).dialogPaint!);
+  expect(dialogPaint.samples.some(s=>!s.open)).toBeTruthy();
+  const open=dialogPaint.samples.filter(s=>s.open);
+  expect(open.every(s=>s.x>=dialogPaint.initial-1&&alpha(s.backdrop)<=.14+0.001)).toBeTruthy();
+  expect(open.every((s,i)=>i===0||alpha(s.backdrop)<=alpha(open[i-1].backdrop)+.005)).toBeTruthy();
+  const restored=decodePNG(await page.screenshot({scale:"css"}));
+  expect(Math.abs(luminance(restored,5,210)-normal)).toBeLessThan(2);
+
+  await page.getByRole("link",{name:"操作マニュアル",exact:true}).click();
+  const manual=page.getByRole("dialog",{name:"操作マニュアル"});
+  await expect(manual).toBeVisible();
+  await expect.poll(()=>manual.evaluate(el=>el.getAnimations().every(a=>a.playState!=="running"))).toBe(true);
+  // Cancel a short drag and verify no remnant/backdrop darkening.
+  await move(await down(manual,185),20);
+  await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  await expect(manual).toBeVisible();await expect(manual).not.toHaveAttribute("data-back-live",/.*/);
+  // Simulate queued same-document history traversal, retaining the actual
+  // manual surface until the layout effect starts the single exit.
+  await page.evaluate(()=>{const back=history.back.bind(history);history.back=()=>{setTimeout(back,120);};});
+  await move(await down(manual,185),100);
+  await manual.evaluate(node=>{
+    const dialog=node as HTMLDialogElement,initial=dialog.getBoundingClientRect().x;
+    const samples:{open:boolean;x:number;slide:boolean;live:number}[]=[];
+    (window as Window&{manualPaint?:unknown}).manualPaint={samples,initial};
+    function sample(){
+      samples.push({open:dialog.open,x:dialog.getBoundingClientRect().x,slide:document.documentElement.hasAttribute("data-pos-detail-slide"),
+        live:document.querySelectorAll("body > main").length});
+      if(samples.length<40)requestAnimationFrame(sample);
+    }requestAnimationFrame(sample);
+  });
+  await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});await client.detach();
+  await expect(manual).not.toBeVisible();await page.waitForTimeout(650);
+  const manualPaint=await page.evaluate(()=>(window as Window&{manualPaint?:{samples:{open:boolean;x:number;slide:boolean;live:number}[];initial:number}}).manualPaint!);
+  expect(manualPaint.samples.filter(s=>s.open).length).toBeGreaterThan(1);
+  expect(manualPaint.samples.some(s=>!s.open)).toBeTruthy();
+  expect(manualPaint.samples.every(s=>!s.slide&&s.live===1&&(!s.open||s.x>=manualPaint.initial-1))).toBeTruthy();
+});
+
+for(const installed of [false,true])test("商品編集のヘッダー・店舗バー・5タブ・保存が前面全体として動く "+installed,async({page})=>{
+  await page.setViewportSize({width:installed?375:320,height:installed?667:568});
+  if(installed)await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
+  await page.goto("/");await button(page,"商品").click();await button(page,"商品を登録").click();
+  await page.getByLabel("商品名",{exact:true}).fill("全画面移動の合成商品");
+  await page.getByLabel("価格（円）").fill("220");
+  await button(page,"保存する").click();
+  const row=page.getByText("全画面移動の合成商品",{exact:true});await expect(row).toBeVisible();await row.click();
+  const title=page.getByRole("heading",{name:"商品を編集"});
+  await expect(title).toBeVisible();await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+  const parts=[page.locator("body > main > .shop-bar"),page.locator("body > nav"),button(page,"保存する"),title];
+  if(!installed)parts.push(page.locator("body > header"));
+  const initial=await Promise.all(parts.map(p=>p.boundingBox()));expect(initial.every(Boolean)).toBeTruthy();
+  const h=initial[3]!,x=h.x+Math.max(40,h.width*.35),y=h.y+h.height/2;
+  const client=await page.context().newCDPSession(page);
+  const send=(type:"touchStart"|"touchMove"|"touchEnd",dx:number)=>client.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x:x+dx,y}]});
+  await send("touchStart",0);
+  for(const dx of [40,85]){
+    await send("touchMove",dx);
+    for(let i=0;i<parts.length;i++){
+      await expect.poll(async()=>Math.abs((await parts[i].boundingBox())!.x-initial[i]!.x-dx)).toBeLessThanOrEqual(2);
+      const box=(await parts[i].boundingBox())!;
+      expect(Math.abs(box.y-initial[i]!.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(box.width-initial[i]!.width)).toBeLessThanOrEqual(1);
+    }
+  }
+  const rear=page.locator("[data-back-chrome-render]");
+  await expect(rear).toHaveAttribute("aria-hidden","true");await expect(rear).toHaveAttribute("inert","");
+  await expect(rear.locator(":scope > nav")).toHaveCount(1);
+  await expect(rear.locator(":scope > .shop-bar")).toHaveCount(1);
+  await expect(rear.locator(":scope > header")).toHaveCount(installed?0:1);
+  await expect(rear.locator("dialog,input,textarea,select")).toHaveCount(0);
+  await expect(page.locator(".product-list-layout")).toHaveCount(1);
+  await expect(page.locator("body > main")).toHaveCount(1);
+  await expect(page.locator("body > nav")).toHaveCount(1);
+  const moved=(await title.boundingBox())!;
+  expect(await title.evaluate((node,p)=>node.contains(document.elementFromPoint(p.x,p.y)),{x:moved.x+8,y:moved.y+moved.height/2})).toBe(true);
+  await send("touchMove",8);await send("touchEnd",8);
+  await expect(rear).toHaveCount(0);
+  for(let i=0;i<parts.length;i++)await expect.poll(async()=>Math.abs((await parts[i].boundingBox())!.x-initial[i]!.x)).toBeLessThanOrEqual(1);
+  await send("touchStart",0);await send("touchMove",85);
+  await expect.poll(async()=>Math.abs((await title.boundingBox())!.x-initial[3]!.x-85)).toBeLessThanOrEqual(2);
+  await send("touchEnd",0);await expect(row).toBeVisible();
+  await expect(page.locator("[data-back-chrome-render],[data-back-rear-paper],[data-back-front-paper]")).toHaveCount(0);
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+  await client.detach();
+});
+
+for(const mode of [{name:"iPhone Web",installed:false,pad:false},{name:"iPhone PWA",installed:true,pad:false},{name:"iPad desktop UA",installed:true,pad:true}]){
+  test("実Apple物理左端だけOS優先 "+mode.name,async({page})=>{
+    await page.setViewportSize({width:375,height:667});
+    await page.addInitScript(mode=>{
+      Object.defineProperty(navigator,"userAgent",{value:mode.pad?
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Version/27.0 Safari/605.1.15":
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 Version/27.0 Mobile/15E148 Safari/604.1"});
+      Object.defineProperty(navigator,"platform",{value:mode.pad?"MacIntel":"iPhone"});
+      Object.defineProperty(navigator,"maxTouchPoints",{value:5});
+      if(mode.installed)Object.defineProperty(navigator,"standalone",{value:true});
+    },mode);
+    await page.goto("/");await button(page,"設定").click();await button(page,"アカウント管理").click();
+    const title=page.getByRole("heading",{name:"アカウント管理",exact:true});
+    await expect(title).toBeVisible();await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+    const main=page.locator("body > main");
+    await swipe(page,main,5,120,100);
+    await expect(title).toBeVisible();await expect(page.locator("[data-back-live]")).toHaveCount(0);
+    await swipe(page,main,40,120,100);
+    await expect(title).not.toBeVisible();await expect(button(page,"アカウント管理")).toBeVisible();
+  });
+}

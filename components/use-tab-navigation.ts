@@ -1,5 +1,5 @@
-import {activeBackSurface,backControlEnabled,backDirection,backGestureElement,hasBackTextSelection,canStartBackGesture,completedBackGesture,consumeBackGesture,findBackControl,guardBackDragClick} from "../lib/back-gesture";
-import {cancelBackDragPresentation,clearBackRelease,moveMainBackDrag,moveExistingBackDrag,finishBackDragPresentation,settleBackDragPresentation} from "../lib/back-drag-presentation";
+import {activeBackSurface,backControlEnabled,backDirection,backGestureInput,backInputMoveAllowed,backInputProtected,backGestureElement,hasBackTextSelection,canStartBackGesture,completedBackGesture,consumeBackGesture,findBackControl,guardBackDragClick} from "../lib/back-gesture";
+import {cancelBackDragPresentation,clearBackRelease,moveMainBackDrag,moveExistingBackDrag,finishBackDragPresentation,settleBackDragPresentation,hasBackReleaseAwaitingHistory} from "../lib/back-drag-presentation";
 import {guardUnsaved,hasUnsavedDrafts} from "../lib/unsaved-drafts";
 import {cancelPendingNavigation,cancelDetailPresentation} from "../lib/detail-transition";
 import { flushSync } from "react-dom";
@@ -14,6 +14,8 @@ type Gesture = {
   back?: HTMLButtonElement;
   destination: number;
   scope: string;
+  input?:ReturnType<typeof backGestureInput>;
+  inputDrag:boolean;
 };
 
 const tabKey = "pos.tab";
@@ -55,13 +57,14 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
   },[]);
   useLayoutEffect(()=>{
     // A scope/tab change or native interruption cannot finish a stale gesture.
-    window.addEventListener("popstate",clear);
+    const clearHistory=()=>clear(hasBackReleaseAwaitingHistory());
+    window.addEventListener("popstate",clearHistory);
     window.addEventListener("pagehide",clear);
     window.addEventListener("blur",clear);
     window.addEventListener("storage",clear);
     return()=>{
       clear();
-      window.removeEventListener("popstate",clear);
+      window.removeEventListener("popstate",clearHistory);
       window.removeEventListener("pagehide",clear);
       window.removeEventListener("blur",clear);
       window.removeEventListener("storage",clear);
@@ -115,7 +118,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     const back = findBackControl(main) as HTMLButtonElement|undefined;
     const destination = back ? tab : history.current.findLast((entry) => !disabled.includes(entry.tab))?.tab;
     if (destination === undefined || (back&&!backControlEnabled(back))) return;
-    guardBackDragClick(event);
+    if(!backGestureInput(target))guardBackDragClick(event);
     start.current = {
       touch,
       time: event.timeStamp,
@@ -123,6 +126,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       back,
       destination,
       scope: scope(),
+      input:backGestureInput(target),inputDrag:false,
     };
   }
 
@@ -132,12 +136,13 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     if(event.touches.length!==1||!touch||touch.identifier!==g.touch.identifier||g.scope!==scope())return clear();
     const dx=touch.clientX-g.touch.clientX,dy=touch.clientY-g.touch.clientY;
     const direction=backDirection(dx,dy);
-    if(direction==="reject")return clear();
+    if(direction==="reject"||!backInputMoveAllowed(g.input,event.timeStamp-g.time,g.inputDrag))return clear();
     if(direction==="pending"){moveExistingBackDrag(Math.max(0,dx));return;}
+    if(g.input){g.inputDrag=true;if(event.cancelable)event.preventDefault();}
     if(document.fullscreenElement||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
     // Move the actual surface; do not clone screens or shift fixed-child geometry.
     document.body.dataset.backGesture="";
-    const following=pane.current&&moveMainBackDrag(pane.current,dx,g.back);
+    const following=pane.current&&moveMainBackDrag(pane.current,dx);
     document.body.style.setProperty("--back-gesture-x",following?"0px":Math.min(36,dx/5)+"px");
   }
   function finish(commit:boolean){
@@ -179,12 +184,12 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       !end ||
       end.identifier !== g.touch.identifier ||
       event.touches.length ||
-      hasBackTextSelection(surface)
+      hasBackTextSelection(surface)||backInputProtected(g.input)||g.input&&!g.inputDrag
     )
       return finish(false);
     const dx = end.clientX - g.touch.clientX;
     const committed=completedBackGesture(dx,end.clientY-g.touch.clientY,event.timeStamp-g.time,surface.clientWidth,g.surfaceStartX);
-    if(committed){consumeBackGesture(event);finishBackDragPresentation(!!g.back&&!hasUnsavedDrafts());finish(true);}
+    if(committed){consumeBackGesture(event);finishBackDragPresentation(!!g.back&&!hasUnsavedDrafts(),false,surface);finish(true);}
     else {settleBackDragPresentation();clear(true);}
   }
   // Use document capture like the independent full-screen surfaces. A second
@@ -197,7 +202,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     const move=(e:TouchEvent)=>handlers.current.onTouchMove(e);
     const end=(e:TouchEvent)=>handlers.current.onTouchEnd(e);
     document.addEventListener("touchstart",begin,{capture:true,passive:true});
-    document.addEventListener("touchmove",move,{capture:true,passive:true});
+    document.addEventListener("touchmove",move,{capture:true,passive:false});
     document.addEventListener("touchend",end,{capture:true,passive:false});
     document.addEventListener("touchcancel",clear,true);
     return()=>{

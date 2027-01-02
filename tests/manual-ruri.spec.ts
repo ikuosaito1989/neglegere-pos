@@ -55,6 +55,9 @@ test("統合AIチャットからオフラインAIを選択しオフライン操�
  await page.getByRole("button",{name:"送信"}).click();
  await expect(page.getByText(/オフラインAIではこの質問に回答できません/)).toBeVisible();
  await page.setViewportSize({width:320,height:640});
+ const offlineRequests:string[]=[];
+ const observe=(r:{url:()=>string})=>{if(/^https?:/.test(r.url())&&new URL(r.url()).origin!==new URL(page.url()).origin)offlineRequests.push(r.url());};
+ page.on("request",observe);
  await q.fill("売り物の登録方法は？");
  await page.getByRole("button",{name:"送信"}).click();
  await expect(page.locator(".reply").getByText("商品を登録する",{exact:true})).toBeVisible();
@@ -67,6 +70,20 @@ test("統合AIチャットからオフラインAIを選択しオフライン操�
  await page.getByRole("button",{name:"最新の返信へ"}).click();
  await expect.poll(()=>page.locator(".conversation").evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop)).toBeLessThan(5);
 
+ const figure=latestReply.locator('[data-manual-article="new-product"]');
+ await figure.scrollIntoViewIfNeeded();
+ const image=figure.locator("img");
+ await expect.poll(()=>image.evaluate(el=>(el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+ await expect(image).toHaveAttribute("src",/^blob:/);
+ await expect(latestReply.locator('li').nth(1).locator('figure')).toHaveAttribute("data-manual-step","2");
+ const enlarge=latestReply.getByRole("button",{name:/新規商品画面を拡大/});
+ await enlarge.click();
+ const expanded=page.getByRole("dialog",{name:"操作画面の拡大表示"});
+ await expect(expanded).toBeVisible();
+ await expect.poll(()=>expanded.getByRole("img").evaluate(el=>(el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+ await expanded.getByRole("button",{name:"画像を閉じる"}).click();await expect(expanded).not.toBeVisible();
+ expect(offlineRequests).toEqual([]);
+ page.off("request",observe);
  await expect(page.locator(".reply").getByText(/商品名.*価格/)).toBeVisible();
  await expect(page.getByRole("link",{name:"操作マニュアルを見る →"})).toHaveAttribute("href","/manual#article=new-product");
  await expect(page.getByText("質問回数制限なし")).toBeVisible();
@@ -78,6 +95,30 @@ test("統合AIチャットからオフラインAIを選択しオフライン操�
  await page.getByRole("dialog",{name:"チャット履歴"}).getByRole("button",{name:"今日の売上はいくら？",exact:true}).click();
  await expect(page.locator(".reply").getByText("商品を登録する",{exact:true})).toBeVisible();
  await expect(page.getByText(/オフラインAIではこの質問に回答できません/)).toBeVisible();
+ const historyFigure=page.locator('.reply [data-manual-article="new-product"]');
+ await historyFigure.scrollIntoViewIfNeeded();
+ const historyImage=historyFigure.locator("img");
+ await expect.poll(()=>historyImage.evaluate(el=>(el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+ // Removing only the public screenshot leaves the local model and text
+ // history intact. A cache miss must not cause an image/network request.
+ await page.evaluate(async()=>{
+  const u=new URL("/manual-shots/new-product-current.webp",location.href).href;
+  for(const name of await caches.keys()){
+   const c=await caches.open(name);
+   for(const request of await c.keys(u,{ignoreSearch:true}))await c.delete(request);
+  }
+ });
+ let imageRequests=0;
+ const missing=(r:{url:()=>string})=>{if(r.url().includes("/manual-shots/new-product-current.webp"))imageRequests++;};
+ page.on("request",missing);
+ await page.getByRole("button",{name:"新しいチャット"}).click();
+ await q.fill("売り物の登録方法は？");await send.click();
+ const fallback=page.locator('.reply [data-manual-article="new-product"]');
+ await fallback.scrollIntoViewIfNeeded();
+ await expect(fallback.getByText("画像を表示できません。手順の説明をご確認ください。")).toBeVisible();
+ await expect(fallback.locator("img")).toHaveCount(0);
+ await expect(page.getByRole("link",{name:"操作マニュアルを見る →"})).toBeVisible();
+ expect(imageRequests).toBe(0);page.off("request",missing);
 });
 
 
@@ -118,6 +159,12 @@ test("モデル選択で新規チャット・履歴を分離し、オフライ�
  await page.getByRole("textbox",{name:"質問"}).fill("商品登録の方法は？");
  await page.getByRole("button",{name:"送信"}).click();
  await expect(page.getByText("合成クラウド回答")).toBeVisible();
+ const cloudImage=page.locator('.reply [data-manual-article="new-product"] img');
+ await cloudImage.scrollIntoViewIfNeeded();
+ await expect.poll(()=>cloudImage.evaluate(el=>(el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+ await page.getByRole("button",{name:/新規商品画面を拡大/}).click();
+ await expect(page.getByRole("dialog",{name:"操作画面の拡大表示"})).toBeVisible();
+ await page.getByRole("button",{name:"画像を閉じる"}).click();
  await expect(page.getByText("本日残り9問 / 10問")).toBeVisible();
  await picker.selectOption("local");await expect(page.getByText("合成クラウド回答")).toHaveCount(0);
  await picker.selectOption("luna");

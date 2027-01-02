@@ -22,18 +22,18 @@ if (!/^\\/lp(?:\\/|$)/.test(location.pathname)) {
     window.addEventListener("pos:native-keyboard-hide", () => {nativeVisible=false;update();});
     document.addEventListener("focusin", event => {
       if (!editable(event.target)) return;
-      focused=event.target; composing=false;
+      focused=event.target; composing=false;root.removeAttribute("data-pos-composing");
       if (!root.hasAttribute("data-pos-keyboard-open")) {baseline=viewportHeight();width=innerWidth;}
       recentlyBlurred=null;update();
     },true);
     document.addEventListener("focusout", event => {
       if (event.target!==focused) return;
-      recentlyBlurred=focused;focused=null;composing=false;
+      recentlyBlurred=focused;focused=null;composing=false;root.removeAttribute("data-pos-composing");
       // Let the next input's focusin preserve the current keyboard baseline.
       queueMicrotask(()=>{if(!focused){root.removeAttribute("data-pos-keyboard-open");}});
     },true);
-    document.addEventListener("compositionstart", e=>{if(e.target===focused)composing=true;},true);
-    document.addEventListener("compositionend", e=>{if(e.target===focused)composing=false;},true);
+    document.addEventListener("compositionstart", e=>{if(e.target===focused){composing=true;root.setAttribute("data-pos-composing","");}},true);
+    document.addEventListener("compositionend", e=>{if(e.target===focused){composing=false;root.removeAttribute("data-pos-composing");}},true);
     window.visualViewport?.addEventListener("resize",update);
     window.addEventListener("resize",update);
     const clear = () => {gesture=undefined;};
@@ -67,7 +67,7 @@ if (!/^\\/lp(?:\\/|$)/.test(location.pathname)) {
       const t=e.touches[0], places=scrolls(e.target);
       gesture={id:t.identifier,x:t.clientX,y:t.clientY,input:focused,
         keyboard:root.hasAttribute("data-pos-keyboard-open"),downAllowed:
-          !e.target.closest("dialog,[role=dialog]")&&places.every(([,top])=>top<=1),places,moved:false};
+          !e.target.closest("dialog,[role=dialog],.search-focus-surface[data-search-focus]")&&places.every(([,top])=>top<=1),places,moved:false};
     },{capture:true,passive:true});
     document.addEventListener("touchmove",e=>{
       const g=gesture,t=e.touches[0];

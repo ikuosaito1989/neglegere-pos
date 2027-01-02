@@ -1023,6 +1023,7 @@ test("右スワイプで商品編集とタブを戻り、レジだけ画面を�
   page,
 }) => {
   await page.addInitScript(() => {
+    Object.defineProperty(navigator,"userAgent",{value:"Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 Version/27.0 Mobile/15E148 Safari/604.1"});
     Object.defineProperty(navigator, "wakeLock", {
       value: {
         request: async () => {
@@ -1066,6 +1067,8 @@ test("右スワイプで商品編集とタブを戻り、レジだけ画面を�
   await swipe(5, 25);
   await expect(page.getByText("新規商品")).toBeVisible();
   await swipe(5, 70);
+  await expect(page.getByText("新規商品")).toBeVisible(); // iOS PWA also owns physical edge
+  await swipe(40, 100);
   await expect(
     page.getByRole("button", { name: "商品を登録", exact: true }),
   ).toBeVisible();
@@ -2056,10 +2059,20 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
   await expect(dialog).toBeVisible(); // vertical scrolling
   await swipe(box.x + 250, startY, box.x + 105, startY);
   await expect(dialog).toBeVisible(); // leftward motion is not Back
+  await search.fill("試験商品");
+  await expect(dialog).toHaveAttribute("data-search-focus","");
+  await search.evaluate(el=>(el as HTMLInputElement).setSelectionRange(0,4));
   const searchBox = (await search.boundingBox())!;
   await swipe(searchBox.x + 4, searchBox.y + searchBox.height / 2, searchBox.x + 145, searchBox.y + searchBox.height / 2);
-  await expect(dialog).toBeVisible(); // input gestures stay inside the input
-  await search.blur();
+  await expect(dialog).toBeVisible(); // actual text selection remains protected
+  await expect(dialog).toHaveAttribute("data-search-focus","");
+  await expect(search).toHaveValue("試験商品");
+  await search.evaluate(el=>(el as HTMLInputElement).setSelectionRange(4,4));
+  await swipe(searchBox.x + 4, searchBox.y + searchBox.height / 2, searchBox.x + 145, searchBox.y + searchBox.height / 2);
+  await expect(dialog).toBeVisible(); // deliberate input flick closes the search, not the picker
+  await expect(dialog).not.toHaveAttribute("data-search-focus",/.*/);
+  await expect(search).toHaveValue("試験商品");
+  await search.fill("");
   await finishSearch(dialog);
   // A real right-side swipe on the picker heading also returns while
   // preserving the chosen counts. Do not scroll or tap a quantity control.

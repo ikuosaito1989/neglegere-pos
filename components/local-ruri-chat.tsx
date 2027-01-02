@@ -2,6 +2,7 @@
 import { useCallback,useEffect,useLayoutEffect,useRef,useState } from "react";
 import { ArrowLeft, ArrowDown, BookOpen, Menu, SquarePen, Send, Download, Trash2 } from "lucide-react";
 import Link from "next/link";
+import {ManualFigure} from "./manual-figure";
 import { HistoryDrawer,type Thread } from "./history-drawer";
 import { ChatModelPicker,type ModelProps } from "./ai-chat-model";
 import { RURI_READY,RURI_REVISION,removeRuri,ruriReady,ruriAssetsCached } from "../lib/manual-ruri-model";
@@ -170,7 +171,7 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
       {!checking&&!ready?<button disabled={!scope||busy} onClick={()=>void download()}><Download size={20}/>オフラインAIを使えるようにする（約60MB）</button>:<><button disabled={!usable||busy} onClick={()=>setDraft("商品を登録するには？")}><BookOpen size={20}/>商品を登録するには？</button><button disabled={!usable||busy} onClick={()=>setDraft("値札を作りたい")}>値札を作りたい</button></>}
       </div>:<strong><span className="star">✦</span>「ぽす」AIチャット</strong>}
       {turns.map(t=>{const a=articleFor(t.article);return <div key={t.id} data-turn-id={t.id}><p className="mine" ref={animatedQuestion===t.id?popQuestion:undefined}>{t.q}</p>
-      {a?<div className="reply" ref={animatedReply===t.id?popReply:undefined}><p className="chat-manual-title">{a.title}</p><p className="chat-manual-purpose">{a.purpose}</p><ol className="chat-manual-steps">{a.steps.map((step,i)=><li key={i}>{step}</li>)}</ol>{a.notice&&<p className="chat-answer-note">{a.notice}</p>}<a href={"/manual#article="+encodeURIComponent(a.id)} target={onClose?"_blank":undefined} rel={onClose?"noopener noreferrer":undefined}>操作マニュアルを見る →</a></div>:
+      {a?<div className="reply" ref={animatedReply===t.id?popReply:undefined}><p className="chat-manual-title">{a.title}</p><p className="chat-manual-purpose">{a.purpose}</p><ol className="chat-manual-steps">{a.steps.map((step,i)=><li key={i}>{step}{a.figure.step===i+1&&<ManualFigure articleId={a.id} localOnly chat/>}</li>)}</ol>{a.notice&&<p className="chat-answer-note">{a.notice}</p>}<a href={"/manual#article="+encodeURIComponent(a.id)} target={onClose?"_blank":undefined} rel={onClose?"noopener noreferrer":undefined}>操作マニュアルを見る →</a></div>:
       t.choices?<div className="reply" ref={animatedReply===t.id?popReply:undefined}>もしかして、次の操作についてですか？<div className="local-ruri-choices">{t.choices.map(id=><button key={id} type="button" disabled={busy} onClick={()=>void choose(t,id)}>{articleFor(id)?.title}</button>)}</div></div>:
       t.unavailable?<div className="reply" ref={animatedReply===t.id?popReply:undefined}>{unsupported}</div>:t.error?<div className="reply help-failed" ref={animatedReply===t.id?popReply:undefined}><p role="alert">回答を探せませんでした。端末の状態を確認するか、操作マニュアルをご覧ください。</p><button disabled={busy} onClick={()=>setDraft(t.q)}>質問を入力欄に戻す</button></div>:
       <div className="reply help-typing" role="status" aria-label="オフラインAIが処理中"><span/><span/><span/></div>}</div>})}
