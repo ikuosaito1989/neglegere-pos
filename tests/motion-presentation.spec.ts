@@ -65,3 +65,24 @@ test("スケルトンの実Motionループは軽減設定と画像確定で残�
     const after=await image.boundingBox();expect(after).toEqual(before);
   }finally{release();}
 });
+
+test("大量の非表示プレースホルダーはMotionループを起動せず、復帰時も可視分だけ再開",async({page})=>{
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-pos-motion-present","");
+  await page.evaluate(()=>{
+    const fixture=document.createElement("div");fixture.id="motion-stress-fixture";
+    Object.assign(fixture.style,{position:"fixed",top:"0",left:"0",width:"20px",height:"20px",overflow:"hidden",pointerEvents:"none"});
+    const fragment=document.createDocumentFragment();
+    for(let i=0;i<1000;i++){
+      const span=document.createElement("span");span.className="pos-skeleton";
+      Object.assign(span.style,{height:"20px",width:"20px"});fragment.append(span);
+    }
+    fixture.append(fragment);document.body.append(fixture);
+  });
+  const live=()=>page.locator("#motion-stress-fixture").evaluate(el=>Array.from(el.querySelectorAll(".pos-skeleton")).filter(n=>n.getAnimations().some(a=>a.effect?.getTiming().iterations===Infinity)).length);
+  await expect.poll(live).toBeGreaterThan(0);expect(await live()).toBeLessThanOrEqual(2);
+  await page.emulateMedia({reducedMotion:"reduce"});await expect.poll(live).toBe(0);
+  await page.emulateMedia({reducedMotion:"no-preference"});await expect.poll(live).toBeGreaterThan(0);expect(await live()).toBeLessThanOrEqual(2);
+  await page.evaluate(()=>document.querySelector("#motion-stress-fixture")?.remove());
+  await expect(page.locator("#motion-stress-fixture")).toHaveCount(0);
+});

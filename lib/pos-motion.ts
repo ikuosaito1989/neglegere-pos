@@ -9,6 +9,26 @@ export function motionEnabled(){
 }
 export type MotionHandle = {cancel:()=>void};
 
+// Only running effects subscribe. One shared owner handles a preference or
+// visibility change, rather than an event listener for every mounted row.
+const interruptions=new Set<()=>void>();
+let detachInterruptions:(()=>void)|undefined;
+function watchInterruption(stop:()=>void){
+  interruptions.add(stop);
+  if(!detachInterruptions){
+    const media=window.matchMedia("(prefers-reduced-motion: reduce)");
+    const notify=()=>{if(!motionEnabled())for(const callback of [...interruptions])callback();};
+    const hide=()=>{for(const callback of [...interruptions])callback();};
+    media.addEventListener?.("change",notify);document.addEventListener("visibilitychange",notify);window.addEventListener("pagehide",hide);
+    detachInterruptions=()=>{media.removeEventListener?.("change",notify);document.removeEventListener("visibilitychange",notify);window.removeEventListener("pagehide",hide);};
+  }
+  return ()=>{
+    interruptions.delete(stop);
+    if(!interruptions.size){detachInterruptions?.();detachInterruptions=undefined;}
+  };
+}
+
+
 /** Native compositor motion via Motion. The owner can release every effect
  * synchronously (including viewport pseudo-elements) on scope invalidation.
  * The low-level NativeAnimation API uses milliseconds, unlike animate(). */
@@ -17,14 +37,20 @@ export function nativeVisual(node:HTMLElement|SVGElement, property:string, keyfr
   if(!motionEnabled()||!node.isConnected||typeof node.animate!=="function")return;
   try{
     const before=options.pseudoElement?new Set(document.getAnimations()):undefined;
-    let alive=true;
-    const animation=new NativeAnimation({element:node,name:property,keyframes,...options,duration:options.duration*1000,delay:(options.delay??0)*1000,onComplete:()=>{if(alive)options.onComplete?.();}});
+    let alive=true,unwatch:(()=>void)|undefined;
+    const animation=new NativeAnimation({element:node,name:property,keyframes,...options,duration:options.duration*1000,delay:(options.delay??0)*1000,onComplete:()=>{unwatch?.();if(alive)options.onComplete?.();}});
     // Never animate an actual document element when a WebView silently ignores
     // the pseudo-element option. Cancel before paint.
     if(options.pseudoElement&&!document.getAnimations().some(a=>!before?.has(a)&&(a.effect as KeyframeEffect|null)?.pseudoElement===options.pseudoElement)){
       animation.cancel();return;
     }
-    return {cancel:()=>{alive=false;animation.cancel();}};
+    const cancel=()=>{alive=false;unwatch?.();animation.cancel();};
+    unwatch=watchInterruption(()=>{
+      if(!alive)return;
+      if(options.repeat===Infinity)cancel();
+      else{unwatch?.();animation.complete();}
+    });
+    return {cancel};
   }catch{return;}
 }
 
@@ -34,18 +60,19 @@ export function nativeVisual(node:HTMLElement|SVGElement, property:string, keyfr
 export function createMotionTrack(initial:number, paint:(number:number)=>void){
   const value=motionValue(initial);
   let animation:AnimationPlaybackControlsWithThen|undefined;
-  let revision=0,disposed=false;
+  let revision=0,disposed=false,unwatch:(()=>void)|undefined;
   const render=()=>{if(!disposed)paint(value.get());};
   const unsubscribe=value.on("change",()=>frame.render(render));
-  function cancel(){revision++;animation?.stop();animation=undefined;cancelFrame(render);}
+  function cancel(){revision++;unwatch?.();unwatch=undefined;animation?.stop();animation=undefined;cancelFrame(render);}
   function jump(next:number){if(disposed)return;cancel();value.jump(next);cancelFrame(render);render();}
   function follow(next:number){if(disposed)return;if(animation)cancel();value.set(next);}
   function settle(target:number,duration=.13,done?:()=>void,ease:"easeOut"|"linear"|"easeInOut"="easeOut"){
     if(disposed)return;
     cancel();const id=revision;
-    const complete=()=>{if(disposed||revision!==id)return;animation=undefined;value.jump(target);cancelFrame(render);render();done?.();};
+    const complete=()=>{if(disposed||revision!==id)return;unwatch?.();unwatch=undefined;animation=undefined;value.jump(target);cancelFrame(render);render();done?.();};
     if(!motionEnabled()||Math.abs(value.get()-target)<.01){complete();return;}
     animation=animate(value,target,{duration,ease,onComplete:complete});
+    unwatch=watchInterruption(()=>{if(disposed||revision!==id)return;animation?.stop();complete();});
   }
   function destroy(){if(disposed)return;disposed=true;cancel();unsubscribe();value.destroy();}
   return {get:()=>value.get(),jump,follow,settle,cancel,destroy};

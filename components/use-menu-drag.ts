@@ -1,4 +1,5 @@
-import { useRef, type PointerEvent, type MouseEvent } from "react";
+import { createMotionTrack } from "../lib/pos-motion";
+import { useLayoutEffect, useRef, type PointerEvent, type MouseEvent } from "react";
 
 export const menuDragStart="pos-menu-drag-start";
 export const menuDragEnd="pos-menu-drag-end";
@@ -6,6 +7,8 @@ export const menuDragEnd="pos-menu-drag-end";
 export function useMenuDrag(visit: (index: number) => void) {
   const drag = useRef<{ id: number; x: number; y:number; moved: boolean; rejected:boolean; tapEligible:boolean; button:HTMLButtonElement|null } | null>(null);
   const suppressUntil = useRef(0);
+  const track=useRef<ReturnType<typeof createMotionTrack>|null>(null);
+  useLayoutEffect(()=>()=>{track.current?.destroy();track.current=null;},[]);
   function move(event: PointerEvent<HTMLDivElement>) {
     const start = drag.current;
     if (!start || start.id !== event.pointerId) return;
@@ -29,7 +32,8 @@ export function useMenuDrag(visit: (index: number) => void) {
     const width=bar.clientWidth-left-right;
     if(!count||!width)return;
     const position = Math.max(0,Math.min(count-1,((event.clientX-rect.left-bar.clientLeft-left)*count)/width-.5));
-    bar.style.setProperty("--drag-x", position * 100 + "%");
+    if(!track.current)track.current=createMotionTrack(position,value=>bar.style.setProperty("--drag-x",value*100+"%"));
+    track.current.jump(position);
     if(starting)bar.dispatchEvent(new Event(menuDragStart));
     return Math.round(position);
   }
@@ -37,6 +41,7 @@ export function useMenuDrag(visit: (index: number) => void) {
     if (drag.current?.id !== event.pointerId) return;
     if(drag.current.moved)event.currentTarget.dispatchEvent(new Event(menuDragEnd));
     if(drag.current.moved||drag.current.rejected||!drag.current.tapEligible)suppressUntil.current=performance.now()+350;
+    track.current?.destroy();track.current=null;
     delete event.currentTarget.dataset.dragging;
     event.currentTarget.style.removeProperty("--drag-x");
     drag.current = null;
