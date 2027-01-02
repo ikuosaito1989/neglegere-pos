@@ -953,6 +953,14 @@ async function openIOSRuri(page,button){
   await page.getByRole("combobox",{name:"AIの種類"}).selectOption("local");
   await expect(page.locator(".local-ruri-chat")).toBeVisible();
 }
+async function reopenIOSRuriAfterColdStart(page,button){
+  await page.reload();
+  // A cold WebView starts at the safe originating tab, not with a previous
+  // help modal/history entry open. Open it through the same visible UI.
+  await expect(page.getByRole("main",{name:"設定"})).toBeVisible();
+  await expect(page.locator(".help-chat[data-active]")).toHaveCount(0);
+  await openIOSRuri(page,button);
+}
 async function noCloudRuri(page){
  await page.route("https://neglegere.com/api/pos/help",route=>route.fulfill({status:401,headers:{"Access-Control-Allow-Origin":origin},json:{}}));
 }
@@ -1047,8 +1055,7 @@ test("iOS Ruri preparation needs neither CacheStorage nor custom-scheme Worker; 
    ["model",37048575,true],["runtime",14848852,true],["tokenizer",6724873,true],["tokenizerConfig",3779,true],
  ].sort((a,b)=>a[0].localeCompare(b[0])));
  const before=requests;offline=true;
- await page.reload();
- await page.getByRole("combobox",{name:"AIの種類"}).selectOption("local");
+ await reopenIOSRuriAfterColdStart(page,button);
  await expect(question).toBeEnabled();
  await question.fill("商品登録の方法");await button("送信").click();
  await expect(page.locator(".reply").getByText("商品を登録する",{exact:true})).toBeVisible({timeout:45000});
@@ -1087,8 +1094,7 @@ if(process.env.POS_NATIVE_RURI_FIXTURES){
   await expect(question).toBeEnabled({timeout:120000});
   assert.equal(requests,3);
   offline=true;
-  await page.reload();
-  await page.getByRole("combobox",{name:"AIの種類"}).selectOption("local");
+  await reopenIOSRuriAfterColdStart(page,button);
   await expect(question).toBeEnabled();
   await question.fill("商品を登録するには？");
   await button("送信").click();
@@ -1359,3 +1365,40 @@ test("native cold resume re-reads the current authorized sales history page with
   await expect.poll(()=>nativePosition(page)).toBe(position);
   await expect(page.locator(".sale-history-entry[open]")).toHaveCount(0);
 });
+
+for(const platform of ["ios","android"]){
+  test(platform+" short and slow right flicks begin over actual text without losing taps",async(t)=>{
+    const {page,button}=await device(t,375,false,platform);
+    await button("設定").click();await button("アカウント管理").click();
+    const heading=page.getByRole("heading",{name:"アカウント管理",exact:true});
+    const description=page.getByText(/共有店舗は通信切断時に会計のみ一時継続/);
+    await expect(heading).toBeVisible();await page.waitForTimeout(350);
+    async function flick(dx,dy,ms){
+      await description.evaluate(node=>node.scrollIntoView({block:"center",behavior:"instant"}));
+      const point=await description.evaluate(node=>{
+        const walk=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);let text;
+        while((text=walk.nextNode())){
+          if(!text.textContent.trim())continue;
+          const range=document.createRange();range.selectNodeContents(text);
+          for(const r of range.getClientRects()){
+            const x=r.left+r.width*.5,y=r.top+r.height*.5;
+            if(x>33&&x+60<innerWidth&&node.contains(document.elementFromPoint(x,y)))return {x,y};
+          }
+        }
+        throw Error("visible description glyph missing");
+      });
+      const client=await page.context().newCDPSession(page),base=Date.now()/1000-ms/1000-.1;
+      for(const [type,fraction] of [["touchStart",0],["touchMove",.25],["touchMove",1],["touchEnd",1]]){
+        await client.send("Input.dispatchTouchEvent",{type,timestamp:base+ms*fraction/1000,touchPoints:type==="touchEnd"?[]:[{x:point.x+dx*fraction,y:point.y+dy*fraction}]});
+      }
+      await client.detach();
+    }
+    await flick(20,0,50);await expect(heading).toBeVisible();
+    await flick(28,0,400);await expect(heading).toBeVisible();
+    await flick(30,28,90);await expect(heading).toBeVisible();
+    await flick(30,2,90);await expect(heading).not.toBeVisible();
+    await button("アカウント管理").tap();await expect(heading).toBeVisible();await page.waitForTimeout(350);
+    await flick(42,2,550);await expect(heading).not.toBeVisible();
+    await expect(button("アカウント管理")).toBeVisible();
+  });
+}

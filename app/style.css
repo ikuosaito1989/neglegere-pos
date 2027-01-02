@@ -1194,7 +1194,7 @@ body > main {
 }
 /* Swipe feedback is a small opaque edge cue, never a second screen or a
    transform on the actual scroll/fixed-position containing block. */
-body[data-back-gesture]::after {
+body[data-back-gesture]:not(:has([data-back-live]))::after {
   content: "‹";
   position: fixed;
   top: 46%;
@@ -2324,7 +2324,7 @@ body[data-back-gesture]::after {
 }
 :root[data-pos-detail-slide]::view-transition-group(pos-detail-header),
 :root[data-pos-detail-slide]::view-transition-group(pos-detail-nav),
-:root[data-pos-detail-slide]::view-transition-group(pos-detail-shop) { animation-duration: 260ms; animation-timing-function: step-end; animation-fill-mode: both; z-index: 3; }
+:root[data-pos-detail-slide]::view-transition-group(pos-detail-shop) { animation-duration: var(--pos-detail-duration, 260ms); animation-timing-function: step-end; animation-fill-mode: both; z-index: 3; }
 /* Keep the already painted chrome (including the store switcher) until the
    transition is finished. WebKit can leave a new-only named snapshot blank. */
 :root[data-pos-detail-slide]::view-transition-old(pos-detail-header),
@@ -2335,12 +2335,12 @@ body[data-back-gesture]::after {
 :root[data-pos-detail-slide]::view-transition-new(pos-detail-shop) { display: none; animation: none; }
 :root[data-pos-detail-slide="forward"]::view-transition-old(root) { animation: pos-slide-old-forward 260ms cubic-bezier(.22,.76,.23,1) both; z-index: 1; }
 :root[data-pos-detail-slide="forward"]::view-transition-new(root) { animation: pos-slide-new-forward 260ms cubic-bezier(.22,.76,.23,1) both; z-index: 2; }
-:root[data-pos-detail-slide="back"]::view-transition-old(root) { animation: pos-slide-old-back 260ms cubic-bezier(.22,.76,.23,1) both; z-index: 2; }
-:root[data-pos-detail-slide="back"]::view-transition-new(root) { animation: pos-slide-new-back 260ms cubic-bezier(.22,.76,.23,1) both; z-index: 1; }
+:root[data-pos-detail-slide="back"]::view-transition-old(root) { animation: pos-slide-old-back var(--pos-detail-duration, 260ms) cubic-bezier(.22,.76,.23,1) both; z-index: 2; }
+:root[data-pos-detail-slide="back"]::view-transition-new(root) { animation: pos-slide-new-back var(--pos-detail-duration, 260ms) cubic-bezier(.22,.76,.23,1) both; z-index: 1; }
 @keyframes pos-slide-old-forward { from{transform:translateX(0)}to{transform:translateX(calc(var(--pos-detail-width) * -.25))} }
 @keyframes pos-slide-new-forward { from{transform:translateX(var(--pos-detail-width))}to{transform:translateX(0)} }
-@keyframes pos-slide-old-back { from{transform:translateX(0)}to{transform:translateX(var(--pos-detail-width))} }
-@keyframes pos-slide-new-back { from{transform:translateX(calc(var(--pos-detail-width) * -.25))}to{transform:translateX(0)} }
+@keyframes pos-slide-old-back { from{transform:translateX(var(--pos-back-from, 0px))}to{transform:translateX(var(--pos-detail-width))} }
+@keyframes pos-slide-new-back { from{transform:translateX(var(--pos-back-new-from, calc(var(--pos-detail-width) * -.25)))}to{transform:translateX(0)} }
 @media(prefers-reduced-motion:reduce){
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation-duration:0s!important;}
 }
@@ -2906,3 +2906,6 @@ img[data-skeleton-image="loading"] {object-position:-100000px -100000px !importa
   .pos-skeleton, img[data-skeleton-image="loading"] {animation:none!important;background-image:none!important;}
 }
 @media print { .pos-skeleton, [data-skeleton-region] {visibility:hidden!important;} img[data-skeleton-image="loading"] {background:none!important;animation:none!important;object-position:initial!important;} }
+
+/* During a full-sheet return, reveal the real mounted previous screen. */
+dialog[data-back-live]::backdrop {background:transparent!important;}

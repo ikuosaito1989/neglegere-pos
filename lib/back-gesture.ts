@@ -1,6 +1,15 @@
 import { native } from "./platform";
 
 type StartOptions = {allowLinks?:boolean;physicalTarget?:boolean};
+// WebKit can deliver the text node itself as a touch origin. Resolve it to
+// its real parent, never to an unrelated element inferred from coordinates.
+export function backGestureElement(target:EventTarget|null){
+  return target instanceof Element?target:target instanceof Node&&target.nodeType===Node.TEXT_NODE?target.parentElement:null;
+}
+export function hasBackTextSelection(surface:HTMLElement){
+  const selected=window.getSelection();
+  return !!selected&&!selected.isCollapsed&&!!selected.toString()&&[selected.anchorNode,selected.focusNode].some(node=>node&&surface.contains(node));
+}
 export function topOpenDialog(){
   return Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]")).findLast(d=>d.getClientRects().length>0);
 }
@@ -19,7 +28,7 @@ export function backControlEnabled(control:HTMLElement){
   return control.isConnected&&!control.matches(":disabled,[aria-disabled=true]")&&!control.closest("[inert]");
 }
 export function canStartBackGesture(surface:HTMLElement,target:Element,clientX:number,clientY:number,options:StartOptions={}){
-  if(!activeBackSurface(surface)||!surface.contains(target)||window.getSelection()?.toString())return false;
+  if(!activeBackSurface(surface)||!surface.contains(target)||hasBackTextSelection(surface))return false;
   const hit=options.physicalTarget?document.elementFromPoint(clientX,clientY):target;
   if(!hit||!surface.contains(hit)||hit.closest("[inert]"))return false;
   const dialog=hit.closest("dialog[open]");
@@ -29,8 +38,15 @@ export function canStartBackGesture(surface:HTMLElement,target:Element,clientX:n
   // Browser/OS owns its physical left edge. Everywhere else on the actual
   // application surface may begin a return, including the right half.
   if(clientX<box.left||clientX>box.right||clientY<box.top||clientY>box.bottom||(!native&&!installed&&clientX<32))return false;
-  if(hit.closest("input,textarea,select,label,summary,[contenteditable],[role=slider],[role=checkbox],[role=radio],[role=switch],canvas,video,.product-swipe-row,.print-zoom-stage,.first-guide-art,.generic-drag,.print-picker-copy,.cart-quantity-stepper,.scanner.active .target,.scanFoot,.payment-completion-action,.checkout-sticky-cart,[data-back-swipe-ignore],[data-sheet-panel]"))return false;
-  if(!options.allowLinks&&hit.closest("a"))return false;
+  if(hit.closest("input,textarea,select,[contenteditable],[role=slider],[role=checkbox],[role=radio],[role=switch],canvas,video,.product-swipe-row[data-open],.product-swipe-delete,.print-zoom-stage,.first-guide-art,.generic-drag,.print-picker-copy,.cart-quantity-stepper,.scanner.active .target,.scanFoot,.payment-completion-action,.checkout-sticky-cart,[data-back-swipe-ignore],[data-sheet-panel]"))return false;
+  // A label's ordinary text and a disclosure/link title are swipe origins.
+  // Their taps remain native; only a moved touch suppresses activation.
+  const label=hit.closest<HTMLLabelElement>("label");
+  if(label?.control?.matches("input[type=file],input[type=range],input[type=color]"))return false;
+  if(options.allowLinks===false&&hit.closest("a"))return false;
+  // A closed product row has no right-hand action; let that direction Back.
+  // An open row owns rightward dismissal, and left remains its own reveal.
+  if(hit.closest(".product-swipe-row")?.querySelector("[data-dragging]"))return false;
   const button=hit.closest<HTMLButtonElement>("button");
   // Regular navigation buttons can act as a swipe origin without activating.
   // A submit/disabled/dangerous control keeps its own explicit operation.
@@ -42,15 +58,20 @@ export function canStartBackGesture(surface:HTMLElement,target:Element,clientX:n
   return true;
 }
 export function backDirection(dx:number,dy:number):"pending"|"reject"|"right"{
-  if(Math.max(Math.abs(dx),Math.abs(dy))<8)return "pending";
-  return dx>0&&Math.abs(dy)<=dx*.55?"right":"reject";
+  const x=Math.abs(dx),y=Math.abs(dy),travel=Math.max(x,y);
+  // A fingertip often shifts by a few pixels before its intended direction.
+  // Let a small initial diagonal settle, but never take over a vertical drag.
+  if(travel<10)return "pending";
+  if(dx<=-10&&x>=y*.7||y>=13&&y>Math.max(8,dx*.8))return "reject";
+  if(dx>=10&&y<=dx*.68)return "right";
+  return travel>=23?"reject":"pending";
 }
 export function completedBackGesture(dx:number,dy:number,elapsed:number,width:number,startX=0){
-  const fast=dx>=48&&dx>=elapsed*.45;
-  // A start on the right has less physical room; do not demand a distance
-  // larger than is usable. Still require a deliberate 48px motion.
-  const deliberate=Math.max(48,Math.min(120,width*.3,(width-startX)*.7));
-  return(fast||dx>=deliberate)&&Math.abs(dy)<=dx*.45;
+  // A deliberate quick flick: >=28 CSS px at >=0.18 px/ms (28px in~155ms).
+  // A slow drag only needs 42px, with a little less room near the right edge.
+  const fast=dx>=28&&elapsed>=0&&dx>=elapsed*.18;
+  const deliberate=Math.max(32,Math.min(42,(width-startX)*.72));
+  return(fast||dx>=deliberate)&&Math.abs(dy)<=dx*.58;
 }
 
 /** Some WebViews synthesize a click even after a committed touch gesture.

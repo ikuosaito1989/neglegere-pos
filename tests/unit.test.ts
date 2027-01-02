@@ -1,3 +1,4 @@
+import {backDirection,completedBackGesture} from "../lib/back-gesture";
 import "fake-indexeddb/auto";
 import { defaults, printLayout, printPageCount, snapshotPrint, printPDF, type PrintSnapshot } from "../lib/print";
 import { PDFDocument } from "pdf-lib";
@@ -1856,4 +1857,19 @@ it("在庫下書き・未確定書込みはバックアップから除外し、�
   expect(file).not.toContain("inventoryDrafts");expect(file).not.toContain("pendingInventoryAdjustments");
   await expect(restore(file,()=>true)).rejects.toThrow("在庫管理の下書き");
   expect(await db.inventoryDrafts.count()).toBe(1);
+});
+
+it("mobile Back accepts short deliberate horizontal flicks and rejects jitter, slow short and diagonal motion",()=>{
+  expect(backDirection(6,9)).toBe("pending");
+  expect(backDirection(12,7)).toBe("right");
+  expect(backDirection(-12,2)).toBe("reject");
+  expect(backDirection(12,15)).toBe("reject");
+  const back=(dx:number,dy:number,ms:number,x=100)=>completedBackGesture(dx,dy,ms,375,x);
+  expect(back(20,0,50)).toBe(false);
+  expect(back(28,3,100)).toBe(true);
+  expect(back(28,3,350)).toBe(false);
+  expect(back(42,5,500)).toBe(true);
+  expect(back(55,40,100)).toBe(false);
+  expect(back(-55,0,100)).toBe(false);
+  expect(back(33,2,500,330)).toBe(true);
 });

@@ -1,5 +1,6 @@
 import { flushSync } from "react-dom";
 import {captureDetailScroll} from "./scroll";
+import {cancelBackDragPresentation,clearBackRelease,takeBackRelease} from "./back-drag-presentation";
 
 type Direction = "forward" | "back";
 type DetailUpdate=()=>void|false;
@@ -16,6 +17,7 @@ function reduced(){
 function clearDetail(root:HTMLElement){
   root.removeAttribute("data-pos-detail-slide");
   root.removeAttribute("data-pos-detail-ready");
+  root.style.removeProperty("--pos-back-from");root.style.removeProperty("--pos-back-new-from");root.style.removeProperty("--pos-detail-duration");
 }
 function interruptDetail(root:HTMLElement,apply=true){
   const prior=active;
@@ -27,7 +29,7 @@ function interruptDetail(root:HTMLElement,apply=true){
 }
 /** Another tab/store/session must never keep an obsolete viewport snapshot. */
 export function cancelDetailPresentation(){
-  if(typeof document!=="undefined")interruptDetail(document.documentElement,false);
+  if(typeof document!=="undefined"){cancelBackDragPresentation();clearBackRelease();interruptDetail(document.documentElement,false);}
 }
 if(typeof window!=="undefined"){
   window.addEventListener("pagehide",()=>interruptDetail(document.documentElement));
@@ -43,6 +45,7 @@ export async function detailTransition(direction:Direction,update:DetailUpdate,o
   if(typeof document==="undefined"){update();return;}
   if(direction==="back")cancelPendingNavigation();
   const root=document.documentElement;
+  const gesture=direction==="back"?takeBackRelease():undefined;
   interruptDetail(root);
   const scroll=options.scroll===false?undefined:options.capturedScroll??captureDetailScroll(direction,options.backSteps);
   const commit=()=>scroll?scroll(()=>flushSync(update)):flushSync(update);
@@ -65,6 +68,11 @@ export async function detailTransition(direction:Direction,update:DetailUpdate,o
   const apply=()=>{if(!applied){applied=true;commit();root.setAttribute("data-pos-detail-ready","");}};
   root.removeAttribute("data-pos-detail-ready");
   root.dataset.posDetailSlide=direction;
+  if(gesture){
+    root.style.setProperty("--pos-back-from",gesture.offset+"px");
+    root.style.setProperty("--pos-back-new-from",gesture.retained?"0px":(-gesture.width*.25*(1-gesture.offset/gesture.width))+"px");
+    root.style.setProperty("--pos-detail-duration",Math.max(110,Math.min(220,220*(1-gesture.offset/gesture.width)))+"ms");
+  }
   let transition:ViewTransition;
   try { transition=document.startViewTransition(apply); }
   catch { try{apply();}finally{clearDetail(root);}return; }
@@ -88,7 +96,8 @@ const dialogAnimations=new WeakMap<HTMLDialogElement,()=>void>();
 /** Full-page dialogs slide one opaque surface. Confirmation/input sheets
  * and native browser history keep their original behavior. */
 export function slideDetailDialog(node: HTMLDialogElement, direction: Direction, done?: () => void) {
-  const currentTransform=direction==="back"?getComputedStyle(node).transform:undefined;
+  const gesture=direction==="back"?takeBackRelease(node):undefined;
+  const currentTransform=gesture?"translate3d("+gesture.offset+"px,0,0)":direction==="back"?getComputedStyle(node).transform:undefined;
   dialogAnimations.get(node)?.();
   if (reduced() || typeof node.animate !== "function") { done?.(); return; }
   const frames = direction === "forward"
@@ -115,9 +124,10 @@ export function slideDetailDialog(node: HTMLDialogElement, direction: Direction,
     if(direction==="forward")animation?.cancel();
   }
   try {
-    animation=node.animate(frames,{duration,easing,fill:"both"});
+    const runDuration=gesture?Math.max(110,Math.min(220,220*(1-gesture.offset/gesture.width))):duration;
+    animation=node.animate(frames,{duration:runDuration,easing,fill:"both"});
     dialogAnimations.set(node,cancel);
-    timer=window.setTimeout(finish,duration+40);
+    timer=window.setTimeout(finish,runDuration+40);
     void animation.finished.then(finish,finish);
     return animation;
   }catch{finish();}

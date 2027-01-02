@@ -157,3 +157,116 @@ test("本文全域の右スワイプは元のボタンを誤作動せず、短�
   await expect(input).toHaveValue("入力保護");
   await expect(page.getByRole("dialog",{name:"変更を破棄しますか？"})).toHaveCount(0);
 });
+
+/** CDP delivers actual touch events with deterministic event timestamps.
+ * Pick a glyph rectangle (not an arbitrary empty card coordinate). */
+async function textFlick(page:Page,text:Locator,dx:number,dy:number,milliseconds:number){
+  // A preceding snapshot may still own hit-testing even after the target
+  // is semantically visible. Use the actual settled glyph, not its snapshot.
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+  await text.evaluate(node=>node.scrollIntoView({block:"center",behavior:"instant"}));
+  const point=await text.evaluate((node,dx)=>{
+    const walk=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);
+    for(let n=walk.nextNode();n;n=walk.nextNode()){
+      if(!n.textContent?.trim())continue;
+      const range=document.createRange();range.selectNodeContents(n);
+      for(const r of range.getClientRects()){
+        const y=r.top+r.height/2;
+        for(const fraction of [.55,.8,.2]){
+          const x=r.left+r.width*fraction;
+          if(x>=33&&x+dx>=2&&x+dx<=innerWidth-2&&y>1&&y<innerHeight-1&&node.contains(document.elementFromPoint(x,y)))return {x,y};
+        }
+      }
+    }
+    throw Error("no visible glyph swipe point");
+  },dx);
+  const client=await page.context().newCDPSession(page);
+  // Start in the recent past so no synthetic event timestamp is in the future.
+  const base=Date.now()/1000-milliseconds/1000-.1;
+  for(const [type,fraction] of [["touchStart",0],["touchMove",.25],["touchMove",1],["touchEnd",1]] as const){
+    await client.send("Input.dispatchTouchEvent",{type,timestamp:base+milliseconds*fraction/1000,touchPoints:type==="touchEnd"?[]:[{x:point.x+dx*fraction,y:point.y+dy*fraction}]});
+  }
+  await client.detach();
+}
+for(const installed of [false,true]){
+  test("短い右フリックが実テキスト・リンクから戻り、入力・斜め・タップを守る "+installed,async({page})=>{
+    await page.setViewportSize({width:375,height:667});
+    if(installed)await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
+    await page.goto("/");
+    await button(page,"設定").click();await button(page,"アカウント管理").click();
+    const title=page.getByRole("heading",{name:"アカウント管理",exact:true});
+    const description=page.getByText(/共有店舗は通信切断時に会計のみ一時継続/);
+    await expect(title).toBeVisible();await page.waitForTimeout(350);
+    await textFlick(page,description,20,0,60);await expect(title).toBeVisible();
+    await textFlick(page,description,28,0,400);await expect(title).toBeVisible();
+    await textFlick(page,description,30,28,80);await expect(title).toBeVisible();
+    await textFlick(page,description,30,2,80);await expect(title).not.toBeVisible();
+    await expect(button(page,"アカウント管理")).toBeVisible();
+    await button(page,"アカウント管理").click();await expect(title).toBeVisible();await page.waitForTimeout(350);
+    await textFlick(page,title,42,2,550);await expect(title).not.toBeVisible();
+    // Link text can be the swipe origin; ordinary link taps still open the manual.
+    const link=page.getByRole("link",{name:"操作マニュアル",exact:true});
+    await textFlick(page,link,32,0,90);
+    await expect(page.getByRole("main",{name:"レジ"})).toBeVisible();
+    await expect(page.getByRole("dialog",{name:"操作マニュアル"})).toHaveCount(0);
+    await button(page,"設定").click();await link.tap();
+    await expect(page.getByRole("dialog",{name:"操作マニュアル"})).toBeVisible();
+  });
+}
+test("閉じた商品行の右フリックは戻り、左削除表示と開いた行の右閉じを奪わない",async({page})=>{
+  await page.setViewportSize({width:375,height:667});
+  await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
+  await page.goto("/");
+  await button(page,"商品").click();await button(page,"商品を登録").click();
+  await page.getByLabel("商品名",{exact:true}).fill("右フリック商品");
+  await page.getByLabel("価格（円）").fill("100");
+  await button(page,"保存する").click();
+  await expect(page.locator(".product-swipe-row").filter({hasText:"右フリック商品"})).toBeVisible();
+  await button(page,"設定").click();await button(page,"商品").click();
+  const row=page.locator(".product-swipe-row").filter({hasText:"右フリック商品"});
+  const label=row.getByText("右フリック商品",{exact:true});
+  await expect(row).toBeVisible();
+  await textFlick(page,label,32,0,90);
+  await expect(page.getByRole("main",{name:"設定"})).toBeVisible();
+  await button(page,"商品").click();await expect(row).toBeVisible();
+  await textFlick(page,label,-80,0,150);
+  await expect(row).toHaveAttribute("data-open","");
+  await textFlick(page,label,60,0,140);
+  await expect(row).not.toHaveAttribute("data-open",/.*/);
+  await expect(page.getByRole("main",{name:"商品"})).toBeVisible();
+  await expect(page.getByRole("dialog",{name:/削除/})).toHaveCount(0);
+  await textFlick(page,label,32,0,100);
+  await expect(page.getByRole("main",{name:"設定"})).toBeVisible();
+});
+test("WebKitのテキストノード自体がTouchEvent対象でも戻る",async({page})=>{
+  await page.goto("/");await button(page,"設定").click();await button(page,"アカウント管理").click();
+  const heading=page.getByRole("heading",{name:"アカウント管理",exact:true});
+  await expect(heading).toBeVisible();await page.waitForTimeout(350);
+  await heading.evaluate(node=>{
+    const text=[...node.childNodes].find(n=>n.nodeType===Node.TEXT_NODE&&n.textContent?.trim());
+    if(!text)throw Error("heading has no text node");
+    const r=node.getBoundingClientRect(),x=r.left+Math.min(60,r.width*.5),y=r.top+r.height/2;
+    const base=performance.now();
+    const send=(type:string,dx:number,ms:number)=>{
+      const touch=new Touch({target:text,identifier:4,clientX:x+dx,clientY:y});
+      const event=new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==="touchend"?[]:[touch],changedTouches:[touch]});
+      Object.defineProperty(event,"timeStamp",{value:base+ms});text.dispatchEvent(event);
+    };
+    send("touchstart",0,0);send("touchmove",12,35);send("touchmove",30,70);send("touchend",30,80);
+  });
+  await expect(heading).not.toBeVisible();
+  await expect(button(page,"アカウント管理")).toBeVisible();
+});
+
+test("商品フォームのラベル文字上から短く戻っても未保存入力は既存確認で守る",async({page})=>{
+  await page.goto("/");await button(page,"商品").click();await button(page,"商品を登録").click();
+  const input=page.getByLabel("商品名",{exact:true});
+  await input.fill("保持する未保存入力");await input.blur();
+  const label=page.getByText("商品名",{exact:true});
+  await expect(label).toBeVisible();await page.waitForTimeout(350);
+  await textFlick(page,label,30,1,90);
+  const confirm=page.getByRole("dialog",{name:"変更を破棄しますか？"});
+  await expect(confirm).toBeVisible();
+  await button(page,"編集を続ける").click();
+  await expect(input).toHaveValue("保持する未保存入力");
+});

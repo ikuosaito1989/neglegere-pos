@@ -1,5 +1,6 @@
-import {activeBackSurface,backControlEnabled,backDirection,canStartBackGesture,completedBackGesture,consumeBackGesture,findBackControl,guardBackDragClick} from "../lib/back-gesture";
-import {guardUnsaved} from "../lib/unsaved-drafts";
+import {activeBackSurface,backControlEnabled,backDirection,backGestureElement,hasBackTextSelection,canStartBackGesture,completedBackGesture,consumeBackGesture,findBackControl,guardBackDragClick} from "../lib/back-gesture";
+import {cancelBackDragPresentation,clearBackRelease,moveMainBackDrag,moveExistingBackDrag,finishBackDragPresentation,settleBackDragPresentation} from "../lib/back-drag-presentation";
+import {guardUnsaved,hasUnsavedDrafts} from "../lib/unsaved-drafts";
 import {cancelPendingNavigation,cancelDetailPresentation} from "../lib/detail-transition";
 import { flushSync } from "react-dom";
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -9,6 +10,7 @@ import { useMenuDrag } from "./use-menu-drag";
 type Gesture = {
   touch: Touch;
   time: number;
+  surfaceStartX:number;
   back?: HTMLButtonElement;
   destination: number;
   scope: string;
@@ -45,7 +47,8 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
   const history = useRef<{tab:number;position:ReturnType<typeof captureTabPosition>}[]>([]);
   const pane = useRef<HTMLElement>(null);
   const start = useRef<Gesture | null>(null);
-  const clear=useCallback(()=>{
+  const clear=useCallback((keepPresentation?:unknown)=>{
+    if(keepPresentation!==true)cancelBackDragPresentation();
     start.current=null;
     document.body.removeAttribute("data-back-gesture");
     document.body.style.removeProperty("--back-gesture-x");
@@ -92,10 +95,11 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
   const menu = useMenuDrag(visit);
 
   function onTouchStart(event: TouchEvent) {
+    const interrupted=cancelBackDragPresentation();clearBackRelease();
     if(start.current)clear();
     const surface=pane.current,touch=event.touches[0];
     if(event.touches.length!==1||!touch||!surface||!activeBackSurface(surface))return;
-    let target=event.target;
+    let target=interrupted?document.elementFromPoint(touch.clientX,touch.clientY):backGestureElement(event.target);
     // Chromium/WebKit can still hit the View Transition snapshot as <html>
     // on a rapid second gesture. The destination is already committed. Drop
     // presentation synchronously, then re-hit-test the *real* control; do not
@@ -106,7 +110,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       if(document.documentElement.hasAttribute("data-pos-detail-ready"))cancelDetailPresentation();
       target=document.elementFromPoint(touch.clientX,touch.clientY);
     }
-    if(!(target instanceof Element)||!canStartBackGesture(surface,target,touch.clientX,touch.clientY))return;
+    if(!target||!canStartBackGesture(surface,target,touch.clientX,touch.clientY))return;
     const main=target.closest<HTMLElement>(".scanner.active")??surface.querySelector<HTMLElement>(".scanner.active")??surface;
     const back = findBackControl(main) as HTMLButtonElement|undefined;
     const destination = back ? tab : history.current.findLast((entry) => !disabled.includes(entry.tab))?.tab;
@@ -115,6 +119,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     start.current = {
       touch,
       time: event.timeStamp,
+      surfaceStartX:touch.clientX-surface.getBoundingClientRect().left,
       back,
       destination,
       scope: scope(),
@@ -128,12 +133,12 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     const dx=touch.clientX-g.touch.clientX,dy=touch.clientY-g.touch.clientY;
     const direction=backDirection(dx,dy);
     if(direction==="reject")return clear();
-    if(direction!=="right"||document.fullscreenElement||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
-    // Only an edge affordance follows the finger. A cloned React screen
-    // restarts subscriptions, and transforming main changes fixed controls'
-    // containing block. The real screen stays mounted and opaque until Back.
+    if(direction==="pending"){moveExistingBackDrag(Math.max(0,dx));return;}
+    if(document.fullscreenElement||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+    // Move the actual surface; do not clone screens or shift fixed-child geometry.
     document.body.dataset.backGesture="";
-    document.body.style.setProperty("--back-gesture-x",Math.min(36,dx/5)+"px");
+    const following=pane.current&&moveMainBackDrag(pane.current,dx,g.back);
+    document.body.style.setProperty("--back-gesture-x",following?"0px":Math.min(36,dx/5)+"px");
   }
   function finish(commit:boolean){
     const g=start.current;
@@ -174,13 +179,13 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       !end ||
       end.identifier !== g.touch.identifier ||
       event.touches.length ||
-      window.getSelection()?.toString()
+      hasBackTextSelection(surface)
     )
       return finish(false);
     const dx = end.clientX - g.touch.clientX;
-    const committed=completedBackGesture(dx,end.clientY-g.touch.clientY,event.timeStamp-g.time,surface.clientWidth,g.touch.clientX-surface.getBoundingClientRect().left);
-    if(committed)consumeBackGesture(event);
-    finish(committed);
+    const committed=completedBackGesture(dx,end.clientY-g.touch.clientY,event.timeStamp-g.time,surface.clientWidth,g.surfaceStartX);
+    if(committed){consumeBackGesture(event);finishBackDragPresentation(!!g.back&&!hasUnsavedDrafts());finish(true);}
+    else {settleBackDragPresentation();clear(true);}
   }
   // Use document capture like the independent full-screen surfaces. A second
   // swipe that began on a browser snapshot has <html> as its original target,

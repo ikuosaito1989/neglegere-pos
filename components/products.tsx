@@ -1,3 +1,4 @@
+import {captureBackListGeometry,registerBackListWitness} from "../lib/back-drag-presentation";
 import {useNativeResumeView,type NativeRestore} from "./use-native-resume";
 import {SkeletonBlock,SkeletonImage} from "./skeleton";
 import {GuideArt} from "./guide-art";
@@ -257,7 +258,7 @@ export function Products({
   const [query, setQuery] = useState(initialView?.query??"");
   const [page, setPage] = useState(initialView?.page??0);
   useNativeResumeView(0,!draft&&!inventoryScreen&&!busy&&!initialEdit&&!initialNew&&!initialRegistration,nativeRestore,{query,category:categoryFilter,sort,stock,page});
-  const returnView = useRef<{ top: number; scope: string; database: typeof db } | undefined>(undefined);
+  const returnView = useRef<{ top: number; scope: string; database: typeof db;preview?:ReturnType<typeof captureBackListGeometry> } | undefined>(undefined);
   const draftId = draft?.id;
   const wasDraft=useRef(false);
   const {attach:attachProductForm,guard:guardProductForm}=useFormGuard(draftId,[src,draft?.scanCode ?? null]);
@@ -382,17 +383,24 @@ export function Products({
     },current);
   }, [setPhotoKind, setBackground]);
   function openFromList(product: Product, existing = false) {
-    returnView.current={top:getPageScrollPosition(),scope:listScope(),database:db};
+    returnView.current={top:getPageScrollPosition(),scope:listScope(),database:db,preview:captureBackListGeometry(listPane.current)};
     void open(product, existing).catch(error => {
       returnView.current = undefined;
       fail(error);
     });
   }
   const listPane=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    const node=listPane.current,record=returnView.current;
+    if(!draftId||!node||!record?.preview)return;
+    return registerBackListWitness(node,()=>record===returnView.current&&record.database===db&&record.scope===listScope()&&
+      (!remoteId||(()=>{const state=useShared.getState();return state.active?.id===remoteId&&state.active.role!=="cashier"&&
+        !state.offline&&!state.pendingCount&&!state.error&&!state.syncError&&!state.syncingInitial;})()));
+  },[draftId]);
   const duplicateFromList = async (product:Product) => {
     if(busy||draft||inventoryScreen||!canDelete)return;
     const scope=listScope(), selectedDb=db;
-    const returnRecord={top:getPageScrollPosition(),scope,database:selectedDb};
+    const returnRecord={top:getPageScrollPosition(),scope,database:selectedDb,preview:captureBackListGeometry(listPane.current)};
     const valid=()=>returnView.current===returnRecord&&Boolean(listPane.current&&activeBackSurface(listPane.current))&&scope===listScope()&&selectedDb===db&&(!remoteId||(()=>{
       const state=useShared.getState();
       return state.active?.id===remoteId&&state.active.role!=="cashier"&&!state.offline&&!state.pendingCount&&!state.error;
@@ -549,7 +557,7 @@ export function Products({
   // controls, and the parent retains its existing authorized catalog gate.
   const listVisible=!draft&&!inventoryScreen;
   const list=(
-      <div ref={listPane} className="product-list-layout" hidden={!listVisible} inert={!listVisible}>
+      <div ref={listPane} className="product-list-layout" hidden={!listVisible} inert={!listVisible} data-back-retained={!listVisible&&returnView.current?.preview&&returnView.current.scope===listScope()?JSON.stringify(returnView.current.preview):undefined}>
         {!trulyEmpty&&<Button className="product-list-create" onClick={() => openFromList(blank())}>
           <Plus />
           商品を登録
