@@ -3272,7 +3272,7 @@ test("商品メイン一覧を絞込後に全件並べ替え、ページを先�
   const rows = page.locator("main section button.line.text-left");
   const nameOf = (index: number) => rows.nth(index).locator("b").first();
   const count = page.getByText("25件の商品", { exact: true });
-  const search = page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
+  const search = page.getByRole("searchbox",{name:"商品検索"});
   const initialSheet=await productFilterSheet(page);
   const initialSort=initialSheet.getByLabel("並べ替え");
   await expect(initialSort).toHaveValue("updated-new");
@@ -3488,7 +3488,7 @@ for (const standalone of [false, true]) {
     }));
     await page.reload();
     if (standalone) await expect(page.locator("html")).toHaveAttribute("data-ios-standalone", "");
-    const search = page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
+    const search = page.getByRole("searchbox",{name:"商品検索"});
     await search.fill("対象");
     await productFilter(page,{category:"category:食品",sort:"price-desc"});
     const rows = page.locator(".product-swipe-row");
@@ -3603,7 +3603,7 @@ test("共有店舗の商品CSVは最後の完全同期の全件を出力し、�
   await expect(button("QR・バーコードをスキャン")).toBeEnabled();
   await button("商品").click();
   await expect(page.getByText("30件の商品", { exact: true })).toBeVisible();
-  await page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索").fill("共通");
+  await page.getByRole("searchbox",{name:"商品検索"}).fill("共通");
   await productFilter(page,{category:"category:食品",sort:"price-desc"});
   await expect(page.getByText("15件の商品", { exact: true })).toBeVisible();
   await page.getByText("商品の一括登録・保存（CSV）", { exact: true }).click();
@@ -4661,7 +4661,7 @@ test("商品登録ボタンは一覧カードの外、絞り込みシートの�
     await productFilter(page,{sort:value});
     await expect.poll(()=>rows.evaluateAll(elements=>elements.map(el=>el.querySelector(".product-swipe-content b")?.textContent))).toEqual(order.map(i=>names[i]));
   }
-  const search=page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
+  const search=page.getByRole("searchbox",{name:"商品検索"});
   await search.fill("あめ2");
   await expect(rows).toHaveCount(1);
   await finishSearch(page);

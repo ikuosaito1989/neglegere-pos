@@ -1,11 +1,11 @@
 import * as ort from "onnxruntime-web/wasm";
 import { Tokenizer } from "@huggingface/tokenizers";
-import { assetUrl, RURI_ASSETS, RURI_CACHE, RURI_MAX_LENGTH } from "./manual-ruri-model";
+import { assetUrl, RURI_ASSETS, RURI_CACHE, RURI_MAX_LENGTH,verifyRuriBytes } from "./manual-ruri-model";
 import index from "../public/manual-content/ruri-index.json";
 import { RuriError } from "./manual-ruri-error";
 
 const port = self as unknown as DedicatedWorkerGlobalScope;
-type Command = { id: number; operation: "load"; download: boolean; assets?:ArrayBuffer[] } | { id: number; operation: "search"; query: string };
+type Command = { id: number; operation: "load"; download: boolean; assets?:ArrayBuffer[] } | { id: number; operation: "search"; query: string } | {id:number;operation:"embed";texts:string[];document:boolean};
 let tokenizer: Tokenizer | undefined, session: ort.InferenceSession | undefined, busy = false;
 function send(id: number, kind: string, data: object = {}) { port.postMessage({ id, kind, ...data }); }
 async function loadFile(asset: typeof RURI_ASSETS[number], download: boolean, id: number) {
@@ -15,22 +15,22 @@ async function loadFile(asset: typeof RURI_ASSETS[number], download: boolean, id
   if (!response && download) {
     try{response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer" });}catch{throw new RuriError(asset.id==="runtime"?"runtime":"download");}
     if (!response.ok || !response.body) throw new RuriError(asset.id==="runtime"?"runtime":"download");
-    // Download is user-initiated. Cache the exact bytes, not a query or result.
+    // Only fixed public model assets are downloaded. Never cache a query or result.
     const value = await response.arrayBuffer();
-    if (asset.bytes && value.byteLength !== asset.bytes) throw new RuriError("integrity");
+    await verifyRuriBytes(value,asset);
     try{await cache.put(url, new Response(value, { headers: { "Content-Type": response.headers.get("Content-Type") || "application/octet-stream" } }));}catch{throw new RuriError("storage");}
     send(id, "progress", { file: asset.id });
     return value;
   }
   if (!response) throw new RuriError("offline-cache");
   const value = await response.arrayBuffer();
-  if (asset.bytes && value.byteLength !== asset.bytes) throw new RuriError("integrity");
+  await verifyRuriBytes(value,asset);
   send(id, "progress", { file: asset.id });
   return value;
 }
-async function embed(text: string) {
+async function embed(text: string,document=false) {
   if (!tokenizer || !session) throw Error("not-ready");
-  const e = tokenizer.encode("検索クエリ: " + text);
+  const e = tokenizer.encode((document?"検索文書: ":"検索クエリ: ") + text);
   const ids = e.ids.slice(0, 256), mask = e.attention_mask.slice(0, 256);
   const shape = [1, ids.length];
   const input = new ort.Tensor("int64", BigInt64Array.from(ids.map(BigInt)), shape);
@@ -70,6 +70,11 @@ port.onmessage = async (event: MessageEvent<Command>) => {
       session=await ort.InferenceSession.create(new Uint8Array(modelBytes),{executionProviders:["wasm"],graphOptimizationLevel:"all"});
       if (m.download) await embed("商品登録");
       send(m.id, "ready");
+    } else if(m.operation==="embed"){
+      if(!Array.isArray(m.texts)||m.texts.length<1||m.texts.length>4||m.texts.some(t=>typeof t!=="string"||!t.trim()||Array.from(t).length>RURI_MAX_LENGTH))throw Error("length");
+      const vectors: number[][]=[];
+      for(const text of m.texts)vectors.push(await embed(text,m.document));
+      send(m.id,"result",{vectors});
     } else {
       if (!m.query.trim() || Array.from(m.query).length > RURI_MAX_LENGTH) throw Error("length");
       const v = await embed(m.query);

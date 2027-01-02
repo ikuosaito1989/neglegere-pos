@@ -54,8 +54,8 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
       try{const ok=await ruriReady();if(active&&s===stamp.current){setReady(ok);setChecking(false);}}catch{if(active)setChecking(false);}
     };
     void refresh();const check=()=>{void refresh();};
-    window.addEventListener("storage",check);window.addEventListener("focus",check);document.addEventListener("visibilitychange",check);
-    return()=>{active=false;generation.current++;downloadAttempt.current=null;stop();window.removeEventListener("storage",check);window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);};
+    window.addEventListener("pos-ruri-ready",check);window.addEventListener("storage",check);window.addEventListener("focus",check);document.addEventListener("visibilitychange",check);
+    return()=>{active=false;generation.current++;downloadAttempt.current=null;stop();window.removeEventListener("pos-ruri-ready",check);window.removeEventListener("storage",check);window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);};
   },[]);
   useEffect(()=>{if(openHistory&&active&&scope){const frame=requestAnimationFrame(()=>{setDrawer(true);consumeHistory?.();});return()=>cancelAnimationFrame(frame);}},[openHistory,active,scope,consumeHistory]);
   const resizeComposer=useCallback(()=>resizeChatComposer(input.current),[]);

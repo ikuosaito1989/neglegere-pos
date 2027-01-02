@@ -42,6 +42,7 @@ import { importRows, productRows, exportRows, exportSharedProductCsv, previewImp
 import { Button } from "./button";
 import { Scanner } from "./scanner";
 import {createProductSearch} from "../lib/product-search";
+import {RelatedProductResults,useProductSemanticSearch} from "./product-semantic-search";
 import {useProductSearchQuery} from "./product-search-query";
 import {InventoryScreen} from "./inventory";
 import {isLowStock,loadInventoryDraft,type InventoryDraft} from "../lib/inventory";
@@ -125,11 +126,13 @@ export function List({
       return sort?sortProducts(rows,sort):rows;
     });
   },[groups,category,sort,stock]);
+  const related=useProductSemanticSearch(products,pending?"":effectiveQuery,matches,!hideSearch);
+  const relatedVisible=related.filter(p=>(category===undefined||p.category===category)&&matchesStock(p,stock));
   return (
     <div className={hideSearch?"":"search-list-wrap search-focus-surface"} ref={attach} data-search-focus={hideSearch?undefined:searchAttribute}>
       {!hideSearch&&<>
         <SearchFocusHeader title="商品を検索" finish={finishSearch}/>
-        <ClearableInput aria-label="商品検索" placeholder="商品名・カテゴリー・商品番号・コードで検索"
+        <ClearableInput aria-label="商品検索" placeholder="商品名・メモ・番号・コードで検索"
           type="search" value={query} onValueChange={set} {...compositionEvents}
           onFocus={focusSearch} onBlur={event=>{compositionEvents.onBlur();blurSearch();}}/>
         <div className="search-list-toolbar">
@@ -166,6 +169,7 @@ export function List({
           </button>
         ));
       }} />
+      {!hideSearch&&!pending&&<RelatedProductResults rows={relatedVisible} choose={set}/>}
       {!pending&&(hideSearch||readingStatus==="ready")&&products.length > 0 && matches.length === 0 && (
         <div className="stack"><p>該当する商品はありません。</p><small>検索する言葉や絞り込みを変更してください。</small>{!hideSearch&&<Button type="button" variant="outline" onClick={()=>{set("");onFiltersChange?.({category:undefined,stock:"all",sort:sort??"updated-new"});}}>検索・絞り込みを解除</Button>}</div>
       )}

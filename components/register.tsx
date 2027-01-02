@@ -116,7 +116,7 @@ export function Register({
   const {products:loadedProducts,denied:catalogDenied}=useProductCatalog(catalogAllowed&&manual&&!preview);
   const products=loadedProducts??EMPTY_PRODUCTS;
   const readings=useProductReadingPreparation(loadedProducts,catalogAllowed&&manual&&!preview);
-  const { filtered, controls, filterKey,searchPending,readingStatus,searchAttach,searchAttribute,finishSearch } = useProductFilter(products,()=>setManualList(undefined),manual&&!preview,readings);
+  const { filtered, controls, relatedControls, filterKey,searchPending,readingStatus,searchAttach,searchAttribute,finishSearch } = useProductFilter(products,()=>setManualList(undefined),manual&&!preview,readings);
   // The ranking is frozen for this register visit; the app prepares a fresh
   // snapshot before the next visit. Only an explicit save or completed checkout
   // refreshes the current ordering (security changes take precedence).
@@ -561,7 +561,7 @@ export function Register({
                 />
               ) : (
                 !searchPending&&readingStatus==="ready"&&<p>{products.length?"該当する商品はありません。":"下の「商品」から商品を登録してください。"}</p>
-              )}</div></>}
+              )}{relatedControls}</div></>}
               </div>
             </section>
           )}

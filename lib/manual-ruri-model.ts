@@ -17,6 +17,15 @@ export const RURI_CACHE = "pos-manual-ruri-v1-" + RURI_REVISION;
 export const RURI_NATIVE_DB = "pos-manual-ruri-native-v1";
 const files="assets";
 export const RURI_READY = "pos.manualRuri.ready";
+// One automatic attempt per pinned revision, including cancellation/failure.
+// Explicit removal stays disabled across future model revisions until the
+// user chooses a manual preparation; an already-ready manual model is shared.
+export const RURI_AUTO_ATTEMPT="pos.manualRuri.autoAttempt";
+export const RURI_AUTO_DISABLED="pos.manualRuri.autoDisabled";
+const backgroundStops=new Set<()=>void>();
+export function subscribeRuriBackgroundStop(fn:()=>void){backgroundStops.add(fn);return ()=>{backgroundStops.delete(fn);};}
+export function interruptRuriBackground(){for(const stop of backgroundStops)stop();}
+
 export const RURI_MAX_LENGTH = 200;
 // A custom URL scheme need not have a serializable origin. Its complete URL
 // is a valid resolution base for the bundled runtime on WKWebView.
@@ -167,6 +176,8 @@ export async function ruriAssetsCached() {
   } catch { return false; }
 }
 export async function removeRuri() {
+  interruptRuriBackground();
+  localStorage.setItem(RURI_AUTO_DISABLED,"1");
   localStorage.removeItem(RURI_READY);
   if(isNativeRuriStorage()){
    await nativeTx("readwrite",store=>store.clear());

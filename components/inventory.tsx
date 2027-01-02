@@ -21,6 +21,7 @@ import { ClearableInput } from "./clearable-input";
 import { Paginated } from "./paginated";
 import { Scanner } from "./scanner";
 import { confirmAction } from "./confirmation-dialog";
+import {RelatedProductResults,useProductSemanticSearch} from "./product-semantic-search";
 import { useProductSearchQuery } from "./product-search-query";
 import { readingAliases, readingResultCount, readingSearchStatus, ReadingSearchFeedback, useProductReadings } from "./product-reading-context";
 import { SearchFocusHeader, useSearchFocus } from "./search-focus";
@@ -83,9 +84,10 @@ function InventorySearch({products,children,query,setQuery,extra,disabled=false}
   const status=readingSearchStatus(readings,effectiveQuery);
   const search=useMemo(()=>createProductSearch(products,readingAliases(readings.rows)),[products,readings.rows]);
   const matches=useMemo(()=>search.search(effectiveQuery),[search,effectiveQuery]);
+  const related=useProductSemanticSearch(products,pending?"":effectiveQuery,matches,!disabled);
   return <div className="inventory-search search-list-wrap search-focus-surface" ref={attach} data-search-focus={attribute}>
     <SearchFocusHeader title="在庫の商品を検索" finish={finish}/>
-    <ClearableInput aria-label="在庫商品検索" placeholder="商品名・商品番号・コードで検索" type="search"
+    <ClearableInput aria-label="在庫商品検索" placeholder="商品名・メモ・番号・コードで検索" type="search"
       value={query} onValueChange={setQuery} disabled={disabled} {...compositionEvents}
       onFocus={onFocus} onBlur={()=>{compositionEvents.onBlur();onBlur();}}/>
     {extra&&<div className="search-focus-hide">{extra}</div>}
@@ -93,6 +95,7 @@ function InventorySearch({products,children,query,setQuery,extra,disabled=false}
     {pending?<small role="status">検索中…</small>:<ReadingSearchFeedback status={status}/>}
     <div className="search-focus-results" inert={pending} aria-busy={pending||undefined}>
       {children(matches,finish)}
+      {!pending&&<RelatedProductResults rows={related} choose={setQuery}/>}
       {!pending&&status==="ready"&&!matches.length&&<p>{products.length?"該当する商品がありません。":"在庫を管理する商品がありません。"}</p>}
     </div>
   </div>;

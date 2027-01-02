@@ -21,8 +21,9 @@ export function ManualRuriSearch({ onArticle, articleHref }: { onArticle: (e: Mo
   function stop(){client.current?.close();client.current=null;loaded.current=false;}
   useEffect(() => {
     let active = true;
-    void ruriReady().then((ok) => { if (active) setReady(ok); }).catch(() => undefined);
-    return () => { active = false;downloadAttempt.current=null;stop(); };
+    const refresh=()=>void ruriReady().then((ok) => { if (active) setReady(ok); }).catch(() => undefined);
+    refresh();window.addEventListener("pos-ruri-ready",refresh);
+    return () => { active = false;downloadAttempt.current=null;stop();window.removeEventListener("pos-ruri-ready",refresh); };
   }, []);
   function request(...args:Parameters<RuriClient["request"]>){
     if(!client.current)client.current=new RuriClient();

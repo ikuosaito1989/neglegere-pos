@@ -37,7 +37,7 @@ test("1万商品一覧の正規化・順位・番号・絞込・並べ替え・I
   await expect(page.getByText("10,020件の商品",{exact:true})).toBeVisible({timeout:35000});
   const initialListMs=Math.round(await page.evaluate(()=>performance.now())-start);
   await expect(rows(page)).toHaveCount(20);await b(page,"次へ").click();await expect(page.getByText("2 / 501 ページ",{exact:true})).toBeVisible();
-  const input=page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索"),timings:{query:string;elapsedMs:number}[]=[];
+  const input=page.getByRole("searchbox",{name:"商品検索"}),timings:{query:string;elapsedMs:number}[]=[];
   async function measured(query:string,name:string){
     const start=await page.evaluate(()=>performance.now());await input.fill(query);await expect(first(page)).toHaveText(name);
     timings.push({query,elapsedMs:Math.round(await page.evaluate(()=>performance.now())-start)});
@@ -102,7 +102,7 @@ test("店舗切替で旧店舗の検索索引を再利用しない",async({page}
     await expect(page.getByText(name,{exact:true})).toBeVisible();
   }
   await add("合成カフェラテ");
-  const search=page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
+  const search=page.getByRole("searchbox",{name:"商品検索"});
   await search.fill("合成かふぇらて");
   await expect(page.getByText("合成カフェラテ",{exact:true})).toBeVisible();
   await finish(page);
