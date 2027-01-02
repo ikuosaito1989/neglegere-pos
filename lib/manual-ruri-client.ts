@@ -1,4 +1,4 @@
-import { nativeRuriAssets,isNativeRuriStorage,interruptRuriBackground } from "./manual-ruri-model";
+import { nativeRuriAssets,isNativeRuriStorage,usesRuriPageStorage,interruptRuriBackground } from "./manual-ruri-model";
 import { RuriError,ruriFailure } from "./manual-ruri-error";
 declare const POS_IOS_RURI_WORKER_SOURCE:string|undefined;
 type Command={operation:"load";download:boolean}|{operation:"search";query:string}|{operation:"embed";texts:string[];document:boolean};
@@ -13,6 +13,7 @@ export class RuriClient {
   private pending?:Pending;
   private closed=false;
   private ios=isNativeRuriStorage();
+  private pageStorage=usesRuriPageStorage();
   constructor(private purpose:"manual"|"background"="manual"){}
   private startWorker(){
     if(this.worker)return this.worker;
@@ -39,7 +40,7 @@ export class RuriClient {
     const id = ++this.next;
     return new Promise<Reply>((resolve,reject)=>{
       const controller=new AbortController();
-      const timeout=this.ios&&command.operation==="load"&&command.download?300000:120000;
+      const timeout=this.pageStorage&&command.operation==="load"&&command.download?300000:120000;
       const pending:Pending={controller,reject,timer:setTimeout(()=>failure(new RuriError("timeout")),timeout)};
       this.pending=pending;
       const current=()=>this.pending===pending&&!controller.signal.aborted;
@@ -50,10 +51,10 @@ export class RuriClient {
         reject(error instanceof RuriError?error:new RuriError("worker"));
       };
       void (async()=>{
-        // Page-side IDB and download are used only by the native iOS path.
+        // Page-side IDB and download support iOS and WebKit web/PWA.
         // All assets are checked against fixed SHA-256 + length. On an
         // offline load no network is ever used, including after cache loss.
-        const assets=this.ios&&command.operation==="load"?await nativeRuriAssets(command.download,controller.signal,progress):undefined;
+        const assets=this.pageStorage&&command.operation==="load"?await nativeRuriAssets(command.download,controller.signal,progress):undefined;
         if(!current())return;
         if(assets)initializing?.();
         const worker=this.startWorker();

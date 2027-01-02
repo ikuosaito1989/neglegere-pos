@@ -31,6 +31,27 @@ export const RURI_MAX_LENGTH = 200;
 // is a valid resolution base for the bundled runtime on WKWebView.
 export function assetUrl(url: string) { return new URL(url, globalThis.location.href).href; }
 export function isNativeRuriStorage(){return native?.editorClient==="ios" || (typeof location!=="undefined"&&location.protocol==="capacitor:");}
+// WKWebView and Safari/WebKit can discard CacheStorage entries across
+// documents. Use the proven ArrayBuffer IDB persistence in those engines;
+// Chromium/Android keep their existing CacheStorage behavior.
+export function usesRuriPageStorage(){
+ if(isNativeRuriStorage())return true;
+ const ua=typeof navigator!=="undefined"?navigator.userAgent:"";
+ return /AppleWebKit\//i.test(ua)&&!/Chrome\/|Chromium\/|Edg\/|OPR\/|SamsungBrowser\/|Android/i.test(ua);
+}
+const RURI_LEGACY_BLOCK="pos.manualRuri.legacyRemoved";
+function legacyAllowed(){return !isNativeRuriStorage()&&!localStorage.getItem(RURI_LEGACY_BLOCK);}
+async function legacyRuriFile(asset:Asset,signal?:AbortSignal){
+ if(!legacyAllowed()||!globalThis.caches)return undefined;
+ let response:Response|undefined;
+ try{const cache=await caches.open(RURI_CACHE);response=await cache.match(assetUrl(asset.url));}catch{return undefined;}
+ if(!response)return undefined;
+ if(signal?.aborted)throw new RuriError("closed");
+ const data=await response.arrayBuffer();
+ await verifyRuriBytes(data,asset);
+ if(signal?.aborted)throw new RuriError("closed");
+ return data;
+}
 
 export async function verifyRuriBytes(value:ArrayBuffer,asset:{bytes:number;sha256:string}){
   if(value.byteLength!==asset.bytes)throw new RuriError("integrity");
@@ -138,24 +159,34 @@ async function downloadNative(asset:Asset,signal:AbortSignal){
  * assets as transferable bytes; no custom scheme URL or CacheStorage call. */
 export async function nativeRuriAssets(download:boolean,signal:AbortSignal,progress?:(file:string)=>void){
  const result:ArrayBuffer[]=[];
+ const removedAt=localStorage.getItem(RURI_LEGACY_BLOCK);
+ const current=()=>!signal.aborted&&localStorage.getItem(RURI_LEGACY_BLOCK)===removedAt;
  for(const i of [3,1,2,0]){
   const asset=RURI_ASSETS[i];
-  if(signal.aborted)throw new RuriError("closed");
+  if(!current())throw new RuriError("closed");
   const cached=await getNative(asset,signal);
   let value:ArrayBuffer;
   if(cached){
    value=cached.data;
    await verifyRuriBytes(value,asset);
   }else{
-   if(!download)throw new RuriError("offline-cache");
-   value=await downloadNative(asset,signal);
+   // Migrate an existing Safari/PWA public cache without downloading it.
+   // Only verified bytes enter the new storage. Partial migration remains
+   // resumable; native iOS never depends on CacheStorage.
+   const legacy=await legacyRuriFile(asset,signal);
+   if(legacy)value=legacy;
+   else{if(!download)throw new RuriError("offline-cache");value=await downloadNative(asset,signal);}
    const row:StoredAsset={id:asset.id,revision:RURI_REVISION,sha256:asset.sha256,bytes:asset.bytes,data:value};
    const meta:AssetMeta={id:metaKey(asset),revision:RURI_REVISION,sha256:asset.sha256,bytes:asset.bytes};
-   await nativeTx("readwrite",store=>{store.put(row);return store.put(meta);},signal);
+   await nativeTx("readwrite",store=>{if(!current())throw new RuriError("closed");store.put(row);return store.put(meta);},signal);
   }
-  if(signal.aborted)throw new RuriError("closed");
+  if(!current())throw new RuriError("closed");
   result[i]=value;progress?.(asset.id);
  }
+ // Clear duplicate public cache only after all four bytes were verified
+ // and saved in IDB. No business data or conversation history is touched.
+ if(!current())throw new RuriError("closed");
+ if(legacyAllowed()&&globalThis.caches)try{await caches.delete(RURI_CACHE);}catch{/* IDB is already complete. */}
  return result;
 }
 export async function ruriReady() {
@@ -165,10 +196,14 @@ export async function ruriReady() {
  * can leave an incomplete cache, but never a false ready state. */
 export async function ruriAssetsCached() {
   try {
-    if(isNativeRuriStorage()){
+    if(usesRuriPageStorage()){
       const rows=await nativeTx<AssetMeta[]>("readonly",store=>store.getAll(IDBKeyRange.bound("meta:","meta:\uffff")));
       const keys=new Set(await nativeTx<IDBValidKey[]>("readonly",store=>store.getAllKeys()));
-      return RURI_ASSETS.every(asset=>keys.has(asset.id)&&matchesMeta(rows.find(row=>row.id===metaKey(asset)),asset));
+      const missing=RURI_ASSETS.filter(asset=>!keys.has(asset.id)||!matchesMeta(rows.find(row=>row.id===metaKey(asset)),asset));
+      if(!missing.length)return true;
+      if(!legacyAllowed()||!globalThis.caches)return false;
+      const legacy=await caches.open(RURI_CACHE);
+      return (await Promise.all(missing.map(asset=>legacy.match(assetUrl(asset.url))))).every(Boolean);
     }
     if(!globalThis.caches)return false;
     const cache = await caches.open(RURI_CACHE);
@@ -179,8 +214,12 @@ export async function removeRuri() {
   interruptRuriBackground();
   localStorage.setItem(RURI_AUTO_DISABLED,"1");
   localStorage.removeItem(RURI_READY);
-  if(isNativeRuriStorage()){
+  if(usesRuriPageStorage()){
+   // Never resurrect a legacy WebKit cache after an explicit deletion,
+   // even if its old cache is temporarily inaccessible.
+   localStorage.setItem(RURI_LEGACY_BLOCK,Date.now()+":"+Math.random());
    await nativeTx("readwrite",store=>store.clear());
+   if(!isNativeRuriStorage()&&globalThis.caches)await caches.delete(RURI_CACHE);
    return;
   }
   if (globalThis.caches) await caches.delete(RURI_CACHE);

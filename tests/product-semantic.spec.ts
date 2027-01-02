@@ -2,7 +2,8 @@ import {test,expect} from "@playwright/test";
 import {RURI_ASSETS,RURI_CACHE,RURI_READY,RURI_REVISION,RURI_AUTO_ATTEMPT,RURI_AUTO_DISABLED} from "../lib/manual-ruri-model";
 
 test.use({viewport:{width:375,height:667},reducedMotion:"reduce",serviceWorkers:"block",storageState:{cookies:[],origins:[]}});
-test("商品メモ・意味候補・モデル一度だけ取得・明示検索・再起動・削除",async({page,context})=>{
+test("商品メモ・意味候補・モデル一度だけ取得・明示検索・再起動・削除",async({page,context,browserName})=>{
+ test.skip(browserName==="webkit","WebKitは実モデルfixtureでArrayBuffer IDBを検証（合成CacheStorageモック対象外）");
  test.setTimeout(90000);
  await page.addInitScript(({assets,cache})=>{
   Object.defineProperty(navigator,"standalone",{value:true});
@@ -126,4 +127,44 @@ test("実Ruriモデルで商品名の意味候補を生成（固定公開モデ�
  await expect(related.getByRole("button",{name:"コーヒーを検索"})).toBeVisible({timeout:30000});
  expect(downloads).toBe(3);
  console.log("actual model semantic search timing (cloud browser, not iPhone)",JSON.stringify({coldMs,restartMs:Date.now()-warm}));
+});
+
+test("WebKit旧CacheStorageから検証済みArrayBufferへ移行し再取得しない",async({page,context,browserName})=>{
+ const fixtures=process.env.POS_NATIVE_RURI_FIXTURES;
+ test.skip(browserName!=="webkit"||!fixtures,"実WebKitと固定公開モデルfixtureで検証");
+ test.setTimeout(120000);
+ let downloads=0;
+ await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
+ await context.route("**/*",async route=>{
+  const u=route.request().url(),asset=RURI_ASSETS.find(a=>a.url===u);
+  if(asset&&asset.id!=="runtime"){
+   downloads++;
+   const file={model:"model.onnx",tokenizer:"tokenizer.json",tokenizerConfig:"tokenizer_config.json"}[asset.id];
+   return route.fulfill({status:200,path:fixtures+"/"+file,headers:{"Access-Control-Allow-Origin":"*","Content-Type":"application/octet-stream"}});
+  }
+  return ["localhost","127.0.0.1"].includes(new URL(u).hostname)?route.continue():route.abort();
+ });
+ await page.goto("/");
+ await page.getByRole("button",{name:"商品",exact:true}).click();
+ // Reproduce the old installed CacheStorage format in this document so the
+ // WebKit migration can start before its legacy cache disappears.
+ await page.evaluate(async({assets,cache,ready,revision})=>{
+  const c=await caches.open(cache);
+  for(const a of assets){const res=await fetch(new URL(a.url,location.href).href,{credentials:"omit"});if(!res.ok)throw Error("fixture");await c.put(new URL(a.url,location.href).href,new Response(await res.arrayBuffer()));}
+  localStorage.setItem(ready,revision);
+ },{assets:RURI_ASSETS,cache:RURI_CACHE,ready:RURI_READY,revision:RURI_REVISION});
+ expect(downloads).toBe(3);
+ await page.getByRole("button",{name:"商品を登録",exact:true}).click();
+ await page.getByLabel("商品名",{exact:true}).fill("コーヒー");
+ await page.getByLabel("価格（円）").fill("300");
+ await page.getByRole("button",{name:"保存する",exact:true}).click();
+ const input=page.getByRole("searchbox",{name:"商品検索"});
+ await input.fill("飲み物");
+ await expect(page.getByRole("button",{name:"コーヒーを検索"})).toBeVisible({timeout:60000});
+ expect(downloads).toBe(3);
+ expect(await page.evaluate(async cache=>(await caches.keys()).includes(cache),RURI_CACHE)).toBe(false);
+ await page.reload();await page.getByRole("button",{name:"商品",exact:true}).click();
+ await input.fill("飲み物");
+ await expect(page.getByRole("button",{name:"コーヒーを検索"})).toBeVisible({timeout:30000});
+ expect(downloads).toBe(3);
 });

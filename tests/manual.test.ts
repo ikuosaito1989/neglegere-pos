@@ -33,7 +33,7 @@ describe("公開操作マニュアル",()=>{
 
 describe("オフラインAIの固定モデル資産",()=>{
  it("カスタムスキームでoriginがnullでも同梱WASMのURLを解決できる",async()=>{
-  const {assetUrl,isNativeRuriStorage}=await import("../lib/manual-ruri-model");
+  const {assetUrl,isNativeRuriStorage,usesRuriPageStorage}=await import("../lib/manual-ruri-model");
   const {vi}=await import("vitest");
   try{
    vi.stubGlobal("location",{origin:"null",href:"capacitor://pos.neglegere.invalid/index.html",protocol:"capacitor:"});
@@ -41,6 +41,12 @@ describe("オフラインAIの固定モデル資産",()=>{
    expect(isNativeRuriStorage()).toBe(true);
    vi.stubGlobal("location",{origin:"https://pos.neglegere.com",href:"https://pos.neglegere.com/",protocol:"https:"});
    expect(isNativeRuriStorage()).toBe(false);
+   vi.stubGlobal("navigator",{userAgent:"Mozilla/5.0 AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15"});
+   expect(usesRuriPageStorage()).toBe(true);
+   vi.stubGlobal("navigator",{userAgent:"Mozilla/5.0 AppleWebKit/537.36 Chrome/143.0.0.0 Safari/537.36"});
+   expect(usesRuriPageStorage()).toBe(false);
+   vi.stubGlobal("navigator",{userAgent:"Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 CriOS/143 Mobile"});
+   expect(usesRuriPageStorage()).toBe(true);
   }finally{vi.unstubAllGlobals();}
  });
  it("SHA-256で同サイズの破損を拒否し、固定npm WASMのサイズとハッシュも一致する",async()=>{

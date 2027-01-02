@@ -7,7 +7,7 @@
 
 ## iOS アプリの初回準備 (#357)
 - iOSはWKWebViewカスタムスキーム。ページ側の専用IndexedDBに公開モデル・トークナイザ・同梱WASMの4ファイルを固定SHA-256とサイズ検証後にArrayBufferとして保存する。Blobの保存に失敗しArrayBufferは成功するWebKit環境を合成検証で確認したため、Blobには依存しない。準備状態確認は小さいメタ情報と存在キーのみを読み、実際の読み込み時に全バイトを再検証する。既存のPOS業務用DB・AI履歴・店舗データには触れない。読み直し時にもハッシュを検証し、初回以外はネットワークから補わない。準備済みマーカーは4資産と実際の推論初期化を確認してからのみセット。中止・破損・容量不足時は完了扱いしない。履歴を残したままデータ削除後も、同じチャット画面から再準備できる。
-- iOSのみ同梱済みworkerコードをblob URLから起動し、ページで取得済みのArrayBufferをtransferする。worker内でカスタムスキームURLの解決やCacheStorageに依存しない。Web/PWA/Androidは従来の直接worker・CacheStorageを維持。iOSのWASMは同梱の固定ローカルURLから取得し、fetch非対応時のみ同一ローカルファイルへのXHRを試す。外部コードの実行・質問の送信・保存形式やアカウントオリジンの変更は行わない。
+- iOSのみ同梱済みworkerコードをblob URLから起動し、ページで取得済みのArrayBufferをtransferする。worker内でカスタムスキームURLの解決やCacheStorageに依存しない。Safari/WebKitのWeb/PWAもCacheStorageの再読込時消失を確認したため同じArrayBuffer IDB保存を使い、直接workerへ転送する。旧CacheStorageが存在すればサイズ・SHA-256を検証して通信なしで移行し、全資産保存後のみ重複キャッシュを削除。Chromium/Androidは従来の直接worker・CacheStorage。iOSのWASMは同梱の固定ローカルURLから取得し、fetch非対応時のみ同一ローカルファイルへのXHRを試す。外部コードの実行・質問の送信・保存形式やアカウントオリジンの変更は行わない。
 - 失敗は R11 保存、R12 取得、R13 同梱実行ファイル、R14 サイズ/ハッシュ、R15 worker起動、R16 AI初期化、R17 タイムアウト、R18 オフラインキャッシュの分類で表示。生のURL・例外・質問・店舗情報は出さない。
 - 実機の報告は失敗位置未確定。WebKitカスタムスキームの制約を除去した検証用実装であり、iPhone実機では初回取得・中止/再試行・機内モード再起動・操作案内・データ削除まで確認すること。
 
