@@ -16,4 +16,3 @@
    than its center hit area while a touch starts. The heading owns vertical
    pulls; body scrolling and input/selection keep their own behavior. */
 dialog[data-sheet-panel] h2{touch-action:pan-x}
-
