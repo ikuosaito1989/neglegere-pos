@@ -49,7 +49,7 @@ export default function ManualOverlay({open, close}: {open:boolean;close:()=>voi
     }
   },[open]);
   return <dialog className="pos-manual-dialog" aria-label="操作マニュアル" ref={dialog}
-    onCancel={event=>{if(event.target!==event.currentTarget)return;event.preventDefault();if(dialog.current)findBackControl(dialog.current,'.guide-toolbar > a[aria-label="戻る"]')?.click();}}>
+    onCancel={event=>{if(event.target!==event.currentTarget)return;event.preventDefault();if(dialog.current)findBackControl(dialog.current)?.click();}}>
     <Manual embedded={true} active={open} onExit={close} />
   </dialog>;
 }

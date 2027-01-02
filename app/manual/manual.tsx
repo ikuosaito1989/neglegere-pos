@@ -9,7 +9,6 @@ import { ManualRuriSearch } from "../../components/manual-ruri-search";
 import guide from "../../public/manual-content/ja.json";
 import { createTextSearch, normalizeSearchText } from "../../lib/product-search";
 import {useSurfaceBackSwipe} from "../../components/use-surface-back-swipe";
-import {findBackControl} from "../../lib/back-gesture";
 import { detailTransition } from "../../lib/detail-transition";
 import { getPageScrollPosition, scrollToPagePosition } from "../../lib/scroll";
 
@@ -65,7 +64,7 @@ export function Manual({ localAiOnly=false, embedded=false, active=true, onExit 
   const {attach,active:searchActive,finish:finishSearch,onFocus:focusSearch,onBlur:blurSearch,attribute:searchAttribute}=useSearchFocus();
   const href=(v:View)=>guideHref(v,localAiOnly);
   const root=useRef<HTMLElement>(null);
-  useSurfaceBackSwipe(active,()=>root.current,surface=>findBackControl(surface,'.guide-toolbar > a[aria-label="戻る"]'),true);
+  useSurfaceBackSwipe(active,()=>root.current);
   const getY=()=>embedded?(root.current?.parentElement?.scrollTop??0):getPageScrollPosition();
   const scrollY=(y:number)=>{if(embedded)root.current?.parentElement?.scrollTo(0,y);else scrollToPagePosition(y);};
   const key=()=>embedded?JSON.stringify([history.state?.guideView,history.state?.guideDepth??0]):location.hash+"|"+String(history.state?.guideDepth??0);
@@ -140,7 +139,7 @@ export function Manual({ localAiOnly=false, embedded=false, active=true, onExit 
     return <a className="guide-row" key={id} href={href(v)} onClick={e=>follow(e,v)}><span><strong>{a.title}</strong>{summary && <small>{a.purpose}</small>}</span><ChevronRight aria-hidden="true"/></a>;
   }
   return <main ref={root} className="op-guide" aria-label={localAiOnly?"オフラインAI":"操作マニュアル"}>
-    <div className="guide-toolbar"><a href={fallback?href(fallback):"/"} aria-label="戻る" onClick={back}><ArrowLeft size={21}/></a><h1>{localAiOnly ? "オフラインAI" : article ? "操作マニュアル" : category?.title ?? "操作マニュアル"}</h1></div>
+    <div className="guide-toolbar"><a href={fallback?href(fallback):"/"} data-back="screen" aria-label="戻る" onClick={back}><ArrowLeft size={21}/></a><h1>{localAiOnly ? "オフラインAI" : article ? "操作マニュアル" : category?.title ?? "操作マニュアル"}</h1></div>
     {article ? <article className="guide-paper">
       <p className="guide-eyebrow">{guide.categories.find(x=>x.id===article.category)?.title}　›　{article.section}</p><h2 className="guide-article-title">{article.title}</h2><p className="guide-lead">{article.purpose}</p>
       <h2>操作手順</h2><ol className="guide-steps">{article.steps.map((s,i)=><li key={i}><span aria-hidden="true">{i+1}</span><div>{s}{article.figure.step===i+1 && <ManualFigure articleId={article.id}/>}</div></li>)}</ol>

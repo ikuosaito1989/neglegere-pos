@@ -179,7 +179,7 @@ export function moveMainBackDrag(surface:HTMLElement,dx:number){
 export function moveSurfaceBackDrag(surface:HTMLElement,control:HTMLElement,dx:number){
   if(!active){
     const dialog=surface.closest<HTMLDialogElement>("dialog[open]");
-    const search=control.getAttribute("aria-label")==="検索を閉じる";
+    const search=control.dataset.back==="search";
     // Only the outer-manual close reveals the mounted POS page. Internal
     // article/category transitions move their own content, not an unrelated page.
     const full=dialog&&!search&&(dialog.matches(".pos-help-dialog,.print-product-picker,.role-guide,.help-detail,.thread-drawer,.customer-view")||

@@ -1,4 +1,3 @@
-import {findBackControl} from "../lib/back-gesture";
 import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { ChevronLeft, Package, Minus, Plus, Search } from "lucide-react";
@@ -40,8 +39,7 @@ export function PrintProductPicker({
   function close() { dialog.current?.close(); }
   // Reuse the same touch-only return action. Physical hit testing preserves
   // actual inputs/checkboxes even when the browser retargets nearby controls.
-  useSurfaceBackSwipe(true,()=>dialog.current?.open?dialog.current:null,
-    surface=>findBackControl(surface,'button[aria-label="戻る"]'),false,true);
+  useSurfaceBackSwipe(true,()=>dialog.current?.open?dialog.current:null,{allowLinks:false,physicalTarget:true});
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [query, setQuery] = useState("");
   const {effectiveQuery:deferredQuery,pending:queryPending,compositionEvents}=useProductSearchQuery(query);
@@ -159,7 +157,7 @@ export function PrintProductPicker({
         ref={container => container?.setAttribute("autofocus", "")}>
         <SearchFocusHeader title="印刷する商品を検索" finish={finishSearch}/>
         <div className="print-picker-heading search-focus-hide">
-          <Button type="button" size="icon" variant="ghost" aria-label="戻る" onClick={close}><ChevronLeft /></Button>
+          <Button type="button" size="icon" variant="ghost" data-back="screen" aria-label="戻る" onClick={close}><ChevronLeft /></Button>
           <h2 id={title}>印刷する商品</h2>
         </div>
         <small className="print-picker-total search-focus-hide">全{products.length.toLocaleString("ja-JP")}商品</small>

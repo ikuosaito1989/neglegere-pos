@@ -159,7 +159,7 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
   }
   const usable=Boolean(scope&&ready);
   return <div className="help-chat local-ruri-chat" data-chat-model="local" ref={chat} data-active={active?"":undefined}>
-    <header>{onClose?<button className="help-back" type="button" aria-label="「ぽす」へ戻る" onClick={onClose}><ArrowLeft/></button>:<Link href="/" aria-label="「ぽす」へ戻る"><ArrowLeft/></Link>}<ChatModelPicker model="local" change={onModel} disabled={busy||Boolean(draft.trim())} cloudExhausted={cloudExhausted}/>
+    <header>{onClose?<button className="help-back" type="button" data-back="screen" aria-label="「ぽす」へ戻る" onClick={onClose}><ArrowLeft/></button>:<Link href="/" data-back="screen" aria-label="「ぽす」へ戻る"><ArrowLeft/></Link>}<ChatModelPicker model="local" change={onModel} disabled={busy||Boolean(draft.trim())} cloudExhausted={cloudExhausted}/>
       <button aria-label="チャット履歴" disabled={!scope||busy} onClick={()=>setDrawer(true)}><Menu size={23}/></button>
       <button className="new-thread" aria-label="新しいチャット" disabled={!scope||busy} onClick={fresh}><SquarePen size={20}/></button>
     </header>

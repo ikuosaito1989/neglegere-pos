@@ -29,6 +29,8 @@ export function PrintPreviewImage({ url, index, jpeg, width, height }: { url: st
     const previousZoom=current.current.zoom;
     const value = { zoom, x, y };
     current.current = value;
+    // Gesture ownership changes synchronously, not on the next Motion paint.
+    el?.toggleAttribute("data-zoomed",zoom>1);
     visual.current?.set(value);
     if(immediate)visualPaint.current?.();
     const zoomChanged=previousZoom!==zoom;

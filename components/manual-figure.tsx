@@ -4,7 +4,6 @@ import {createPortal} from "react-dom";
 import {ArrowLeft,Maximize2} from "lucide-react";
 import {SkeletonBlock,SkeletonImage} from "./skeleton";
 import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
-import {findBackControl} from "../lib/back-gesture";
 import {bundledManualFigureSource,cachedManualFigure,manualFigure,type ManualFigureData} from "../lib/manual-figures";
 import {native} from "../lib/platform";
 
@@ -55,7 +54,7 @@ function ImageDialog({figure,src,close}:{figure:ManualFigureData;src:string;clos
   const dialog=useRef<HTMLDialogElement>(null);
   const back=useRef<HTMLButtonElement>(null);
   const [failed,setFailed]=useState(false);
-  useSurfaceBackSwipe(true,()=>dialog.current,surface=>findBackControl(surface,"button[data-back]"));
+  useSurfaceBackSwipe(true,()=>dialog.current);
   useLayoutEffect(()=>{
     const d=dialog.current;if(!d)return;
     const focus=document.activeElement instanceof HTMLElement?document.activeElement:null;

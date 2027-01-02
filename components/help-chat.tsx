@@ -350,7 +350,7 @@ export default function HelpChat({
           <button
             className="help-back"
             type="button"
-            aria-label="「ぽす」へ戻る"
+            data-back="screen" aria-label="「ぽす」へ戻る"
             onClick={onClose}
           >
             <ArrowLeft />
@@ -358,7 +358,7 @@ export default function HelpChat({
         ) : (
           <Link
             href="/"
-            aria-label="「ぽす」へ戻る"
+            data-back="screen" aria-label="「ぽす」へ戻る"
             onClick={(e) => {
               if (
                 document.referrer.startsWith(location.origin + "/") &&

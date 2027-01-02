@@ -35,10 +35,10 @@ export function activeBackSurface(surface:HTMLElement){
   const dialog=topOpenDialog();
   return !dialog||dialog===surface||dialog.contains(surface);
 }
-export function findBackControl(surface:HTMLElement, selector="button[data-back]"){
+export function findBackControl(surface:HTMLElement, selector="button[data-back],a[data-back]"){
   const top=topOpenDialog();
   const visible=(b:HTMLElement)=>b.getClientRects().length>0&&getComputedStyle(b).visibility!=="hidden"&&(!top||top.contains(b));
-  return Array.from(surface.querySelectorAll<HTMLElement>('[data-search-focus] button[aria-label="検索を閉じる"]')).findLast(visible)
+  return Array.from(surface.querySelectorAll<HTMLElement>('[data-search-focus] button[data-back=search]')).findLast(visible)
     ??Array.from(surface.querySelectorAll<HTMLElement>(selector)).findLast(visible);
 }
 export function backControlEnabled(control:HTMLElement){
@@ -63,7 +63,7 @@ export function canStartBackGesture(surface:HTMLElement,target:Element,clientX:n
   // Do not reserve the edge on Android, native, or desktop touch surfaces
   // simply because a standalone layout attribute is present.
   if(clientX<box.left||clientX>box.right||clientY<box.top||clientY>box.bottom||(osOwnsBackEdge()&&clientX<32))return false;
-  if(hit.closest("select,[contenteditable],[role=slider],[role=checkbox],[role=radio],[role=switch],canvas,video,.product-swipe-row[data-open],.product-swipe-delete,.print-zoom-stage,.first-guide-art,.generic-drag,.print-picker-copy,.cart-quantity-stepper,.scanNumber,.scanner.active .target,.scanFoot,.payment-completion-action,.checkout-sticky-cart,[data-back-swipe-ignore],[data-sheet-panel]"))return false;
+  if(hit.closest("select,[contenteditable],[role=slider],[role=checkbox],[role=radio],[role=switch],canvas,video,.product-swipe-row[data-open],.product-swipe-delete,.print-zoom-stage[data-zoomed],.first-guide-art,.generic-drag,.print-picker-copy,.cart-quantity-stepper,.scanNumber,.scanner.active .target,.scanFoot,.payment-completion-action,.checkout-sticky-cart,[data-back-swipe-ignore],[data-sheet-panel]"))return false;
   if(hit.closest("input,textarea")&&!backGestureInput(hit))return false;
   if(backInputProtected(backGestureInput(hit)))return false;
   // A label's ordinary text and a disclosure/link title are swipe origins.

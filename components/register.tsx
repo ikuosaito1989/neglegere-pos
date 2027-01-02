@@ -1,7 +1,6 @@
 import { interactionFeedback } from "../lib/interaction-feedback";
 import "./cart-discount.css";
 import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
-import {findBackControl} from "../lib/back-gesture";
 import {SkeletonRows,SkeletonBlock} from "./skeleton";
 import {GuideArt} from "./guide-art";
 import {CashClosing,prepareCashClosing,type PreparedCashClosing} from "./cash-closing";
@@ -135,7 +134,7 @@ export function Register({
   const completion=completed?.scope===completedScope&&completed.epoch===completedEpoch&&!cart.length&&!checkoutId&&!manual&&!pay?completed:undefined;
   useEffect(()=>{if(completed&&!completion)queueMicrotask(()=>setCompleted(current=>current===completed?undefined:current));},[completed,completion]);
   const customerView = useRef<HTMLDialogElement>(null);
-  useSurfaceBackSwipe(!preview,()=>customerView.current,surface=>findBackControl(surface));
+  useSurfaceBackSwipe(!preview,()=>customerView.current);
   const [preparedPayment,setPreparedPayment]=useState<{qrs:PaymentQr[];sound:ScanSound;scope:CartPreferenceScope}>();
   const livePaymentQrs=useLiveQuery(async()=>{
     if(!preparedPayment)return undefined;
