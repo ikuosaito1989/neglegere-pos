@@ -7,10 +7,12 @@ const guide=(page:Page)=>page.getByRole("dialog",{name:"操作マニュアル",e
 const scroll=(page:Page)=>page.evaluate(()=>document.documentElement.hasAttribute("data-ios-standalone")?document.querySelector("body > main")?.scrollTop??0:window.scrollY);
 const atRoot=(page:Page)=>expect(guide(page).getByRole("heading",{name:"機能別ガイド"})).toBeVisible();
 const origin=process.env.POS_URL||"http://localhost:3000";
+type SlideSample={opacity:string;background:string;x:number;width:number;height:number;viewportWidth:number;viewportHeight:number;retained:boolean;tab:string|null};
 type SlideProbe={
  frames:Array<{transform?:string;opacity?:string|number}>;
- duration:number|string;
- samples:Array<{opacity:string;background:string;x:number;width:number;height:number;viewportWidth:number;viewportHeight:number;retained:boolean;tab:string|null}>;
+ duration:number;
+ samples:SlideSample[];
+ sought:SlideSample[];
 };
 
 for(const mode of [
@@ -40,15 +42,36 @@ for(const mode of [
       // resolved effect, not the old raw array-shaped arguments to animate().
       const effect=animation.effect as KeyframeEffect;
       const slide:SlideProbe={frames:effect.getKeyframes().map(frame=>({transform:frame.transform as string|undefined,opacity:frame.opacity as string|number|undefined})),
-        duration:Number(effect.getComputedTiming().duration),samples:[]};
+        duration:Number(effect.getComputedTiming().duration),samples:[],sought:[]};
       calls.push(slide);
       const node=this,previous=document.querySelector("body > main");
+      function read():SlideSample{
+        const style=getComputedStyle(node),r=node.getBoundingClientRect();
+        return {opacity:style.opacity,background:style.backgroundColor,x:r.x,width:r.width,height:r.height,
+          viewportWidth:innerWidth,viewportHeight:innerHeight,
+          retained:!!previous&&previous.isConnected&&previous===document.querySelector("body > main"),tab:previous?.getAttribute("aria-label")??null};
+      }
+      // A busy CI worker can miss the entire short (260ms) interval between
+      // requestAnimationFrame callbacks. Seek the actual native Motion effect
+      // synchronously, read the browser's interpolated geometry at five exact
+      // times, then restore playback before returning to application code.
+      // This verifies the real effect, not a synthetic motion formula.
+      const originalTime=animation.currentTime,wasPlaying=animation.playState==="running";
+      animation.pause();
+      try{
+        for(const progress of [0,.25,.5,.75,1]){
+          animation.currentTime=slide.duration*progress;
+          slide.sought.push(read());
+        }
+      }finally{
+        animation.currentTime=originalTime??0;
+        if(wasPlaying)animation.play();
+      }
+      // Keep the independent real-time trace for every frame the compositor
+      // schedules during normal playback, including interruption and close.
       function sample(){
         if(!node.open||!node.isConnected)return;
-        const style=getComputedStyle(node),r=node.getBoundingClientRect();
-        slide.samples.push({opacity:style.opacity,background:style.backgroundColor,x:r.x,width:r.width,height:r.height,
-          viewportWidth:innerWidth,viewportHeight:innerHeight,
-          retained:!!previous&&previous.isConnected&&previous===document.querySelector("body > main"),tab:previous?.getAttribute("aria-label")??null});
+        slide.samples.push(read());
         if(animation.pending||animation.playState==="running")requestAnimationFrame(sample);
       }
       sample();
@@ -111,6 +134,7 @@ for(const mode of [
   }
   await page.goForward();await atRoot(page);await page.goBack();await expect(guide(page)).not.toBeVisible();
   const slides=await page.evaluate(()=> (window as unknown as {manualSlides:SlideProbe[]}).manualSlides);
+  await testInfo.attach("manual-motion-frames",{body:JSON.stringify(slides),contentType:"application/json"});
   if(mode.reduced)expect(slides).toHaveLength(0);
   else {
    // The transform-only Motion effect must keep the opaque CSS surface;
@@ -122,7 +146,8 @@ for(const mode of [
      expect(slide.duration).toBe(260);
      expect(slide.frames.every(f=>f.opacity===undefined||Number(f.opacity)===1)).toBe(true);
      expect(slide.samples.length).toBeGreaterThan(0);
-     expect(slide.samples.every(f=>f.opacity==="1"&&f.background===slide.samples[0].background&&
+     expect(slide.sought).toHaveLength(5);
+     expect([...slide.samples,...slide.sought].every(f=>f.opacity==="1"&&f.background===slide.samples[0].background&&
        /^rgb\(/.test(f.background)&&f.retained&&f.tab==="設定"&&
        f.width>=f.viewportWidth-1&&f.height>=f.viewportHeight-1)).toBe(true);
    }
@@ -130,11 +155,22 @@ for(const mode of [
    const exited=slides.filter(s=>normalize(s.frames[1].transform)==="translate3d(100%,0,0)");
    expect(entered.length).toBeGreaterThan(0);
    expect(exited.length).toBeGreaterThan(0);
-   // At least one real painted intermediate frame in both directions,
-   // not merely the existence of a recorded animation call.
-   const mid=(s:SlideProbe)=>s.samples.some(f=>f.x>1&&f.x<f.viewportWidth-1);
-   expect(entered.some(mid)).toBe(true);
-   expect(exited.some(mid)).toBe(true);
+   // Exact-time browser samples must cover the whole opaque translation
+   // with ordered geometry and genuine intermediate positions. Rapid back
+   // may start mid-entry, but at least one ordinary exit must traverse the
+   // whole viewport from its resting position; every exit reaches the edge.
+   const mid=(s:SlideProbe)=>s.sought.slice(1,-1).every(f=>f.x>1&&f.x<f.viewportWidth-1);
+   for(const slide of entered){
+     expect(slide.sought[0].x).toBeGreaterThanOrEqual(slide.sought[0].viewportWidth-1);
+     expect(Math.abs(slide.sought[4].x)).toBeLessThanOrEqual(1);
+     expect(slide.sought.every((f,i)=>!i||f.x<=slide.sought[i-1].x+1)).toBe(true);
+     expect(mid(slide)).toBe(true);
+   }
+   for(const slide of exited){
+     expect(slide.sought[4].x).toBeGreaterThanOrEqual(slide.sought[4].viewportWidth-1);
+     expect(slide.sought.every((f,i)=>!i||f.x>=slide.sought[i-1].x-1)).toBe(true);
+   }
+   expect(exited.some(slide=>Math.abs(slide.sought[0].x)<=1&&mid(slide))).toBe(true);
   }
   await button(page,"レジ").click();
   await expect(page.getByRole("region",{name:"カート"})).toContainText("架空マニュアル商品");
