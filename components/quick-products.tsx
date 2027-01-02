@@ -16,7 +16,7 @@ import { QUICK_PRODUCT_LIMIT } from "../lib/quick-product-ranking";
 import { quickSelectionMayDisplay, type QuickSelection } from "../lib/quick-products";
 
 // Photos and emoji-generated images use the same local product image row.
-// The fixed image slot never consumes the number/name/price width.
+// The fixed image slot shares only the identity row, never the name or price.
 function QuickProductThumb({src,pending}:{src?:string;pending?:boolean}){
   const [failed,setFailed]=useState(false);
   return <span className="quick-tile-thumb" aria-hidden="true">
@@ -71,18 +71,14 @@ export function QuickProductCard({selection,loading,loadingFailed,cart,disabled,
         {loading&&!loadingFailed&&Array.from({length:3},(_,index)=><SkeletonBlock key={index} className="quick-product-placeholder"/>)}
         {!loading&&selection?.ids.map(id=>{
           const p=catalog.get(id);
-          const chars=p?typeof Intl.Segmenter==="function"?Array.from(new Intl.Segmenter("ja",{granularity:"grapheme"}).segment(p.name),entry=>entry.segment):Array.from(p.name):[];
-          const long=chars.length>12;
-          // Long product names can share a prefix. Keep the identifying suffix
-          // (capacity/variant) and number rather than hiding every difference.
           const number=formatProductNumber(p?.productNumber);
           const unavailable=!p||p.stock!==null&&(cart.find(line=>line.p.id===id)?.q??0)>=p.stock;
           return <Button key={id} variant="outline" className="quick-product-tile" disabled={disabled||unavailable}
             aria-label={p?p.name+" "+yen(p.price)+" カートに追加"+(number?" No."+number:"")+(selection.pins.includes(id)?"（固定商品）":"")+(unavailable?"（在庫不足）":""):"販売不可"} onClick={()=>p&&add(p)}>
-            <span className="quick-tile-image-row"><QuickProductThumb key={p?images?.[id]:undefined} src={p?images?.[id]:undefined}
-              pending={!!p&&(latestImages?.key===imageKey?latestImages.pending.includes(id)&&(fetching||latestImages.fetching!==fetching):fetching)}/></span>
-            <span className="quick-tile-number-row"><small className={"quick-tile-number"+(number.length>7?" quick-tile-number-wide":"")} aria-hidden={!number||undefined}>{number?"No."+number:""}</small></span>
-            <b title={p?.name}>{long?<><span className="quick-tile-name-prefix">{chars.slice(0,6).join("")}</span><span className="quick-tile-name-suffix">…{chars.slice(-5).join("")}</span></>:p?.name??"販売不可"}</b>
+            <span className="quick-tile-image-row quick-tile-identity"><QuickProductThumb key={p?images?.[id]:undefined} src={p?images?.[id]:undefined}
+              pending={!!p&&(latestImages?.key===imageKey?latestImages.pending.includes(id)&&(fetching||latestImages.fetching!==fetching):fetching)}/>
+            <span className="quick-tile-number-row"><small className={"quick-tile-number"+(number.length>7?" quick-tile-number-wide":"")} aria-hidden={!number||undefined}>{number?"No."+number:""}</small></span></span>
+            <b title={p?.name}>{p?.name??"販売不可"}</b>
             <span className="quick-tile-price-row"><span className={"quick-tile-price"+(p&&yen(p.price).length>=10?" quick-tile-price-wide":"")}>{p?yen(p.price):"―"}</span><span className="quick-tile-plus" aria-hidden="true"><Plus size={13}/></span></span>
           </Button>;
         })}

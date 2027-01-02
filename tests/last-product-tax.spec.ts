@@ -50,7 +50,7 @@ test("認可共有店舗の新規保存だけで税率を引継ぎ、同じ店�
  await page.goto("/");await products(page);await newProduct(page);await expect(tax(page)).toHaveValue("10");
  await saveProduct(page,"共有税率商品","8");expect(payloads.at(-1)?.taxRate).toBe(8);
  await newProduct(page);await expect(tax(page)).toHaveValue("8");await tax(page).selectOption("0");await cancel(page);
- await newProduct(page);await expect(tax(page)).toHaveValue("8");await page.getByLabel("商品名",{exact:true}).fill("拒否商品");await page.getByLabel("価格（円）",{exact:true}).fill("200");await tax(page).selectOption("0");await b(page,"保存する").click();await expect(page.getByText("検証用の保存拒否",{exact:true})).toBeVisible();await cancel(page);
+ await newProduct(page);await expect(tax(page)).toHaveValue("8");await page.getByLabel("商品名",{exact:true}).fill("拒否商品");await page.getByLabel("価格（円）",{exact:true}).fill("200");await tax(page).selectOption("0");await b(page,"保存する").click();await expect.poll(()=>payloads.at(-1)?.name).toBe("拒否商品");expect([...rows.values()].some(row=>row.name==="拒否商品")).toBe(false);const failure=page.getByRole("dialog",{name:"操作の確認と回復"});await expect(failure.getByRole("heading",{name:"操作を完了できませんでした"})).toBeVisible();await failure.getByRole("button",{name:"戻る",exact:true}).click();await expect(failure).toBeHidden();await cancel(page);
  await page.reload();await products(page);await newProduct(page);await expect(tax(page)).toHaveValue("8");await cancel(page);
  actor="B";await page.evaluate(()=>localStorage.setItem("pos.session","f".repeat(64)));await page.reload();await products(page);await newProduct(page);await expect(tax(page)).toHaveValue("10");
 });
