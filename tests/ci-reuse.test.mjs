@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { decide, trustedChangePaths, parseProofArchive } from "../scripts/ci-reuse.mjs";
+import { decide, trustedChangePaths, parseProofArchive, nativeCheckoutMatches } from "../scripts/ci-reuse.mjs";
 
 const repo = { id:1501902757, full_name:"ikuosaito1989/neglegere-pos" };
 const before = "a".repeat(40), after = "b".repeat(40), head = "c".repeat(40), source = "d".repeat(40), tree = "e".repeat(40);
@@ -182,8 +182,8 @@ test("every uncertain or unauthorized identity fails closed",()=>{
   }
 });
 test("only regular allowlisted source/test cases, not runner procedures, are eligible",()=>{
-  assert.ok(trustedChangePaths(["app/page.tsx","lib/sales.ts","components/a.tsx","public/lp/photo.webp","tests/pos.spec.ts","tests/unit.test.ts","version.json"]));
-  for(const path of [".github/workflows/ci.yml","scripts/ci-reuse.mjs","tests/ci-reuse.test.mjs","tests/helpers/setup.ts","tsconfig.json","playwright.config.ts","package-lock.json","build.mjs","lib/../.github","components//a.tsx","lib/x\ny","unknown","AGENTS.md"]) assert.equal(trustedChangePaths([path]),false,path);
+  assert.ok(trustedChangePaths(["app/page.tsx","lib/sales.ts","components/a.tsx","public/lp/photo.webp","tests/pos.spec.ts","tests/unit.test.ts","version.json","AGENTS.md","native/main.mts","native/test.mjs","native/README.md","scripts/generate-product-category-vectors.mjs","tests/search-scroll-scenario.mjs"]));
+  for(const path of [".github/workflows/ci.yml","scripts/ci-reuse.mjs","tests/ci-reuse.test.mjs","tests/helpers/setup.ts","tsconfig.json","playwright.config.ts","package-lock.json","build.mjs","lib/../.github","components//a.tsx","lib/x\ny","unknown","native/build.mjs","native/package-lock.json","native/ci/emulator.sh","native/android/build.gradle","native/ota/policy.mjs","native/new.mts","scripts/new.mjs","tests/new-helper.mjs"]) assert.equal(trustedChangePaths([path]),false,path);
 });
 test("artifact bytes are checksum-bound, only exact small JSON is read, no archive extraction",()=>{
   function zip(name, value, second=false) {
@@ -273,4 +273,98 @@ else {
     writeFileSync(archive,Buffer.concat([proofBytes,Buffer.from("tampered")]));
     assert.equal(check({}).mode,"full");
   } finally {rmSync(directory,{recursive:true,force:true})}
+});
+
+const checkoutLog = (sha=source, pr=42) => [
+  "2027-01-02T00:00:00Z ##[group]Run actions/checkout@v4",
+  "2027-01-02T00:00:01Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/"+pr+"/merge",
+  "2027-01-02T00:00:02Z [command]/usr/bin/git log -1 --format=%H",
+  "2027-01-02T00:00:02Z "+sha,
+  "2027-01-02T00:00:03Z ##[group]Run actions/setup-node@v4"
+].join("\n");
+
+function nativeFixture(prior="shadow") {
+  const f=fixture({prior});
+  const run={...f.run,id:500,run_attempt:2,workflow_id:475215118,path:".github/workflows/native.yml"};
+  const common=["Run actions/checkout@v4","Run actions/setup-node@v4","Run npm ci && npm ci --prefix native","Run npm --prefix native run sync"];
+  const job=(id,name,attempt,steps)=>({id,name,run_id:run.id,run_attempt:attempt,head_sha:head,status:"completed",conclusion:"success",started_at:ts(-900),completed_at:ts(-600),steps:[ok("Set up job"),...steps.map(ok),ok("Complete job")]});
+  const bundle=job(501,"bundle",1,[...common,"Run npm --prefix native run check","Run node --test native/ci-policy.test.mjs","Run node --test native/ota/policy.test.mjs native/ota/solo-publish.test.mjs","Run npx playwright install --with-deps chromium","Run npm --prefix native test"]);
+  const android=job(502,"platform (ubuntu-latest)",2,[...common,"Run actions/setup-java@v4","Run ./gradlew assembleDebug testDebugUnitTest",'Run sudo chgrp "$(id -gn)" /dev/kvm',"Run actions/upload-artifact@v4"]);
+  const ios={id:503,name:"manual iOS",run_id:500,run_attempt:1,head_sha:head,status:"completed",conclusion:"skipped",steps:[]};
+  const runKey=`actions/workflows/475215118/runs?event=pull_request&head_sha=${head}&per_page=100`;
+  const jobKey="actions/runs/500/jobs?filter=latest&per_page=100";
+  f.responses[runKey]={total_count:1,workflow_runs:[run]};
+  f.responses[jobKey]={total_count:3,jobs:[bundle,android,ios]};
+  const logs={501:checkoutLog(),502:checkoutLog()};
+  f.input.jobLog=id=>logs[id];
+  f.input.git.changedPaths=()=>["components/register.tsx","AGENTS.md","native/main.mts","native/test.mjs","tests/search-scroll-scenario.mjs"];
+  return {...f,nativeRun:run,bundle,android,ios,logs,runKey,jobKey};
+}
+test("known documentation and offline generator can use exact full PR evidence; first rollout still shadows",()=>{
+  const f=fixture();
+  f.input.git.changedPaths=()=>["AGENTS.md","scripts/generate-product-category-vectors.mjs"];
+  assert.equal(decide(f.input).mode,"reuse");
+  const first=fixture({prior:"full"});
+  first.input.git.changedPaths=f.input.git.changedPaths;
+  assert.equal(decide(first.input).mode,"shadow");
+});
+test("native edits and shared search scenario require exact successful PR bundle + Android, with manual iOS skipped",()=>{
+  for(const [prior,expected] of [["shadow","reuse"],["reuse","reuse"],["full","shadow"]]) {
+    assert.equal(decide(nativeFixture(prior).input).mode,expected);
+  }
+  const onlyCase=fixture();
+  onlyCase.input.git.changedPaths=()=>["tests/search-scroll-scenario.mjs"];
+  assert.equal(decide(onlyCase.input).mode,"full");
+  const partial=fixture({scope:"lp"});
+  partial.input.git.changedPaths=()=>["native/main.mts","app/lp/landing.css"];
+  assert.equal(decide(partial.input).mode,"full");
+});
+test("native checkout witness accepts source only from the trusted checkout action before candidate code",()=>{
+  const valid=checkoutLog();
+  assert.equal(nativeCheckoutMatches(valid,42,source),true);
+  for(const log of [
+    checkoutLog(head),checkoutLog(source,43),
+    valid.replace("actions/checkout@v4","actions/checkout@v3"),
+    valid.replace("actions/setup-node@v4","candidate echo"),
+    checkoutLog(head)+"\n"+valid,
+    valid.replace("[command]/usr/bin/git log -1 --format=%H","echo"),
+    valid.replace("[command]/usr/bin/git log -1 --format=%H","[command]/usr/bin/git log -1 --format=%H\n"+source+"\n[command]/usr/bin/git log -1 --format=%H"),
+    "x".repeat(1024*1024+1),null
+  ]) assert.equal(nativeCheckoutMatches(log,42,source),false);
+});
+test("every uncertain native evidence fails closed",()=>{
+  for(const [name,mutate] of [
+    ["missing run",f=>delete f.responses[f.runKey]],
+    ["incomplete run list",f=>f.responses[f.runKey].total_count++],
+    ["latest run failure",f=>{const l=f.responses[f.runKey];l.workflow_runs.push({...f.nativeRun,id:501,created_at:ts(-950),conclusion:"failure"});l.total_count++}],
+    ["run failed",f=>f.nativeRun.conclusion="failure"],
+    ["untrusted workflow",f=>f.nativeRun.workflow_id=1],
+    ["fork",f=>f.nativeRun.head_repository={...repo,id:12}],
+    ["wrong head",f=>f.nativeRun.head_sha=source],
+    ["after merge",f=>f.nativeRun.updated_at=ts(-1)],
+    ["stale",f=>f.nativeRun.created_at=ts(-700000)],
+    ["draft",f=>f.bundle.name="draft-bundle"],
+    ["missing bundle",f=>{f.responses[f.jobKey].jobs.shift();f.responses[f.jobKey].total_count--}],
+    ["duplicate Android",f=>{f.responses[f.jobKey].jobs.push({...f.android});f.responses[f.jobKey].total_count++}],
+    ["bundle failed",f=>f.bundle.conclusion="failure"],
+    ["Android failed",f=>f.android.conclusion="failure"],
+    ["foreign job",f=>f.bundle.run_id=100],
+    ["wrong job head",f=>f.android.head_sha=source],
+    ["bad attempt",f=>f.android.run_attempt=3],
+    ["old job",f=>f.bundle.started_at=ts(-1100)],
+    ["late job",f=>f.android.completed_at=ts(-1)],
+    ["bundle tests skipped",f=>f.bundle.steps.find(s=>s.name==="Run npm --prefix native test").conclusion="skipped"],
+    ["emulator omitted",f=>f.android.steps=f.android.steps.filter(s=>!s.name.includes("/dev/kvm"))],
+    ["unexpected iOS",f=>f.ios.conclusion="success"],
+    ["missing log",f=>delete f.logs[501]],
+    ["wrong source",f=>f.logs[502]=checkoutLog(head)],
+    ["forged late echo",f=>f.logs[502]=checkoutLog(head)+"\n"+checkoutLog()],
+    ["unavailable logs API",f=>f.input.jobLog=()=>{throw Error("unavailable")}],
+    ["native build config",f=>f.input.git.changedPaths=()=>["native/build.mjs"]],
+    ["native lock",f=>f.input.git.changedPaths=()=>["native/package-lock.json"]],
+    ["CI policy",f=>f.input.git.changedPaths=()=>["scripts/ci-reuse.mjs"]],
+    ["shared scenario with Web proof failed",f=>f.verify.steps.find(s=>s.name==="Browser tests").conclusion="failure"]
+  ]) {
+    const f=nativeFixture();mutate(f);assert.equal(decide(f.input).mode,"full",name);
+  }
 });
