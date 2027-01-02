@@ -7,14 +7,15 @@ import {capturePageLifecycle,pageLifecycleEnded} from "./page-lifecycle";
 
 // Only navigation preparation: saving and initial shared-store synchronization
 // retain their existing progress and transaction controls.
-export const useNavigationPreparation=create(()=>({visible:false,label:"読み込み中…"}));
+export const useNavigationPreparation=create(()=>({visible:false,label:"読み込み中…",pendingKey:null as string|null}));
+export function tabNavigationPreparationKey(index:number){return index===0||index===1?"tab:catalog":index===3?"tab:reports":undefined;}
 type Pending={key:string;controller:AbortController;timer:ReturnType<typeof setTimeout>;deadline:ReturnType<typeof setTimeout>;focus:Element|null};
 let pending:Pending|undefined;
 function finish(entry:Pending,restore=false){
   clearTimeout(entry.timer);clearTimeout(entry.deadline);
   if(pending!==entry)return;
   pending=undefined;
-  useNavigationPreparation.setState({visible:false});
+  useNavigationPreparation.setState({visible:false,pendingKey:null});
   if(restore&&entry.focus instanceof HTMLElement&&entry.focus.isConnected){requestAnimationFrame(()=>entry.focus instanceof HTMLElement&&entry.focus.isConnected&&entry.focus.focus({preventScroll:true}));}
 }
 export function cancelNavigationPreparation(){
@@ -38,6 +39,7 @@ export async function prepareNavigation<T>(key:string,read:(signal:AbortSignal)=
   const controller=new AbortController();
   const entry:Pending={key,controller,focus:document.activeElement,timer:setTimeout(()=>{if(pending===entry)useNavigationPreparation.setState({visible:true,label:key==="tab:catalog"||key==="register:catalog"?"商品を読み込んでいます…":"読み込み中…"});},loadingDelay),deadline:setTimeout(()=>controller.abort("timeout"),25000)};
   pending=entry;
+  useNavigationPreparation.setState({pendingKey:key});
   const valid=()=>pending===entry&&!controller.signal.aborted&&!pageLifecycleEnded(lifecycle)&&current();
   try{
     const value=await Promise.race([read(controller.signal),new Promise<never>((_,reject)=>controller.signal.addEventListener("abort",()=>reject(controller.signal.reason),{once:true}))]);

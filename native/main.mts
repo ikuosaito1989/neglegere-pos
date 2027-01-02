@@ -88,9 +88,11 @@ async function start() {
         if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
         return;
       }
-      const main=document.querySelector<HTMLElement>("body > main");
-      if(main&&!activeBackSurface(main))return;
-      const back=main&&findBackControl(main.querySelector<HTMLElement>(".scanner.active")??main);
+      // The live scanner is a body-level portal, not a child of main. Its
+      // result-sheet Back must close that sheet before stopping the camera.
+      const surface=document.querySelector<HTMLElement>("body > .scanner.active")??document.querySelector<HTMLElement>("body > main");
+      if(surface&&!activeBackSurface(surface))return;
+      const back=surface&&findBackControl(surface);
       if(back){if(backControlEnabled(back))back.click();}
       else void App.minimizeApp();
     });

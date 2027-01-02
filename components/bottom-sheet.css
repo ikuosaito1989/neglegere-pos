@@ -3,6 +3,7 @@
 .pos-sheet-grip span{width:42px;height:4px;border-radius:4px;background:var(--line,#c5bbaa)}
 [data-sheet-panel]{translate:0 var(--sheet-offset,0px)}
 [data-sheet-panel][data-sheet-dragging]{cursor:grabbing}
+[data-sheet-panel][data-sheet-closing]>*{pointer-events:none}
 .payment-amount-content:has(>.pos-sheet-grip){padding-top:0;row-gap:12px}
 .shop-sheet-content>.pos-sheet-grip{flex-shrink:0}
 .install-guide dialog:has(.pos-sheet-grip){padding-top:2px}
@@ -15,4 +16,5 @@
 /* Keep a small native-feeling entrance, but never move the 26px grip farther
    than its center hit area while a touch starts. The heading owns vertical
    pulls; body scrolling and input/selection keep their own behavior. */
-dialog[data-sheet-panel] h2{touch-action:pan-x}
+dialog[data-sheet-panel] h2,.shop-sheet-content>header{touch-action:pan-x}
+dialog[data-sheet-panel][data-sheet-motion]::backdrop{background:rgba(0,0,0,var(--sheet-dim,.4))!important;transition:none!important;}

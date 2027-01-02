@@ -14,9 +14,10 @@ const confirmedPayment=()=>z.object({paymentQr:paymentQr.partial({src:true}).nul
 const confirmedTransaction=()=>z.object({version,products:product.array(),sales:sale.array(),saleItems:saleItem.array(),cashSessions:cashSession.array(),cashMovements:cashMovement.array()});
 
 export async function imageSha256(src:string){
-  // The server hashes the original JPEG bytes (not the data URL).
-  if(!/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(src))return undefined;
-  const binary=atob(src.slice("data:image/jpeg;base64,".length));
+  // The server hashes original image bytes, not the MIME prefix/data URL.
+  // Keep JPEG hashing compatible with the separate payment QR contract.
+  if(!/^data:image\/(?:jpeg|webp);base64,[a-zA-Z0-9+/]+=*$/.test(src))return undefined;
+  const binary=atob(src.slice(src.indexOf(",")+1));
   const bytes=new Uint8Array(binary.length);
   for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),byte=>byte.toString(16).padStart(2,"0")).join("");

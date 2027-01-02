@@ -1,4 +1,4 @@
-import {BottomSheetGrip} from "./bottom-sheet";
+import {BottomSheetGrip,dismissBottomSheet} from "./bottom-sheet";
 import {SkeletonRows,SkeletonBlock} from "./skeleton";
 import {withLoading,startLoading,useVisibleLoading} from "../lib/loading";
 import {LoadingOverlay} from "./loading-overlay";
@@ -73,12 +73,12 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
       <span className="held-carts-count" aria-label={recordsKnown?records.length+"件":"保留中の会計を確認中"}>{recordsKnown?records.length:<SkeletonBlock className="pos-skeleton-inline"/>}</span>
       <ChevronRight size={18} aria-hidden="true" />
     </button>
-    <dialog data-sheet-panel className="held-carts-dialog" ref={dialog} aria-label="保留中の会計" onClose={() => setPlan(undefined)} onCancel={e=>{if(working)e.preventDefault();}}>
+    <dialog data-sheet-panel className="held-carts-dialog" ref={dialog} aria-label="保留中の会計" onClose={() => setPlan(undefined)} onCancel={e=>{e.preventDefault();if(!working&&!changing)dismissBottomSheet(dialog.current,close);}}>
       <div className="held-carts-content" inert={working} tabIndex={-1} ref={node => { node?.setAttribute("autofocus", ""); }}>
         <BottomSheetGrip/>
         <div className="between">
           <h2>保留中の会計</h2><small>別のお客様に切り替えるために、この端末に一時保存したカートです。まだ売上には記録されていません。</small>
-          <Button type="button" variant="ghost" size="icon" data-sheet-dismiss disabled={working||changing} aria-label="閉じる" onClick={close}><X aria-hidden="true" /></Button>
+          <Button type="button" variant="ghost" size="icon" data-sheet-dismiss disabled={working||changing} aria-label="閉じる" onClick={()=>dismissBottomSheet(dialog.current,close)}><X aria-hidden="true" /></Button>
         </div>
         {problem && <p role="alert" className="danger">{problem}</p>}
         <div className="held-carts-body">
@@ -129,7 +129,7 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
             </article>;
           }) : <p>保留中の会計はありません。</p>}
         </div>
-        <Button variant="outline" onClick={close}>閉じる</Button>
+        <Button variant="outline" onClick={()=>dismissBottomSheet(dialog.current,close)}>閉じる</Button>
         <small>保留はこの端末だけに保存されます。売上登録まで在庫は変更されません。</small>
       </div>
       {working&&visibleLoading?.presentation==="dialog"&&<LoadingOverlay label={visibleLoading.label}/>}

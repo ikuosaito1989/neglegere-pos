@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent } from "react";
 import { Copy, Pencil, Trash2, X } from "lucide-react";
-import { BottomSheetGrip } from "./bottom-sheet";
+import { BottomSheetGrip,dismissBottomSheet } from "./bottom-sheet";
 import { Button } from "./button";
 import { activeBackSurface, backControlEnabled, suppressCompatibilityClick } from "../lib/back-gesture";
 import { createMotionTrack } from "../lib/pos-motion";
@@ -219,11 +219,11 @@ function ProductActionSheet({product,close,edit,duplicate}:{product:Product;clos
     dialog.current?.close();close();action?.();
   }
   return <dialog ref={dialog} className="product-action-sheet" data-sheet-panel
-    aria-label={product.name+"の操作"} onCancel={e=>{e.preventDefault();dismiss();}}
-    onClick={e=>{if(e.target===dialog.current&&e.clientY<dialog.current.getBoundingClientRect().top)dismiss();}}>
+    aria-label={product.name+"の操作"} onCancel={e=>{e.preventDefault();dismissBottomSheet(dialog.current,()=>dismiss());}}
+    onClick={e=>{if(e.target===dialog.current&&e.clientY<dialog.current.getBoundingClientRect().top)dismissBottomSheet(dialog.current,()=>dismiss());}}>
     <BottomSheetGrip/>
     <div className="product-action-heading"><h2>{product.name}</h2><Button type="button" variant="ghost" size="icon"
-      data-sheet-dismiss aria-label="商品操作を閉じる" onClick={()=>dismiss()}><X/></Button></div>
+      data-sheet-dismiss aria-label="商品操作を閉じる" onClick={()=>dismissBottomSheet(dialog.current,()=>dismiss())}><X/></Button></div>
     <Button type="button" variant="outline" onClick={()=>dismiss(edit)}><Pencil/>編集</Button>
     <Button type="button" variant="outline" onClick={()=>dismiss(duplicate)}><Copy/>複製</Button>
   </dialog>;

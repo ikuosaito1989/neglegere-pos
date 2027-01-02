@@ -1,11 +1,13 @@
 import { createMotionTrack, nativeVisual, motionEase, type MotionHandle } from "./pos-motion";
 import { flushSync } from "react-dom";
 import {captureDetailScroll} from "./scroll";
-import {cancelBackDragPresentation,clearBackRelease,takeBackRelease} from "./back-drag-presentation";
+import {cancelBackDragPresentation,clearBackRelease,takeBackRelease,completeBackDragPresentation,moveMainBackDrag,moveSurfaceBackDrag} from "./back-drag-presentation";
+import {activeBackSurface,backControlEnabled,findBackControl,topOpenDialog} from "./back-gesture";
 
 type Direction = "forward" | "back";
 type DetailUpdate=()=>void|false;
-const duration=260;
+import {detailMotionSeconds} from "./motion-timing";
+const duration=detailMotionSeconds*1000;
 let active:{apply:()=>void;discard:()=>void;transition:ViewTransition;effects:MotionHandle[]}|undefined;
 let cancelPreparation=()=>{};
 export function setNavigationCancellation(handler:()=>void){cancelPreparation=handler;}
@@ -43,7 +45,7 @@ if(typeof window!=="undefined"){
 
 /** Presentation only: never put persistence, camera permission, or network
  * requests inside the callback. The callback is guaranteed to run once. */
-export async function detailTransition(direction:Direction,update:DetailUpdate,options:{scroll?:boolean;backSteps?:number;capturedScroll?:ReturnType<typeof captureDetailScroll>;immediate?:boolean}={}){
+export async function detailTransition(direction:Direction,update:DetailUpdate,options:{scroll?:boolean;backSteps?:number;capturedScroll?:ReturnType<typeof captureDetailScroll>;immediate?:boolean;interactiveBack?:boolean}={}){
   if(typeof document==="undefined"){update();return;}
   if(direction==="back")cancelPendingNavigation();
   const root=document.documentElement;
@@ -56,6 +58,20 @@ export async function detailTransition(direction:Direction,update:DetailUpdate,o
   // the operation is complete, while capturing just after hiding it exposes
   // an intermediate old page. Commit the next screen immediately instead.
   const overlay=Array.from(document.querySelectorAll(".loading-overlay[data-loading],.navigation-preparation-overlay")).some(node=>node.getClientRects().length>0);
+  // A tap on an explicit Back can use the same real retained panes on
+  // legacy WebViews without View Transition snapshots. Never fabricate a
+  // prior pane or delay a save/read result; only an interactive navigation.
+  if(direction==="back"&&options.interactiveBack&&!gesture&&!overlay&&!options.immediate&&!reduced()&&
+    typeof document.startViewTransition!=="function"){
+    const modal=topOpenDialog(),surface=modal??document.querySelector<HTMLElement>("body > main");
+    const control=surface&&findBackControl(surface);
+    if(surface&&control&&activeBackSurface(surface)&&backControlEnabled(control)&&
+      (modal?moveSurfaceBackDrag(surface,control,0):moveMainBackDrag(surface,0,control))){
+      const valid=()=>activeBackSurface(surface)&&findBackControl(surface)===control&&backControlEnabled(control);
+      if(completeBackDragPresentation(0,valid,()=>{clearBackRelease();commit();scroll?.after();}))return;
+      cancelBackDragPresentation();
+    }
+  }
   if(gesture||options.immediate||overlay||reduced()||
     document.querySelector(".scanner.active")||!document.querySelector("body > main")||
     typeof document.startViewTransition!=="function"){
@@ -74,6 +90,7 @@ export async function detailTransition(direction:Direction,update:DetailUpdate,o
   const apply=()=>{if(!applied){applied=true;commit();root.setAttribute("data-pos-detail-ready","");}};
   root.removeAttribute("data-pos-detail-ready");
   root.dataset.posDetailSlide=direction;
+  root.style.setProperty("--pos-detail-duration",duration+"ms");
   let transition:ViewTransition;
   try { transition=document.startViewTransition(apply); }
   catch { try{apply();}finally{clearDetail(root);}return; }
@@ -112,24 +129,31 @@ export async function detailTransition(direction:Direction,update:DetailUpdate,o
 }
 
 const dialogAnimations=new WeakMap<HTMLDialogElement,()=>void>();
+const dialogExits=new WeakSet<HTMLDialogElement>();
 /** Full-page dialogs slide one opaque surface. Confirmation/input sheets
  * and native browser history keep their original behavior. */
-export function slideDetailDialog(node: HTMLDialogElement, direction: Direction, done?: () => void) {
+export function slideDetailDialog(node: HTMLDialogElement, direction: Direction, done?: () => void,exitLeft=false) {
+  if(direction==="back"&&dialogExits.has(node))return;
   const gesture=direction==="back"?takeBackRelease(node):undefined;
   const currentTransform=gesture?"translate3d("+gesture.offset+"px,0,0)":direction==="back"?getComputedStyle(node).transform:undefined;
   dialogAnimations.get(node)?.();
-  const swipeExit=direction==="back"&&!!gesture;
-  const clearShade=()=>{node.removeAttribute("data-back-exit");node.style.removeProperty("--back-scrim");node.style.removeProperty("--back-scrim-duration");};
+  const swipeExit=direction==="back"&&!!gesture,exiting=direction==="back";
+  const pointer=node.style.pointerEvents,blockKey=(event:KeyboardEvent)=>{event.preventDefault();event.stopImmediatePropagation();};
+  const clearShade=()=>{node.removeAttribute("data-back-exit");node.style.removeProperty("--back-scrim");node.style.removeProperty("--back-scrim-duration");dialogExits.delete(node);node.style.pointerEvents=pointer;node.removeEventListener("keydown",blockKey,true);};
   clearShade();
-  if(swipeExit){
-    node.setAttribute("data-back-exit","");
-    node.style.setProperty("--back-scrim",String(gesture.dim));
-    node.addEventListener("close",clearShade,{once:true});
+  const backdrop=getComputedStyle(node,"::backdrop").backgroundColor.match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/);
+  // A live release already carries its actual dim value. A tap uses the
+  // original translucent backdrop (opaque business/customer surfaces stay opaque).
+  const shadeInitial=swipeExit?gesture.dim:backdrop?Number(backdrop[1]):undefined;
+  if(exiting){
+    dialogExits.add(node);node.style.pointerEvents="none";node.addEventListener("keydown",blockKey,true);
+    if(shadeInitial!==undefined){node.setAttribute("data-back-exit","");node.style.setProperty("--back-scrim",String(shadeInitial));}
   }
   if (reduced() || typeof node.animate !== "function") { clearShade();done?.(); return; }
+  const exitWidth=Math.max(node.getBoundingClientRect().width,innerWidth-Math.max(0,node.getBoundingClientRect().left));
   const frames = direction === "forward"
     ? ["translate3d(100%,0,0)","translate3d(0,0,0)"]
-    : [currentTransform&&currentTransform!=="none"?currentTransform:"translate3d(0,0,0)","translate3d(100%,0,0)"];
+    : [currentTransform&&currentTransform!=="none"?currentTransform:"translate3d(0,0,0)",`translate3d(${exitLeft?-Math.max(node.getBoundingClientRect().width,node.getBoundingClientRect().right):exitWidth}px,0,0)`];
   const previous=node.style.transform;
   let complete=false;
   let timer:number|undefined;
@@ -139,6 +163,7 @@ export function slideDetailDialog(node: HTMLDialogElement, direction: Direction,
     if(complete)return;
     complete=true;
     clearTimeout(timer);
+    node.removeEventListener("close",cancel);
     dialogAnimations.delete(node);
     clearShade();
     animation?.cancel();shade?.destroy();node.style.transform=previous;
@@ -149,6 +174,7 @@ export function slideDetailDialog(node: HTMLDialogElement, direction: Direction,
     // until the close callback runs. A stale animation cannot close a new dialog.
     complete=true;
     clearTimeout(timer);
+    node.removeEventListener("close",cancel);
     dialogAnimations.delete(node);
     animation?.cancel();shade?.destroy();
     if(direction==="back"&&node.isConnected&&node.open){
@@ -156,24 +182,23 @@ export function slideDetailDialog(node: HTMLDialogElement, direction: Direction,
       // fully released position, and zero shade, until the real close rather
       // than painting the previous position or its default dark backdrop.
       node.style.transform=frames[frames.length-1];
-      if(swipeExit)node.style.setProperty("--back-scrim","0");
+      if(shadeInitial!==undefined)node.style.setProperty("--back-scrim","0");
       const restore=()=>{node.removeEventListener("close",restore);node.style.transform=previous;clearShade();if(dialogAnimations.get(node)===restore)dialogAnimations.delete(node);};
       dialogAnimations.set(node,restore);node.addEventListener("close",restore,{once:true});
       done?.();
       if(!node.open||!node.isConnected)restore();
-    }else{node.style.transform=previous;if(node.isConnected&&node.open)done?.();}
+    }else{node.style.transform=previous;clearShade();if(node.isConnected&&node.open)done?.();}
   }
+  if(swipeExit&&gesture.offset>=gesture.width-1){finish();return;}
   try {
-    const runDuration=gesture?Math.max(110,Math.min(220,220*(1-gesture.offset/gesture.width))):duration;
-    if(swipeExit){
-      // Establish the released alpha before transitioning it to zero, while
-      // the only actual foreground leaves and the single real page remains.
-      shade=createMotionTrack(gesture.dim,alpha=>node.style.setProperty("--back-scrim",String(alpha)));
+    const runDuration=duration;
+    if(exiting&&shadeInitial!==undefined){
+      shade=createMotionTrack(shadeInitial,alpha=>node.style.setProperty("--back-scrim",String(alpha)));
       shade.settle(0,runDuration/1000,undefined,"linear");
     }
     animation=nativeVisual(node,"transform",frames,{duration:runDuration/1000,ease:motionEase.detail,onComplete:finish});
     if(!animation){finish();return;}
-    dialogAnimations.set(node,cancel);
+    dialogAnimations.set(node,cancel);node.addEventListener("close",cancel,{once:true});
     timer=window.setTimeout(finish,runDuration+40);
     return animation;
   }catch{finish();}

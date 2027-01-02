@@ -1,3 +1,4 @@
+import {slideDetailDialog} from "../lib/detail-transition";
 import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
 import {SkeletonRows} from "./skeleton";
 import {useUnsavedGuard} from "./unsaved-guard";
@@ -130,6 +131,7 @@ export function HistoryDrawer({
       wait(false);
     }
   }
+  const dismiss=()=>{const node=ref.current;if(node?.open)slideDetailDialog(node,"back",close,true);};
   return (
     <dialog
       className="thread-drawer search-focus-surface" data-search-focus={searchAttribute}
@@ -139,7 +141,7 @@ export function HistoryDrawer({
         if(e.target!==e.currentTarget)return;
         e.preventDefault();e.stopPropagation();
         if(searchActive){finishSearch();return;}
-        if (!busy) guard(close);
+        if (!busy) guard(dismiss);
       }}
       onClick={(e) => {
         if (
@@ -147,13 +149,13 @@ export function HistoryDrawer({
           e.target === ref.current &&
           e.clientX > ref.current!.getBoundingClientRect().right
         )
-          guard(close);
+          guard(dismiss);
       }}
     >
       <SearchFocusHeader title="チャット履歴を検索" finish={finishSearch}/>
       <div className="thread-cap search-focus-hide">
         <b>チャット履歴</b>
-        <button data-back="screen" aria-label="履歴を閉じる" disabled={busy} onClick={()=>guard(close)}>
+        <button data-back="screen" aria-label="履歴を閉じる" disabled={busy} onClick={()=>guard(dismiss)}>
           <X />
         </button>
       </div>

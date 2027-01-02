@@ -1,7 +1,8 @@
 "use client";
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import type { LucideIcon } from "lucide-react";
-import { menuDragStart, menuDragEnd } from "./use-menu-drag";
+import { menuDragStart, menuDragEnd, type MenuDragEndDetail } from "./use-menu-drag";
+import {tabNavigationPreparationKey,useNavigationPreparation} from "../lib/navigation-preparation";
 import { nativeVisual, motionEase, type MotionHandle } from "../lib/pos-motion";
 
 const duration = .33;
@@ -23,7 +24,7 @@ export function TabGlassMarker({tab,tabs,icons,disabled,enabled}:Props) {
     const mark=marker.current,lens=shape.current,copy=strip.current,rim=shine.current,bar=mark?.parentElement;
     if(!mark||!lens||!copy||!rim||!bar)return;
     const media=window.matchMedia("(prefers-reduced-motion: reduce)");
-    let sequence=0,animations:MotionHandle[]=[];
+    let sequence=0,animations:MotionHandle[]=[],pendingDrag:string|undefined;
     const count=tabs.length;
     function place(index:number){
       mark!.style.transform=offset(index);
@@ -48,6 +49,7 @@ export function TabGlassMarker({tab,tabs,icons,disabled,enabled}:Props) {
       for(const a of animations)a.cancel();
       animations=[];lens!.style.removeProperty("transform");rim!.style.removeProperty("opacity");
       delete mark!.dataset.glassMoving;
+      delete mark!.dataset.glassPending;pendingDrag=undefined;
     }
     function snap(){
       stop();place(current.current.tab);
@@ -77,12 +79,26 @@ export function TabGlassMarker({tab,tabs,icons,disabled,enabled}:Props) {
     // removed, pin the underlying transforms to the last real drag geometry.
     // The ordinary visit() still decides whether and when a tab may commit.
     function dragStart(){const from=readPosition();stop();place(from);}
-    function dragEnd(){
-      const from=readPosition(),scale=readScale();
+    function dragEnd(event:Event){
+      const from=readPosition(),scale=readScale(),next=(event as CustomEvent<MenuDragEndDetail>).detail?.index;
       stop();place(from);
       const id=sequence;
-      queueMicrotask(()=>{if(sequence===id&&mark!.isConnected)move(current.current.tab,true,from,scale);});
+      queueMicrotask(()=>{
+        if(sequence!==id||!mark!.isConnected)return;
+        const key=next===undefined?undefined:tabNavigationPreparationKey(next);
+        // Pointer release may start a slow catalog/report read. Hold its real
+        // preview position with a quiet pending style; never fly back to the
+        // old tab and then forward again when the new screen commits. The
+        // real aria-current button continues to identify the displayed tab.
+        if(next!==current.current.tab&&key&&useNavigationPreparation.getState().pendingKey===key&&current.current.enabled&&!media.matches&&!document.hidden){
+          pendingDrag=key;mark!.dataset.glassPending="";return;
+        }
+        move(current.current.tab,true,from,scale);
+      });
     }
+    const unsubscribePending=useNavigationPreparation.subscribe(state=>{
+      if(pendingDrag&&state.pendingKey!==pendingDrag)move(current.current.tab,true);
+    });
     const visibility=()=>{if(document.hidden)snap();};
     const motionPreference=()=>{if(media.matches)snap();};
     // The positions are percentages and stay aligned when the viewport resizes.
@@ -100,7 +116,7 @@ export function TabGlassMarker({tab,tabs,icons,disabled,enabled}:Props) {
     window.addEventListener("pagehide",snap);window.addEventListener("blur",snap);window.addEventListener("resize",resize);
     return()=>{
       stop();if(control.current===motionControl)control.current=null;
-      observer?.disconnect();bar.removeEventListener(menuDragStart,dragStart);bar.removeEventListener(menuDragEnd,dragEnd);
+      unsubscribePending();observer?.disconnect();bar.removeEventListener(menuDragStart,dragStart);bar.removeEventListener(menuDragEnd,dragEnd);
       media.removeEventListener?.("change",motionPreference);
       document.removeEventListener("visibilitychange",visibility);
       window.removeEventListener("pagehide",snap);window.removeEventListener("blur",snap);window.removeEventListener("resize",resize);

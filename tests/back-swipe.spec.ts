@@ -286,11 +286,22 @@ for(const mode of [{w:320,h:568,installed:false},{w:375,h:667,installed:true}]){
     if(mode.installed)await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
     await page.goto("/");
     await button(page,"商品").click();await button(page,"商品を登録").click();
-    const name=page.getByLabel("商品名",{exact:true}),main=page.locator("body > main");
+    const name=page.getByLabel("商品名",{exact:true});
     await expect(name).toBeVisible();await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
-    await name.scrollIntoViewIfNeeded();const focus=await name.boundingBox(),box=await main.boundingBox();
-    if(!focus||!box)throw Error("missing input");
-    const x=focus.x+focus.width*.48,y=focus.y+focus.height/2,dx=Math.min(90,focus.width*.4);
+    let x=0,y=0,dx=0;
+    async function measureInput(){
+      await name.scrollIntoViewIfNeeded();
+      await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+      await expect.poll(async()=>{
+        const point=await name.evaluate(el=>{
+          const r=el.getBoundingClientRect(),x=r.left+r.width*.48,y=r.top+r.height/2;
+          return el.contains(document.elementFromPoint(x,y))?{x,y,dx:Math.min(90,r.width*.4)}:null;
+        });
+        if(point){({x,y,dx}=point);return true;}
+        return false;
+      },{message:"the real input must receive the touch after the modal closes",timeout:8000}).toBe(true);
+    }
+    await measureInput();
     const c=await page.context().newCDPSession(page);
     let base=0;
     const send=(type:"touchStart"|"touchMove"|"touchEnd",offset=0,dy=0)=>{if(type==="touchStart")base=Date.now()/1000-.2;return c.send("Input.dispatchTouchEvent",{type,timestamp:base+(type==="touchStart"?0:type==="touchMove"?.08:.09),touchPoints:type==="touchEnd"?[]:[{x:x+offset,y:y+dy}]});};
@@ -308,9 +319,11 @@ for(const mode of [{w:320,h:568,installed:false},{w:375,h:667,installed:true}]){
     await name.evaluate(el=>(el as HTMLInputElement).setSelectionRange(3,3));
     await flick(dx);
     const confirm=page.getByRole("dialog",{name:"変更を破棄しますか？"});await expect(confirm).toBeVisible();
-    await button(page,"編集を続ける").click();await expect(name).toHaveValue("未保存");
-    await name.fill("");await name.blur();
-    await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+    await button(page,"編集を続ける").click();await expect(confirm).toHaveCount(0);
+    await expect(name).toHaveValue("未保存");
+    await name.click();await expect(name).toBeFocused();
+    await name.fill("");await expect(name).toHaveValue("");await name.blur();
+    await measureInput();
     // Record task-by-task paint positions. The old surface must not snap
     // back to origin between the drawn gesture and the ready list.
     await send("touchStart");await send("touchMove",dx);

@@ -18,6 +18,8 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
   });
   await page.addInitScript(() => {
     const original = CanvasRenderingContext2D.prototype.fillText;
+    const imageMimes:string[]=[];Object.assign(window,{labelPrintImageMimes:imageMimes});
+    const createURL=URL.createObjectURL;URL.createObjectURL=function(value){if(value instanceof Blob&&/^image\/(webp|jpeg)$/.test(value.type))imageMimes.push(value.type);return createURL.call(URL,value);};
     const printed: Array<{ text: string; y: number; baseline: string; font: string; ascent: number; descent: number }> = [];
     const qrInk: Array<{ top: number; bottom: number }> = [];
     Object.assign(window, { labelPrintText: printed, labelQrInk: qrInk });
@@ -62,6 +64,7 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
       ctx.fillStyle = "#ebe6d9"; ctx.fillRect(0, 0, 128, 128);
       ctx.fillStyle = "#607d8b"; ctx.fillRect(25, 32, 78, 70);
       tx.objectStore("productImages").add({ id: rows[1].id, src: canvas.toDataURL("image/jpeg"), createdAt: 1, updatedAt: 1 });
+      tx.objectStore("productImages").add({ id: rows[0].id, src: canvas.toDataURL("image/webp",.75), createdAt: 1, updatedAt: 1 });
     };
   }), products);
   await page.reload();
@@ -169,6 +172,9 @@ test("全値札の連番印字、税込の整列、実PDFのQR読取", async ({ 
   await b("戻る").click();
   for(const kind of ["メニュー", "商品一覧"]) {
     await page.getByRole("combobox", {name:"種類",exact:true}).selectOption(kind);
+    await page.evaluate(()=>{(window as unknown as {labelPrintImageMimes:string[]}).labelPrintImageMimes.length=0;});
     await verify(kind);
+    const mimes=await page.evaluate(()=>(window as unknown as {labelPrintImageMimes:string[]}).labelPrintImageMimes);
+    expect(mimes).toContain("image/webp");expect(mimes).toContain("image/jpeg");
   }
 });

@@ -1,3 +1,4 @@
+import {useProductImagePriority} from "./use-product-image-priority";
 import {SkeletonBlock,SkeletonImage} from "./skeleton";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { useMemo, useState, useRef, useLayoutEffect, type RefObject } from "react";
@@ -14,7 +15,7 @@ import {formatProductNumber} from "../lib/product-number";
 import { QUICK_PRODUCT_LIMIT } from "../lib/quick-product-ranking";
 import { quickSelectionMayDisplay, type QuickSelection } from "../lib/quick-products";
 
-// Photos and emoji-generated JPEGs use the same local product image row.
+// Photos and emoji-generated images use the same local product image row.
 // The fixed image slot never consumes the number/name/price width.
 function QuickProductThumb({src,pending}:{src?:string;pending?:boolean}){
   const [failed,setFailed]=useState(false);
@@ -48,6 +49,7 @@ export function QuickProductCard({selection,loading,loadingFailed,cart,disabled,
   // shared image download finishes. Never fetch all images or reuse a result
   // across shop/account/role changes, and don't disturb the frozen ranking.
   const fetching=useShared(s=>!!s.active&&s.imageFetchStore===s.active.id&&!s.offline&&!s.error);
+  useProductImagePriority(selection?.ids??[],Boolean(selection&&!loading&&quickSelectionMayDisplay(selection)));
   const latestImages=useLiveQuery(async()=>{
     if(!selection||!quickSelectionMayDisplay(selection))return undefined;
     try{

@@ -1,4 +1,5 @@
-import {BottomSheetGrip} from "./bottom-sheet";
+import {useProductImagePriority} from "./use-product-image-priority";
+import {BottomSheetGrip,dismissBottomSheet} from "./bottom-sheet";
 import {SkeletonImage,SkeletonBlock} from "./skeleton";
 import { formatProductNumber } from "../lib/product-number";
 import {useState} from "react";
@@ -58,6 +59,7 @@ export function ScanSheet({
   close: () => void;
 }) {
   const productId = typeof detail === "string" ? undefined : detail.id;
+  useProductImagePriority(productId?[productId]:[],Boolean(productId));
   const fetching=useShared(s=>!!s.active&&s.imageFetchStore===s.active.id&&!s.offline&&!s.error);
   const image=useLiveQuery(async()=>{if(!productId)return null;const src=(await db.productImages.get(productId))?.src;return {id:productId,src,fetching,remotePending:!src&&!!remoteId&&(await db.sharedImageRefs.get(productId))?.pending===1};},[productId,fetching]);
   return (
@@ -91,7 +93,7 @@ export function ScanSheet({
             <p>別のコードで再度お試しください</p>
           </>
         )}
-        <button type="button" data-back data-sheet-dismiss onClick={close}>
+        <button type="button" data-back data-sheet-dismiss onClick={event=>dismissBottomSheet(event.currentTarget.closest<HTMLElement>("[data-sheet-panel]"),close)}>
           {typeof detail === "string" ? "閉じる" : "キャンセル"}
         </button>
         {detail === "未登録の商品コードです" && createUnregistered && (

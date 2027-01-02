@@ -1,3 +1,4 @@
+import {captureLastProductTaxScope,readLastProductTax,rememberLastProductTax,type LastProductTaxScope} from "../lib/last-product-tax";
 import {authorizedCatalogScope,prepareConfirmedCatalogProduct} from "./use-product-catalog";
 import {captureBackListGeometry,registerBackListWitness} from "../lib/back-drag-presentation";
 import {useNativeResumeView,type NativeRestore} from "./use-native-resume";
@@ -20,7 +21,8 @@ import { remoteId, useShared, canExportSharedProducts } from "../lib/shared";
 import { BackHeading } from "./back-heading";
 import { ClearableInput } from "./clearable-input";
 import { getPageScrollPosition, scrollToPagePosition, scrollToPageTop, discardDetailScroll } from "../lib/scroll";
-import { emojiPhoto, resizePhoto } from "../lib/photo";
+import {emojiPhoto,resizeProductPhoto,prepareProductImageUpload} from "../lib/photo";
+import {ProductImagePriority,useProductImagePriority} from "./use-product-image-priority";
 import { draftImageBlob, type BackgroundEditorSession } from "../lib/background-editor";
 import { ProductBackgroundEditor } from "./product-background-editor";
 import { ProductImagePicker } from "./product-image-picker";
@@ -176,14 +178,14 @@ export function List({
           <b>{productPrice(p.price, p.taxRate)}</b>
           <ChevronRight size={16} />
         </>;
-        return onDelete ? (
+        return <><ProductImagePriority ids={page.map(p=>p.id)} active={semanticEnabled}/>{onDelete ? (
           <ProductSwipeRows key={JSON.stringify(page.map(p => p.id))} products={page}
             select={p=>{finishSearch();select(p);}} remove={onDelete} duplicate={onDuplicate? p=>{finishSearch();onDuplicate(p);}:undefined} renderContent={renderContent} />
         ) : page.map((p) => (
           <button className="line text-left" key={p.id} onClick={() => {finishSearch();select(p);}}>
             {renderContent(p)}
           </button>
-        ));
+        ))}</>;
       }} />
       {!hideSearch&&!pending&&<RelatedProductResults rows={relatedVisible} choose={set}/>}
       {!pending&&(hideSearch||readingStatus==="ready")&&products.length > 0 && matches.length === 0 && (
@@ -257,6 +259,7 @@ export function Products({
   const pendingSaveView=usePendingProductSaveView();
   const pendingSaves=pendingSaveView.rows;
   const canScanProducts = useShared((state) => !remoteId || state.account?.productScanCodes === true);
+  const productWebP=useShared(state=>Boolean(remoteId&&state.active?.id===remoteId&&state.account?.productImageWebP===true));
   const [draft, set] = useState<Product>(),
     [edit, editing] = useState(false),
     [src, image] = useState(""),
@@ -271,6 +274,7 @@ export function Products({
   useNativeResumeView(0,!draft&&!inventoryScreen&&!busy&&!initialEdit&&!initialNew&&!initialRegistration,nativeRestore,{query,category:categoryFilter,sort,stock,page});
   const returnView = useRef<{ top: number; scope: string; database: typeof db;preview?:ReturnType<typeof captureBackListGeometry> } | undefined>(undefined);
   const draftId = draft?.id;
+  useProductImagePriority(draftId?[draftId]:[],Boolean(draftId));
   const wasDraft=useRef(false);
   const {attach:attachProductForm,guard:guardProductForm}=useFormGuard(draftId,[src,draft?.scanCode ?? null]);
 
@@ -364,13 +368,14 @@ export function Products({
   const photoInput = useRef<HTMLInputElement>(null);
   const photoRequest = useRef(0);
   const initialPhoto = useRef("");
+  const taxPreference=useRef<{id:string;scope:LastProductTaxScope|undefined}|undefined>(undefined);
   const photoChanged = useRef(false);
   const changePhoto = (value: string) => { photoChanged.current = true; image(value); };
   function chooseEmoji(value: string) {
     if (!draft || busy || draftScope.current !== listScope()) return false;
     try {
       photoRequest.current++;
-      changePhoto(emojiPhoto(value));
+      changePhoto(emojiPhoto(value,productWebP));
       setPhotoKind("emoji");
       return true;
     } catch (error) {
@@ -390,9 +395,9 @@ export function Products({
     setMasterCategoryHint(undefined);
     const current=()=>scope===listScope()&&(!guard||guard());
     return prepareNavigation("product:"+p.id,async()=>{
-      const [productImage,qrImage]=await Promise.all([existing?db.productImages.get(p.id).then(v=>v?.src??""):Promise.resolve(photo),QR.toDataURL(p.id,{margin:4,scale:6})]);
-      return {productImage,qrImage};
-    },({productImage,qrImage})=>{
+      const [productImage,qrImage,preference]=await Promise.all([existing?db.productImages.get(p.id).then(v=>v?.src??""):Promise.resolve(photo),QR.toDataURL(p.id,{margin:4,scale:6}),suggestCategory&&!existing?captureLastProductTaxScope():Promise.resolve(undefined)]);
+      return {productImage,qrImage,preference};
+    },({productImage,qrImage,preference})=>{
       draftScope.current = scope;
       automaticCategory.current=suggestCategory&&!existing?{id:p.id,manual:false,composing:false}:undefined;
       setCategoryAssist(suggestCategory&&!existing);
@@ -402,7 +407,8 @@ export function Products({
       setPhotoKind("photo");
       setBackground(undefined);
       code(qrImage);
-      set(p);
+      taxPreference.current=suggestCategory&&!existing?{id:p.id,scope:preference}:undefined;
+      set(taxPreference.current?{...p,taxRate:readLastProductTax(preference,p.taxRate)}:p);
 
       editing(existing);
       setImagePicker(false);
@@ -569,7 +575,9 @@ export function Products({
     const stop=startLoading("商品保存結果を確認中…");
     try{
       const catalogScope=authorizedCatalogScope();
+      const preference=!entry.edit&&entry.rememberTax?await captureLastProductTaxScope():undefined;
       const settled=await confirmPendingProductSave(entry);
+      rememberLastProductTax(preference,entry.item.taxRate);
       const publishProduct=await prepareConfirmedCatalogProduct(catalogScope,entry.id);
       flushSync(()=>{publishProduct?.();pendingSaveView.finish(operation,entry,settled);notify("商品保存結果を確認しました");});
     }catch(error){fail(error);}
@@ -728,6 +736,13 @@ export function Products({
           if (addingCategory && !String(f.get("newCategory")).trim())
             throw Error("カテゴリー名を入力してください");
           const catalogScope=authorizedCatalogScope();
+          const changedImage=photoChanged.current && (!edit || src !== initialPhoto.current) ? src : undefined;
+          // Recheck negotiated capability and current store after asynchronous
+          // encoding. Old backends get JPEG, unchanged existing photos stay untouched.
+          let upload=changedImage?await prepareProductImageUpload(changedImage,Boolean(remoteId&&useShared.getState().account?.productImageWebP===true)):changedImage;
+          if(upload?.startsWith("data:image/webp;")&&(!remoteId||useShared.getState().account?.productImageWebP!==true))upload=await prepareProductImageUpload(upload,false);
+          if(draftScope.current!==listScope())throw Error("店舗または権限を確認し、開き直してください");
+          const preference=!edit&&taxPreference.current?.id===p.id?taxPreference.current:undefined;
           const settled=await save(
             {
               ...p,
@@ -742,8 +757,10 @@ export function Products({
               ...(inventoryAvailable ? { lowStockThreshold:p.stock===null||String(f.get("lowStockThreshold")??"")===""?null:Number(f.get("lowStockThreshold")) } : {lowStockThreshold:undefined}),
             },
             edit,
-            photoChanged.current && (!edit || src !== initialPhoto.current) ? src : undefined,
+            upload,
+            preference?true:undefined,
           );
+          rememberLastProductTax(preference?.scope,p.taxRate);
 
           const publishProduct=await prepareConfirmedCatalogProduct(catalogScope,p.id);
           masterRequest.current++;
@@ -761,7 +778,9 @@ export function Products({
             const entry=await db.pendingProductSaves.get(p.id).catch(()=>undefined);
             if(entry)recoverOperation(e,async()=>{
               const currentCatalogScope=authorizedCatalogScope();
+              const preference=!entry.edit&&entry.rememberTax?await captureLastProductTaxScope():undefined;
               const settled=await confirmPendingProductSave(entry);
+              rememberLastProductTax(preference,entry.item.taxRate);
               const publishProduct=await prepareConfirmedCatalogProduct(currentCatalogScope,entry.id);
               flushSync(()=>{
                 publishProduct?.();
@@ -933,11 +952,11 @@ export function Products({
               wait(true);
               const stop = startLoading("商品画像を読み込み中…");
               try {
-                const photo = await resizePhoto(file);
+                const photo = await resizeProductPhoto(file,productWebP);
                 if (request === photoRequest.current && scope === draftScope.current && scope === listScope()) { changePhoto(photo); setPhotoKind("photo"); }
               } catch {
                 if (request === photoRequest.current)
-                  notify("写真を読み込めません。JPEGまたはPNGを選んでください");
+                  notify("写真を読み込めません。JPEG、PNG、WebPを選んでください");
               } finally {
                 stop();
                 if (request === photoRequest.current) wait(false);

@@ -1,3 +1,4 @@
+import {validProductImage} from "./product-image";
 import { native, bearer } from "./platform";
 import type {SharedSyncProgress} from "./shared-sync-progress";
 import {StoreConfirmation,StoreConfirmationStopped,storeTimeoutMessage,storeCancelledMessage,type ConfirmationStage} from "./store-confirmation";
@@ -66,6 +67,7 @@ export type Account = {
   offlineCheckout?: boolean;
   deltaSync?: boolean;
   batchProductImages?: boolean;
+  productImageWebP?: true;
   targetedPayment?: boolean;
   renewOfflineGrant?: boolean;
   keysetSync?: boolean;
@@ -420,11 +422,29 @@ async function forgetSnapshot(db: typeof shopDatabase, guard:()=>void=()=>{},che
 // store-wide write/read lock; we publish any returned binary only if its
 // reference and authenticated snapshot are STILL current in one IDB commit.
 let imageJob: { token:string;lifecycle:number;store:string;role:Role;tokenHash:string;controller:AbortController;again:boolean } | undefined;
-function interruptProductImages(){imageJob?.controller.abort();imageJob=undefined;if(useShared.getState().imageFetchStore!==null)useShared.setState({imageFetchStore:null});}
+type ImagePriorityScope={token:string;lifecycle:number;store:string;role:Role};
+let imagePriority:(ImagePriorityScope&{ids:string[]})|undefined;
+function sameImagePriorityScope(a:ImagePriorityScope,b:ImagePriorityScope){
+  return a.token===b.token&&a.lifecycle===b.lifecycle&&a.store===b.store&&a.role===b.role;
+}
+/** UI reports only currently visible/ranked IDs. This is an in-memory hint
+ * for the one existing authorized queue, never a second image API fetch. */
+export function prioritizeSharedProductImages(ids:readonly string[]){
+  const state=useShared.getState(),shop=state.active,token=localStorage.getItem("pos.session"),lifecycle=capturePageLifecycle();
+  if(!ids.length||!token||!remoteId||!shop||shop.id!==remoteId||!currentScope(token)||
+    pageLifecycleEnded(lifecycle)||state.offline||state.error||localStorage.getItem(scopeBlockedKey())||
+    !roleMatches(shop.role)||!state.account?.stores.some(row=>row.id===shop.id&&row.role===shop.role))return;
+  const scope={token,lifecycle,store:shop.id,role:shop.role};
+  const recent=ids.filter(id=>/^P[A-F0-9]{16}$/.test(id)).slice(0,120);
+  const previous=imagePriority&&sameImagePriorityScope(imagePriority,scope)?imagePriority.ids:[];
+  imagePriority={...scope,ids:[...new Set([...recent,...previous])].slice(0,120)};
+}
+function interruptProductImages(clearPriority=true){imageJob?.controller.abort();imageJob=undefined;if(clearPriority)imagePriority=undefined;if(useShared.getState().imageFetchStore!==null)useShared.setState({imageFetchStore:null});}
 function queueProductImages(db: typeof shopDatabase, shop: SharedShop, tokenHash: string, token: string, lifecycle:number, canBatch:boolean){
   if(imageJob?.token===token && imageJob.lifecycle===lifecycle && imageJob.store===shop.id && imageJob.role===shop.role && imageJob.tokenHash===tokenHash && !imageJob.controller.signal.aborted){imageJob.again=true;return;}
-  interruptProductImages();
-  const job={token,lifecycle,store:shop.id,role:shop.role,tokenHash,controller:new AbortController(),again:false};imageJob=job;useShared.setState({imageFetchStore:shop.id});
+  interruptProductImages(false);
+  const job={token,lifecycle,store:shop.id,role:shop.role,tokenHash,controller:new AbortController(),again:false};
+  if(imagePriority&&!sameImagePriorityScope(imagePriority,job))imagePriority=undefined;imageJob=job;useShared.setState({imageFetchStore:shop.id});
   const signal=job.controller.signal;
   const guard=()=>{
     signal.throwIfAborted();assertRefreshScope(token,lifecycle);
@@ -441,14 +461,22 @@ function queueProductImages(db: typeof shopDatabase, shop: SharedShop, tokenHash
         return snapshot?.indexedImages&&sameScope(snapshot,shop,tokenHash)
           ? await db.sharedImageRefs.where("pending").equals(1).primaryKeys():[];
       });
-      for(let start=0;start<ids.length;start+=4){
-        guard();const refs=(await db.sharedImageRefs.bulkGet(ids.slice(start,start+4))).filter(ref=>ref?.pending===1);
+      const pending=new Set(ids);
+      while(pending.size){
+        guard();
+        // Re-evaluate priority before every batch, so page/search/quick/print
+        // changes do not wait behind all remaining background IDs.
+        const prioritized=imagePriority&&sameImagePriorityScope(imagePriority,job)?imagePriority.ids:[];
+        const next:string[]=[];
+        for(const id of prioritized){if(next.length===4)break;if(pending.delete(id))next.push(id);}
+        for(const id of pending){if(next.length===4)break;pending.delete(id);next.push(id);}
+        const refs=(await db.sharedImageRefs.bulkGet(next)).filter(ref=>ref?.pending===1);
         const batch=refs.map(ref=>ref!);
         if(!batch.length)continue;
         const received=new Map<string,Photo>();
         const accept=(value:Photo)=>{
           const ref=batch.find(ref=>ref.id===value.id);
-          if(ref&&sameImage(value,ref)&&typeof value.src==="string"&&/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(value.src))received.set(value.id,value);
+          if(ref&&sameImage(value,ref)&&typeof value.src==="string"&&validProductImage(value.src))received.set(value.id,value);
         };
         if(canBatch){
           try{
@@ -492,7 +520,7 @@ export async function ensureSharedProductImage(id:string,scope:MutationScope&{to
   });
   if(!read)return;
   const image=await api<Photo>("productImage",{id,updatedAt:read.updatedAt},scope.store,20000,undefined,scope.token);
-  if(!scope.current()||!sameImage(image,read))return;
+  if(!scope.current()||!sameImage(image,read)||!validProductImage(image.src))return;
   await db.transaction("rw",db.sharedSync,db.sharedImageRefs,db.productImages,async()=>{
     const current=await db.sharedSync.get("snapshot"),expected=await db.sharedImageRefs.get(id);
     if(!scope.current()||!expected||!sameImage(read,expected)||!current?.indexedImages||
@@ -724,6 +752,8 @@ async function applyRead(
         for(let i=0;i<deleted.length;i+=chunk){assertScope();await table.bulkDelete(deleted.slice(i,i+chunk));check?.touch("snapshot-save");}
       }
       const changed = result.data[table.name] ?? [];
+      if(table.name==="productImages"&&changed.some(row=>!validProductImage((row as Photo).src)))
+        throw new SharedProtocolError("商品画像の形式または容量を確認できませんでした");
       // Categories have a unique name index; delete changed IDs before insert
       // so a pair of renamed categories cannot collide during an atomic delta.
       if (result.delta && table.name === "categories"){

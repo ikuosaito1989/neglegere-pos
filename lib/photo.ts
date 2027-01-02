@@ -1,4 +1,6 @@
-export async function resizePhoto(file: File, maxSize = 960, quality = 0.85) {
+import {decodeProductImage,productImageMaxSide,productImageQuality} from "./product-image";
+import {jpegDimensions} from "./background-editor";
+async function resize(file: Blob, maxSize: number, quality: number, webp=false) {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -15,13 +17,38 @@ export async function resizePhoto(file: File, maxSize = 960, quality = 0.85) {
     context.fillStyle = "white";
     context.fillRect(0, 0, c.width, c.height);
     context.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", quality);
+    return webp?encodeProductCanvas(c,true):c.toDataURL("image/jpeg", quality);
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
-export function emojiPhoto(value: string) {
+export function resizePhoto(file:File,maxSize=960,quality=0.85){return resize(file,maxSize,quality);}
+function encodeProductCanvas(canvas:HTMLCanvasElement,webp:boolean){
+  if(webp){
+    // Older WebViews may return PNG for an unsupported format. Do not send a
+    // falsely labelled payload; fall back to the compatible JPEG encoding.
+    const result=canvas.toDataURL("image/webp",productImageQuality);
+    if(result.startsWith("data:image/webp;")&&decodeProductImage(result))return result;
+  }
+  return canvas.toDataURL("image/jpeg",productImageQuality);
+}
+export function resizeProductPhoto(file:Blob,webp:boolean){
+  return resize(file,productImageMaxSide,productImageQuality,webp);
+}
+/** Only changed/new images go through this boundary. Never rewrite an
+ * existing JPEG merely because a product was opened or another field edited. */
+export async function prepareProductImageUpload(src:string,webp:boolean){
+  const decoded=decodeProductImage(src);
+  if(!decoded)throw Error("商品画像の形式または容量が不正です");
+  if(decoded.mime==="image/webp"&&webp)return src;
+  if(decoded.mime==="image/jpeg"&&!webp){
+    const size=jpegDimensions(decoded.bytes);
+    if(size&&Math.max(size.width,size.height)<=productImageMaxSide)return src;
+  }
+  return resizeProductPhoto(new Blob([decoded.bytes],{type:decoded.mime}),webp);
+}
+export function emojiPhoto(value: string,webp=false) {
   const emoji = value.trim();
   const segments = new Intl.Segmenter("ja", { granularity: "grapheme" });
   if (
@@ -47,5 +74,5 @@ export function emojiPhoto(value: string) {
       (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2,
     340,
   );
-  return canvas.toDataURL("image/jpeg", 0.94);
+  return encodeProductCanvas(canvas,webp);
 }

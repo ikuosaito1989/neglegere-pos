@@ -79,7 +79,8 @@ export function Scanner({
   const [locked, lock] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   // The live camera is portaled outside main. Register its actual Back once;
-  // target, video, numbers and native camera operations keep ownership.
+  // The live video is not an interactive player. Its camera surface and scan
+  // frame may return; active number editing/scan actions retain ownership.
   useSurfaceBackSwipe(active,()=>panel.current);
 
   const { cart, message } = usePOS();

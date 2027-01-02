@@ -1,4 +1,4 @@
-import {BottomSheetGrip} from "./bottom-sheet";
+import {BottomSheetGrip,dismissBottomSheet} from "./bottom-sheet";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { useRef, useState, useId, useEffect } from "react";
 import { Button } from "./button";
@@ -45,10 +45,10 @@ export function LineDiscountEditor({line,disabled}:{line:Line;disabled:boolean})
     <button type="button" className="line-discount-trigger" aria-label={line.p.name+"の商品値引き"} disabled={disabled} onClick={open}>
       {line.discount? (line.discount?.mode==="percent"?line.discount.value+"%割引 ":"値引き ")+ "−"+yen(current):"商品値引き"}
     </button>
-    <dialog data-sheet-panel ref={dialog} className="payment-amount-editor" aria-labelledby={id+"-title"} onClose={()=>{original.current=null;setOpened(false);}} onCancel={e=>{e.preventDefault();if(!disabled)guard(()=>dialog.current?.close());}}>
+    <dialog data-sheet-panel ref={dialog} className="payment-amount-editor" aria-labelledby={id+"-title"} onClose={()=>{original.current=null;setOpened(false);}} onCancel={e=>{e.preventDefault();if(!disabled)guard(()=>dismissBottomSheet(dialog.current,()=>dialog.current?.close()));}}>
       {opened&&<div className="payment-amount-content stack">
         <BottomSheetGrip/>
-        <div className="between"><h2 id={id+"-title"}>商品値引き</h2><Button type="button" data-sheet-dismiss disabled={disabled} variant="ghost" onClick={()=>guard(()=>dialog.current?.close())}>閉じる</Button></div>
+        <div className="between"><h2 id={id+"-title"}>商品値引き</h2><Button type="button" data-sheet-dismiss disabled={disabled} variant="ghost" onClick={()=>guard(()=>dismissBottomSheet(dialog.current,()=>dialog.current?.close()))}>閉じる</Button></div>
         <b>{line.p.name} × {line.q}点</b>
         <div className="between"><span>商品金額</span><b>{yen(gross)}</b></div>
         <form className="stack" onSubmit={e=>{e.preventDefault();void save();}}>

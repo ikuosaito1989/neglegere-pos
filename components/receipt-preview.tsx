@@ -1,3 +1,4 @@
+import {dismissCenteredDialog} from "../lib/dialog-dismiss";
 import { native } from "../lib/platform";
 import { LoadingOverlay } from "./loading-overlay";
 import { startLoading,useVisibleLoading,yieldToBrowser } from "../lib/loading";
@@ -86,8 +87,8 @@ export function ReceiptPreview({cart,subtotal,total,checkoutId,choice,onChoice,e
  const selected=choice?.checkoutId===checkoutId;
  return <>
   <Button variant="ghost" className="payment-option-row" aria-haspopup="dialog" onClick={()=>void open()}><ReceiptText size={19} aria-hidden="true"/><span className="payment-option-label">領収書（見本・発行）</span>{selected&&<span className="receipt-selected">発行予定</span>}<ChevronRight className="payment-option-chevron" size={17} aria-hidden="true"/></Button>
-  <dialog className="receipt-preview receipt-editor" ref={dialog} aria-label={sample?"領収書の見本":"領収書"} onClose={()=>{setOpened(false);setSample(false);setError("");}} onCancel={e=>{e.preventDefault();guard(()=>dialog.current?.close());}}> {opened&&<>
-   <div className="between"><h2 tabIndex={-1}>{sample?"手書き用の見本":"領収書"}</h2><Button size="icon" variant="ghost" aria-label="閉じる" onClick={()=>guard(()=>dialog.current?.close())}><X/></Button></div>
+  <dialog className="receipt-preview receipt-editor" ref={dialog} aria-label={sample?"領収書の見本":"領収書"} onClose={()=>{setOpened(false);setSample(false);setError("");}} onCancel={e=>{e.preventDefault();guard(()=>dismissCenteredDialog(dialog.current));}}> {opened&&<>
+   <div className="between"><h2 tabIndex={-1}>{sample?"手書き用の見本":"領収書"}</h2><Button size="icon" variant="ghost" aria-label="閉じる" onClick={()=>guard(()=>dismissCenteredDialog(dialog.current))}><X/></Button></div>
    {sample?<><Sample cart={cart} subtotal={subtotal} total={total} shop={receiptStoreName()} date={sampleDate}/><Button variant="outline" className="mt-4 w-full" onClick={()=>setSample(false)}>発行内容に戻る</Button></>:<>
     <div className="receipt-summary"><small>会計前・見本　　お会計予定額</small><strong>{yen(total)}</strong><small>金額・日付・税額は会計確定時に反映します</small></div>
     <h3>発行する場合の内容</h3><Fields value={fields} change={setFields} scope={scope}/>
@@ -164,8 +165,8 @@ export function ReceiptIssuance({request,onClose}:{request:ReceiptRequest;onClos
   try{viewer.opener=null;}catch{}
   setTimeout(()=>URL.revokeObjectURL(url),10*60_000);
  }
- return <dialog ref={dialog} className="receipt-preview receipt-editor" aria-label="領収書の発行" onClose={onClose} onCancel={e=>{e.preventDefault();if(!busy)guard(()=>dialog.current?.close());}}>
-  <div inert={busy} className="receipt-issuance-content"><div className="between"><h2 tabIndex={-1}>領収書の発行</h2><Button size="icon" variant="ghost" aria-label="閉じる" disabled={busy} onClick={()=>guard(()=>dialog.current?.close())}><X/></Button></div>
+ return <dialog ref={dialog} className="receipt-preview receipt-editor" aria-label="領収書の発行" onClose={onClose} onCancel={e=>{e.preventDefault();if(!busy)guard(()=>dismissCenteredDialog(dialog.current));}}>
+  <div inert={busy} className="receipt-issuance-content"><div className="between"><h2 tabIndex={-1}>領収書の発行</h2><Button size="icon" variant="ghost" aria-label="閉じる" disabled={busy} onClick={()=>guard(()=>dismissCenteredDialog(dialog.current))}><X/></Button></div>
   {snapshot&&fields?<>{editing?<><div className="receipt-summary"><small>会計済み</small><strong>{yen(snapshot.sale.total)}</strong></div>{snapshot.issuedAt!==undefined&&!snapshot.fields&&<p>発行済みです。別の端末などで入力した場合は初回と同じ内容を入力してください。宛名等は端末内にのみ保存します。</p>}<Fields value={fields} change={setFields} locked={issued} scope={request.scope}/><div className="receipt-actions"><ActionReason id="receipt-fields-reason" reason={!valid&&(!fields.issuer.trim()?"発行者名を入力してください。":"発行内容を確認してください。")}/><Button aria-describedby={!valid?"receipt-fields-reason":undefined} className="w-full" disabled={!valid} onClick={()=>{editOrigin.current=dialog.current?.scrollTop??0;setEditing(false);}}>プレビューへ</Button></div></>:<>
    <small>会計済み　実際の領収書を発行できます。</small><ReceiptDocument snapshot={snapshot} fields={fields}/>
    {!issued&&!snapshot.fields&&<Button variant="ghost" onClick={()=>setEditing(true)}>発行内容を編集する</Button>}{snapshot.issuedAt!==undefined&&!issued&&<p>再発行する場合は初回と同じ内容で発行します。</p>}

@@ -1,5 +1,5 @@
 "use client";
-import {BottomSheetGrip} from "./bottom-sheet";
+import {BottomSheetGrip,dismissBottomSheet} from "./bottom-sheet";
 
 import { useCallback,useEffect,useLayoutEffect,useRef,useState,type ReactNode,type RefObject } from "react";
 import { ChevronLeft,SlidersHorizontal } from "lucide-react";
@@ -100,9 +100,9 @@ export function SearchFilterSheet({children,count,apply,reset,close}:{children:R
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{dialog.current?.showModal();},[]);
   return <dialog data-sheet-panel ref={dialog} className="search-filter-sheet" aria-label="絞り込み・並び替え"
-    onCancel={e=>{e.preventDefault();close();}} onClick={e=>{if(e.target===dialog.current&&e.clientY<dialog.current.getBoundingClientRect().top)close();}}>
+    onCancel={e=>{e.preventDefault();dismissBottomSheet(dialog.current,close);}} onClick={e=>{if(e.target===dialog.current&&e.clientY<dialog.current.getBoundingClientRect().top)dismissBottomSheet(dialog.current,close);}}>
     <BottomSheetGrip/>
-    <div className="search-filter-heading"><h2>絞り込み・並び替え</h2><Button variant="ghost" type="button" size="icon" data-sheet-dismiss aria-label="絞り込みを閉じる" onClick={close}>×</Button></div>
+    <div className="search-filter-heading"><h2>絞り込み・並び替え</h2><Button variant="ghost" type="button" size="icon" data-sheet-dismiss aria-label="絞り込みを閉じる" onClick={()=>dismissBottomSheet(dialog.current,close)}>×</Button></div>
     <div className="search-filter-fields">{children}</div>
     <div className="search-filter-footer"><Button variant="outline" type="button" onClick={reset}>リセット</Button>
       <Button type="button" onClick={apply}>{count}</Button></div>

@@ -7,15 +7,17 @@ type BackInput=HTMLInputElement|HTMLTextAreaElement;
 export function backGestureInput(target:Element):BackInput|undefined {
   const el=target.closest("input,textarea");
   if(el instanceof HTMLTextAreaElement&&!el.disabled&&!el.readOnly)return el;
-  if(el instanceof HTMLInputElement&&!el.disabled&&!el.readOnly&&/^(text|search|tel|url|email|password|number)$/.test(el.type))return el;
+  if(el instanceof HTMLInputElement&&!el.disabled&&!el.readOnly&&/^(text|search|tel|url|email|password)$/.test(el.type))return el;
 }
 export function backInputProtected(input:BackInput|undefined) {
   if(document.documentElement.hasAttribute("data-pos-composing"))return true;
   return !!input&&(!input.isConnected||input.disabled||input.readOnly||
     (document.activeElement===input&&input.selectionStart!==null&&input.selectionEnd!==input.selectionStart));
 }
-export function backInputMoveAllowed(input:BackInput|undefined,elapsed:number,started:boolean){
-  return !backInputProtected(input)&&(!input||started||elapsed<350);
+export function backInputMoveAllowed(input:BackInput|undefined){
+  // A collapsed caret remains a normal text field even after a pause. A
+  // real selection/composition (not elapsed time) owns its native gesture.
+  return !backInputProtected(input);
 }
 
 // WebKit can deliver the text node itself as a touch origin. Resolve it to
@@ -63,7 +65,7 @@ export function canStartBackGesture(surface:HTMLElement,target:Element,clientX:n
   // Do not reserve the edge on Android, native, or desktop touch surfaces
   // simply because a standalone layout attribute is present.
   if(clientX<box.left||clientX>box.right||clientY<box.top||clientY>box.bottom||(osOwnsBackEdge()&&clientX<32))return false;
-  if(hit.closest("select,[contenteditable],[role=slider],[role=checkbox],[role=radio],[role=switch],canvas,video,.product-swipe-row[data-open],.product-swipe-delete,.print-zoom-stage[data-zoomed],.first-guide-art,.generic-drag,.print-picker-copy,.cart-quantity-stepper,.scanNumber,.scanner.active .target,.scanFoot,.payment-completion-action,.checkout-sticky-cart,[data-back-swipe-ignore],[data-sheet-panel]"))return false;
+  if(hit.closest("select,[contenteditable],[role=slider],[role=checkbox],[role=radio],[role=switch],canvas,video,.product-swipe-row[data-open],.product-swipe-delete,.print-zoom-stage[data-zoomed],.first-guide-art,.generic-drag,.print-picker-copy,.cart-quantity-stepper,.scanNumber,.scanner.active[data-number-entry] .target,.scanner.active[data-number-entry] .scanCamera,.scanFoot,.payment-completion-action,.checkout-sticky-cart,[data-back-swipe-ignore],[data-sheet-panel]"))return false;
   if(hit.closest("input,textarea")&&!backGestureInput(hit))return false;
   if(backInputProtected(backGestureInput(hit)))return false;
   // A label's ordinary text and a disclosure/link title are swipe origins.
@@ -88,9 +90,9 @@ export function backDirection(dx:number,dy:number):"pending"|"reject"|"right"{
   const x=Math.abs(dx),y=Math.abs(dy),travel=Math.max(x,y);
   // A fingertip often shifts by a few pixels before its intended direction.
   // Let a small initial diagonal settle, but never take over a vertical drag.
-  if(travel<10)return "pending";
-  if(dx<=-10&&x>=y*.7||y>=13&&y>Math.max(8,dx*.8))return "reject";
-  if(dx>=10&&y<=dx*.68)return "right";
+  if(travel<8)return "pending";
+  if(dx<=-8&&x>=y*.7||y>=13&&y>Math.max(8,dx*.8))return "reject";
+  if(dx>=8&&y<=dx*.68)return "right";
   return travel>=23?"reject":"pending";
 }
 export type BackMotionSample={dx:number;time:number};
@@ -101,19 +103,25 @@ export function recordBackMotion(samples:BackMotionSample[],dx:number,time:numbe
   while(samples.length>2&&samples[1].time<time-120)samples.shift();
   if(samples.length>20)samples.shift();
 }
-export function backReleaseVelocity(samples:BackMotionSample[],dx:number,time:number){
+export function backDragVelocity(samples:BackMotionSample[],dx:number,time:number){
   const last=samples.at(-1);
   // A stationary hold or reversal near release must not inherit an earlier fast flick.
   if(!last||time-last.time>90||time<last.time)return 0;
-  const windowStart=time-100;
+  const windowStart=time-70;
   const at=samples.findIndex(sample=>sample.time>=windowStart);
-  let first=samples[Math.max(0,at)];
+  if(at<0)return 0;
+  let first=samples[at];
   if(at>0){
     const previous=samples[at-1],duration=first.time-previous.time;
     if(duration>0)first={time:windowStart,dx:previous.dx+(first.dx-previous.dx)*(windowStart-previous.time)/duration};
   }
-  return Math.max(0,(dx-first.dx)/Math.max(16,time-first.time));
+  const velocity=(dx-first.dx)/Math.max(16,time-first.time);
+  const previous=samples.at(-2);
+  // A reversal in the final measured segment cannot inherit a faster earlier pull.
+  if(previous&&last.dx<previous.dx&&dx<=last.dx)return Math.min(0,velocity);
+  return velocity;
 }
+export function backReleaseVelocity(samples:BackMotionSample[],dx:number,time:number){return Math.max(0,backDragVelocity(samples,dx,time));}
 export function completedBackGesture(dx:number,dy:number,elapsed:number,width:number,startX=0,releaseVelocity=elapsed>0?dx/elapsed:0){
   // Small slow pulls return to the same screen; a deliberate short fast flick
   // may still navigate. Use recent release speed, not total travel ÷ hold time.

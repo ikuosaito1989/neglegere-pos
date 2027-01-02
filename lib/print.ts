@@ -9,6 +9,7 @@ import { drawLabel, drawMiniQrLabel, dimensions, miniQrDimensions, miniQrKind, d
 import QR from "qrcode";
 import { PDFDocument } from "pdf-lib";
 import { db, type Product } from "./db";
+import {decodeProductImage} from "./product-image";
 export const sizes = {
   A4: [210, 297],
   A3: [297, 420],
@@ -140,12 +141,11 @@ export async function snapshotPrint(
         for(const photo of batch){
           signal.throwIfAborted();
           if(!photo)continue;
-          const raw=atob(photo.src.split(",")[1]);
-          bytes+=raw.length;
+          const image=decodeProductImage(photo.src);
+          if(!image)continue; // Corrupt legacy artwork is not a printable photo.
+          bytes+=image.bytes.length;
           if(bytes>MAX_PRINT_BYTES)throw Error("商品写真の容量が大きすぎます。商品数を減らしてください");
-          const data=new Uint8Array(raw.length);
-          for(let i=0;i<raw.length;i++)data[i]=raw.charCodeAt(i);
-          photos.set(photo.id,new Blob([data],{type:"image/jpeg"}));
+          photos.set(photo.id,new Blob([image.bytes],{type:image.mime}));
         }
       }
     });

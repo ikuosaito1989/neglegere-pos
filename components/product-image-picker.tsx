@@ -1,4 +1,4 @@
-import {BottomSheetGrip} from "./bottom-sheet";
+import {BottomSheetGrip,dismissBottomSheet} from "./bottom-sheet";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { Camera, ChevronLeft, Smile, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
@@ -29,7 +29,7 @@ export function ProductImagePicker({ existing, onClose, onPhoto, onEmoji }: {
     dialog.current?.close();
     onClose();
   }
-  function cancel(){guard(dismiss);}
+  function cancel(){guard(()=>dismissBottomSheet(dialog.current,dismiss));}
   function photo() {
     // Close the native modal synchronously before the file-input click so
     // Safari can open its system photo picker within this same tap.
