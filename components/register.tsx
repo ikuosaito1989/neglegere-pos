@@ -555,7 +555,7 @@ export function Register({
               }} add={p=>void quickAdd(p)}/>
           </div>
           {manual&& (
-            <section data-back-retained-front ref={searchAttach} className="search-focus-surface" data-search-focus={searchAttribute}>
+            <section data-back-retained-front data-back-retained-partial ref={searchAttach} className="search-focus-surface" data-search-focus={searchAttribute}>
               <div className="search-focus-hide"><BackHeading title={editPins?"固定商品を編集":"商品一覧"} protect={action=>editPins?pinProtection.current(action):action()} onBack={() => editPins?setEditPins(false):toggle(false)} /></div>
               {loadedProducts===undefined?(catalogDenied?<p role="alert">店舗または権限を確認し、開き直してください。</p>:<DelayedLoadingOverlay navigation label="商品を読み込んでいます…" cancel={()=>toggle(false)}/>):products.length>0&&controls}
               <div className="search-focus-results">
@@ -574,7 +574,7 @@ export function Register({
               ) : (
                 !searchPending&&readingStatus==="ready"&&<p>{products.length?"該当する商品はありません。":"下の「商品」から商品を登録してください。"}</p>
               )}{relatedControls}</div></div>}
-              {loadedProducts!==undefined&&editPins&&visibleQuick&&<div data-back-retained-front data-back-retained-shared-control><QuickPinEditor products={products} filtered={filtered} initial={visibleQuick.pins} filterKey={filterKey}
+              {loadedProducts!==undefined&&editPins&&visibleQuick&&<div data-back-retained-front data-back-retained-shared-control data-back-retained-partial><QuickPinEditor products={products} filtered={filtered} initial={visibleQuick.pins} filterKey={filterKey}
                 disabled={cartLocked||searchPending||!quickPinsEditable(visibleQuick.scope)} save={savePins} cancel={()=>void detailTransition("back",()=>setEditPins(false))} guardBridgeRef={pinProtection}/></div>}
               </div>
             </section>

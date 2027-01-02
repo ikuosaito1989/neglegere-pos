@@ -25,7 +25,7 @@ import { ProductBackgroundEditor } from "./product-background-editor";
 import { ProductImagePicker } from "./product-image-picker";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Bell, Package, Plus, Copy, Trash2, ChevronRight, ExternalLink, Search, ImagePlus, X, Barcode, Check, Soup, CupSoda, Shirt, Gem, BookOpen, Gamepad2, HandHeart, Sparkles, Dumbbell, Flower2 } from "lucide-react";
+import { Bell, Package, Plus, Copy, Trash2, ChevronRight, ExternalLink, Search, ImagePlus, X, Barcode, Check, Soup, CupSoda, Shirt, Gem, BookOpen, Gamepad2, HandHeart, Sparkles, Dumbbell, Flower2, Wallet, Star, Smartphone, Armchair, Pencil } from "lucide-react";
 import QR from "qrcode";
 import {
   blank,
@@ -56,12 +56,18 @@ import { sortProducts, type ProductSort } from "../lib/product-sort";
 import { findProductName, isRegistrationBarcode, isRegistrationCodeText, registrationBarcodeNotice, registrationMasterKey, type ScannedCode } from "../lib/product-code";
 import { productMasterLabels, productMasterShortLabels, productMasterLink, productMasterOriginalLinks, type ProductMasterSource } from "../lib/jan-product-master";
 import { currentRegistrationHandoff, registeredScanCode, type ProductRegistrationHandoff } from "../lib/product-registration";
-import {categoryKey,suggestedProductCategory,type DefaultProductCategory} from "../lib/product-category-default";
+import {categoryKey,suggestedProductCategory,defaultProductCategories,type DefaultProductCategory} from "../lib/product-category-default";
 import {useCategorySuggestions} from "./use-category-suggestions";
 import "./product-category-assist.css";
-const categoryExamples = [
-  ["食品","お弁当・お菓子",Soup],["飲料","コーヒー・ジュース",CupSoda],["衣類","服・靴下",Shirt],["アクセサリー","ピアス・小物",Gem],["雑貨","文具・日用品",Package],["本・CD","本・同人誌・音楽",BookOpen],["おもちゃ","玩具・ゲーム",Gamepad2],["ハンドメイド","手作り作品",HandHeart],["美容・コスメ","化粧品・ケア用品",Sparkles],["スポーツ・アウトドア","運動・キャンプ用品",Dumbbell],["花・植物","花・観葉植物",Flower2]
-] as const;
+const categoryInfo:Record<DefaultProductCategory,readonly [string,typeof Package]>={
+  "食品":["お弁当・お菓子",Soup],"飲料":["コーヒー・ジュース",CupSoda],"衣類":["服・靴下",Shirt],
+  "アクセサリー":["ピアス・小物",Gem],"雑貨":["日用品・小物",Package],"本・CD":["本・同人誌・音楽",BookOpen],
+  "おもちゃ":["玩具・ゲーム",Gamepad2],"ハンドメイド":["手作り作品",HandHeart],"美容・コスメ":["化粧品・ケア用品",Sparkles],
+  "スポーツ・アウトドア":["運動・キャンプ用品",Dumbbell],"花・植物":["花・観葉植物",Flower2],
+  "バッグ・財布":["かばん・財布",Wallet],"キャラクターグッズ":["アクスタ・缶バッジ",Star],"家電・電子機器":["スマホ・充電器",Smartphone],
+  "家具・インテリア":["椅子・照明",Armchair],"文房具":["ペン・ノート",Pencil],
+};
+const categoryExamples=defaultProductCategories.map(name=>[name,...categoryInfo[name]] as const);
 function ProductCodes({product}:{product:Product}) {
   return product.scanCode&&isRegistrationCodeText(product.scanCode)?<div className="product-code-chips"><span><Barcode size={14} aria-hidden="true"/>市販品バーコード</span></div>:null;
 }

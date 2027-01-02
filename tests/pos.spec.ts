@@ -1089,7 +1089,7 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
     "店舗・アカウント", "レジ・決済", "端末・画面", "データ管理", "サポート・情報",
   ]);
   await expect(page.locator("main .setting-row-title")).toHaveText([
-    "店舗情報", "店舗に参加する", "アカウント管理", "決済方法", "画面テーマ", "スキャン音",
+    "店舗名変更・店舗削除", "店舗を追加", "店舗情報", "店舗に参加する", "アカウント管理", "決済方法", "画面テーマ", "スキャン音",
     "バックアップ", "はじめてガイド", "操作マニュアル", "AIチャット", "お問い合わせ・運営",
   ]);
   await expect(page.locator("main section input, main section select")).toHaveCount(0);
@@ -1143,7 +1143,7 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
       }),
   );
   await page.getByRole("button", { name: "売上", exact: true }).click();
-  const rows = page.locator("main summary:not(.shop-select)");
+  const rows = page.locator("main summary:not(.shop-select):visible");
   await expect(rows).toHaveCount(5);
   await expect(rows.first()).toContainText("¥26");
   await expect(rows.last()).toContainText("¥22");

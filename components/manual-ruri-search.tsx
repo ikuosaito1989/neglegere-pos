@@ -8,8 +8,8 @@ import { RuriClient } from "../lib/manual-ruri-client";
 import { RuriError,ruriErrorMessage } from "../lib/manual-ruri-error";
 import guide from "../public/manual-content/ja.json";
 
-export function ManualRuriSearch({ onArticle, articleHref }: { onArticle: (e: MouseEvent<HTMLAnchorElement>, id: string) => void; articleHref:(id:string)=>string }) {
-  const {attach,finish:finishSearch,onFocus:focusSearch,onBlur:blurSearch,attribute:searchAttribute}=useSearchFocus();
+export function ManualRuriSearch({ onArticle, articleHref, active=true }: { active?:boolean;onArticle: (e: MouseEvent<HTMLAnchorElement>, id: string) => void; articleHref:(id:string)=>string }) {
+  const {attach,finish:finishSearch,onFocus:focusSearch,onBlur:blurSearch,attribute:searchAttribute}=useSearchFocus(active);
   const [ready, setReady] = useState(false), [busy, setBusy] = useState(false), [status, setStatus] = useState("");
   const [downloading,setDownloading]=useState(false);
   const downloadAttempt=useRef<{cancelled:boolean}|null>(null);
@@ -20,11 +20,16 @@ export function ManualRuriSearch({ onArticle, articleHref }: { onArticle: (e: Mo
   const client=useRef<RuriClient|null>(null),loaded=useRef(false);
   function stop(){client.current?.close();client.current=null;loaded.current=false;}
   useEffect(() => {
-    let active = true;
-    const refresh=()=>void ruriReady().then((ok) => { if (active) setReady(ok); }).catch(() => undefined);
+    if(!active){
+      let retained=true;
+      queueMicrotask(()=>{if(retained){setBusy(false);setDownloading(false);}});
+      return()=>{retained=false;};
+    }
+    let mounted = true;
+    const refresh=()=>void ruriReady().then((ok) => { if (mounted) setReady(ok); }).catch(() => undefined);
     refresh();window.addEventListener("pos-ruri-ready",refresh);
-    return () => { active = false;downloadAttempt.current=null;stop();window.removeEventListener("pos-ruri-ready",refresh); };
-  }, []);
+    return () => { mounted = false;downloadAttempt.current=null;stop();window.removeEventListener("pos-ruri-ready",refresh); };
+  }, [active]);
   function request(...args:Parameters<RuriClient["request"]>){
     if(!client.current)client.current=new RuriClient();
     return client.current.request(...args);

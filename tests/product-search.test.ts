@@ -155,7 +155,7 @@ import {categorySemanticQueryAllowed,categorySemanticSuggestions,categorySemanti
 import categoryVectors from "../lib/product-category-vectors.json";
 
 it("suggests only high-confidence product types, brand forms and spelling variants",()=>{
-  const examples:Record<string,string>={"コーラ":"飲料","コカ・コーラ 500mL":"飲料","Ｃｏｃａ－Ｃｏｌａ":"飲料","なっちゃん":"飲料","なっちゃん オレンジ":"飲料","ポカリ":"飲料","ポカリ 500ml":"飲料","ジンジャエール":"飲料","ジンジャーエール":"飲料","ｼﾞﾝｼﾞｬｰｴｰﾙ":"飲料","じんじゃえーる":"飲料","手作りクッキー":"食品","コーラ味グミ":"食品","コーヒー風味クッキー":"食品","コーラ柄Tシャツ":"衣類","ハンドメイドイヤリング":"アクセサリー","ボールペン":"雑貨","財布":"雑貨","長財布":"雑貨","スマホケース":"雑貨","ハンカチ":"雑貨","紙袋":"雑貨","カービィのお弁当箱":"雑貨","任天堂スイッチ":"おもちゃ","コーヒーカップ":"雑貨","文庫本":"本・CD","ぬいぐるみ":"おもちゃ","ハンドメイド作品":"ハンドメイド","化粧水":"美容・コスメ","テニスラケット":"スポーツ・アウトドア","観葉植物":"花・植物"};
+  const examples:Record<string,string>={"コーラ":"飲料","コカ・コーラ 500mL":"飲料","Ｃｏｃａ－Ｃｏｌａ":"飲料","なっちゃん":"飲料","なっちゃん オレンジ":"飲料","ポカリ":"飲料","ポカリ 500ml":"飲料","ジンジャエール":"飲料","ジンジャーエール":"飲料","ｼﾞﾝｼﾞｬｰｴｰﾙ":"飲料","じんじゃえーる":"飲料","手作りクッキー":"食品","コーラ味グミ":"食品","コーヒー風味クッキー":"食品","コーラ柄Tシャツ":"衣類","ハンドメイドイヤリング":"アクセサリー","ボールペン":"文房具","財布":"バッグ・財布","長財布":"バッグ・財布","スマホケース":"家電・電子機器","アクスタ":"キャラクターグッズ","充電器":"家電・電子機器","ソファ":"家具・インテリア","ショルダーバッグ":"バッグ・財布","ノート":"文房具","ハンカチ":"雑貨","紙袋":"雑貨","カービィのお弁当箱":"雑貨","任天堂スイッチ":"おもちゃ","コーヒーカップ":"雑貨","文庫本":"本・CD","ぬいぐるみ":"おもちゃ","ハンドメイド作品":"ハンドメイド","化粧水":"美容・コスメ","テニスラケット":"スポーツ・アウトドア","観葉植物":"花・植物"};
   for(const [name,category] of Object.entries(examples))expect(classifyProductName(name),name).toBe(category);
   expect(new Set(Object.values(examples))).toEqual(new Set(defaultProductCategories));
   for(const name of ["", "コー", "ジンジャー", "謎の小物", "不明な商品", "なっちゃんの作品", "なっちゃんさん", "コーラルピンク", "ワンピース", "12345", "コーラとクッキーのセット", "コーヒー豆", "プリンター", "クッキー型", "星のカービィ", "ドラえもん"])expect(classifyProductName(name),name).toBeUndefined();
@@ -166,12 +166,17 @@ it("suggests only high-confidence product types, brand forms and spelling varian
   expect(suggestedProductCategory("お弁当",["食品","お菓子"])).toBe("食品");
   expect(suggestedProductCategory("コーラ",[],"食品")).toBe("食品");
   expect(suggestedProductCategory("長財布",["雑貨","財布"])).toBe("財布");
-  expect(productNameCategoryChoices("星のカービィ")).toEqual(["おもちゃ","雑貨","本・CD"]);
-  expect(productNameCategoryChoices("ドラえもん")).toEqual(["おもちゃ","雑貨","本・CD"]);
+  expect(productNameCategoryChoices("星のカービィ")).toEqual(["キャラクターグッズ","おもちゃ","本・CD"]);
+  expect(productNameCategoryChoices("ドラえもん")).toEqual(["キャラクターグッズ","おもちゃ","本・CD"]);
   expect(productNameCategoryChoices("星のカービィ キーホルダー")).toEqual([]);
   expect(productNameCategoryChoices("不明な商品")).toEqual([]);
   expect(suggestedProductCategory("星のカービィ",["玩具"],"おもちゃ")).toBe("玩具");
   expect(suggestedProductCategory("星のカービィ",["ゲーム"],"おもちゃ")).toBe("ゲーム");
+  expect(suggestedProductCategory("星のカービィ",["アニメグッズ"],"キャラクターグッズ")).toBe("アニメグッズ");
+  expect(suggestedProductCategory("充電器",["家電"])).toBe("家電");
+  expect(suggestedProductCategory("ソファ",["家具"])).toBe("家具");
+  expect(suggestedProductCategory("ボールペン",["文具"])).toBe("文具");
+  expect(suggestedProductCategory("長財布",["店独自"])).toBe("バッグ・財布");
 });
 
 it("reads trusted categories only from an exact JAN result, not arbitrary names or ambiguous source tags",async()=>{

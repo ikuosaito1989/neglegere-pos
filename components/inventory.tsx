@@ -413,7 +413,6 @@ export function InventoryScreen({products,initialDraft,canWrite,current,onBack}:
       </>}
       {mode==="history"&&<>
         <p>在庫数が変わった記録を新しい順に表示します。</p>
-        <small>機能追加前の履歴は表示されません。</small>
         {historyFilter&&<div className="inventory-selected"><strong>{historyFilter.name}の履歴</strong><Button type="button" variant="outline" disabled={busy} onClick={()=>void changeHistory()}>すべて</Button></div>}
         <Button type="button" variant="outline" disabled={busy} onClick={()=>void changeHistory(historyFilter)}>
           <RotateCcw size={17} aria-hidden="true"/> 更新

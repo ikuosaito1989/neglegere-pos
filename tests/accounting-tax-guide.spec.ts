@@ -17,7 +17,7 @@ test("税設定なしは自動で非課税にせず、会計ソフト別の案�
   await b("保存する").click();
   await expect(page.getByText("税設定なし合成商品",{exact:true})).toBeVisible();
   await b("レジ").click();await b("商品一覧から追加").click();
-  await page.getByText("税設定なし合成商品",{exact:true}).click();
+  await page.getByRole("button",{name:/^税設定なし合成商品 No\./}).click();
   await b("会計へ進む").click();await b("丁度").click();await b("会計を完了").click();
   await expect(page.getByText(/会計完了/)).toBeVisible();
   await b("売上").click();await b("会計ソフト向け仕訳CSV").click();

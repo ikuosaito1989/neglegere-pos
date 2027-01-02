@@ -111,11 +111,13 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
           host.append(rearChrome);
           rearPaper=document.createElement("div");rearPaper.dataset.backRearPaper="";
           rearPaper.setAttribute("aria-hidden","true");rearPaper.inert=true;
-          const bounds=host.getBoundingClientRect();
-          Object.assign(rearPaper.style,{left:bounds.left+"px",width:bounds.width+"px"});host.append(rearPaper);
+          const bounds=host.getBoundingClientRect(),partial=node.hasAttribute("data-back-retained-partial");
+          const bandTop=Math.max(0,Math.min(geometry.top,rect.top)),bandBottom=Math.min(innerHeight,Math.max(geometry.bottom,rect.bottom));
+          const paperPosition=partial?{left:Math.min(geometry.x,rect.left)+"px",width:Math.max(geometry.width,rect.width)+"px",top:bandTop+"px",bottom:"auto",height:Math.max(1,bandBottom-bandTop)+"px"}:{left:bounds.left+"px",width:bounds.width+"px"};
+          Object.assign(rearPaper.style,paperPosition);host.append(rearPaper);
           frontPaper=document.createElement("div");frontPaper.dataset.backFrontPaper="";
           frontPaper.setAttribute("aria-hidden","true");frontPaper.inert=true;
-          Object.assign(frontPaper.style,{left:bounds.left+"px",width:bounds.width+"px"});host.append(frontPaper);
+          Object.assign(frontPaper.style,paperPosition);host.append(frontPaper);
           positions.push({node:frontPaper,apply:dx=>frontPaper?.style.setProperty("translate",dx+"px 0")});
           showingRetained=true;
         }
@@ -179,13 +181,16 @@ export function moveMainBackDrag(surface:HTMLElement,dx:number,control?:HTMLElem
   if(!active){
     const pair=retainedPair(surface,control);
     if(!pair)return false;
-    const chrome=Array.from(document.querySelectorAll<HTMLElement>("body > header"));
-    chrome.push(...Array.from(surface.querySelectorAll<HTMLElement>(":scope > .shop-bar")));
+    const chrome=pair.form.hasAttribute("data-back-retained-partial")?[]:Array.from(document.querySelectorAll<HTMLElement>("body > header"));
+    if(!pair.form.hasAttribute("data-back-retained-partial"))chrome.push(...Array.from(surface.querySelectorAll<HTMLElement>(":scope > .shop-bar")));
     liveMove(pair.form,pair.list,chrome);
   }
   active?.move(dx);return !!active;
 }
 export function moveSurfaceBackDrag(surface:HTMLElement,control:HTMLElement,dx:number){
+  // Never translate a live camera: the scanner crop depends on physical
+  // coordinates. Its ordinary Back still stops and releases the camera.
+  if(surface.matches(".scanner.active"))return false;
   if(!active){
     const pair=control.dataset.back==="search"?undefined:retainedPair(surface,control.matches(".guide-toolbar > a[data-back]")?undefined:control);
     if(pair){liveMove(pair.form,pair.list,Array.from(surface.querySelectorAll<HTMLElement>(":scope > .guide-toolbar")));moveExistingBackDrag(dx);return !!active;}

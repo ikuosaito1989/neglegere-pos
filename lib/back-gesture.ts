@@ -35,11 +35,11 @@ export function activeBackSurface(surface:HTMLElement){
   const dialog=topOpenDialog();
   return !dialog||dialog===surface||dialog.contains(surface);
 }
-export function findBackControl(surface:HTMLElement, selector="button[data-back],a[data-back]"){
+export function findBackControl(surface:HTMLElement){
   const top=topOpenDialog();
-  const visible=(b:HTMLElement)=>b.getClientRects().length>0&&getComputedStyle(b).visibility!=="hidden"&&(!top||top.contains(b));
+  const visible=(b:HTMLElement)=>b.getClientRects().length>0&&!b.closest("[inert]")&&getComputedStyle(b).visibility!=="hidden"&&(!top||top.contains(b));
   return Array.from(surface.querySelectorAll<HTMLElement>('[data-search-focus] button[data-back=search]')).findLast(visible)
-    ??Array.from(surface.querySelectorAll<HTMLElement>(selector)).findLast(visible);
+    ??Array.from(surface.querySelectorAll<HTMLElement>("button[data-back],a[data-back]")).findLast(visible);
 }
 export function backControlEnabled(control:HTMLElement){
   return control.isConnected&&!control.matches(":disabled,[aria-disabled=true]")&&!control.closest("[inert]");

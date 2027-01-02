@@ -1,3 +1,4 @@
+import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
 import { interactionFeedback } from "../lib/interaction-feedback";
 import { openCamera,codeReader } from "../lib/capture";
 import { maskedErrorType } from "../lib/public-error";
@@ -77,6 +78,9 @@ export function Scanner({
   const guide = useRef<HTMLDivElement>(null);
   const [locked, lock] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
+  // The live camera is portaled outside main. Register its actual Back once;
+  // target, video, numbers and native camera operations keep ownership.
+  useSurfaceBackSwipe(active,()=>panel.current);
 
   const { cart, message } = usePOS();
   const units = cart.reduce((n, l) => n + l.q, 0);

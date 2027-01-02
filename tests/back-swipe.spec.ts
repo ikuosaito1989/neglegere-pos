@@ -53,7 +53,7 @@ for(const mode of [{name:"375 PWA",w:375,h:667,installed:true},{name:"390 Web",w
     const swipeGuide=async()=>{
       // Use the right half of a passive article/category heading, not the
       // search input which rightfully owns its own text/IME gestures.
-      const heading=paper.locator(".guide-paper h2").first();
+      const heading=paper.locator("[data-back-retained-front] .guide-paper h2").first();
       await heading.scrollIntoViewIfNeeded();
       const hb=(await heading.boundingBox())!,pb=(await paper.boundingBox())!;
       const x=pb.x+Math.round(mode.w*.58),y=hb.y+hb.height/2;

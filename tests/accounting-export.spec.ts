@@ -19,7 +19,7 @@ test("会計ソフト仕訳CSVは売上から出力し、通常帳票を残し�
   await expect(page.getByText("合成商品",{exact:true})).toBeVisible();
   await btn("レジ").click();
   await btn("商品一覧から追加").click();
-  await page.getByText("合成商品",{exact:true}).click();
+  await page.getByRole("button",{name:/^合成商品 No\./}).click();
   await page.getByLabel("値引き（円）").fill("2");
   await btn("会計へ進む").click();
   await btn("丁度").click();

@@ -145,6 +145,29 @@ async function device(t, width = 375, online = false, platform = "android", guid
   if (guideMode === "show") {
     await page.addInitScript(() => {
       window.launchFrames = [];
+      // Hold the first real ranking transaction on a blank installation.
+      // This is a read-only fixture (no business rows are changed). The
+      // first guide must be usable even before the register is prepared.
+      if (!localStorage.getItem("pos.firstGuide.v1:local:legacy:default")) {
+        const transaction=IDBDatabase.prototype.transaction;
+        let held=false,released=false;
+        window.releaseGuideRanking=()=>{released=true};
+        IDBDatabase.prototype.transaction=function(stores,mode,options){
+          const names=typeof stores==="string"?[stores]:Array.from(stores);
+          if(!held&&mode==="readonly"&&["products","settings","sales","saleItems","productImages","cartDrafts","pendingSales"].every(name=>names.includes(name))){
+            held=true;
+            const locker=transaction.call(this,["products"],"readwrite");
+            const keep=()=>{
+              if(released)return;
+              const request=locker.objectStore("products").get("guide-test-only");
+              request.onsuccess=keep;
+            };
+            keep();
+            window.guideRankingHeld=true;
+          }
+          return transaction.call(this,stores,mode,options);
+        };
+      }
       const sample = () => {
         const launch = document.getElementById("pos-launch");
         if (launch && document.elementFromPoint(innerWidth / 2, innerHeight / 2) === launch) {
@@ -159,7 +182,7 @@ async function device(t, width = 375, online = false, platform = "android", guid
   await page.goto(origin);
   const guide = page.getByRole("dialog", { name: "はじめてガイド" });
   if (guideMode !== "existing") {
-    await expect(guide).toBeVisible();
+    await expect(guide).toBeVisible({timeout:15000});
     if (guideMode === "skip")
       await guide.getByRole("button", { name: "スキップ" }).click();
   }
@@ -886,6 +909,9 @@ for (const platform of ["ios", "android"]) {
     const {page, button, guide} = await device(t, platform === "ios" ? 375 : 320, false, platform, "show");
     assert.deepEqual(await page.evaluate(() => window.launchFrames[0]), [true, true, true]);
     await expect(page.locator("#pos-launch")).toHaveCount(0);
+    await page.waitForFunction(()=>window.guideRankingHeld===true);
+    await expect(page.locator(".register-preparation")).toHaveCount(1);
+    await page.evaluate(()=>window.releaseGuideRanking());
     for (let step = 1; step <= 5; step++) {
       await expect(guide.getByText(step + " / 5", {exact:true})).toBeVisible();
       const next = guide.getByRole("button", {name:step === 5 ? "はじめる" : "次へ"});
@@ -896,6 +922,7 @@ for (const platform of ["ios", "android"]) {
     await page.reload();
     await expect(button("商品一覧から追加")).toBeEnabled();
     await expect(guide).toHaveCount(0);
+    assert.equal(await page.evaluate(()=>localStorage.getItem("pos.firstGuide.v1:local:legacy:default")),"shown");
     assert.deepEqual(await page.evaluate(() => window.launchFrames), []);
     await button("設定").click();
     await button("はじめてガイド").click();
@@ -903,6 +930,19 @@ for (const platform of ["ios", "android"]) {
     await guide.getByRole("button", {name:"スキップ"}).click();
     await expect(guide).toBeHidden();
 
+  });
+  test(platform + " skips the native first guide once and reopens without it", async t=>{
+    const {page,button,guide}=await device(t,platform==="ios"?375:320,false,platform,"show");
+    await page.waitForFunction(()=>window.guideRankingHeld===true);
+    await expect(page.locator(".register-preparation")).toHaveCount(1);
+    await guide.getByRole("button",{name:"スキップ"}).click();
+    await page.evaluate(()=>window.releaseGuideRanking());
+    await expect(guide).toBeHidden();
+    await expect(button("商品一覧から追加")).toBeEnabled();
+    await page.reload();
+    await expect(button("商品一覧から追加")).toBeEnabled();
+    await expect(guide).toHaveCount(0);
+    assert.equal(await page.evaluate(()=>localStorage.getItem("pos.firstGuide.v1:local:legacy:default")),"shown");
   });
 }
 

@@ -1,5 +1,8 @@
 import {ActionReason} from "./required-field";
 import {useNativeResumeView,type NativeRestore} from "./use-native-resume";
+import {useRetainedBackScreen} from "./use-retained-back-screen";
+import {usePrintCatalogScope} from "./print-picker-images";
+import {authorizedCatalogScope} from "./use-product-catalog";
 import { native } from "../lib/platform";
 import {GuideArt} from "./guide-art";
 import { shareCancelled } from "../lib/invite";
@@ -9,7 +12,7 @@ import {detailTransition} from "../lib/detail-transition";
 import { PrintProductPicker } from "./print-product-picker";
 import QR from "qrcode";
 import { drawLabel, drawMiniQrLabel, miniQrKind, presets } from "../lib/label";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./button";
 import { BackHeading } from "./back-heading";
 import { scrollToPageTop } from "../lib/scroll";
@@ -31,9 +34,11 @@ import {useLiveQuery} from "dexie-react-hooks";
 export function Print({ products,onProducts,onManual,nativeRestore }: { products: Product[];onProducts?:()=>void;onManual?:()=>void;nativeRestore?:NativeRestore }) {
   const confirmed=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&!s.offline&&!s.syncingInitial&&!s.error&&!s.syncError&&!s.pendingCount));
   const cache=useLiveQuery(()=>remoteId?db.sharedSync.get("snapshot"):undefined);
+  const scope=usePrintCatalogScope();
   const [o, set] = useState(defaults),
     [counts, count] = useState<Record<string, number>>({}),
-    [preview, show] = useState<{
+    [storedPreview, show] = useState<{
+      scope:string;
       snapshot: PrintSnapshot;
       index: number;
       blob: Blob;
@@ -41,8 +46,14 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
     }>(),
     [busy, wait] = useState(false);
   const [printFile, setPrintFile] = useState<File>();
+  const preview=storedPreview&&storedPreview.scope===scope?storedPreview:undefined;
+  const retained=useRetainedBackScreen<HTMLDivElement>(!!preview,()=>Boolean(scope&&authorizedCatalogScope()===scope));
+  const picker = useRef<HTMLDialogElement>(null);
+  const [pickerEpoch,setPickerEpoch]=useState(0);
+  const previousScope=useRef(scope);
   useNativeResumeView(1,!preview&&!busy,nativeRestore);
   const operation = useRef<AbortController | null>(null);
+  const operationScope=useRef<string|undefined>(undefined);
   const previewUrl = useRef<string | undefined>(undefined);
   const sharing = useRef(false);
   const appleStandalone =
@@ -56,28 +67,42 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
     [],
   );
 
+  function scopeCurrent(expected:string|undefined){return !!expected&&authorizedCatalogScope()===expected;}
+  // The retained paper and generated output are only a local presentation.
+  // A store/actor/role change invalidates the old image and copy choices,
+  // and an already-running print must not publish its old result.
+  useLayoutEffect(()=>{
+    if(previousScope.current===scope)return;
+    previousScope.current=scope;
+    if(operationScope.current&&operationScope.current!==scope)operation.current?.abort();
+    picker.current?.close();
+    clearPreview();
+    count({});
+    setPickerEpoch(epoch=>epoch+1);
+  },[scope]);
   function clearPreview() {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = undefined;
     show(undefined);
     setPrintFile(undefined);
   }
-  async function readyPage(blob: Blob, signal: AbortSignal) {
+  async function readyPage(blob: Blob, signal: AbortSignal, expected:string) {
     const url=URL.createObjectURL(blob);
     try {
       const image=new Image(); image.src=url;
       await image.decode();
       signal.throwIfAborted();
+      if(!scopeCurrent(expected))throw Error("店舗または権限を確認してください");
       return url;
     } catch(error) {
       URL.revokeObjectURL(url);
       throw error;
     }
   }
-  function setPage(snapshot: PrintSnapshot, index: number, blob: Blob, url: string) {
+  function setPage(snapshot: PrintSnapshot, index: number, blob: Blob, url: string, expected:string) {
     const previous=previewUrl.current;
     previewUrl.current=url;
-    show({snapshot,index,blob,url});
+    show({scope:expected,snapshot,index,blob,url});
     // The old frame may still be in use by the current React commit.
     if(previous) requestAnimationFrame(()=>URL.revokeObjectURL(previous));
   }
@@ -88,7 +113,9 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
       progress: (loaded: number, total: number) => void,
     ) => Promise<void>,
   ) {
-    if (operation.current) return;
+    const expected=authorizedCatalogScope();
+    if (operation.current||!expected) return;
+    operationScope.current=expected;
     const controller = new AbortController();
     operation.current = controller;
     wait(true);
@@ -99,12 +126,13 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
       if (!controller.signal.aborted) fail(e);
     } finally {
       operation.current = null;
+      operationScope.current=undefined;
       flushSync(()=>wait(false));
       loading.stop();
     }
   }
   async function prepare(save: boolean) {
-    if (!preview || operation.current) return;
+    if (!preview || operation.current||!scopeCurrent(preview.scope)) return;
     if (printFile) {
       if (save) download(printFile, printFile.name);
       return;
@@ -112,14 +140,15 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
     await run("PDFを作成中…", async (signal, progress) => {
       const blob = await printPDF(preview.snapshot, signal, progress);
       signal.throwIfAborted();
+      if(!scopeCurrent(preview.scope))return;
       const file = new File([blob], "印刷.pdf", { type: "application/pdf" });
       setPrintFile(file);
       if (save) download(file, file.name);
       else notify("PDFを作成しました。もう一度印刷ボタンを押してください");
     });
   }
-  async function share(file: File) {
-    if (sharing.current) return;
+  async function share(file: File,expected:string) {
+    if (sharing.current||!scopeCurrent(expected)) return;
     sharing.current = true;
     try {
       if(native) return await native.shareFile(file,file.name).catch(fail);
@@ -133,6 +162,7 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
             return;
         }
       }
+      if(!scopeCurrent(expected))return;
       download(file, file.name);
       notify("保存したファイルを開き、共有メニューからプリントしてください");
     } finally {
@@ -165,14 +195,14 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
     }, 1000);
   }
   async function print() {
-    if (!preview || operation.current) return;
+    if (!preview || operation.current||!scopeCurrent(preview.scope)) return;
     if (preview.snapshot.options.paper.includes("L")) {
 
       if (native || appleStandalone)
         await share(
           new File([preview.blob], "印刷" + (preview.index + 1) + ".jpg", {
             type: "image/jpeg",
-          }),
+          }),preview.scope,
         );
       else window.print();
       return;
@@ -183,10 +213,9 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
     }
     // A separate explicit tap after async generation preserves Safari's
     // transient activation for native share and browser PDF popups.
-    if (native || appleStandalone) await share(printFile);
+    if (native || appleStandalone) await share(printFile,preview.scope);
     else openPDF(printFile);
   }
-  const picker = useRef<HTMLDialogElement>(null);
   const selectedCount = products.filter(
     (p) => copyCount(counts[p.id]) > 0,
   ).length;
@@ -195,8 +224,9 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
   const selectedLength = catalog
     ? selectedCount
     : products.reduce((total, p) => total + copyCount(counts[p.id]), 0);
+  let previewContent=null;
   if (preview) {
-    const { snapshot, index, blob, url } = preview;
+    const { snapshot, index, blob, url, scope:expected } = preview;
     const paper = snapshot.options.paper;
     const [w, h] = sizes[paper];
     const jpeg = paper.includes("L");
@@ -204,20 +234,20 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
       if (next < 0 || next >= snapshot.pageCount) return;
       void run("プレビューを作成中…", async (signal) => {
         const page = await renderPrintPage(snapshot, next, signal);
-        const url=await readyPage(page,signal);
-        flushSync(()=>setPage(snapshot,next,page,url));
+        const url=await readyPage(page,signal,expected);
+        if(!scopeCurrent(expected)){URL.revokeObjectURL(url);return;}
+        flushSync(()=>setPage(snapshot,next,page,url,expected));
         scrollToPageTop();
       });
     }
-    return (
-      <section id="preview">
+    previewContent=(
+      <section data-back-retained-front id="preview">
         <div className="print-preview-heading">
           <BackHeading
             title="印刷プレビュー"
             disabled={busy}
             onBack={() => {
               clearPreview();
-              scrollToPageTop();
             }}
           />
         </div>
@@ -283,7 +313,7 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
         {jpeg && (
           <Button
             disabled={busy}
-            onClick={() => {download(blob, "印刷" + (index + 1) + ".jpg");}}
+            onClick={() => {if(scopeCurrent(expected))download(blob, "印刷" + (index + 1) + ".jpg");}}
           >
             JPEGを保存（{index + 1}）
           </Button>
@@ -291,9 +321,10 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
       </section>
     );
   }
-  if(!products.length) return <section className="pos-empty-guide">{confirmed&&(!remoteId||cache?.shop.id===remoteId)?<><GuideArt name="empty-guide/label"/><h2>値札・QRコードを作りましょう</h2><p>商品を登録すると、値札や商品一覧を印刷できます。市販のバーコードや商品一覧からの会計なら印刷は不要です。</p>{onProducts&&<Button onClick={onProducts}>商品を登録する</Button>}<Button variant="ghost" type="button" onClick={onManual} disabled={!onManual}>値札の作り方を見る</Button></>:<p role="status">表示できる商品がありません。店舗のデータを確認してください。</p>}</section>;
+  if(!products.length&&!preview) return <section className="pos-empty-guide">{confirmed&&(!remoteId||cache?.shop.id===remoteId)?<><GuideArt name="empty-guide/label"/><h2>値札・QRコードを作りましょう</h2><p>商品を登録すると、値札や商品一覧を印刷できます。市販のバーコードや商品一覧からの会計なら印刷は不要です。</p>{onProducts&&<Button onClick={onProducts}>商品を登録する</Button>}<Button variant="ghost" type="button" onClick={onManual} disabled={!onManual}>値札の作り方を見る</Button></>:<p role="status">表示できる商品がありません。店舗のデータを確認してください。</p>}</section>;
   return (
-    <div className="split">
+    <>
+    <div className="split" {...retained.props}>
       <section>
         <h2>印刷設定</h2>
         <small>市販バーコードや商品一覧で会計する場合は、値札の印刷は不要です。</small>
@@ -476,7 +507,7 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
               disabled={!products.length}
               onClick={() => {
                 const dialog = picker.current;
-                if (!dialog || dialog.open) return;
+                if (!dialog || dialog.open||preview||busy||!scopeCurrent(scope)) return;
                 dialog.showModal();
                 // Safari may choose a different autofocus target. Reinforce
                 // the static anchor without focusing a form control.
@@ -493,29 +524,31 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
         <Button
           aria-describedby={!selectedLength&&!busy?"print-selection-reason":undefined}
           disabled={!selectedLength || busy}
-          onClick={() =>
+          onClick={() => {
+            const expected=authorizedCatalogScope();if(!expected||expected!==scope)return;
             void run("プレビューを作成中…", async (signal) => {
               const snapshot = await snapshotPrint(products, counts, o, signal);
               const page = await renderPrintPage(snapshot, 0, signal);
-              const url=await readyPage(page,signal);
+              const url=await readyPage(page,signal,expected);
               try {
                 await detailTransition("forward",()=>{
-                  if(signal.aborted)return;
-                  setPage(snapshot,0,page,url);
+                  if(signal.aborted||!scopeCurrent(expected))return false;
+                  retained.capture();
+                  setPage(snapshot,0,page,url,expected);
                   setPrintFile(undefined);
                   scrollToPageTop();
                 });
               } finally {
                 if(previewUrl.current!==url)URL.revokeObjectURL(url);
               }
-            })
-          }
+            });
+          }}
         >
           {busy ? "作成中…" : "プレビューを作成（" + selectedLength + "点）"}
         </Button>
       </section>
       <PrintProductPicker
-        dialog={picker}
+        key={pickerEpoch} dialog={picker}
         products={products}
         counts={counts}
         catalog={catalog}
@@ -525,6 +558,8 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
         }}
       />
     </div>
+    {previewContent}
+    </>
   );
 }
 

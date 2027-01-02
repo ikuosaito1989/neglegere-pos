@@ -20,6 +20,7 @@ import { Paginated } from "./paginated";
 import { startLoading, withLoading } from "../lib/loading";
 import { UpdateSettings } from "./app-update";
 import { Sharing } from "./sharing";
+import { ShopManagement, useShopManagementAvailability, type ShopManagementMode } from "./shops";
 import { RefundSignPreview } from "./refund-sign-preview";
 import { SaleReturn } from "./sale-return";
 import { sharedDestination, currentShopId } from "../lib/shops";
@@ -55,7 +56,7 @@ import {
   productPrice,
   yen,
 } from "../lib/store";
-import { BookOpen, ChevronRight, Wallet, Store, Users, UserRound, UserRoundPlus, Palette, Volume2, Gauge, DatabaseBackup, Info } from "lucide-react";
+import { BookOpen, ChevronRight, Wallet, Store, Users, UserRound, UserRoundPlus, Palette, Volume2, Gauge, DatabaseBackup, Info, Plus } from "lucide-react";
 import { CashClosing,prepareCashClosing,type PreparedCashClosing } from "./cash-closing";
 import { SalesExport } from "./sales-export";
 import { isStorageQuotaError } from "../lib/device-storage";
@@ -430,7 +431,7 @@ export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sal
   );
 }
 
-type SettingPanel = "store" | "staff" | "join" | "account" | "payment" | "theme" | "sound" | "usage" | "backup" | "contact";
+type SettingPanel = "shop-management" | "shop-add" | "store" | "staff" | "join" | "account" | "payment" | "theme" | "sound" | "usage" | "backup" | "contact";
 
 function SettingRow({ title, Icon, value, onClick, disabled, href }: {
   title: string; Icon: typeof Store; value?: string; onClick?: () => void; disabled?: boolean; href?: string;
@@ -527,7 +528,7 @@ function ContactSettings({onBack}: {onBack: () => void}) {
   );
 }
 
-export function Preferences({ preview = false, onHelp, onManual,initialAccount=false,onAccountOpened,nativeRestore }: { nativeRestore?:NativeRestore;preview?: boolean; onHelp?: () => void; onManual?:()=>void;initialAccount?:boolean;onAccountOpened?:()=>void }) {
+export function Preferences({ preview = false, onHelp, onManual,initialAccount=false,onAccountOpened,initialShopManagement,onShopManagementOpened,nativeRestore }: { nativeRestore?:NativeRestore;preview?: boolean; onHelp?: () => void; onManual?:()=>void;initialAccount?:boolean;onAccountOpened?:()=>void;initialShopManagement?:ShopManagementMode;onShopManagementOpened?:()=>void }) {
   const admin = useShared((s) => !remoteId || s.active?.role === "owner");
   const account = useShared(s => s.account);
   const activeRole = useShared(s => s.active?.role);
@@ -540,17 +541,20 @@ export function Preferences({ preview = false, onHelp, onManual,initialAccount=f
   const hasSharedUsage = canSeeSharedStorageUsage(account);
   const savedState=useShared(s=>s.pendingCount?"クラウド保存待ち":s.offline||s.syncError||s.refreshing||s.syncingInitial?"クラウド保存状況を確認中":"クラウド保存");
   const theme = useThemeLabel();
-  const [panel, setPanel] = useState<SettingPanel|undefined>(initialAccount&&!preview?"account":undefined);
+  const {canRename,canAdd}=useShopManagementAvailability();
+  const [panel, setPanel] = useState<SettingPanel|undefined>(preview?undefined:initialShopManagement==="rename"?"shop-management":initialShopManagement==="add"?"shop-add":initialAccount?"account":undefined);
   useEffect(()=>{if(initialAccount&&!preview)onAccountOpened?.();},[initialAccount,preview,onAccountOpened]);
+  useEffect(()=>{if(initialShopManagement&&!preview)onShopManagementOpened?.();},[initialShopManagement,preview,onShopManagementOpened]);
   const [firstGuide,setFirstGuide]=useState(false);
   useNativeResumeView(4,!panel&&!preview&&!firstGuide,nativeRestore);
   const [prepared,setPrepared]=useState<{store?:PreparedStoreInfo;payment?:PaymentQr[];sound?:ScanSound;usage?:PreparedUsage}>({});
   const alive=useRef(true);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
-  const detailAllowed=panel==="store"?admin&&profileReady:panel==="staff"?canManage:panel==="join"?canJoin:panel==="payment"?admin:panel==="usage"?hasSharedUsage:panel==="backup"?!remoteId:true;
+  const detailAllowed=panel==="shop-management"?canRename:panel==="shop-add"?canAdd:panel==="store"?admin&&profileReady:panel==="staff"?canManage:panel==="join"?canJoin:panel==="payment"?admin:panel==="usage"?hasSharedUsage:panel==="backup"?!remoteId:true;
   const settingRetained=useRetainedBackScreen(!preview&&Boolean(panel)&&detailAllowed,()=>!preview);
   function open(next: SettingPanel) {
     if (preview) return;
+    if(next==="shop-add"&&usePOS.getState().cart.length){notify("会計を完了するか、カートを空にしてください");return;}
     const database=db, store=remoteId,token=localStorage.getItem("pos.session"), role=activeRole;
     const current=()=>alive.current&&db===database&&remoteId===store&&localStorage.getItem("pos.session")===token&&useShared.getState().active?.role===role;
     void prepareNavigation("settings:"+next,async()=>{
@@ -561,7 +565,7 @@ export function Preferences({ preview = false, onHelp, onManual,initialAccount=f
       return {};
     },value=>{
       if(value.store&&!storeInfoScopeCurrent(value.store.scope))return;
-      settingRetained.capture();setPrepared(value);setPanel(next);scrollToPageTop();
+      if(!panel)settingRetained.capture();setPrepared(value);setPanel(next);scrollToPageTop();
     },current).catch(fail);
   }
   function onBack() {
@@ -574,6 +578,8 @@ export function Preferences({ preview = false, onHelp, onManual,initialAccount=f
   let detail:React.ReactNode;
   if (!preview && panel) {
     switch (panel) {
+      case "shop-management": if(canRename){detail=<ShopManagement mode="rename" onBack={onBack} onAdd={()=>open("shop-add")}/>;} break;
+      case "shop-add": if(canAdd){detail=<ShopManagement mode="add" onBack={onBack}/>;} break;
       case "store": if (admin && profileReady) {detail=<StoreInfoScreen onBack={onBack} prepared={prepared.store}/>;} break;
       case "staff": if (canManage) {detail=<Sharing panel="staff" onBack={onBack}/>;} break;
       case "join": if (canJoin) {detail=<Sharing panel="join" onBack={onBack}/>;} break;
@@ -596,6 +602,8 @@ export function Preferences({ preview = false, onHelp, onManual,initialAccount=f
       <div className="settings-group" role="group" aria-label="店舗・アカウント">
         <h2 className="settings-group-title">店舗・アカウント</h2>
         <div className="settings-rows">
+          {canRename && <SettingRow title="店舗名変更・店舗削除" Icon={Store} disabled={preview} onClick={()=>open("shop-management")}/>}
+          {canAdd && <SettingRow title="店舗を追加" Icon={Plus} disabled={preview} onClick={()=>open("shop-add")}/>}
           {admin && <SettingRow title="店舗情報" Icon={Store} value={!profileReady ? "要再接続" : undefined} disabled={preview || !profileReady} onClick={()=>open("store")}/>}
           {canManage && <SettingRow title="スタッフ・招待" Icon={Users} disabled={preview} onClick={()=>open("staff")}/>}
           {canJoin && <SettingRow title="店舗に参加する" Icon={UserRoundPlus} disabled={preview} onClick={()=>open("join")}/>}

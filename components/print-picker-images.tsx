@@ -13,6 +13,7 @@ function subscribeScope(notify:()=>void){
   window.addEventListener("pageshow",notify);
   return ()=>{stop();window.removeEventListener("storage",notify);window.removeEventListener("pageshow",notify);};
 }
+export function usePrintCatalogScope(){return useSyncExternalStore(subscribeScope,authorizedCatalogScope,()=>undefined);}
 function Photo({src}:{src:string}){
   const [failed,fail]=useState(false);
   return failed?<ImageOff aria-label="商品画像を読み込めません" size={20}/>:<SkeletonImage src={src} alt="" onError={()=>fail(true)}/>;
@@ -25,7 +26,7 @@ function Photo({src}:{src:string}){
 export function PrintPickerImages({page,open,children}:{
   page:Product[];open:boolean;children:(thumbnail:(id:string)=>ReactNode)=>ReactNode;
 }){
-  const scope=useSyncExternalStore(subscribeScope,authorizedCatalogScope,()=>undefined);
+  const scope=usePrintCatalogScope();
   const fetching=useShared(s=>!!s.active&&s.imageFetchStore===s.active.id&&!s.offline&&!s.error);
   const ids=page.map(p=>p.id);
   const key=JSON.stringify(ids);

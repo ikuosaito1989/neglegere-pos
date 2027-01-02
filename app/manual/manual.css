@@ -37,3 +37,13 @@ body:has(>.op-guide){max-width:780px}.op-guide *{box-sizing:border-box}.guide-to
 :root[data-pos-detail-slide]:has(.pos-manual-dialog[open]) body > main > .shop-bar {view-transition-name:none;}
 
 .op-guide,.pos-manual-dialog{touch-action:pan-y}
+
+
+/* One actual current screen and at most one inert, previously visited public
+   screen. Place the toolbar inside each screen so back reveals its own title. */
+.op-guide.guide-retained-host{padding:0}
+:root[data-ios-standalone] body>.op-guide.guide-retained-host{padding:0}
+:root[data-ios-standalone] .pos-manual-dialog>.op-guide.guide-retained-host{padding:0}
+.guide-screen{width:100%;min-height:100svh;padding:max(12px,env(safe-area-inset-top)) 14px max(28px,env(safe-area-inset-bottom));background:var(--bg);touch-action:pan-y}
+.guide-screen-preparing{position:fixed;visibility:hidden;pointer-events:none}
+.guide-screen[hidden]:not([data-back-retained-active]){display:none!important}
