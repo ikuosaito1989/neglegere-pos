@@ -284,7 +284,7 @@ test("写真付き1万商品: 戻る途中の固定ボタン・一覧DOMと画�
   await expect(page.locator("[data-back-front-paper][inert]")).toHaveCount(1);
   await expect(page.locator("body > main")).toHaveCount(1);
   await expect.poll(async()=>Math.abs((await shop.boundingBox())!.x-shopBefore.x-130)).toBeLessThanOrEqual(2);
-  await expect.poll(async()=>Math.abs((await nav.boundingBox())!.x-navBefore.x-130)).toBeLessThanOrEqual(2);
+  await expect.poll(async()=>Math.abs((await nav.boundingBox())!.x-navBefore.x)).toBeLessThanOrEqual(2);
   expect(Math.abs((await shop.boundingBox())!.height-shopBefore.height)).toBeLessThanOrEqual(1);
   expect(Math.abs((await shop.boundingBox())!.width-shopBefore.width)).toBeLessThanOrEqual(1);
   expect(Math.abs((await nav.boundingBox())!.y-navBefore.y)).toBeLessThanOrEqual(1);
@@ -292,7 +292,7 @@ test("写真付き1万商品: 戻る途中の固定ボタン・一覧DOMと画�
   expect(dim2).toBeGreaterThan(dim1);expect(dim2).toBeLessThan(1);
   expect(await save.evaluate(el=>getComputedStyle(el).filter)).toBe("none");
   // The real existing list is revealed and the detail follows the actual
-  // finger, including its fixed action, but neither action width nor Y jumps.
+  // finger, including its fixed action, while the single bottom nav stays fixed.
   await expect.poll(async()=>Math.abs((await save.boundingBox())!.x-saveBefore.x-130)).toBeLessThanOrEqual(2);
   expect(Math.abs((await save.boundingBox())!.y-y)).toBeLessThanOrEqual(1);
   expect(Math.abs((await save.boundingBox())!.width-saveBefore.width)).toBeLessThanOrEqual(1);

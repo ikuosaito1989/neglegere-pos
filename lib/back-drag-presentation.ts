@@ -119,6 +119,7 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
       }
     }catch{/* Never fabricate a previous screen. */}
   }
+  if(retained&&!showingRetained){saved.reverse().forEach(restore);return;}
   const root=document.documentElement,overflow=root.style.overflowX;
   root.style.overflowX="clip";
   root.dataset.posBackLive="";
@@ -168,7 +169,9 @@ export function moveMainBackDrag(surface:HTMLElement,dx:number){
       chrome.push(...Array.from(surface.querySelectorAll<HTMLElement>(":scope > .shop-bar")));
       liveMove(form,list,chrome);
     }else{
-      liveMove(surface,undefined,chrome);
+      // No authorized mounted previous screen: keep the live page opaque and
+      // use the edge cue rather than exposing an empty strip or stale data.
+      return false;
     }
   }
   active?.move(dx);return !!active;

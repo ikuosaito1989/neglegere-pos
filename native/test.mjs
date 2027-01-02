@@ -1444,7 +1444,8 @@ for(const platform of ["ios","android"]){
     await flick(30,28,90);await expect(heading).toBeVisible();
     await flick(30,2,90);await expect(heading).not.toBeVisible();
     await button("アカウント管理").tap();await expect(heading).toBeVisible();await page.waitForTimeout(350);
-    await flick(42,2,550);await expect(heading).not.toBeVisible();
+    await flick(42,2,550);await expect(heading).toBeVisible();
+    await flick(30,2,80);await expect(heading).not.toBeVisible();
     await expect(button("アカウント管理")).toBeVisible();
   });
 }
@@ -1509,6 +1510,7 @@ for(const platform of ["ios","android"])test(platform+" physical left edge uses 
   const color=await dialog.evaluate(el=>getComputedStyle(el,"::backdrop").backgroundColor);
   const dim=Number(color.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)/)?.[1]);
   assert.ok(dim>0&&dim<=.14);
+  await c.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:Math.round(page.viewportSize().width*.48)+5,y:182}]});
   await c.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});await c.detach();
   await expect(dialog).not.toBeVisible();
   await expect(page.locator("body > main")).toHaveCount(1);
@@ -1516,7 +1518,7 @@ for(const platform of ["ios","android"])test(platform+" physical left edge uses 
   await expect(page.locator("[data-back-live],[data-back-exit]")).toHaveCount(0);
 });
 
-for(const platform of ["ios","android"])test(platform+" entire app chrome moves together with retained product editor",async(t)=>{
+for(const platform of ["ios","android"])test(platform+" retained product editor moves with fixed bottom navigation",async(t)=>{
   const {page,button}=await device(t,platform==="ios"?375:320,false,platform);
   await button("商品").click();await button("商品を登録").click();
   await page.getByLabel("商品名",{exact:true}).fill("全画面検証商品");
@@ -1528,15 +1530,18 @@ for(const platform of ["ios","android"])test(platform+" entire app chrome moves 
   const rects=await Promise.all(parts.map(p=>p.boundingBox()));assert.ok(rects.every(Boolean));
   const x=rects[0].x+Math.max(40,rects[0].width*.3),y=rects[0].y+rects[0].height/2;
   const client=await page.context().newCDPSession(page);
-  const send=(type,dx)=>client.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x:x+dx,y}]});
-  await send("touchStart",0);await send("touchMove",75);
+  let base=Date.now()/1000-.8;
+  const send=(type,dx,time)=>client.send("Input.dispatchTouchEvent",{type,timestamp:base+time,touchPoints:type==="touchEnd"?[]:[{x:x+dx,y}]});
+  const distance=Math.round(page.viewportSize().width*.30);
+  await send("touchStart",0,0);await send("touchMove",distance,.55);
   for(let i=0;i<parts.length;i++){
-    await expect.poll(async()=>Math.abs((await parts[i].boundingBox()).x-rects[i].x-75)).toBeLessThanOrEqual(2);
+    await expect.poll(async()=>Math.abs((await parts[i].boundingBox()).x-rects[i].x-(i===2?0:distance))).toBeLessThanOrEqual(2);
     const box=await parts[i].boundingBox();assert.ok(Math.abs(box.y-rects[i].y)<=1&&Math.abs(box.width-rects[i].width)<=1);
   }
   await expect(page.locator("[data-back-chrome-render][inert][aria-hidden=true]")).toHaveCount(1);
   await expect(page.locator(".product-list-layout")).toHaveCount(1);
-  await send("touchEnd",0);await client.detach();await expect(row).toBeVisible();
+  await send("touchEnd",distance,.56);await expect(title).toBeVisible();await expect(page.locator("[data-back-live]")).toHaveCount(0);
+  base=Date.now()/1000-.15;await send("touchStart",0,0);await send("touchMove",30,.06);await send("touchEnd",30,.07);await client.detach();await expect(row).toBeVisible();
   await expect(page.locator("[data-back-chrome-render],[data-back-rear-paper],[data-back-front-paper]")).toHaveCount(0);
 });
 
