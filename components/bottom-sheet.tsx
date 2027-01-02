@@ -25,8 +25,9 @@ export function BottomSheetGrip(){
     const surface:HTMLElement=node;
     const handle:HTMLElement=grip;
     let drag:Drag|null=null;
+    let interruption:AbortController|null=null;
     let blockClickUntil=0;
-    const clear=()=>{drag=null;surface.removeAttribute("data-sheet-dragging");surface.style.removeProperty("--sheet-offset");};
+    const clear=()=>{interruption?.abort();interruption=null;drag=null;surface.removeAttribute("data-sheet-dragging");surface.style.removeProperty("--sheet-offset");};
     const control=()=>surface.querySelector<HTMLButtonElement>("button[data-sheet-dismiss]");
     // Quantity/amount editors preselect their input on open. The dedicated grip
     // is outside that field; it must work without requiring a tap to blur.
@@ -42,7 +43,16 @@ export function BottomSheetGrip(){
       const r=surface.getBoundingClientRect();
       if(x<r.left||x>r.right||y<r.top||y>r.bottom)return; // native backdrop retargets to dialog
       const b=control();
-      if(b&&backControlEnabled(b))drag={id,x,y,t,control:b,fromGrip:handle.contains(target),engaged:false};
+      if(!b||!backControlEnabled(b))return;
+      drag={id,x,y,t,control:b,fromGrip:handle.contains(target),engaged:false};
+      // Only an active candidate needs document-wide interruption observation.
+      // A second contact may start outside the panel while the first is down.
+      interruption=new AbortController();
+      const signal=interruption.signal;
+      window.addEventListener("blur",clear,{signal});
+      window.addEventListener("pagehide",clear,{signal});
+      document.addEventListener("visibilitychange",()=>{if(document.hidden)clear();},{signal});
+      document.addEventListener("touchstart",e=>{if(e.touches.length!==1)clear();},{capture:true,passive:true,signal});
     }
     function move(id:number,x:number,y:number,event:Event) {
       const g=drag;
@@ -80,7 +90,7 @@ export function BottomSheetGrip(){
     const pm=(e:PointerEvent)=>{if(e.pointerType!=="touch")move(e.pointerId,e.clientX,e.clientY,e);};
     const pu=(e:PointerEvent)=>{if(e.pointerType!=="touch")end(e.pointerId,e.clientX,e.clientY,e.timeStamp,e);};
     const pc=(e:PointerEvent)=>{if(e.pointerType!=="touch")clear();};
-    const click=(e:MouseEvent)=>{if(e.detail&&performance.now()<blockClickUntil){e.preventDefault();e.stopPropagation();}};
+    const click=(e:MouseEvent)=>{if(e.detail&&performance.now()<blockClickUntil&&e.target instanceof Element&&!e.target.closest(controls)){e.preventDefault();e.stopPropagation();}};
     const controller=new AbortController(),signal=controller.signal;
     surface.addEventListener("touchstart",ts,{passive:true,signal});
     surface.addEventListener("touchmove",tm,{passive:false,signal});
