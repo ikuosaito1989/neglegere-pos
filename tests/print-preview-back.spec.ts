@@ -17,7 +17,7 @@ for(const mode of [{width:320,height:568,installed:false},{width:375,height:667,
   const zoom=page.getByRole("group",{name:"プレビューの拡大・縮小"});
   const image=paper.locator("img");
   await expect(heading).toBeVisible();await expect(image).toBeVisible();await expect.poll(()=>image.evaluate(el=>(el as HTMLImageElement).complete&&(el as HTMLImageElement).naturalWidth>0)).toBe(true);
-  await expect(page.locator('button[data-back="screen"][aria-label="戻る"]')).toBeEnabled();
+  await expect(page.locator('button[data-back="screen"][aria-label="戻る"]:visible')).toBeEnabled();
   await expect(zoom.getByLabel("表示倍率")).toHaveText("100%");
   const client=await page.context().newCDPSession(page);
   const drag=async(dx:number,ms:number)=>{

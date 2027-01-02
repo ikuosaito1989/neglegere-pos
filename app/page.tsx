@@ -220,7 +220,14 @@ export default function App() {
   const [startupFinished,setStartupFinished]=useState(false);
   const catalogWaiting=catalogScreen&&catalogAllowed&&!catalogDenied&&(loadedProducts===undefined||Boolean(restoringProduct));
   const startupPending=!startupFinished&&(!restored||sharedId===undefined||nativeLaunch.waiting||shopLoading||catalogWaiting);
-  useLayoutEffect(()=>{if(!startupFinished&&!startupPending)setStartupFinished(true);},[startupFinished,startupPending]);
+  useLayoutEffect(()=>{
+    if(startupFinished||startupPending)return;
+    // Latch only after the ready frame commits, before the next paint. A
+    // superseding render/cleanup must not publish a stale readiness decision.
+    let cancelled=false;
+    queueMicrotask(()=>{if(!cancelled)setStartupFinished(true);});
+    return()=>{cancelled=true;};
+  },[startupFinished,startupPending]);
   const blocked = startupPending || shopLoading || Boolean(operation);
   const initialSync = shopLoading && syncingInitial;
   const startupCatalogLoading=startupPending&&!shopLoading&&catalogWaiting;
