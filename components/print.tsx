@@ -7,7 +7,7 @@ import {flushSync} from "react-dom";
 import {detailTransition} from "../lib/detail-transition";
 import { PrintProductPicker } from "./print-product-picker";
 import QR from "qrcode";
-import { drawLabel, presets } from "../lib/label";
+import { drawLabel, drawMiniQrLabel, miniQrKind, presets } from "../lib/label";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "./button";
 import { BackHeading } from "./back-heading";
@@ -190,6 +190,7 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
     (p) => copyCount(counts[p.id]) > 0,
   ).length;
   const catalog = o.kind === "商品一覧";
+  const mini = o.kind === miniQrKind;
   const selectedLength = catalog
     ? selectedCount
     : products.reduce((total, p) => total + copyCount(counts[p.id]), 0);
@@ -305,13 +306,13 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
                   set({ ...o, kind: e.target.value, paper: "A4" })
                 }
               >
-                {["シール", "タグ", "商品一覧", "メニュー"].map((v) => (
+                {["シール", "タグ", miniQrKind, "商品一覧", "メニュー"].map((v) => (
                   <option key={v} value={v}>
                     {v === "シール"
                       ? "横長（シール）"
                       : v === "タグ"
                         ? "縦長（タグ）"
-                        : v}
+                        : v === miniQrKind ? "QRミニラベル" : v}
                   </option>
                 ))}
               </select>
@@ -337,8 +338,9 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
               </select>
             </label>
           </div>
-          <small>{o.kind==="シール"?"横長の値札はシールや普通の用紙で。":o.kind==="タグ"?"縦長の値札は商品につけるタグに。":o.kind==="商品一覧"?"レジで商品一覧のコードを読み取るための用紙です。":"商品名・写真・金額をメニューとして見せられます。"}PDFは普通のコピー用紙やコンビニでも印刷できます。倍率100％で印刷してください。</small>
-          {!catalog && o.kind !== "メニュー" && (
+          <small>{o.kind==="シール"?"横長の値札はシールや普通の用紙で。":o.kind==="タグ"?"縦長の値札は商品につけるタグに。":mini?"商品名・QR・No.・商品コードだけの正方形。価格や枠は印刷しません。":o.kind==="商品一覧"?"レジで商品一覧のコードを読み取るための用紙です。":"商品名・写真・金額をメニューとして見せられます。"}PDFは普通のコピー用紙やコンビニでも印刷できます。倍率100％で印刷してください。</small>
+          {mini && <div className="mini-qr-sample"><DesignSample design={miniQrKind} portrait={false}/></div>}
+          {!catalog && !mini && o.kind !== "メニュー" && (
             <fieldset className="min-w-0">
               <legend className="mb-2 font-bold">デザイン</legend>
               <div className="design-options">
@@ -387,13 +389,13 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
               <label>
                 ラベルサイズ
                 <select
-                  value={o.size}
-                  onChange={(e) => set({ ...o, size: e.target.value })}
+                  value={mini ? o.miniSize : o.size}
+                  onChange={(e) => set(mini ? { ...o, miniSize: e.target.value } : { ...o, size: e.target.value })}
                 >
                   {Object.entries(presets).map(([size, n]) => (
                     <option key={size} value={size}>
-                      {size}（{o.kind === "タグ" ? n : 2 * n}×
-                      {o.kind === "タグ" ? 2 * n : n}mm）
+                      {size}（{mini || o.kind === "タグ" ? n : 2 * n}×
+                      {!mini && o.kind === "タグ" ? 2 * n : n}mm）
                     </option>
                   ))}
                   <option>カスタム</option>
@@ -412,7 +414,15 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
               </select>
             </label>
           </div>
-          {!catalog && o.kind !== "メニュー" && o.size === "カスタム" && (
+          {mini && o.miniSize === "カスタム" && (
+            <label>
+              一辺（mm）
+              <input type="number" min={20} step="0.1" value={o.miniEdge || ""}
+                onChange={(e) => set({ ...o, miniEdge: Number(e.target.value) })}/>
+              <small>最小20mm。QRは自動調整されます。</small>
+            </label>
+          )}
+          {!catalog && !mini && o.kind !== "メニュー" && o.size === "カスタム" && (
             <>
               <div className="row">
                 {(["long", "short"] as const).map((key) => (
@@ -434,7 +444,7 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
               <p>最小は長辺40mm・短辺20mm。QRは自動調整されます。</p>
             </>
           )}
-          {!catalog && (
+          {!catalog && !mini && (
             <div className="row">
               {(["name", "price", "photo"] as const).map((k, i) =>
                 k === "photo" && o.kind !== "メニュー" ? null : (
@@ -531,8 +541,9 @@ function DesignSample({
   portrait: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const width = portrait ? 240 : 480;
-  const height = portrait ? 480 : 240;
+  const mini = design === miniQrKind;
+  const width = mini ? 360 : portrait ? 240 : 480;
+  const height = mini ? 360 : portrait ? 480 : 240;
   useEffect(() => {
     const ctx = canvas.current!.getContext("2d")!;
     let cancelled = false;
@@ -543,9 +554,10 @@ function DesignSample({
         ctx.fillStyle = "white";
         ctx.fillRect(0, 0, width, height);
         ctx.imageSmoothingEnabled = false;
-        const pixelsPerMm = 8;
+        const pixelsPerMm = mini ? 12 : 8;
         ctx.scale(pixelsPerMm, pixelsPerMm);
-        drawLabel(
+        if (mini) drawMiniQrLabel(ctx, sample, qr, 30);
+        else drawLabel(
           ctx,
           sample,
           qr,
@@ -561,8 +573,8 @@ function DesignSample({
     return () => {
       cancelled = true;
     };
-  }, [design, width, height]);
+  }, [design, mini, width, height]);
   return (
-    <canvas ref={canvas} width={width} height={height} aria-hidden="true" />
+    <canvas ref={canvas} width={width} height={height} aria-hidden={!mini || undefined} role={mini ? "img" : undefined} aria-label={mini ? "QRミニラベルのサンプル" : undefined}/>
   );
 }

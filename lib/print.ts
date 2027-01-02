@@ -5,7 +5,7 @@ import {
 } from "./catalog";
 import { useShared } from "./shared";
 import { currentShopId, shops } from "./shops";
-import { drawLabel, dimensions, drawLabelName, drawLabelNumber, drawLabelQrId, drawPriceBlock, labelNumber } from "./label";
+import { drawLabel, drawMiniQrLabel, dimensions, miniQrDimensions, miniQrKind, drawLabelName, drawLabelNumber, drawLabelQrId, drawPriceBlock, labelNumber } from "./label";
 import QR from "qrcode";
 import { PDFDocument } from "pdf-lib";
 import { db, type Product } from "./db";
@@ -23,6 +23,8 @@ export const defaults = {
   size: "中",
   long: 60,
   short: 30,
+  miniSize: "中",
+  miniEdge: 30,
   qr: 25,
   name: true,
   price: true,
@@ -58,7 +60,7 @@ export function printLayout(o: Options) {
   const menuCols = Math.max(1, Math.floor(available / 80));
   const [width, height] = menu
     ? [available / menuCols, Math.max(34, q + 6)]
-    : dimensions(o.kind, o.size, o.long, o.short);
+    : o.kind === miniQrKind ? miniQrDimensions(o.miniSize, o.miniEdge) : dimensions(o.kind, o.size, o.long, o.short);
   const cols = menu ? menuCols : Math.floor(available / width);
   const rows = Math.floor((h - 2 * m) / height);
   if (width > available || height > h - 2 * m)
@@ -214,7 +216,9 @@ export async function renderPrintPage(
           scale: 12,
           errorCorrectionLevel: "M",
         });
-        if (!menu)
+        if (o.kind === miniQrKind)
+          drawMiniQrLabel(ctx, p, qr, width);
+        else if (!menu)
           drawLabel(ctx, p, qr, width, height, o.name, o.price, o.design);
         else {
           const qrTop = (height - q - 6.6) / 2;

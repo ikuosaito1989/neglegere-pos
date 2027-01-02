@@ -4,6 +4,13 @@ import { yen } from "./store";
 import { formatProductNumber } from "./product-number";
 
 export const presets = { 小: 20, 中: 30, 大: 40 };
+export const miniQrKind = "QRミニラベル";
+export function miniQrDimensions(size: string, custom: number): [number, number] {
+  const edge = presets[size as keyof typeof presets] ?? custom;
+  if (!Number.isFinite(edge) || edge < 20) throw Error("正方形の一辺は20mm以上にしてください");
+  return [edge, edge];
+}
+
 export function dimensions(
   kind: string,
   size: string,
@@ -269,6 +276,47 @@ function drawHorizontalInfo(
       taxSize: 1.55 * scale, netSize, netGap, weight, netPrefix,
     });
   }
+}
+
+/**
+ * Unframed square label for a shop's own packaging. The complete QR (four
+ * quiet modules on every side) must never be cropped or overlapped by text.
+ * Align each source module to an integer output pixel for crisp, small prints.
+ */
+export function drawMiniQrLabel(
+  ctx: CanvasRenderingContext2D, product: LabelProduct, qr: HTMLCanvasElement, edge: number,
+) {
+  ctx.save();
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, edge, edge);
+  ctx.fillStyle = "#000";
+  ctx.imageSmoothingEnabled = false;
+  const transform = ctx.getTransform();
+  const pixelsPerMm = Math.hypot(transform.a, transform.b);
+  const modules = qr.width / 12; // same scale:12, margin:4 as all print QR canvases
+  const modulePixels = Math.max(1, Math.round(edge * .62 * pixelsPerMm / modules));
+  const qrSize = modules * modulePixels / pixelsPerMm;
+  const aligned = (value: number, offset: number) => (Math.round(value * pixelsPerMm + offset) - offset) / pixelsPerMm;
+  const qrX = aligned((edge - qrSize) / 2, transform.e);
+  const qrY = aligned(edge * .49 - qrSize / 2, transform.f);
+  // Exactly one line, with a grapheme-safe ellipsis for long names. Never
+  // shrink a long name until it is illegible or wrap into the QR quiet zone.
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "center";
+  const maxWidth = edge * .87;
+  ctx.font = "bold " + edge * .071 + "px sans-serif";
+  const name = product.name.replace(/\s+/gu, " ").trim();
+  let title = name;
+  if (ctx.measureText(name).width > maxWidth) {
+    const chars = graphemes(name);
+    while (chars.length && ctx.measureText(chars.join("").trimEnd() + "…").width > maxWidth) chars.pop();
+    title = chars.join("").trimEnd() + "…";
+  }
+  ctx.fillText(title, edge / 2, edge * .108, maxWidth);
+  ctx.drawImage(qr, qrX, qrY, qrSize, qrSize);
+  drawLabelNumber(ctx, product, edge / 2, edge * .861, maxWidth, edge * .052);
+  drawLabelQrId(ctx, product, edge / 2, edge * .94, maxWidth, edge * .044);
+  ctx.restore();
 }
 
 export function drawLabel(

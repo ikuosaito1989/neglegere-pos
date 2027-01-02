@@ -1339,6 +1339,20 @@ body[data-back-gesture]:not(:has([data-back-live]))::after {
 .install-guide .install-later { border: 1px solid var(--install-line); }
 @media print { .install-guide { display: none; } }
 
+.mini-qr-sample {
+  display: flex;
+  justify-content: center;
+  background: var(--paper);
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+.mini-qr-sample canvas {
+  width: min(65%, 156px);
+  height: auto;
+  aspect-ratio: 1;
+}
+
 .design-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
