@@ -53,6 +53,18 @@ for(const width of [320,390]){
   });
 }
 test("補助シートの登場演出は操作領域内に収め、開いた直後も閉じられる",async({page})=>{
+  await page.addInitScript(()=>{
+    const original=Element.prototype.animate;
+    Element.prototype.animate=function(...args:Parameters<typeof original>){
+      const animation=original.apply(this,args);
+      if(this instanceof HTMLDialogElement&&this.hasAttribute("data-sheet-panel")){
+        const effect=animation.effect as KeyframeEffect;
+        if(effect.getKeyframes().some(frame=>frame.transform==="translateY(7px)"))
+          this.dataset.testEntryDuration=String(effect.getComputedTiming().duration);
+      }
+      return animation;
+    };
+  });
   await page.goto("/");
   const trigger=page.getByRole("button",{name:/^店舗を切り替える：/});
   await trigger.click();
@@ -61,10 +73,10 @@ test("補助シートの登場演出は操作領域内に収め、開いた直�
     const grip=node.querySelector<HTMLElement>(".pos-sheet-grip")!;
     const style=getComputedStyle(node);
     const shift=style.transform==="none"?0:Math.abs(new DOMMatrixReadOnly(style.transform).m42);
-    return {height:grip.getBoundingClientRect().height,shift,name:style.animationName,duration:parseFloat(style.animationDuration)};
+    return {height:grip.getBoundingClientRect().height,shift,duration:Number((node as HTMLElement).dataset.testEntryDuration??Infinity)};
   });
-  expect(geometry.name).toBe("pos-sheet-rise");
-  expect(geometry.duration).toBeLessThanOrEqual(.12);
+  expect(geometry.duration).toBeGreaterThan(0);
+  expect(geometry.duration).toBeLessThanOrEqual(120);
   expect(geometry.height).toBeGreaterThanOrEqual(26);
   expect(geometry.shift).toBeLessThan(geometry.height/2);
   await page.keyboard.press("Escape");await expect(panel).toBeHidden();

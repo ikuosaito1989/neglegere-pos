@@ -7,6 +7,13 @@ const guide=(page:Page)=>page.getByRole("dialog",{name:"操作マニュアル",e
 const scroll=(page:Page)=>page.evaluate(()=>document.documentElement.hasAttribute("data-ios-standalone")?document.querySelector("body > main")?.scrollTop??0:window.scrollY);
 const atRoot=(page:Page)=>expect(guide(page).getByRole("heading",{name:"機能別ガイド"})).toBeVisible();
 const origin=process.env.POS_URL||"http://localhost:3000";
+type SlideSample={opacity:string;background:string;x:number;width:number;height:number;viewportWidth:number;viewportHeight:number;retained:boolean;tab:string|null};
+type SlideProbe={
+ frames:Array<{transform?:string;opacity?:string|number}>;
+ duration:number;
+ samples:SlideSample[];
+ sought:SlideSample[];
+};
 
 for(const mode of [
  {name:"PC・明るい画面",width:1280,height:800,mobile:false,ios:false,android:false,dark:false,reduced:false},
@@ -25,12 +32,51 @@ for(const mode of [
    const media=window.matchMedia.bind(window);
    window.matchMedia=query=>query==="(display-mode: standalone)"?media("(min-width: 0px)"):media(query);
   }
-  const calls:Array<{frames:unknown;options:unknown}>=[];
+  const calls:SlideProbe[]=[];
   Object.defineProperty(window,"manualSlides",{value:calls});
   const animate=Element.prototype.animate;
   Element.prototype.animate=function(frames,options){
-    if(this.classList.contains("pos-manual-dialog"))calls.push({frames,options});
-    return animate.call(this,frames,options);
+    const animation=animate.call(this,frames,options);
+    if(this instanceof HTMLDialogElement&&this.classList.contains("pos-manual-dialog")){
+      // Motion uses property-indexed keyframes. Inspect the browser's actual
+      // resolved effect, not the old raw array-shaped arguments to animate().
+      const effect=animation.effect as KeyframeEffect;
+      const slide:SlideProbe={frames:effect.getKeyframes().map(frame=>({transform:frame.transform as string|undefined,opacity:frame.opacity as string|number|undefined})),
+        duration:Number(effect.getComputedTiming().duration),samples:[],sought:[]};
+      calls.push(slide);
+      const node=this,previous=document.querySelector("body > main");
+      function read():SlideSample{
+        const style=getComputedStyle(node),r=node.getBoundingClientRect();
+        return {opacity:style.opacity,background:style.backgroundColor,x:r.x,width:r.width,height:r.height,
+          viewportWidth:innerWidth,viewportHeight:innerHeight,
+          retained:!!previous&&previous.isConnected&&previous===document.querySelector("body > main"),tab:previous?.getAttribute("aria-label")??null};
+      }
+      // A busy CI worker can miss the entire short (260ms) interval between
+      // requestAnimationFrame callbacks. Seek the actual native Motion effect
+      // synchronously, read the browser's interpolated geometry at five exact
+      // times, then restore playback before returning to application code.
+      // This verifies the real effect, not a synthetic motion formula.
+      const originalTime=animation.currentTime,wasPlaying=animation.playState==="running";
+      animation.pause();
+      try{
+        for(const progress of [0,.25,.5,.75,1]){
+          animation.currentTime=slide.duration*progress;
+          slide.sought.push(read());
+        }
+      }finally{
+        animation.currentTime=originalTime??0;
+        if(wasPlaying)animation.play();
+      }
+      // Keep the independent real-time trace for every frame the compositor
+      // schedules during normal playback, including interruption and close.
+      function sample(){
+        if(!node.open||!node.isConnected)return;
+        slide.samples.push(read());
+        if(animation.pending||animation.playState==="running")requestAnimationFrame(sample);
+      }
+      sample();
+    }
+    return animation;
   };
  },{ios:mode.ios,android:mode.android});
  try{
@@ -87,11 +133,44 @@ for(const mode of [
     await expect(button(page,"設定")).toHaveAttribute("aria-current","true");
   }
   await page.goForward();await atRoot(page);await page.goBack();await expect(guide(page)).not.toBeVisible();
-  const slides=await page.evaluate(()=> (window as unknown as {manualSlides:Array<{frames:Array<{transform:string;opacity:number}>}>}).manualSlides);
+  const slides=await page.evaluate(()=> (window as unknown as {manualSlides:SlideProbe[]}).manualSlides);
+  await testInfo.attach("manual-motion-frames",{body:JSON.stringify(slides),contentType:"application/json"});
   if(mode.reduced)expect(slides).toHaveLength(0);
   else {
-   expect(slides.some(x=>x.frames[0].transform==="translate3d(100%,0,0)"&&x.frames[1].transform==="translate3d(0,0,0)"&&x.frames.every(f=>f.opacity===1))).toBe(true);
-   expect(slides.some(x=>x.frames[1].transform==="translate3d(100%,0,0)"&&x.frames.every(f=>f.opacity===1))).toBe(true);
+   // The transform-only Motion effect must keep the opaque CSS surface;
+   // any explicitly animated opacity must still be exactly 1.
+   const normalize=(value?:string)=>value?.replace(/\s+/g,"").replace(/(?<=[(,])0px(?=[,)])/g,"0");
+   expect(slides.length).toBeGreaterThanOrEqual(2);
+   for(const slide of slides){
+     expect(slide.frames).toHaveLength(2);
+     expect(slide.duration).toBe(260);
+     expect(slide.frames.every(f=>f.opacity===undefined||Number(f.opacity)===1)).toBe(true);
+     expect(slide.samples.length).toBeGreaterThan(0);
+     expect(slide.sought).toHaveLength(5);
+     expect([...slide.samples,...slide.sought].every(f=>f.opacity==="1"&&f.background===slide.samples[0].background&&
+       /^rgb\(/.test(f.background)&&f.retained&&f.tab==="設定"&&
+       f.width>=f.viewportWidth-1&&f.height>=f.viewportHeight-1)).toBe(true);
+   }
+   const entered=slides.filter(s=>normalize(s.frames[0].transform)==="translate3d(100%,0,0)"&&normalize(s.frames[1].transform)==="translate3d(0,0,0)");
+   const exited=slides.filter(s=>normalize(s.frames[1].transform)==="translate3d(100%,0,0)");
+   expect(entered.length).toBeGreaterThan(0);
+   expect(exited.length).toBeGreaterThan(0);
+   // Exact-time browser samples must cover the whole opaque translation
+   // with ordered geometry and genuine intermediate positions. Rapid back
+   // may start mid-entry, but at least one ordinary exit must traverse the
+   // whole viewport from its resting position; every exit reaches the edge.
+   const mid=(s:SlideProbe)=>s.sought.slice(1,-1).every(f=>f.x>1&&f.x<f.viewportWidth-1);
+   for(const slide of entered){
+     expect(slide.sought[0].x).toBeGreaterThanOrEqual(slide.sought[0].viewportWidth-1);
+     expect(Math.abs(slide.sought[4].x)).toBeLessThanOrEqual(1);
+     expect(slide.sought.every((f,i)=>!i||f.x<=slide.sought[i-1].x+1)).toBe(true);
+     expect(mid(slide)).toBe(true);
+   }
+   for(const slide of exited){
+     expect(slide.sought[4].x).toBeGreaterThanOrEqual(slide.sought[4].viewportWidth-1);
+     expect(slide.sought.every((f,i)=>!i||f.x>=slide.sought[i-1].x-1)).toBe(true);
+   }
+   expect(exited.some(slide=>Math.abs(slide.sought[0].x)<=1&&mid(slide))).toBe(true);
   }
   await button(page,"レジ").click();
   await expect(page.getByRole("region",{name:"カート"})).toContainText("架空マニュアル商品");

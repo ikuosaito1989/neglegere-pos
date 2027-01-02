@@ -487,3 +487,6 @@ body:has(.help-chat[data-active]) {
 .help-chat,.help-chat .conversation,.help-detail,.help-detail-body,.thread-drawer,.thread-results{touch-action:pan-y}
 /* Conversation skeleton uses same neutral palette and no opacity changes. */
 .help-chat .help-skeleton-bubble i{background:var(--skeleton-base);opacity:1;animation:none;}
+
+:root[data-pos-motion-present] .help-chat :is(.help-typing,.help-typing span,.thread-drawer[open],.question-enter,.reply-enter){animation:none!important}
+:root[data-pos-motion-present] .help-detail [data-focused-refund]{animation:none!important}

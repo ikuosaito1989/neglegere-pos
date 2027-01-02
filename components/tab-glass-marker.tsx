@@ -2,9 +2,9 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import type { LucideIcon } from "lucide-react";
 import { menuDragStart, menuDragEnd } from "./use-menu-drag";
+import { nativeVisual, motionEase, type MotionHandle } from "../lib/pos-motion";
 
-const duration = 330;
-const easing = "cubic-bezier(.20,.77,.24,1)";
+const duration = .33;
 const offset = (index:number) => `translateX(${index * 100}%)`;
 const opposite = (index:number,count:number) => `translateX(${-index * 100 / count}%)`;
 type Props = {tab:number; tabs:readonly string[]; icons:readonly LucideIcon[]; disabled:readonly number[]; enabled:boolean};
@@ -23,7 +23,7 @@ export function TabGlassMarker({tab,tabs,icons,disabled,enabled}:Props) {
     const mark=marker.current,lens=shape.current,copy=strip.current,rim=shine.current,bar=mark?.parentElement;
     if(!mark||!lens||!copy||!rim||!bar)return;
     const media=window.matchMedia("(prefers-reduced-motion: reduce)");
-    let sequence=0,animations:Animation[]=[];
+    let sequence=0,animations:MotionHandle[]=[];
     const count=tabs.length;
     function place(index:number){
       mark!.style.transform=offset(index);
@@ -46,7 +46,7 @@ export function TabGlassMarker({tab,tabs,icons,disabled,enabled}:Props) {
     function stop(){
       sequence++;
       for(const a of animations)a.cancel();
-      animations=[];
+      animations=[];lens!.style.removeProperty("transform");rim!.style.removeProperty("opacity");
       delete mark!.dataset.glassMoving;
     }
     function snap(){
@@ -58,22 +58,17 @@ export function TabGlassMarker({tab,tabs,icons,disabled,enabled}:Props) {
       if(Math.abs(next-from)<.001&&Math.max(...scale)<1.02)return;
       // Use only transform/opacity on a tiny fixed nav region. Every motion can
       // be interrupted from its actual displayed position, not its old target.
-      const id=sequence, timing={duration,easing,fill:"both" as FillMode};
+      const id=sequence;
       mark!.dataset.glassMoving="";
-      try{
-        const travel=mark!.animate([{transform:offset(from)},{transform:offset(next)}],timing);
-        animations.push(travel);
-        animations.push(copy!.animate([{transform:opposite(from,count)},{transform:opposite(next,count)}],timing));
-        animations.push(lens!.animate([
-          {transform:`scale(${scale[0]},${scale[1]})`,offset:0,easing:"cubic-bezier(.14,.8,.25,1)"},
-          {transform:"scale(1.33,1.20)",offset:.28,easing:"ease-out"},
-          {transform:"scale(1.24,1.17)",offset:.59,easing:"ease-in-out"},
-          {transform:"scale(1.08,1.07)",offset:.83},
-          {transform:"scale(1)",offset:1},
-        ],{duration,fill:"both"}));
-        animations.push(rim!.animate([{opacity:0},{opacity:1,offset:.25},{opacity:.86,offset:.65},{opacity:0}],{duration,fill:"both"}));
-        travel.onfinish=()=>{if(sequence===id){stop();place(next);}};
-      }catch{snap();}
+      const travel=nativeVisual(mark!,"transform",[offset(from),offset(next)],{duration,ease:motionEase.glass,
+        onComplete:()=>{if(sequence===id){stop();place(next);}}});
+      const optics=nativeVisual(copy!,"transform",[opposite(from,count),opposite(next,count)],{duration,ease:motionEase.glass});
+      const expanding=nativeVisual(lens!,"transform",[
+        `scale(${scale[0]},${scale[1]})`,"scale(1.33,1.20)","scale(1.24,1.17)","scale(1.08,1.07)","scale(1)"
+      ],{duration,times:[0,.28,.59,.83,1],ease:[[.14,.8,.25,1],"easeOut","easeInOut","linear"]});
+      const gleam=nativeVisual(rim!,"opacity",[0,1,.86,0],{duration,times:[0,.25,.65,1],ease:"linear"});
+      animations=[travel,optics,expanding,gleam].filter((a):a is MotionHandle=>!!a);
+      if(animations.length!==4)snap();
     }
     const motionControl={move};
     control.current=motionControl;

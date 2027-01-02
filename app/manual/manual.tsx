@@ -1,4 +1,5 @@
 "use client";
+import {usePosMotionPresentation} from "../../components/pos-motion-presentation";
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ArrowLeft, BookOpen, Package, Barcode, ScanLine, ChartColumn, Settings, ChevronRight, Search, X, Lightbulb } from "lucide-react";
 import {ManualFigure} from "../../components/manual-figure";
@@ -55,6 +56,7 @@ function findArticles(words:string[], category?:string) {
   }).sort((a,b)=>a.approximate-b.approximate || (a.approximate ? b.matchedTitles-a.matchedTitles : 0)).map(({row})=>row.a);
 }
 export function Manual({ localAiOnly=false, embedded=false, active=true, onExit }: { localAiOnly?: boolean; embedded?:boolean; active?:boolean; onExit?:()=>void }) {
+  usePosMotionPresentation();
   const [view,setView] = useState<View>(localAiOnly ? {...home,ai:true} : home);
   const [firstGuide,setFirstGuide]=useState(false);
   useEffect(()=>{if(!active)queueMicrotask(()=>setFirstGuide(false));},[active]);

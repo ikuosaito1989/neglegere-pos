@@ -5,6 +5,7 @@ import {cancelPendingNavigation,cancelDetailPresentation} from "../lib/detail-tr
 import { flushSync } from "react-dom";
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { scrollToPageTop, clearDetailScroll, captureTabPosition, restoreTabPosition } from "../lib/scroll";
+import { createMotionTrack } from "../lib/pos-motion";
 import { useMenuDrag } from "./use-menu-drag";
 
 type Gesture = {
@@ -49,9 +50,10 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
   const history = useRef<{tab:number;position:ReturnType<typeof captureTabPosition>}[]>([]);
   const pane = useRef<HTMLElement>(null);
   const start = useRef<Gesture | null>(null);
+  const cue=useRef<ReturnType<typeof createMotionTrack>|null>(null);
   const clear=useCallback((keepPresentation?:unknown)=>{
     if(keepPresentation!==true)cancelBackDragPresentation();
-    start.current=null;
+    start.current=null;cue.current?.destroy();cue.current=null;
     document.body.removeAttribute("data-back-gesture");
     document.body.style.removeProperty("--back-gesture-x");
   },[]);
@@ -143,7 +145,8 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     // Move the actual surface; do not clone screens or shift fixed-child geometry.
     document.body.dataset.backGesture="";
     const following=pane.current&&moveMainBackDrag(pane.current,dx);
-    document.body.style.setProperty("--back-gesture-x",following?"0px":Math.min(36,dx/5)+"px");
+    if(!cue.current)cue.current=createMotionTrack(0,value=>document.body.style.setProperty("--back-gesture-x",value+"px"));
+    cue.current.jump(following?0:Math.min(36,dx/5));
   }
   function finish(commit:boolean){
     const g=start.current;

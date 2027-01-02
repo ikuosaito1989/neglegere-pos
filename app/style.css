@@ -1879,11 +1879,11 @@ body[data-back-gesture]:not(:has([data-back-live]))::after {
   min-width: 0;
   background: var(--paper);
   touch-action: pan-y;
-  transition: transform .18s ease;
 }
-.product-swipe-content[data-dragging] { transition: none; }
+
 .product-swipe-content:focus-visible { outline-offset: -3px; }
 .product-swipe-delete {
+  visibility:hidden;
   position: absolute;
   right: 2px;
   top: 50%;
@@ -1904,7 +1904,7 @@ body[data-back-gesture]:not(:has([data-back-live]))::after {
 }
 .product-swipe-delete:focus-visible { outline-offset: -3px; }
 @media (prefers-reduced-motion: reduce) {
-  .product-swipe-content { transition: none; }
+
 }
 
 /* Photo background editor: isolated cross-origin frame, mounted only on demand. */
@@ -2427,6 +2427,10 @@ body[data-back-gesture]:not(:has([data-back-live]))::after {
 :root[data-pos-detail-slide="forward"]::view-transition-new(root) { animation: pos-slide-new-forward 260ms cubic-bezier(.22,.76,.23,1) both; z-index: 2; }
 :root[data-pos-detail-slide="back"]::view-transition-old(root) { animation: pos-slide-old-back var(--pos-detail-duration, 260ms) cubic-bezier(.22,.76,.23,1) both; z-index: 2; }
 :root[data-pos-detail-slide="back"]::view-transition-new(root) { animation: pos-slide-new-back var(--pos-detail-duration, 260ms) cubic-bezier(.22,.76,.23,1) both; z-index: 1; }
+/* Motion drives the same two opaque snapshots after ready; legacy WebViews
+   that lack WAAPI pseudo-elements keep the guarded native CSS fallback. */
+:root[data-pos-motion-snapshot]::view-transition-old(root),
+:root[data-pos-motion-snapshot]::view-transition-new(root){animation:none!important;}
 @keyframes pos-slide-old-forward { from{transform:translateX(0)}to{transform:translateX(calc(var(--pos-detail-width) * -.25))} }
 @keyframes pos-slide-new-forward { from{transform:translateX(var(--pos-detail-width))}to{transform:translateX(0)} }
 @keyframes pos-slide-old-back { from{transform:translateX(var(--pos-back-from, 0px))}to{transform:translateX(var(--pos-detail-width))} }
@@ -3028,3 +3032,11 @@ html[data-ios-standalone],html[data-ios-standalone] body {overscroll-behavior-x:
 [data-back-chrome-render] nav > div{background:var(--paper);-webkit-backdrop-filter:none;backdrop-filter:none;}
 [data-back-rear-paper],[data-back-front-paper]{position:fixed;top:0;bottom:0;background:var(--bg);z-index:0;pointer-events:none!important;}
 [data-back-front-paper]{z-index:2;}
+
+/* Motion takes ownership after the POS's first layout; existing CSS is a
+   pre-hydration/platform fallback only. No generic page opacity animation. */
+:root[data-pos-motion-present] :is(.searchFrame,.scanSheet,.quantity,.notification-toast svg,.clearable-spinner,.pull-refresh[data-refreshing] svg,.loading-track[data-indeterminate] .loading-fill,.pos-skeleton,img[data-skeleton-image="loading"],dialog[open]:not([data-sheet-panel])){animation:none!important}
+:root[data-pos-motion-present] :is(.searchFrame,.aim,.loading-fill,.first-guide-progress>span,.product-swipe-content){transition:none!important}
+:root[data-pos-motion-present] :is(button,a,summary,input:is([type=button],[type=submit],[type=reset]),[role=button]){transition:none!important}
+:root[data-pos-motion-present] input[type=checkbox]::before{transition:none!important}
+:root[data-pos-motion-present] dialog[data-back-live]::backdrop,:root[data-pos-motion-present] dialog[data-back-exit]::backdrop{transition:none!important}
