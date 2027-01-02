@@ -1,3 +1,4 @@
+import { interactionFeedback } from "../lib/interaction-feedback";
 import "./cart-discount.css";
 import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
 import {findBackControl} from "../lib/back-gesture";
@@ -354,6 +355,7 @@ export function Register({
       await checkoutCartDraft(payment, (draft, confirmed, authorization) => checkout(
         draft.checkoutId, draft.cart, Number(draft.discount), confirmed.paid, confirmed.method, confirmed.cashPayment, authorization, {discountMode:draft.discountMode,notes:draft.notes},
       ), retry ? undefined : qrPayment);
+      interactionFeedback("checkout", checkoutId);
 
       if (sound) {
         try {
@@ -383,6 +385,7 @@ export function Register({
     } catch (e) {
       if(e instanceof PaymentMethodUnavailableError){
         setSelectedQr(undefined);
+        interactionFeedback("error");
         notify(e.message);
       }else if(isStorageQuotaError(e)){
         const unresolved=Boolean(useCartDrafts.getState().payment);
@@ -391,6 +394,7 @@ export function Register({
       }else if(e instanceof OfflineCheckoutExpiredError){
         // A fresh attempt can expire before staging. The durable cart
         // retains its original ID; do not imply success or create a new sale.
+        interactionFeedback("error");
         notify(offlineCheckoutExpiredMessage);
         void refresh().catch(()=>undefined);
       }else fail(e);

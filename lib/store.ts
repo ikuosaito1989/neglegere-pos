@@ -1,3 +1,4 @@
+import { interactionFeedback } from "./interaction-feedback";
 import { native } from "./platform";
 import {isNavigationInterruption} from "./page-lifecycle";
 import { create } from "zustand";
@@ -28,6 +29,7 @@ export function notify(message: string) {
 }
 export function fail(e: unknown, quotaDialog:StorageDialog="save") {
   if(isNavigationInterruption(e))return;
+  interactionFeedback("error");
   reportPublicError(e);
   if(noteStorageFailure(e,quotaDialog))return;
   if(requiresOperationRecovery(e))recoverOperation(e);

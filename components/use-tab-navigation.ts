@@ -17,10 +17,11 @@ type Gesture = {
 const tabKey = "pos.tab";
 const subscribe = () => () => {};
 
-export function useTabNavigation(initial: number, count: number, disabled: number[],prepare?: (next:number,commit:()=>void)=>void,scope:()=>string=()=>"") {
+export function useTabNavigation(initial: number, count: number, disabled: number[],prepare?: (next:number,commit:()=>void)=>void,scope:()=>string=()=>"",nativeInitialTab?:number) {
   const saved = useSyncExternalStore(
     subscribe,
     () => {
+      if(nativeInitialTab!==undefined)return nativeInitialTab;
       try {
         const value = localStorage.getItem(tabKey);
         const index = Number(value);

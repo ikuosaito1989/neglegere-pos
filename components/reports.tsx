@@ -1,3 +1,4 @@
+import {useNativeResumeView,type NativeRestore} from "./use-native-resume";
 import {SkeletonRows,SkeletonBlock} from "./skeleton";
 import { native } from "../lib/platform";
 import {GuideArt} from "./guide-art";
@@ -66,10 +67,11 @@ import { IndexedPager } from "./indexed-pager";
 import { GrossProfit, grossMonthPeriod, prepareGross, type PreparedGross } from "./gross-profit";
 export type { PreparedReports } from "../lib/report-read";
 export function prepareReports(){return readOverview(returnDay(Date.now()));}
-function HistoryPanel({initial,onBack,indexReady}:{initial:HistoryPage;onBack:()=>void;indexReady:boolean}){
+function HistoryPanel({initial,onBack,indexReady,onPageReady}:{initial:HistoryPage;onBack:()=>void;indexReady:boolean;onPageReady?:(page:number)=>void}){
   const [page,setPage]=useState(initial.page);
   const cache=useRef(initial);
   const loaded=useLiveQuery(async()=>{const data=await readReportHistory(page,cache.current,indexReady);cache.current=data;return data;},[page,indexReady])??initial;
+  useLayoutEffect(()=>{if(loaded.requested===page)onPageReady?.(loaded.page);},[loaded.requested,loaded.page,page,onPageReady]);
   return <section>
     <BackHeading title="売上履歴一覧" onBack={onBack}/>
     <IndexedPager count={loaded.count} page={loaded.page} pending={loaded.requested!==page} label="売上履歴" go={setPage}>
@@ -119,7 +121,7 @@ function SummaryPanel({initial,onBack,today,indexReady,children,exportButton,exp
   </div>;
 }
 function ReportOverviewSkeleton(){return <div className="split"><section className="sales-overview"><h2>本日の売上</h2><SkeletonBlock className="pos-skeleton-total"/><SkeletonRows label="売上を読み込み中" rows={2}/><SkeletonBlock className="pos-skeleton-panel"/></section><section><h2>売上履歴</h2><SkeletonRows label="売上履歴を読み込み中" rows={2}/></section></div>;}
-export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegister?:()=>void}={}) {
+export function Reports({prepared,onRegister,nativeRestore}:{prepared?:PreparedReports;onRegister?:()=>void;nativeRestore?:NativeRestore}={}) {
   const currentDay=useSalesDay();
   const exportSection=useRef<HTMLElement>(null);
   function openExport(){
@@ -129,6 +131,10 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
     if(exportSection.current)scrollToListStart(exportSection.current);
   }
   const [history,setHistory]=useState<HistoryPage>();
+  const [historyPage,setHistoryPage]=useState(0);
+  const resumeHistoryPage=nativeRestore?.snapshot.sales?.page;
+  const [restoreHistoryFailed,setRestoreHistoryFailed]=useState(false);
+  const restoringHistory=resumeHistoryPage!==undefined&&!history&&!restoreHistoryFailed;
   const [summary,setSummary]=useState<PreparedSummary>();
   const [cashPrepared,setCashPrepared]=useState<PreparedCashClosing>();
   const canCloseCash=useShared(s=>!remoteId||(s.active?.role==="owner"&&s.account?.cashClosing));
@@ -159,6 +165,21 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
     // Keep the last authorized complete layout for Back until the fresh read resolves.
     setLastOverview({data:next,scope});return next;
   },[currentDay,!!history,!!cashPrepared,scopeReady,indexReady])??(lastOverview?.scope.current()&&lastOverview.data.day===currentDay?lastOverview.data:prepared?.day===currentDay?prepared:undefined);
+  useEffect(()=>{
+    if(!restoringHistory||resumeHistoryPage===undefined||!scopeReady)return;
+    const selected=captureReportScope();let cancelled=false;
+    void readReportHistory(resumeHistoryPage).then(data=>{
+      if(cancelled||!selected.current())return;
+      setHistoryPage(data.page);setHistory(data);
+    }).catch(()=>{
+      if(cancelled)return;
+      setRestoreHistoryFailed(true);nativeRestore?.finish();
+    });
+    return()=>{cancelled=true;};
+  // Resume identity is a fixed startup page, never re-issued on every render.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[restoringHistory,resumeHistoryPage,scopeReady]);
+  useNativeResumeView(3,scopeReady&&!restoringHistory&&!summary&&!cashPrepared&&(!!history||!!result&&result.day===currentDay),nativeRestore,undefined,history?{view:"history",page:historyPage}:undefined);
   // Native PWA focus restoration can reset the pane after the detail has
   // unmounted. Restore only an explicit Back, after the overview's actual rows
   // exist. Cancel the delayed restoration as soon as the user interacts.
@@ -174,16 +195,16 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
   },[history,summary,cashPrepared,result,scopeReady,currentDay]);
   function openHistory(){
     const scope=captureReportScope(),restore=rememberPageScrollPosition();
-    void prepareNavigation("report-history",()=>readReportHistory(0),data=>{if(!summary)overviewReturn.current=restore;setHistory(data);scrollToPageTop();},scope.current).catch(fail);
+    void prepareNavigation("report-history",()=>readReportHistory(0),data=>{if(!summary)overviewReturn.current=restore;setHistoryPage(data.page);setHistory(data);scrollToPageTop();},scope.current).catch(fail);
   }
   function openDetail(){
     const scope=captureReportScope(),restore=rememberPageScrollPosition();
     void prepareNavigation("report-detail",()=>readReportSummary("日別"),data=>{overviewReturn.current=restore;setSummary(data);scrollToPageTop();},scope.current).catch(fail);
   }
   if(!scopeReady)return null;
-  if(!currentDay)return <ReportOverviewSkeleton/>;
+  if(!currentDay||restoringHistory)return <ReportOverviewSkeleton/>;
   if(cashPrepared&&canCloseCash)return <CashClosing prepared={cashPrepared} onBack={()=>{restoringOverview.current=true;setCashPrepared(undefined);}}/>;
-  if(history)return <HistoryPanel indexReady={indexReady} initial={history} onBack={()=>{if(!summary)restoringOverview.current=true;setHistory(undefined);}}/>;
+  if(history)return <HistoryPanel indexReady={indexReady} initial={history} onPageReady={setHistoryPage} onBack={()=>{if(!summary)restoringOverview.current=true;setHistory(undefined);}}/>;
   if(!result||result.day!==currentDay)return <ReportOverviewSkeleton/>;
   const lower=<>
     <section>
@@ -495,7 +516,7 @@ function ContactSettings({onBack}: {onBack: () => void}) {
   );
 }
 
-export function Preferences({ preview = false, onHelp, onManual,initialAccount=false,onAccountOpened }: { preview?: boolean; onHelp?: () => void; onManual?:()=>void;initialAccount?:boolean;onAccountOpened?:()=>void }) {
+export function Preferences({ preview = false, onHelp, onManual,initialAccount=false,onAccountOpened,nativeRestore }: { nativeRestore?:NativeRestore;preview?: boolean; onHelp?: () => void; onManual?:()=>void;initialAccount?:boolean;onAccountOpened?:()=>void }) {
   const admin = useShared((s) => !remoteId || s.active?.role === "owner");
   const account = useShared(s => s.account);
   const activeRole = useShared(s => s.active?.role);
@@ -511,6 +532,7 @@ export function Preferences({ preview = false, onHelp, onManual,initialAccount=f
   const [panel, setPanel] = useState<SettingPanel|undefined>(initialAccount&&!preview?"account":undefined);
   useEffect(()=>{if(initialAccount&&!preview)onAccountOpened?.();},[initialAccount,preview,onAccountOpened]);
   const [firstGuide,setFirstGuide]=useState(false);
+  useNativeResumeView(4,!panel&&!preview&&!firstGuide,nativeRestore);
   const [prepared,setPrepared]=useState<{store?:PreparedStoreInfo;payment?:PaymentQr[];sound?:ScanSound;usage?:PreparedUsage}>({});
   const alive=useRef(true);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);

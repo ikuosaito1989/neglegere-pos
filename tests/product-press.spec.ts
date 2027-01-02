@@ -62,8 +62,9 @@ for (const shared of [false, true]) {
     const before = await row.evaluate(node => getComputedStyle(node).backgroundColor);
     await row.scrollIntoViewIfNeeded();
     if (browserName === "chromium") {
-      // Hold a physical touch across an actual paint, then go through the same
-      // release/navigation. A screenshot is useful in CI artifacts if needed.
+      // Hold a physical touch across an actual paint. The screenshot can take
+      // longer than the intended 500ms long-press shortcut on slow CI, so
+      // cancel this press and test a separate, ordinary short tap below.
       const box = (await row.boundingBox())!;
       const x = box.x + box.width * .6, y = box.y + box.height * .5;
       const client = await context.newCDPSession(page);
@@ -72,8 +73,11 @@ for (const shared of [false, true]) {
       await expect(row).toHaveCSS("filter", "none");
       await expect(row).toHaveCSS("scale", "0.95");
       await page.screenshot({path: testInfo.outputPath("row-pressed.png")});
-      await client.send("Input.dispatchTouchEvent", {type:"touchEnd",touchPoints:[]});
+      await client.send("Input.dispatchTouchEvent", {type:"touchCancel",touchPoints:[]});
+      await expect(row).not.toHaveAttribute("data-pressed", "");
+      await expect(page.getByRole("dialog",{name:product.name+"の操作"})).toBeHidden();
       await client.detach();
+      await row.tap();
     } else {
       // WebKit uses its native touchscreen driver (no synthetic PointerEvent).
       await row.tap();

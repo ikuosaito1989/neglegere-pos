@@ -22,6 +22,7 @@ import { useSharing, ExternalInvite, Sharing } from "../components/sharing";
 import { ShopSwitcher } from "../components/shops";
 import { usePullToRefresh } from "../components/use-pull-to-refresh";
 import { useTabNavigation } from "../components/use-tab-navigation";
+import {useNativeLaunch,useNativeCheckpoint} from "../components/use-native-resume";
 import { Logo } from "../components/logo";
 import { UpdateNotice } from "../components/app-update";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -36,7 +37,7 @@ import {
 } from "lucide-react";
 import { db } from "../lib/db";
 import {authorizedCatalogScope,prepareProductCatalog,useProductCatalog} from "../components/use-product-catalog";
-import {ProductReadingContext,useProductReadingPreparation} from "../components/product-reading-context";
+import {ProductReadingContext,useProductReadingPreparation,readingSearchStatus} from "../components/product-reading-context";
 import type { Product } from "../lib/db";
 import { Products } from "../components/products";
 import { Print } from "../components/print";
@@ -136,7 +137,9 @@ export default function App() {
     const scope=tabScope();
     void prepareNavigation("tab:reports",()=>prepareReports(),data=>{setPreparedReports({data,scope});commit();},()=>tabScope()===scope&&!useShared.getState().offline,false).catch(fail);
   }
-  const { tab, restored, visit, gestures, menu } = useTabNavigation(2,tabs.length,disabledTabs,prepareTab,tabScope);
+  const nativeLaunch=useNativeLaunch();
+  const { tab, restored, visit, gestures, menu } = useTabNavigation(2,tabs.length,disabledTabs,prepareTab,tabScope,nativeLaunch.initialTab);
+  const nativeRestore=nativeLaunch.restore?.snapshot.tab===tab?nativeLaunch.restore:undefined;
   function openCloudSettings(){
     if(tab===4)guardUnsaved(()=>{flushSync(()=>{setSettingsAccountEntry(true);setSettingsMenuVisit(n=>n+1);});visit(4);});
     else visit(4,()=>{setSettingsAccountEntry(true);setSettingsMenuVisit(n=>n+1);});
@@ -170,6 +173,8 @@ export default function App() {
   const {products:loadedProducts,denied:catalogDenied}=useProductCatalog(catalogAllowed&&catalogScreen);
   const products = loadedProducts ?? [];
   const readings=useProductReadingPreparation(loadedProducts,catalogAllowed&&catalogScreen);
+  const restoringProduct=tab===0&&nativeRestore?.snapshot.product&&readingSearchStatus(readings,nativeRestore.snapshot.product.query)==="pending";
+  useNativeCheckpoint(tab,sharedId!==undefined&&catalogAllowed&&!shopLoading,nativeLaunch);
   const preparedQuick = useQuickPreparation(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
   useLayoutEffect(()=>{tabReadiness.current={catalogScope:loadedProducts!==undefined?authorizedCatalogScope():undefined,quickScope:preparedQuick!==undefined?tabScope():undefined};},[loadedProducts,preparedQuick,active?.id,active?.role,sharedId]);
   useReportWarm(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
@@ -286,16 +291,16 @@ export default function App() {
             <button type="button" onClick={() => void refresh().catch(() => undefined)}>クラウド保存を確認</button>
           </section>
         )}
-        {index<=1 && loadedProducts===undefined ? catalogDenied ? (
+        {index<=1 && (loadedProducts===undefined||Boolean(restoringProduct)) ? catalogDenied ? (
           <section className="stack" role="alert" aria-label="店舗の確認が必要">
             <p>店舗または権限を確認し、開き直してください。</p>
             <button type="button" className="primary" onClick={()=>window.location.reload()}>開き直す</button>
           </section>
         ) : <section className="catalog-preparing"><SkeletonRows label="商品一覧を準備中" thumbnails rows={4}/></section> : index === 0 ? (
-          <Products products={products} initialEdit={scanEdit} onEditOpened={setScanEdit} initialNew={createProductEntry} onNewOpened={consumeProductEntry}
+          <Products products={products} nativeRestore={nativeRestore} initialEdit={scanEdit} onEditOpened={setScanEdit} initialNew={createProductEntry} onNewOpened={consumeProductEntry}
             initialRegistration={scanNew} onRegistrationOpened={setScanNew}/>
         ) : index === 1 ? (
-          <Print products={products} onProducts={()=>visit(0,()=>setCreateProductEntry(true))} onManual={()=>openManual("labels")}/>
+          <Print products={products} nativeRestore={nativeRestore} onProducts={()=>visit(0,()=>setCreateProductEntry(true))} onManual={()=>openManual("labels")}/>
         ) : index === 2 ? (
           <Register
             preview={false}
@@ -311,9 +316,9 @@ export default function App() {
             } : undefined}
           />
         ) : index === 3 ? (
-          <Reports onRegister={()=>visit(2)} prepared={preparedReports&&preparedReports.scope===tabScope()?preparedReports.data:undefined}/>
+          <Reports nativeRestore={nativeRestore} onRegister={()=>visit(2)} prepared={preparedReports&&preparedReports.scope===tabScope()?preparedReports.data:undefined}/>
         ) : (
-          <Preferences initialAccount={settingsAccountEntry} onAccountOpened={consumeAccountEntry} key={db.name + ":" + (active?.role ?? "local") + ":" + settingsMenuVisit} onHelp={openHelp} onManual={()=>openManual()} />
+          <Preferences nativeRestore={nativeRestore} initialAccount={settingsAccountEntry} onAccountOpened={consumeAccountEntry} key={db.name + ":" + (active?.role ?? "local") + ":" + settingsMenuVisit} onHelp={openHelp} onManual={()=>openManual()} />
         )}
       </>
     );
@@ -399,7 +404,7 @@ export default function App() {
         </div>
       </nav>
       <AutomaticFirstGuide authorized={sharedId!==undefined&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}
-        ready={sharedId!==undefined&&(!catalogScreen||loadedProducts!==undefined)&&(tab!==2||preparedQuick!==undefined)&&!blocked&&!navigationPending&&!external&&!helpOpen&&!manualOpen&&!syncingInitial&&!refreshing&&(!sharedId||!syncError)&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}/>
+        ready={!restoringProduct&&!nativeLaunch.waiting&&sharedId!==undefined&&(!catalogScreen||loadedProducts!==undefined)&&(tab!==2||preparedQuick!==undefined)&&!blocked&&!navigationPending&&!external&&!helpOpen&&!manualOpen&&!syncingInitial&&!refreshing&&(!sharedId||!syncError)&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}/>
       <DeviceStorageDialog/>
       <OperationRecovery/>
       {helpMounted && (!sharedId || active?.id===sharedId) && <HelpOverlay open={helpOpen} close={closeHelp} />}

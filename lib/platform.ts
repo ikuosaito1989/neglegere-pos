@@ -3,6 +3,8 @@
 // Resolve that handle only at the authenticated transport boundary.
 export interface NativePlatform {
   editorClient: "ios" | "android";
+  resumeCheckpoint?: string | null;
+  saveResumeCheckpoint(value:string|undefined):Promise<void>;
   bearer(handle: string): string;
   saveSession(token: string, previous: string | null): Promise<string>;
   clearSession(): Promise<void>;
