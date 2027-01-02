@@ -2899,3 +2899,34 @@ dialog.shop-menu-panel[open]{animation:shop-sheet-in 180ms ease-out;}
 .shop-bar>.shop-menu{min-width:0;max-width:100%;flex:0 1 auto;}
 .shop-bar .shop-select{max-width:100%;min-width:0;width:100%;justify-content:flex-start;}
 .shop-bar .shop-select .truncate{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+/* Async content reserves its final frame. Animate only the placeholder's
+   background, not an entire screen or the actual photo/QR/print output. */
+:root { --skeleton-base: #e6e3df; --skeleton-glint: #f2efeb; }
+:root[data-theme="dark"] { --skeleton-base: #48433f; --skeleton-glint: #554f4a; }
+.pos-skeleton, img[data-skeleton-image="loading"] {
+  background-color: var(--skeleton-base) !important;
+  background-image: linear-gradient(100deg, transparent 25%, var(--skeleton-glint) 50%, transparent 75%) !important;
+  background-size: 220% 100%; background-repeat: no-repeat;
+  background-position: -100% 0; animation: pos-skeleton-shimmer 1.65s linear .3s infinite;
+}
+.pos-skeleton {display:block; flex:none; border-radius:8px; min-width:0;}
+img[data-skeleton-image="loading"] {object-position:-100000px -100000px !important;color:transparent;}
+.pos-logo[data-skeleton-image="loading"] {filter:none!important;border-radius:8px;}
+.pos-skeleton-rows {display:grid; gap:12px; min-width:0;}
+.pos-skeleton-row {display:flex; margin:0; min-width:0; align-items:center; gap:12px; min-height:52px;}
+.pos-skeleton-thumb {width:54px;height:54px;border-radius:13px;}
+.pos-skeleton-lines {flex:1;min-width:0;display:grid;gap:9px;}
+.pos-skeleton-line {width:88%;height:14px;}
+.pos-skeleton-line-short {width:48%;height:11px;}
+.pos-skeleton-panel {width:100%;height:92px;border-radius:13px;}
+.pos-skeleton-total {width:60%;height:36px;}
+.pos-skeleton-inline {display:inline-block;vertical-align:middle;width:33px;height:15px;}
+.pos-skeleton-signature {height:100px;width:100%;}
+.payment-qr img[data-skeleton-image] {aspect-ratio:1;height:auto;}
+.scanSheet .scanProductImage {display:grid;place-items:center;background-color:var(--neutral-muted);}
+@keyframes pos-skeleton-shimmer {to {background-position:220% 0;}}
+@media (prefers-reduced-motion: reduce) {
+  .pos-skeleton, img[data-skeleton-image="loading"] {animation:none!important;background-image:none!important;}
+}
+@media print { .pos-skeleton, [data-skeleton-region] {visibility:hidden!important;} img[data-skeleton-image="loading"] {background:none!important;animation:none!important;object-position:initial!important;} }

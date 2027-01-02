@@ -275,7 +275,7 @@ export function Print({ products,onProducts,onManual }: { products: Product[];on
               "mm}nav,header{display:none}}"
             : ""}
         </style>
-        <PrintPreviewImage key={url} url={url} index={index} jpeg={jpeg}/>
+        <PrintPreviewImage key={url} url={url} index={index} jpeg={jpeg} width={w} height={h}/>
         {jpeg && (
           <Button
             disabled={busy}

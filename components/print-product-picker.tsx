@@ -1,3 +1,4 @@
+import {backDirection,canStartBackGesture,completedBackGesture} from "../lib/back-gesture";
 import { useEffect, useId, useMemo, useRef, useState, type RefObject, type PointerEvent } from "react";
 import { ChevronLeft, Package, Minus, Plus, Search } from "lucide-react";
 import type { Product } from "../lib/db";
@@ -46,16 +47,8 @@ export function PrintProductPicker({
     // adjustment even when the actual finger started in the empty padding.
     // The physical start location, not that adjusted activation target, must
     // distinguish the edge from an actual input or control.
-    const hit = document.elementFromPoint(event.clientX, event.clientY);
-    const target = event.currentTarget;
-    if (!event.isPrimary || !hit || !target.contains(hit) ||
-        hit.closest("button,input,textarea,select,label,a,summary,[contenteditable]") ||
-        window.getSelection()?.toString()) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-    const standalone = document.documentElement.hasAttribute("data-ios-standalone");
-    // Safari's browser history reserves its very edge outside standalone mode.
-    if (x < (standalone ? 0 : 32) || x > Math.min(52, rect.width * 0.15)) return;
+    const target=event.currentTarget;
+    if(!event.isPrimary||!(event.target instanceof Element)||!canStartBackGesture(target,event.target,event.clientX,event.clientY,{edgeOnly:true,physicalTarget:true}))return;
     gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp, target };
     // Capture only an accepted touch, not controls or vertical scrolling. The
     // pan-y touch action still allows the browser to cancel for vertical scroll.
@@ -66,8 +59,7 @@ export function PrintProductPicker({
     if (!start || event.pointerId !== start.id) return;
     const dx = event.clientX - start.x;
     const dy = Math.abs(event.clientY - start.y);
-    if (Math.max(Math.abs(dx), dy) < 8) return;
-    if (dx <= 0 || dy > dx * 0.55) {
+    if (backDirection(dx,dy)==="reject") {
       gesture.current = null;
       if (start.target.hasPointerCapture(event.pointerId))
         start.target.releasePointerCapture(event.pointerId);
@@ -79,9 +71,9 @@ export function PrintProductPicker({
     if (!start || event.pointerId !== start.id || window.getSelection()?.toString()) return;
     const dx = event.clientX - start.x;
     const dy = Math.abs(event.clientY - start.y);
-    const fast = dx >= 48 && dx >= (event.timeStamp - start.time) * 0.45;
-    if ((fast || dx >= Math.min(120, event.currentTarget.clientWidth * 0.3)) && dy <= dx * 0.45)
-      close();
+    if (completedBackGesture(dx,dy,event.timeStamp-start.time,event.currentTarget.clientWidth)){
+      if(searchActive)finishSearch();else close();
+    }
   }
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [query, setQuery] = useState("");

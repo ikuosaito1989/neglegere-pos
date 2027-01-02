@@ -1,4 +1,5 @@
 declare const POS_OTA: import("./ota/policy.mts").Config | null;
+import {activeBackSurface,backControlEnabled,findBackControl,topOpenDialog} from "../lib/back-gesture";
 import { markLocalGuidePending } from "../lib/first-guide-state";
 import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
@@ -67,18 +68,15 @@ async function start() {
   });
   if (Capacitor.getPlatform() === "android")
     await App.addListener("backButton", () => {
-      const dialog = Array.from(
-        document.querySelectorAll<HTMLDialogElement>("dialog[open]"),
-      ).at(-1);
+      const dialog=topOpenDialog();
       if (dialog) {
-        if (dialog.dispatchEvent(new Event("cancel", { cancelable: true })))
-          dialog.close();
+        if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
         return;
       }
-      const back = Array.from(
-        document.querySelectorAll<HTMLButtonElement>("main button[data-back]"),
-      ).find((b) => b.getClientRects().length && !b.closest("[inert]"));
-      if (back) back.click();
+      const main=document.querySelector<HTMLElement>("body > main");
+      if(main&&!activeBackSurface(main))return;
+      const back=main&&findBackControl(main.querySelector<HTMLElement>(".scanner.active")??main);
+      if(back){if(backControlEnabled(back))back.click();}
       else void App.minimizeApp();
     });
   await Keyboard.addListener("keyboardDidShow", () => {

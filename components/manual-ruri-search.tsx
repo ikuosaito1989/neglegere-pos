@@ -4,8 +4,9 @@ import { Search, Sparkles, Download, Trash2, ChevronRight } from "lucide-react";
 import { RURI_MAX_LENGTH, RURI_READY, RURI_REVISION, removeRuri, ruriReady, ruriAssetsCached } from "../lib/manual-ruri-model";
 import {SearchFocusHeader,useSearchFocus} from "./search-focus";
 import { LoadingCancelButton } from "./loading-cancel-button";
+import { RuriClient } from "../lib/manual-ruri-client";
+import { RuriError,ruriErrorMessage } from "../lib/manual-ruri-error";
 import guide from "../public/manual-content/ja.json";
-type Reply = { id: number; kind: "ready" | "error" | "result" | "progress"; file?: string; results?: string[] };
 
 export function ManualRuriSearch({ onArticle, articleHref }: { onArticle: (e: MouseEvent<HTMLAnchorElement>, id: string) => void; articleHref:(id:string)=>string }) {
   const {attach,finish:finishSearch,onFocus:focusSearch,onBlur:blurSearch,attribute:searchAttribute}=useSearchFocus();
@@ -16,35 +17,16 @@ export function ManualRuriSearch({ onArticle, articleHref }: { onArticle: (e: Mo
   const [submitted,setSubmitted]=useState(""),[ime,setIme]=useState(false);
   const composing=useRef(false);
   const resultIsCurrent=submitted===query.trim()&&!ime;
-  const worker = useRef<Worker | null>(null), loaded = useRef(false), sequence = useRef(0);
-  const pending = useRef<{ reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> } | null>(null);
-  function stop() {
-    worker.current?.terminate();
-    worker.current = null; loaded.current = false;
-    if (pending.current) { clearTimeout(pending.current.timer); pending.current.reject(Error("closed")); pending.current = null; }
-  }
+  const client=useRef<RuriClient|null>(null),loaded=useRef(false);
+  function stop(){client.current?.close();client.current=null;loaded.current=false;}
   useEffect(() => {
     let active = true;
     void ruriReady().then((ok) => { if (active) setReady(ok); }).catch(() => undefined);
-    return () => { active = false; sequence.current++; downloadAttempt.current=null; stop(); };
+    return () => { active = false;downloadAttempt.current=null;stop(); };
   }, []);
-  function request(command: object, progress?: (file: string) => void) {
-    if (!worker.current) worker.current = new Worker("/manual-ruri-worker.js", { type: "module", name: "pos-manual-ruri" });
-    const w = worker.current, id = ++sequence.current;
-    return new Promise<Reply>((resolve, reject) => {
-      const finish = () => { if (pending.current) clearTimeout(pending.current.timer); pending.current = null; };
-      const timer = setTimeout(() => { finish(); reject(Error("timeout")); stop(); }, 120000);
-      pending.current = { reject, timer };
-      w.onmessage = (event: MessageEvent<Reply>) => {
-        const m = event.data;
-        if (worker.current!==w || m.id !== id) return;
-        if (m.kind === "progress") { progress?.(m.file || ""); return; }
-        finish();
-        if (m.kind === "error") reject(Error("worker")); else resolve(m);
-      };
-      w.onerror = () => { if(worker.current!==w)return;finish(); reject(Error("worker")); stop(); };
-      w.postMessage({ id, ...command });
-    });
+  function request(...args:Parameters<RuriClient["request"]>){
+    if(!client.current)client.current=new RuriClient();
+    return client.current.request(...args);
   }
   async function download() {
     if (busy || downloadAttempt.current) return;
@@ -58,13 +40,13 @@ export function ManualRuriSearch({ onArticle, articleHref }: { onArticle: (e: Mo
       const progress = new Set<string>();
       await request({ operation: "load", download: true }, (file) => {
         if(current()){progress.add(file); setStatus("使う準備をしています… " + progress.size + " / 4");}
-      });
+      },()=>{if(current())setStatus("端末内のAIを初期化しています…");});
       if(!current())return;
-      const cached=await ruriAssetsCached();if(!current())return;if(!cached)throw Error("cache");
+      const cached=await ruriAssetsCached();if(!current())return;if(!cached)throw new RuriError("storage");
       localStorage.setItem(RURI_READY,RURI_REVISION);
       loaded.current = true; setReady(true); setStatus("ダウンロード完了");
-    } catch {
-      if(owns()&&!attempt.cancelled){stop();setReady(false);setStatus("検索の準備ができませんでした。通信と空き容量、端末の対応状況を確認してください。");}
+    } catch(error) {
+      if(owns()&&!attempt.cancelled){stop();setReady(false);setStatus("検索の準備ができませんでした。"+ruriErrorMessage(error));}
     } finally {
       if(owns()){
         downloadAttempt.current=null;
@@ -88,14 +70,18 @@ export function ManualRuriSearch({ onArticle, articleHref }: { onArticle: (e: Mo
       }
       const r = await request({ operation: "search", query: q });
       setResults(r.results || []); setStatus("");
-    } catch {
-      stop(); setStatus("検索できませんでした。再試行するか、通常のマニュアル検索をご利用ください。");
-      if (!await ruriReady().catch(() => false)) setReady(false);
+    } catch(error) {
+      stop();setStatus("検索できませんでした。"+ruriErrorMessage(error));
+      if(error instanceof RuriError&&["integrity","offline-cache","storage"].includes(error.reason)){localStorage.removeItem(RURI_READY);setReady(false);}
+      else if(!await ruriReady().catch(()=>false))setReady(false);
     } finally { setBusy(false); }
   }
   async function remove() {
     if (busy) return;
-    stop(); await removeRuri().catch(() => undefined); setReady(false); setResults(null); setStatus("オフライン検索用のデータを削除しました。");
+    stop();setBusy(true);
+    try{await removeRuri();setReady(false);setResults(null);setStatus("オフライン検索用のデータを削除しました。");}
+    catch(error){setReady(false);setStatus("データを削除できませんでした。"+ruriErrorMessage(error));}
+    finally{setBusy(false);}
   }
   return <section ref={attach} className="guide-ruri search-focus-surface" aria-label="オフラインAI検索" data-search-focus={searchAttribute}>
     <SearchFocusHeader title="普段の言葉で探す" finish={finishSearch}/>

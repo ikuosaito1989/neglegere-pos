@@ -481,3 +481,9 @@ body:has(.help-chat[data-active]) {
 .thread-actions{gap:8px}.thread-actions button{min-height:44px}
 .local-ruri-status{padding:8px 16px}
 .conversation{overflow-anchor:none}
+
+/* The fullscreen chat/dialog and its scrolling bodies participate in the
+   shared horizontal back gesture, while ordinary vertical scrolling remains native. */
+.help-chat,.help-chat .conversation,.help-detail,.help-detail-body,.thread-drawer,.thread-results{touch-action:pan-y}
+/* Conversation skeleton uses same neutral palette and no opacity changes. */
+.help-chat .help-skeleton-bubble i{background:var(--skeleton-base);opacity:1;animation:none;}

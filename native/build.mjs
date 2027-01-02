@@ -40,6 +40,16 @@ const assets = [
 for (const name of assets)
   cpSync("public/" + name, out + "/" + name, { recursive: true });
 cpSync("public/lp/qr-payment-sample.webp", out + "/qr-payment-sample.webp");
+// The embedded manual also references a small, explicit set of public LP
+// screenshots. Ship only the referenced image files, not the LP site/video.
+const manual=JSON.parse(readFileSync("public/manual-content/ja.json","utf8"));
+for(const src of new Set(manual.articles.map(article=>article.figure.src))){
+  if(!src.startsWith("/lp/"))continue;
+  const match=/^\/lp\/([a-zA-Z0-9_-]+\.webp)$/.exec(src);
+  if(!match)throw Error("Unexpected embedded manual screenshot path");
+  cpSync("public"+src,out+"/manual-shots/lp-"+match[1]);
+}
+
 const result = await build({
   entryPoints: ["native/main.mts"],
   outfile: out + "/pos.js",
@@ -50,6 +60,9 @@ const result = await build({
   target: ["safari16.4", "chrome111"],
   define: {
     POS_OTA: JSON.stringify(ota),
+    // The iOS custom-scheme WebView cannot depend on URL-based worker startup.
+    // The fixed, already-built worker is embedded as data and starts from a local blob.
+    POS_IOS_RURI_WORKER_SOURCE: JSON.stringify(readFileSync("public/manual-ruri-worker.js","utf8")),
     "process.env.NODE_ENV": '"production"',
     "process.env.NEXT_PUBLIC_POS_MONITORING": '"0"',
   },

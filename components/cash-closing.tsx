@@ -1,3 +1,4 @@
+import {SkeletonRows} from "./skeleton";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { RequiredMark, RequiredLegend } from "./required-field";
 import { useState, useRef, useLayoutEffect } from "react";
@@ -100,8 +101,8 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
       retry.current = { key, id: crypto.randomUUID() };
     return retry.current.id;
   }
-  if (!data || (remoteId && (shop?.role !== "owner" || !account?.cashClosing)))
-    return null;
+  if (remoteId && (shop?.role !== "owner" || !account?.cashClosing)) return null;
+  if(!data)return <section><BackHeading title="レジ締め" onBack={onBack}/><SkeletonRows label="レジ締めを読み込み中" rows={4}/></section>;
   const session = data.active;
   const summary = data.summary;
   const name = remoteId ? "管理者" : operator.trim();

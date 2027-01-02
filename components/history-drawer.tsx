@@ -1,3 +1,6 @@
+import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
+import {findBackControl} from "../lib/back-gesture";
+import {SkeletonRows} from "./skeleton";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import {SearchFocusHeader,useSearchFocus} from "./search-focus";
@@ -56,6 +59,7 @@ export function HistoryDrawer({
   close: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  useSurfaceBackSwipe(true,()=>ref.current,surface=>findBackControl(surface,'button[aria-label="履歴を閉じる"]'));
   const [page, setPage] = useState<Page>(),
     [query, setQuery] = useState(""),
     [menu, choose] = useState<string>(),
@@ -133,7 +137,8 @@ export function HistoryDrawer({
       ref={setDialogRef}
       aria-label="チャット履歴"
       onCancel={(e) => {
-        e.preventDefault();
+        if(e.target!==e.currentTarget)return;
+        e.preventDefault();e.stopPropagation();
         if(searchActive){finishSearch();return;}
         if (!busy) guard(close);
       }}
@@ -188,7 +193,7 @@ export function HistoryDrawer({
       {loadingSearch&&page&&<small role="status">検索中…</small>}
       <div className="thread-results search-focus-results" inert={loadingSearch||ime} aria-busy={loadingSearch||ime||undefined}>
         {error && <p role="alert">{error}</p>}
-        {!page && !error && <p role="status">読み込み中…</p>}
+        {!page && !error && <SkeletonRows label="履歴を読み込み中" rows={4}/>}
         {page?.locked && (
           <p>店舗分析を含む履歴には、管理者の一時許可が必要です。</p>
         )}

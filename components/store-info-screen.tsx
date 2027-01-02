@@ -1,4 +1,5 @@
 "use client";
+import {SkeletonRows} from "./skeleton";
 import {shopNameLength,validShopName} from "../lib/shop-name";
 import { publicErrorMessage, reportPublicError } from "../lib/public-error";
 import { isNavigationInterruption } from "../lib/page-lifecycle";
@@ -137,7 +138,7 @@ export function StoreInfoScreen({onBack,prepared}:{onBack:()=>void;prepared?:Pre
   return <section className="stack store-info-screen">
     <BackHeading title="店舗情報" onBack={onBack} disabled={busy}/>
     <p>設定した店舗情報は領収書の初期値になります。住所・電話番号などは必要になった時に登録できます。</p>
-    {!initial?<p role={error?"alert":"status"}>{error||"店舗情報を読み込み中…"}</p>:<form className="stack" onSubmit={e=>{e.preventDefault();void save();}}>
+    {!initial?(error?<p role="alert">{error}</p>:<SkeletonRows label="店舗情報を読み込み中" rows={4}/>):<form className="stack" onSubmit={e=>{e.preventDefault();void save();}}>
       <fieldset disabled={busy||pendingLocked} className="stack" style={{border:0,padding:0,margin:0,minWidth:0}}><RequiredLegend/><label>店舗名 <RequiredMark/><input required aria-label="店舗名" value={name} onChange={e=>setName(e.target.value)} aria-invalid={!validShopName(name,initial?.name)} aria-describedby="profile-shop-name-count"/><small id="profile-shop-name-count" className={!validShopName(name,initial?.name)?"danger":undefined}>{shopNameLength(name)} / 20文字（現在の名前を維持する場合は変更不要）</small></label>
       <div className="stack"><label htmlFor="store-postcode">郵便番号</label><div className="store-postcode-row"><input id="store-postcode" inputMode="numeric" maxLength={8} value={fields.postalCode} placeholder="225-0011" onChange={e=>edit("postalCode",e.target.value)}/><Button type="button" disabled={searching||busy||normalizePostalCode(fields.postalCode).length!==7} onClick={()=>void search()}><Search size={18}/>{searching?"検索中…":"住所を検索"}</Button></div></div>
       {postalNotice&&<small role="status" className={postalNotice.includes("見つかりました")?"store-address-success":""}>{postalNotice.includes("見つかりました")&&<CheckCircle2 size={15}/>} {postalNotice}</small>}

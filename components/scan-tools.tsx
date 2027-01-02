@@ -1,6 +1,9 @@
+import {SkeletonImage,SkeletonBlock} from "./skeleton";
 import { formatProductNumber } from "../lib/product-number";
+import {useState} from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Image as Photo, Zap, ZapOff, TriangleAlert, ChevronRight } from "lucide-react";
+import { Package, Image as Photo, Zap, ZapOff, TriangleAlert, ChevronRight } from "lucide-react";
+import {remoteId,useShared} from "../lib/shared";
 import { db, type Product } from "../lib/db";
 import { productPrice } from "../lib/store";
 
@@ -36,6 +39,10 @@ export function ScanTools({
   );
 }
 
+function ScanProductPicture({src,name}:{src:string;name:string}){
+  const [failed,fail]=useState(false);
+  return failed?<span className="scanProductImage" aria-hidden="true"><Package size={30}/></span>:<SkeletonImage className="scanProductImage" src={src} alt={name+"の商品画像"} onError={()=>fail(true)}/>;
+}
 export function ScanSheet({
   detail,
   editOutOfStock,
@@ -50,10 +57,8 @@ export function ScanSheet({
   close: () => void;
 }) {
   const productId = typeof detail === "string" ? undefined : detail.id;
-  const image = useLiveQuery(
-    () => (productId ? db.productImages.get(productId) : undefined),
-    [productId],
-  );
+  const fetching=useShared(s=>!!s.active&&s.imageFetchStore===s.active.id&&!s.offline&&!s.error);
+  const image=useLiveQuery(async()=>{if(!productId)return null;const src=(await db.productImages.get(productId))?.src;return {id:productId,src,fetching,remotePending:!src&&!!remoteId&&(await db.sharedImageRefs.get(productId))?.pending===1};},[productId,fetching]);
   return (
     <div className="scanBackdrop">
       <div
@@ -64,13 +69,7 @@ export function ScanSheet({
       >
         {typeof detail !== "string" ? (
           <>
-            {image && image.id === productId && (
-              <img
-                className="scanProductImage"
-                src={image.src}
-                alt={detail.name + "の商品画像"}
-              />
-            )}
+            {!image||image.id!==productId||(!image.src&&image.remotePending&&(fetching||image.fetching!==fetching))?<SkeletonBlock className="scanProductImage"/>:image.src?<ScanProductPicture key={image.src} src={image.src} name={detail.name}/>:<span className="scanProductImage" aria-hidden="true"><Package size={30}/></span>}
             {detail.productNumber !== undefined && <small className="scanProductNumber">No.{formatProductNumber(detail.productNumber)}</small>}
             <h2>{detail.name}</h2>
             <strong className="text-3xl">{productPrice(detail.price, detail.taxRate)}</strong>

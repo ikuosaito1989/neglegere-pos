@@ -1,3 +1,4 @@
+import {SkeletonRows,SkeletonBlock} from "./skeleton";
 import {withLoading,startLoading,useVisibleLoading} from "../lib/loading";
 import {LoadingOverlay} from "./loading-overlay";
 import { publicErrorMessage, reportPublicError } from "../lib/public-error";
@@ -29,10 +30,9 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
   const epoch = useCartDrafts(state => state.epoch);
   const changing = useCartDrafts(state => state.busy);
   const hasCart = usePOS(state => state.cart.length > 0);
-  const records = useLiveQuery(async () => scope
-    ? (await db.cartDrafts.where("scope").equals(scope).filter(row => row.status === "held").toArray())
-        .sort((a,b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))
-    : [], [scope]) ?? [];
+  const lookup=useLiveQuery(async()=>({scope,epoch,records:scope?(await db.cartDrafts.where("scope").equals(scope).filter(row=>row.status==="held").toArray()).sort((a,b)=>b.updatedAt-a.updatedAt||a.id.localeCompare(b.id)):[]}),[scope,epoch]);
+  const recordsKnown=lookup?.scope===scope&&lookup?.epoch===epoch;
+  const records=recordsKnown?lookup.records:[];
   const dialog = useRef<HTMLDialogElement>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const [plan, setPlan] = useState<ResumePlan>();
@@ -70,7 +70,7 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
       }}>
       <Pause size={20} aria-hidden="true" />
       <b className="flex-1">保留中の会計</b>
-      <span className="held-carts-count" aria-label={records.length + "件"}>{records.length}</span>
+      <span className="held-carts-count" aria-label={recordsKnown?records.length+"件":"保留中の会計を確認中"}>{recordsKnown?records.length:<SkeletonBlock className="pos-skeleton-inline"/>}</span>
       <ChevronRight size={18} aria-hidden="true" />
     </button>
     <dialog className="held-carts-dialog" ref={dialog} aria-label="保留中の会計" onClose={() => setPlan(undefined)} onCancel={e=>{if(working)e.preventDefault();}}>
@@ -102,7 +102,7 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
               <Button variant="outline" className="danger" disabled={working || changing} onClick={() => void resume("discard")}>現在のカートを破棄して再開</Button>
             </> : <Button disabled={working || changing} onClick={() => void resume("empty")}>{plan.changes.length ? "最新の内容で再開" : "再開する"}</Button>}
             <Button variant="ghost" onClick={() => setPlan(undefined)}>キャンセル</Button>
-          </> : (displayed?.records??records).length ? (displayed?.records??records).map(row => {
+          </> : !displayed&&!recordsKnown?<SkeletonRows label="保留中の会計を読み込み中" rows={2}/>: (displayed?.records??records).length ? (displayed?.records??records).map(row => {
             const units = row.cart.reduce((n, item) => n + item.q, 0);
             const total = safeCartTotals(row.cart,row.discount,row.discountMode)?.total ?? 0;
             return <article key={row.id} className="held-cart-card">

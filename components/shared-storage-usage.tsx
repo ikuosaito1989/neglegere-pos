@@ -1,3 +1,4 @@
+import {SkeletonBlock} from "./skeleton";
 import { Database, Image as ImageIcon, House, Users, Sparkles } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { BackHeading } from "./back-heading";
@@ -101,12 +102,13 @@ function Gauge({ label, icon: Icon, value, benchmark, loading, atLeast = false, 
   const labelText = "使用率 " + percent.label;
   return <div className="storage-usage-row" data-warning={warning ? "" : undefined}>
     <div className="storage-usage-label"><Icon size={21} aria-hidden="true"/><strong>{label}</strong>
-      <span className="storage-usage-count">{labelText}</span>
+      <span className="storage-usage-count">{loading&&!known?<SkeletonBlock className="pos-skeleton-inline"/>:labelText}</span>
     </div>
     <div className="storage-usage-track" role="progressbar" aria-label={label + "の使用状況"}
       aria-valuemin={0} aria-valuemax={100}
       aria-valuenow={percent.ariaValue}
-      aria-valuetext={labelText + "、" + description} data-unknown={!known ? "" : undefined}>
+      aria-valuetext={labelText + "、" + description} data-unknown={!known ? "" : undefined} data-skeleton-region={loading&&!known?"":undefined}>
+      {loading&&!known&&<SkeletonBlock style={{width:"100%",height:"100%"}}/>}
       {percent.ratio !== undefined && <span className="storage-usage-fill" style={{width: (percent.ratio * 100) + "%"}}/>}
     </div>
     {(!known || warning || atLeast) && <small className="storage-usage-message" role={!known ? "status" : undefined}>{description}</small>}

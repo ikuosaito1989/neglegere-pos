@@ -1,3 +1,6 @@
+import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
+import {findBackControl} from "../lib/back-gesture";
+import {SkeletonRows,SkeletonBlock} from "./skeleton";
 import {GuideArt} from "./guide-art";
 import {CashClosing,prepareCashClosing,type PreparedCashClosing} from "./cash-closing";
 import {readCashStatus,captureReportScope} from "../lib/report-read";
@@ -129,6 +132,7 @@ export function Register({
   const completion=completed?.scope===completedScope&&completed.epoch===completedEpoch&&!cart.length&&!checkoutId&&!manual&&!pay?completed:undefined;
   useEffect(()=>{if(completed&&!completion)queueMicrotask(()=>setCompleted(current=>current===completed?undefined:current));},[completed,completion]);
   const customerView = useRef<HTMLDialogElement>(null);
+  useSurfaceBackSwipe(!preview,()=>customerView.current,surface=>findBackControl(surface));
   const [preparedPayment,setPreparedPayment]=useState<{qrs:PaymentQr[];sound:ScanSound;scope:CartPreferenceScope}>();
   const livePaymentQrs=useLiveQuery(async()=>{
     if(!preparedPayment)return undefined;
@@ -402,7 +406,7 @@ export function Register({
   // the initial catalog/ranking is pending, the whole register waits; the
   // main menu remains usable. Once mounted, checkout state is never remounted.
   if(preparing||(preview&&quick===undefined)) return <section className="register-preparation" role="status" aria-label="レジ準備中">
-    <p>レジを準備中…</p>
+    <SkeletonBlock className="pos-skeleton-panel"/><div className="stack"><SkeletonRows label="レジを準備中" rows={2}/></div>
     {!draftReady&&!preview&&<Button variant="outline" disabled={draftBusy} onClick={()=>void initializeCartDrafts().catch(fail)}>読み込み直す</Button>}
   </section>;
   return (
@@ -430,7 +434,7 @@ export function Register({
           <Button disabled={busy || draftBusy || !draftReady || offlineValidity.blocked} onClick={() => void finish(shownUncertainPayment)}>会計結果を確認</Button>
         </section>
       )}
-      {!draftReady && !preview && <section><p>カートを確認中…</p><Button variant="outline" disabled={draftBusy} onClick={() => void initializeCartDrafts().catch(fail)}>読み込み直す</Button></section>}
+      {!draftReady && !preview && <section><SkeletonRows label="カートを確認中" rows={2}/><Button variant="outline" disabled={draftBusy} onClick={() => void initializeCartDrafts().catch(fail)}>読み込み直す</Button></section>}
       {pay && !shownUncertainPayment && (
         <section className="payment-screen" aria-label="お支払い">
           <BackHeading

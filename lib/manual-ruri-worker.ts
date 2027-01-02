@@ -2,28 +2,29 @@ import * as ort from "onnxruntime-web/wasm";
 import { Tokenizer } from "@huggingface/tokenizers";
 import { assetUrl, RURI_ASSETS, RURI_CACHE, RURI_MAX_LENGTH } from "./manual-ruri-model";
 import index from "../public/manual-content/ruri-index.json";
+import { RuriError } from "./manual-ruri-error";
 
 const port = self as unknown as DedicatedWorkerGlobalScope;
-type Command = { id: number; operation: "load"; download: boolean } | { id: number; operation: "search"; query: string };
+type Command = { id: number; operation: "load"; download: boolean; assets?:ArrayBuffer[] } | { id: number; operation: "search"; query: string };
 let tokenizer: Tokenizer | undefined, session: ort.InferenceSession | undefined, busy = false;
 function send(id: number, kind: string, data: object = {}) { port.postMessage({ id, kind, ...data }); }
 async function loadFile(asset: typeof RURI_ASSETS[number], download: boolean, id: number) {
-  const cache = await caches.open(RURI_CACHE);
+  let cache:Cache;try{cache=await caches.open(RURI_CACHE);}catch{throw new RuriError("storage");}
   const url = assetUrl(asset.url);
-  let response = await cache.match(url);
+  let response:Response|undefined;try{response=await cache.match(url);}catch{throw new RuriError("storage");}
   if (!response && download) {
-    response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer" });
-    if (!response.ok || !response.body) throw Error("download");
+    try{response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer" });}catch{throw new RuriError(asset.id==="runtime"?"runtime":"download");}
+    if (!response.ok || !response.body) throw new RuriError(asset.id==="runtime"?"runtime":"download");
     // Download is user-initiated. Cache the exact bytes, not a query or result.
     const value = await response.arrayBuffer();
-    if (asset.bytes && value.byteLength !== asset.bytes) throw Error("size");
-    await cache.put(url, new Response(value, { headers: { "Content-Type": response.headers.get("Content-Type") || "application/octet-stream" } }));
+    if (asset.bytes && value.byteLength !== asset.bytes) throw new RuriError("integrity");
+    try{await cache.put(url, new Response(value, { headers: { "Content-Type": response.headers.get("Content-Type") || "application/octet-stream" } }));}catch{throw new RuriError("storage");}
     send(id, "progress", { file: asset.id });
     return value;
   }
-  if (!response) throw Error("offline-cache");
+  if (!response) throw new RuriError("offline-cache");
   const value = await response.arrayBuffer();
-  if (asset.bytes && value.byteLength !== asset.bytes) throw Error("size");
+  if (asset.bytes && value.byteLength !== asset.bytes) throw new RuriError("integrity");
   send(id, "progress", { file: asset.id });
   return value;
 }
@@ -49,13 +50,24 @@ port.onmessage = async (event: MessageEvent<Command>) => {
   busy = true;
   try {
     if (m.operation === "load") {
-      const [model, token, config, runtime] = RURI_ASSETS;
       ort.env.wasm.numThreads = 1;
       ort.env.wasm.proxy = false;
-      ort.env.wasm.wasmBinary = await loadFile(runtime, m.download, m.id);
-      tokenizer = new Tokenizer(JSON.parse(new TextDecoder().decode(await loadFile(token, m.download, m.id))),
-        JSON.parse(new TextDecoder().decode(await loadFile(config, m.download, m.id))));
-      session = await ort.InferenceSession.create(new Uint8Array(await loadFile(model, m.download, m.id)), { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
+      // iOS supplies verified transferable bytes from the page. Never call
+      // CacheStorage/fetch/location-relative APIs from its blob worker.
+      let inputs:ArrayBuffer[];
+      if(m.assets!==undefined){
+        if(!Array.isArray(m.assets)||m.assets.length!==RURI_ASSETS.length||RURI_ASSETS.some((asset,i)=>!(m.assets![i] instanceof ArrayBuffer)||m.assets![i].byteLength!==asset.bytes))
+          throw new RuriError("integrity");
+        inputs=m.assets;
+      }else{
+        inputs=[];
+        for(const i of [3,1,2,0])inputs[i]=await loadFile(RURI_ASSETS[i],m.download,m.id);
+      }
+      const [modelBytes,tokenBytes,configBytes,runtimeBytes]=inputs;
+      send(m.id,"initializing");
+      ort.env.wasm.wasmBinary=runtimeBytes;
+      tokenizer=new Tokenizer(JSON.parse(new TextDecoder().decode(tokenBytes)),JSON.parse(new TextDecoder().decode(configBytes)));
+      session=await ort.InferenceSession.create(new Uint8Array(modelBytes),{executionProviders:["wasm"],graphOptimizationLevel:"all"});
       if (m.download) await embed("商品登録");
       send(m.id, "ready");
     } else {
@@ -67,8 +79,8 @@ port.onmessage = async (event: MessageEvent<Command>) => {
       const matches = results[0]?.score >= 0.82 ? results.slice(0, 5).map((a) => a.id) : [];
       send(m.id, "result", { results: matches, scores: results.slice(0, matches.length).map(a=>a.score) });
     }
-  } catch {
-    if (m.operation === "load") console.warn("Manual search initialization failed", { code:"R01" });
-    send(m.id, "error");
+  } catch(error) {
+    const code=error instanceof RuriError?error.reason:"initialization";
+    send(m.id, "error",{code});
   } finally { busy = false; }
 };

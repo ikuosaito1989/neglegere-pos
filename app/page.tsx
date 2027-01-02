@@ -9,6 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import {flushSync} from "react-dom";
 import {AutomaticFirstGuide} from "../components/first-guide-auto";
 import { InstallGuide } from "../components/install-guide";
+import {SkeletonRows} from "../components/skeleton";
 import { DelayedLoadingOverlay, LoadingOverlay } from "../components/loading-overlay";
 import { NavigationOverlay } from "../components/navigation-overlay";
 import { OperationRecovery } from "../components/operation-recovery";
@@ -309,7 +310,7 @@ export default function App() {
             <p>店舗または権限を確認し、開き直してください。</p>
             <button type="button" className="primary" onClick={()=>window.location.reload()}>開き直す</button>
           </section>
-        ) : <section aria-busy="true" aria-label="商品一覧を準備中" className="catalog-preparing"/> : index === 0 ? (
+        ) : <section className="catalog-preparing"><SkeletonRows label="商品一覧を準備中" thumbnails rows={4}/></section> : index === 0 ? (
           <Products products={products} initialEdit={isPreview ? undefined : scanEdit} onEditOpened={setScanEdit} initialNew={!isPreview&&createProductEntry} onNewOpened={consumeProductEntry}
             initialRegistration={isPreview ? undefined : scanNew} onRegistrationOpened={setScanNew}
             previewView={isPreview && tab === 0 ? productReturnView : undefined}

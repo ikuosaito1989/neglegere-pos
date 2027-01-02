@@ -1,3 +1,4 @@
+import {SkeletonImage} from "./skeleton";
 import { native } from "../lib/platform";
 import {CloudStoreGuide} from "./cloud-store-guide";
 import {StoreConfirmationStopped,storeTimeoutMessage} from "../lib/store-confirmation";
@@ -657,7 +658,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
       <div className="invite-card invite-qr-card">
         <h3>相手にこのQRを見せる</h3>
         <ol className="invite-steps"><li>相手のぽすで 設定 → 店舗に参加する</li><li>QRを読み取ってもらう</li></ol>
-        {issued.qr?<img className="invite-qr-image" alt="招待QRコード" src={issued.qr}/>:<p className="muted">QR画像を作成できませんでした。招待コードをご利用ください。</p>}
+        {issued.qr?<SkeletonImage width={190} height={190} className="invite-qr-image" alt="招待QRコード" src={issued.qr}/>:<p className="muted">QR画像を作成できませんでした。招待コードをご利用ください。</p>}
         <strong className="invite-code">{issued.code}</strong>
         <Copy key={issued.code} text={issued.code} label="コードをコピー" allowed={issuedAllowed}/>
       </div>

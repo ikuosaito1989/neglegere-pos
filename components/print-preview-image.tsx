@@ -1,3 +1,4 @@
+import {SkeletonImage} from "./skeleton";
 import { useEffect, useRef, useState } from "react";
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import { Button } from "./button";
@@ -12,7 +13,7 @@ const point = (touch: Touch) => ({ x: touch.clientX, y: touch.clientY });
 
 /** Magnify the existing preview only. The source image and physical print
  * dimensions stay unchanged. A single finger scrolls the page at 100%. */
-export function PrintPreviewImage({ url, index, jpeg }: { url: string; index: number; jpeg: boolean }) {
+export function PrintPreviewImage({ url, index, jpeg, width, height }: { url: string; index: number; jpeg: boolean; width:number;height:number }) {
   const stage = useRef<HTMLDivElement>(null);
   const [view, setView] = useState(initial);
   const current = useRef(initial);
@@ -119,7 +120,7 @@ export function PrintPreviewImage({ url, index, jpeg }: { url: string; index: nu
         if (move && view.zoom>1) { event.preventDefault(); show({ zoom:view.zoom, x:view.x+move.x, y:view.y+move.y }); }
         if (event.key==="Escape" && view.zoom>1) { event.preventDefault(); show(initial); }
       }}>
-      <img src={url} alt={"プレビュー " + (index + 1)} draggable={false}
+      <SkeletonImage width={width} height={height} src={url} alt={"プレビュー " + (index + 1)} draggable={false}
         style={{ transform: `translate(${view.x}px,${view.y}px) scale(${view.zoom})` }} data-jpeg={jpeg?"":undefined}/>
     </div>
   </div>;

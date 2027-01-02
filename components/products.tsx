@@ -1,3 +1,4 @@
+import {SkeletonBlock,SkeletonImage} from "./skeleton";
 import {GuideArt} from "./guide-art";
 import {useFormGuard} from "./unsaved-guard";
 import { RequiredMark, RequiredLegend } from "./required-field";
@@ -59,19 +60,19 @@ function ProductCodes({product}:{product:Product}) {
   return product.scanCode&&isRegistrationCodeText(product.scanCode)?<div className="product-code-chips"><span><Barcode size={14} aria-hidden="true"/>市販品バーコード</span></div>:null;
 }
 function ProductThumbImage({src}:{src:string}){
-  const [loaded,setLoaded]=useState(false);
   const [failed,setFailed]=useState(false);
-  // Keep the correctly sized placeholder until the current image actually
-  // loads, instead of inserting an undecoded blank thumbnail for a frame.
-  return <span className="thumb" style={{position:"relative",display:"inline-grid",placeItems:"center"}}>
-    {!loaded&&<Package className="p-4" style={{width:"100%",height:"100%"}}/>}
-    {!failed&&<img alt="" className="thumb" src={src} onLoad={()=>setLoaded(true)} onError={()=>{setFailed(true);setLoaded(false);}}
-      style={{position:"absolute",inset:0,visibility:loaded?"visible":"hidden"}}/>}
-  </span>;
+  return failed?<Package className="thumb p-4"/>:<SkeletonImage alt="" className="thumb" src={src} onError={()=>setFailed(true)}/>;
 }
-export function Thumb({ id }: { id: string }) {
-  const img = useLiveQuery(() => db.productImages.get(id), [id]);
-  return img?.id===id?<ProductThumbImage key={img.src} src={img.src}/>:<Package className="thumb p-4"/>;
+export function Thumb({id}:{id:string}) {
+  return <ProductThumbLookup key={id} id={id}/>;
+}
+function ProductThumbLookup({id}:{id:string}){
+  const fetching=useShared(s=>!!s.active&&s.imageFetchStore===s.active.id&&!s.offline&&!s.error);
+  const result=useLiveQuery(async()=>{const src=(await db.productImages.get(id))?.src;return {id,src,fetching,remotePending:!src&&!!remoteId&&(await db.sharedImageRefs.get(id))?.pending===1};},[id,fetching]);
+  // The completed queue can notify React before Dexie has delivered the
+  // committed photo. Keep the skeleton until the fresh lookup settles.
+  if(!result||result.id!==id||(!result.src&&result.remotePending&&(fetching||result.fetching!==fetching)))return <SkeletonBlock className="thumb"/>;
+  return result.src?<ProductThumbImage key={result.src} src={result.src}/>:<Package className="thumb p-4"/>;
 }
 export function List({
   products,
@@ -884,7 +885,7 @@ export function Products({
           {src ? (
             <div className="product-image-card">
               <div className="product-image-preview">
-                <img src={src} alt="商品画像プレビュー" />
+                <SkeletonImage src={src} alt="商品画像プレビュー" />
                 <Button type="button" variant="ghost" size="icon" className="product-image-remove"
                   aria-label="画像を外す" disabled={busy}
                   onClick={() => {
@@ -953,7 +954,7 @@ export function Products({
         )}
         <Button className="product-save-action" disabled={busy}>保存する</Button>
         <div className="row">
-          <img style={{ maxWidth: 124 }} src={qr} alt="商品QR" />
+          <SkeletonImage width={124} height={124} style={{ maxWidth: 124 }} src={qr} alt="商品QR" />
           <small>{p.id}</small>
         </div>
         {edit && (

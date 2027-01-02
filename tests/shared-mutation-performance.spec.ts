@@ -59,6 +59,7 @@ test("共有店舗の画像は未取得でも編集時に消さず、自己ア�
     await expect(button("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});
     await expect.poll(()=>batches.length).toBe(1);
     await button("商品").click();
+    await expect(page.locator(".thumb.pos-skeleton")).toHaveCount(2);
     await page.getByText("既存商品1",{exact:true}).click();
     await page.getByLabel("価格（円）").fill("160");
     await button("保存する").click();
@@ -67,6 +68,10 @@ test("共有店舗の画像は未取得でも編集時に消さず、自己ア�
     expect(photos.has(ids[0])).toBe(true);
     await expect(button("商品を登録")).toBeVisible();
     release();
+    // These fixture bytes are deliberately invalid JPEG; after the read and
+    // decode attempt the error uses the usual icon, not a permanent skeleton.
+    await expect(page.locator(".thumb.pos-skeleton")).toHaveCount(0);
+    await expect(page.locator(".thumb.lucide-package")).toHaveCount(2);
     await button("商品を登録").click();
     await page.getByLabel("商品名").fill("新規画像商品");
     await page.getByLabel("価格（円）").fill("150");

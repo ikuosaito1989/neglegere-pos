@@ -1,4 +1,4 @@
-import { native } from "../lib/platform";
+import {activeBackSurface,backControlEnabled,backDirection,canStartBackGesture,completedBackGesture,findBackControl} from "../lib/back-gesture";
 import {guardUnsaved,hasUnsavedDrafts} from "../lib/unsaved-drafts";
 import {withoutDetailTransition,cancelPendingNavigation,cancelDetailPresentation} from "../lib/detail-transition";
 import { flushSync } from "react-dom";
@@ -104,35 +104,14 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     if (start.current) clear();
     const target = event.target as Element;
     const touch = event.touches[0];
-    const { left, width } = event.currentTarget.getBoundingClientRect();
-    const x = touch.clientX - left;
-    // Safari reserves the edge for browser history outside Home Screen mode.
-    const installedIOS = document.documentElement.hasAttribute(
-      "data-ios-standalone",
-    );
-    if (
-      event.touches.length !== 1 ||
-      (!native && !installedIOS && x < 32) ||
-      x > width * 0.42 ||
-      // Native edge swipes can start over a menu button. Keep taps and editors intact.
-      (!(native && x < 32) && target.closest("button")) ||
-      target.closest(
-        "input,textarea,select,label,a,summary,dialog,[contenteditable],.product-swipe-row,.print-zoom-stage",
-      ) ||
-      window.getSelection()?.toString()
-    )
-      return;
+    if(event.touches.length!==1||!touch||!(target instanceof Element)||!canStartBackGesture(event.currentTarget,target,touch.clientX,touch.clientY))return;
     const main =
-      target.closest(".scanner.active") ??
-      event.currentTarget.querySelector(".scanner.active") ??
+      target.closest<HTMLElement>(".scanner.active") ??
+      event.currentTarget.querySelector<HTMLElement>(".scanner.active") ??
       event.currentTarget;
-    const back = Array.from(
-      main.querySelectorAll<HTMLButtonElement>("button[data-back]"),
-    )
-      .reverse()
-      .find((button) => button.getClientRects().length);
+    const back = findBackControl(main) as HTMLButtonElement|undefined;
     const destination = back ? tab : history.current.findLast((entry) => !disabled.includes(entry.tab))?.tab;
-    if (destination === undefined || back?.disabled) return;
+    if (destination === undefined || (back&&!backControlEnabled(back))) return;
     start.current = {
       touch,
       time: event.timeStamp,
@@ -153,8 +132,9 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     const dy = Math.abs(touch.clientY - g.touch.clientY);
     g.dx=dx;
     if (!g.moving) {
-      if (Math.max(Math.abs(dx), dy) < 8) return;
-      if (dx <= 0 || dy > dx * 0.55) return clear();
+      const direction=backDirection(dx,dy);
+      if(direction==="pending")return;
+      if(direction==="reject")return clear();
       // Native fullscreen and confirmation sheets stay in their own layer.
       if (
         reduced() ||
@@ -200,7 +180,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       clear(commit);
       if (!commit || !g)return;
       if (g.back) {
-        if (g.back.isConnected && !g.back.disabled) withoutDetailTransition(()=>g.back!.click());
+        if (backControlEnabled(g.back)&&pane.current&&activeBackSurface(pane.current)) withoutDetailTransition(()=>g.back!.click());
       } else guardUnsaved(() => {
         cancelPendingNavigation();
         const commitDestination=()=>{
@@ -229,6 +209,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     if (!g) return;
     const end = event.changedTouches[0];
     if (
+      !activeBackSurface(event.currentTarget) ||
       !end ||
       end.identifier !== g.touch.identifier ||
       event.touches.length ||
@@ -236,11 +217,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     )
       return finish(false);
     const dx = end.clientX - g.touch.clientX;
-    const fast = dx >= 48 && dx >= (event.timeStamp - g.time) * 0.45;
-    finish(
-      (fast || dx >= Math.min(120, event.currentTarget.clientWidth * 0.3)) &&
-        Math.abs(end.clientY - g.touch.clientY) <= dx * 0.45,
-    );
+    finish(completedBackGesture(dx,end.clientY-g.touch.clientY,event.timeStamp-g.time,event.currentTarget.clientWidth));
   }
   return {
     tab,

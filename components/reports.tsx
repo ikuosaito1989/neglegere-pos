@@ -1,3 +1,4 @@
+import {SkeletonRows,SkeletonBlock} from "./skeleton";
 import { native } from "../lib/platform";
 import {GuideArt} from "./guide-art";
 import {CloudStoreGuide} from "./cloud-store-guide";
@@ -117,6 +118,7 @@ function SummaryPanel({initial,onBack,today,indexReady,children,exportButton,exp
     {children}
   </div>;
 }
+function ReportOverviewSkeleton(){return <div className="split"><section className="sales-overview"><h2>本日の売上</h2><SkeletonBlock className="pos-skeleton-total"/><SkeletonRows label="売上を読み込み中" rows={2}/><SkeletonBlock className="pos-skeleton-panel"/></section><section><h2>売上履歴</h2><SkeletonRows label="売上履歴を読み込み中" rows={2}/></section></div>;}
 export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegister?:()=>void}={}) {
   const currentDay=useSalesDay();
   const exportSection=useRef<HTMLElement>(null);
@@ -178,14 +180,15 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
     const scope=captureReportScope(),restore=rememberPageScrollPosition();
     void prepareNavigation("report-detail",()=>readReportSummary("日別"),data=>{overviewReturn.current=restore;setSummary(data);scrollToPageTop();},scope.current).catch(fail);
   }
-  if(!scopeReady||!currentDay)return null;
+  if(!scopeReady)return null;
+  if(!currentDay)return <ReportOverviewSkeleton/>;
   if(cashPrepared&&canCloseCash)return <CashClosing prepared={cashPrepared} onBack={()=>{restoringOverview.current=true;setCashPrepared(undefined);}}/>;
   if(history)return <HistoryPanel indexReady={indexReady} initial={history} onBack={()=>{if(!summary)restoringOverview.current=true;setHistory(undefined);}}/>;
-  if(!result||result.day!==currentDay)return null;
+  if(!result||result.day!==currentDay)return <ReportOverviewSkeleton/>;
   const lower=<>
     <section>
       <h2>税率別売上（取消を除く全期間）</h2>
-      {(!indexReady||!result.tax)&&<p className="muted">全期間の税率別売上を集計しています</p>}{indexReady&&result.tax&&([0,1,8,10] as const).map(rate=>{
+      {(!indexReady||!result.tax)&&<><p className="muted">全期間の税率別売上を集計しています</p><SkeletonRows label="税率別売上を集計中" rows={4}/></>}{indexReady&&result.tax&&([0,1,8,10] as const).map(rate=>{
         const total=result.tax![rate];return <div className="line" key={rate}><span>{rate?rate+"％":"税設定なし"}</span><b>{yen(total)}</b><small>内税 {yen(includedTax(total,rate))}</small></div>;
       })}
     </section>
@@ -212,7 +215,7 @@ export function Reports({prepared,onRegister}:{prepared?:PreparedReports;onRegis
         <span className="flex items-center gap-2 text-sm font-normal">{result.cash.open?"営業中":result.cash.last?.close&&returnDay(result.cash.last.close.at)===currentDay?"締め済み":"未実施"}<ChevronRight aria-hidden="true"/></span>
       </Button>}
       {exportButton}
-      {indexReady&&result.days&&<SalesTrend days={result.days}/>}
+      {indexReady&&result.days?<SalesTrend days={result.days}/>:<SkeletonBlock className="pos-skeleton-panel"/>}
       <Button variant="outline" className="w-full justify-between" onClick={openDetail}>売上の詳細を見る <ChevronRight aria-hidden="true" size={18}/></Button>
     </section>
     {exportCard}
