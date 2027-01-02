@@ -312,7 +312,25 @@ export function drawMiniQrLabel(
     while (chars.length && ctx.measureText(chars.join("").trimEnd() + "…").width > maxWidth) chars.pop();
     title = chars.join("").trimEnd() + "…";
   }
+  // Color emoji fonts can ignore a black fillStyle. Keep this label
+  // monochrome even for emoji-bearing product names. Use the native filter
+  // where supported, with a small text-zone fallback for older WebKit.
+  const colorGlyphs = /[\p{Extended_Pictographic}\p{Emoji_Presentation}\uFE0F\u20E3]/u.test(title);
+  const filter = colorGlyphs && typeof ctx.filter === "string";
+  if (filter) ctx.filter = "grayscale(1)";
   ctx.fillText(title, edge / 2, edge * .108, maxWidth);
+  if (filter) ctx.filter = "none";
+  else if (colorGlyphs) {
+    const left = Math.round(transform.e), top = Math.round(transform.f);
+    const textArea = ctx.getImageData(left, top, Math.ceil(edge * pixelsPerMm), Math.ceil(edge * .19 * pixelsPerMm));
+    const data = textArea.data;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] === data[i + 1] && data[i] === data[i + 2]) continue;
+      const gray = Math.round(.2126 * data[i] + .7152 * data[i + 1] + .0722 * data[i + 2]);
+      data[i] = data[i + 1] = data[i + 2] = gray;
+    }
+    ctx.putImageData(textArea, left, top);
+  }
   ctx.drawImage(qr, qrX, qrY, qrSize, qrSize);
   drawLabelNumber(ctx, product, edge / 2, edge * .861, maxWidth, edge * .052);
   drawLabelQrId(ctx, product, edge / 2, edge * .94, maxWidth, edge * .044);

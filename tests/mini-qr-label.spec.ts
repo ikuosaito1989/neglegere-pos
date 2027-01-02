@@ -84,19 +84,21 @@ test("正方形QRミニラベルはサイズ・複数枚・全ID・余白を保�
   // Scan a cropped PNG from the actual JPEG page and a 50%-scaled 20mm label.
   // The entire four-module quiet zone must be white in the full-size raster.
   const tiles=await preview.evaluate(async(el)=>{
-    const img=el as HTMLImageElement;const result:{png:string;small:string;emptyCorners:boolean}[]=[];
+    const img=el as HTMLImageElement;const result:{png:string;small:string;emptyCorners:boolean;monochrome:boolean}[]=[];
     await img.decode();
     for(let n=0;n<3;n++){
       const c=document.createElement("canvas");c.width=c.height=240;const cx=c.getContext("2d")!;
       cx.drawImage(img,60+n*240,60,240,240,0,0,240,240);
+      const pixels=cx.getImageData(0,0,240,240).data;let monochrome=true;
+      for(let i=0;i<pixels.length;i+=4)if(Math.max(pixels[i],pixels[i+1],pixels[i+2])-Math.min(pixels[i],pixels[i+1],pixels[i+2])>2){monochrome=false;break;}
       const corners=[[0,0],[237,0],[0,237],[237,237]].every(([x,y])=>Array.from(cx.getImageData(x,y,3,3).data).every((v,i)=>i%4===3||v>248));
       const small=document.createElement("canvas");small.width=small.height=120;small.getContext("2d")!.drawImage(c,0,0,120,120);
-      result.push({png:c.toDataURL("image/png"),small:small.toDataURL("image/png"),emptyCorners:corners});
+      result.push({png:c.toDataURL("image/png"),small:small.toDataURL("image/png"),emptyCorners:corners,monochrome});
     }return result;
   });
   for(let i=0;i<tiles.length;i++){
     const id=marks[i*4+3].text!;
-    expect(tiles[i].emptyCorners).toBe(true);
+    expect(tiles[i].emptyCorners).toBe(true); expect(tiles[i].monochrome).toBe(true);
     expect(await decode(bytes(tiles[i].png))).toEqual([id]);
     expect(await decode(bytes(tiles[i].small))).toEqual([id]);
     await writeFile(info.outputPath("20mm-"+i+".png"),bytes(tiles[i].png));
