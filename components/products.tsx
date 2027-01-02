@@ -94,6 +94,7 @@ export function List({
   select,
   category,
   hideSearch = false,
+  compactRows = false,
   semanticEnabled=true,
   sort,
   onFiltersChange,
@@ -112,6 +113,7 @@ export function List({
   select: (p: Product) => void;
   category?: string;
   hideSearch?: boolean;
+  compactRows?: boolean;
   semanticEnabled?:boolean;
   sort?: ProductSort;
   onFiltersChange?: (filters:ProductFilters)=>void;
@@ -147,7 +149,7 @@ export function List({
   const related=useProductSemanticSearch(products,pending?"":effectiveQuery,matches,!hideSearch&&semanticEnabled);
   const relatedVisible=related.filter(p=>(category===undefined||p.category===category)&&matchesStock(p,stock));
   return (
-    <div className={hideSearch?"":"search-list-wrap search-focus-surface"} ref={attach} data-search-focus={hideSearch?undefined:searchAttribute}>
+    <div className={(hideSearch?"":"search-list-wrap search-focus-surface")+(compactRows?" product-main-list":"")} ref={attach} data-search-focus={hideSearch?undefined:searchAttribute}>
       {!hideSearch&&<>
         <SearchFocusHeader title="商品を検索" finish={finishSearch}/>
         <ClearableInput aria-label="商品検索" placeholder="商品名・メモ・番号・コードで検索"
@@ -164,20 +166,36 @@ export function List({
       {!hideSearch&&(pending?<small role="status">検索中…</small>:<ReadingSearchFeedback status={readingStatus}/>)}
       <div className="search-focus-results" inert={pending} aria-busy={pending||undefined}>
       <Paginated key={JSON.stringify([category, effectiveQuery, sort,stock])} items={matches} label="商品一覧" scrollToTop={scrollToTop} page={page} onPageChange={onPageChange} render={(page) => {
-        const renderContent = (p: Product) => <>
-          <Thumb id={p.id} />
-          <div className="flex-1">
-            <b>{p.name}</b>
-            <p>
-              {p.productNumber !== undefined && <>No.{formatProductNumber(p.productNumber)}{"　"}</>}{p.category}{" "}
-              <span className="product-stock-status" data-in-stock={p.stock !== null && p.stock > 0 ? "" : undefined} data-out-of-stock={p.stock!==null&&p.stock<=0 ? "" : undefined}>{p.stock === null ? "在庫管理なし" : p.stock<=0 ? "在庫なし" : "在庫 " + p.stock}</span>
-            </p>
-            {lowStockAvailable&&isLowStock(p)&&<span className="product-low-stock-badge"><Bell size={13} aria-hidden="true"/>在庫が少ない（通知する数：{p.lowStockThreshold}点）</span>}
-            <ProductCodes product={p}/>
-          </div>
-          <b>{productPrice(p.price, p.taxRate)}</b>
-          <ChevronRight size={16} />
-        </>;
+        const renderContent = (p: Product) => {
+          const stockStatus=<span className="product-stock-status" data-in-stock={p.stock !== null && p.stock > 0 ? "" : undefined} data-out-of-stock={p.stock!==null&&p.stock<=0 ? "" : undefined}>{p.stock === null ? "在庫管理なし" : p.stock<=0 ? "在庫なし" : "在庫 " + p.stock}</span>;
+          const lowStock=lowStockAvailable&&isLowStock(p)&&<span className="product-low-stock-badge"><Bell size={13} aria-hidden="true"/>在庫が少ない（通知する数：{p.lowStockThreshold}点）</span>;
+          const registrationCode=Boolean(p.scanCode&&isRegistrationCodeText(p.scanCode));
+          return <>
+            <Thumb id={p.id} />
+            {compactRows?<div className="product-row-detail">
+              <b className="product-row-title" title={p.name}>{p.name}</b>
+              <div className="product-row-identity">
+                {p.productNumber!==undefined&&<><span className="product-row-number">No.{formatProductNumber(p.productNumber)}</span>{" "}</>}
+                {stockStatus}
+              </div>
+              {(p.category||registrationCode)&&<div className="product-row-tags">
+                {p.category&&<span className="product-row-category" title={p.category}>{p.category}</span>}
+                <ProductCodes product={p}/>
+              </div>}
+              {lowStock}
+            </div>:<div className="flex-1">
+              <b>{p.name}</b>
+              <p>
+                {p.productNumber !== undefined && <>No.{formatProductNumber(p.productNumber)}{"　"}</>}{p.category}{" "}
+                {stockStatus}
+              </p>
+              {lowStock}
+              <ProductCodes product={p}/>
+            </div>}
+            {compactRows?<b className="product-row-price"><span>{productPrice(p.price)}</span>{Boolean(p.taxRate)&&<>{" "}<small>税込</small></>}</b>:<b>{productPrice(p.price,p.taxRate)}</b>}
+            <ChevronRight size={16} />
+          </>;
+        };
         return <><ProductImagePriority ids={page.map(p=>p.id)} active={semanticEnabled}/>{onDelete ? (
           <ProductSwipeRows key={JSON.stringify(page.map(p => p.id))} products={page}
             select={p=>{finishSearch();select(p);}} remove={onDelete} duplicate={onDuplicate? p=>{finishSearch();onDuplicate(p);}:undefined} renderContent={renderContent} />
@@ -621,6 +639,7 @@ export function Products({
         {products.length>0&&<small className="search-focus-hide">市販のバーコードも使えます。</small>}
         {trulyEmpty ? <div className="pos-empty-guide"><GuideArt name="first-guide/product"/><h2>まずは商品を登録しましょう</h2><p>商品名と価格を登録すると、レジや値札・QRコードで使えます。</p><Button type="button" onClick={()=>openFromList(blank())}><Plus/>商品を登録</Button></div> : <List
           products={products}
+          compactRows
           semanticEnabled={listVisible}
           category={categoryFilter}
           sort={sort}
