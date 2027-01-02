@@ -1,6 +1,7 @@
+import {BottomSheetGrip} from "./bottom-sheet";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { Camera, ChevronLeft, Smile, X } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "./button";
 import { ClearableInput } from "./clearable-input";
@@ -18,7 +19,6 @@ export function ProductImagePicker({ existing, onClose, onPhoto, onEmoji }: {
   const [emoji, setEmoji] = useState("");
   const [error, setError] = useState("");
   const guard=useUnsavedGuard(()=>showEmoji&&emoji?emoji:undefined);
-  const gesture = useRef<{ id: number; x: number; y: number } | null>(null);
   useLayoutEffect(() => {
     const modal = dialog.current;
     modal?.showModal();
@@ -26,7 +26,6 @@ export function ProductImagePicker({ existing, onClose, onPhoto, onEmoji }: {
     return () => { if (modal?.open) modal.close(); };
   }, []);
   function dismiss() {
-    gesture.current = null;
     dialog.current?.close();
     onClose();
   }
@@ -41,35 +40,19 @@ export function ProductImagePicker({ existing, onClose, onPhoto, onEmoji }: {
     if (onEmoji(value)) dismiss();
     else setError("絵文字を確認してください");
   }
-  function pointerDown(event: PointerEvent<HTMLDivElement>) {
-    if (event.pointerType !== "touch" || !event.isPrimary) return;
-    gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
-    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* touch still bubbles */ }
-  }
-  function pointerUp(event: PointerEvent<HTMLDivElement>) {
-    const start = gesture.current;
-    gesture.current = null;
-    if (!start || start.id !== event.pointerId) return;
-    const dy = event.clientY - start.y;
-    if (dy >= 65 && Math.abs(event.clientX - start.x) < dy * 0.5) cancel();
-  }
   return createPortal(
-    <dialog className="product-image-picker" ref={dialog} aria-labelledby={title}
+    <dialog data-sheet-panel className="product-image-picker" ref={dialog} aria-labelledby={title}
       onCancel={event => { event.preventDefault(); cancel(); }}>
       <div ref={node => { content.current = node; node?.setAttribute("autofocus", ""); }}
         className="product-image-picker-content" tabIndex={-1}>
-        <div className="product-image-picker-handle-area" aria-hidden="true"
-          onPointerDown={pointerDown} onPointerUp={pointerUp}
-          onPointerCancel={() => { gesture.current = null; }}>
-          <div className="product-image-picker-handle" />
-        </div>
+        <BottomSheetGrip/>
         <div className="product-image-picker-heading">
           {showEmoji && <Button type="button" size="icon" variant="ghost" aria-label="画像の選択に戻る"
             onClick={() => guard(()=>{ setShowEmoji(false); setEmoji(""); setError(""); content.current?.focus({preventScroll:true}); })}>
             <ChevronLeft aria-hidden="true" />
           </Button>}
           <h2 id={title}>{showEmoji ? "絵文字を選択" : existing ? "画像を変更" : "画像を追加"}</h2>
-          <Button type="button" size="icon" variant="ghost" aria-label="画像選択を閉じる" onClick={cancel}><X aria-hidden="true" /></Button>
+          <Button type="button" size="icon" variant="ghost" data-sheet-dismiss aria-label="画像選択を閉じる" onClick={cancel}><X aria-hidden="true" /></Button>
         </div>
         {!showEmoji ? <div className="product-image-picker-options">
           <Button type="button" variant="outline" onClick={photo}><Camera size={21} aria-hidden="true" />写真を使う</Button>

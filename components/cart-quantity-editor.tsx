@@ -1,3 +1,4 @@
+import {BottomSheetGrip} from "./bottom-sheet";
 import { Minus, Plus, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -107,11 +108,11 @@ export function CartQuantityEditor({line,disabled}:{line:Line;disabled:boolean})
   return <>
     <Button type="button" size="icon" variant="ghost" className="cart-quantity-value"
       aria-label={line.p.name+"の数量を変更"} aria-haspopup="dialog" disabled={disabled} onClick={open}>{line.q}</Button>
-    <dialog ref={dialog} className="payment-amount-editor cart-quantity-editor" aria-labelledby={id+"-title"}
+    <dialog data-sheet-panel ref={dialog} className="payment-amount-editor cart-quantity-editor" aria-labelledby={id+"-title"}
       onClose={()=>{snapshot.current=null;setSnapshotLine(null);setOpened(false);setProblem("");}} onCancel={event=>{event.preventDefault();if(!working.current)guard(close);}}>
       {opened&&<div className="payment-amount-content">
-        <div className="payment-amount-handle" aria-hidden="true"/>
-        <div className="payment-amount-heading"><h2 id={id+"-title"}>数量を変更</h2><Button type="button" variant="ghost" size="icon" disabled={saving} aria-label="数量変更を閉じる" onClick={()=>guard(close)}><X aria-hidden="true"/></Button></div>
+        <BottomSheetGrip/>
+        <div className="payment-amount-heading"><h2 id={id+"-title"}>数量を変更</h2><Button data-sheet-dismiss type="button" variant="ghost" size="icon" disabled={saving} aria-label="数量変更を閉じる" onClick={()=>guard(close)}><X aria-hidden="true"/></Button></div>
         <div className="cart-quantity-product"><b>{current.p.name}</b><div className="between"><span>{productPrice(current.p.price,current.p.taxRate)} / 点</span><small>{current.p.stock===null?"在庫管理なし":"在庫 "+current.p.stock.toLocaleString("ja-JP")+"点"}</small></div></div>
         <form className="stack" onSubmit={event=>{event.preventDefault();void apply();}}>
           <div className="cart-quantity-input">

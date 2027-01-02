@@ -1,3 +1,4 @@
+import {BottomSheetGrip} from "./bottom-sheet";
 import { Logo } from "./logo";
 import { useEffect,useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -95,12 +96,13 @@ export function InstallGuide({inert=false}:{inert?:boolean}={}) {
           <X size={17} />
         </button>
       </div>
-      <dialog
+      <dialog data-sheet-panel
         ref={dialog}
         aria-labelledby="install-title"
         onClose={() => showManual(false)}
       >
-        <button
+        <BottomSheetGrip/>
+        <button type="button" data-sheet-dismiss
           className="install-close"
           aria-label="閉じる"
           onClick={() => dialog.current?.close()}

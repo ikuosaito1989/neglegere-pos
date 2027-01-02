@@ -1,3 +1,4 @@
+import {BottomSheetGrip} from "./bottom-sheet";
 import {SkeletonRows,SkeletonBlock} from "./skeleton";
 import {withLoading,startLoading,useVisibleLoading} from "../lib/loading";
 import {LoadingOverlay} from "./loading-overlay";
@@ -34,7 +35,6 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
   const recordsKnown=lookup?.scope===scope&&lookup?.epoch===epoch;
   const records=recordsKnown?lookup.records:[];
   const dialog = useRef<HTMLDialogElement>(null);
-  const drag = useRef<{ x: number; y: number } | null>(null);
   const [plan, setPlan] = useState<ResumePlan>();
   const [working, setWorking] = useState(false);
   const [opening,setOpening]=useState<{scope:string;epoch:number;hasCart:boolean;records:typeof records}>();
@@ -73,20 +73,12 @@ export function HeldCarts({ disabled, onResume }: { disabled: boolean; onResume:
       <span className="held-carts-count" aria-label={recordsKnown?records.length+"件":"保留中の会計を確認中"}>{recordsKnown?records.length:<SkeletonBlock className="pos-skeleton-inline"/>}</span>
       <ChevronRight size={18} aria-hidden="true" />
     </button>
-    <dialog className="held-carts-dialog" ref={dialog} aria-label="保留中の会計" onClose={() => setPlan(undefined)} onCancel={e=>{if(working)e.preventDefault();}}>
+    <dialog data-sheet-panel className="held-carts-dialog" ref={dialog} aria-label="保留中の会計" onClose={() => setPlan(undefined)} onCancel={e=>{if(working)e.preventDefault();}}>
       <div className="held-carts-content" inert={working} tabIndex={-1} ref={node => { node?.setAttribute("autofocus", ""); }}>
-        <div className="held-carts-grip" aria-hidden="true" onPointerDown={event => {
-          if (!event.isPrimary || working) return;
-          drag.current = { x: event.clientX, y: event.clientY };
-          event.currentTarget.setPointerCapture(event.pointerId);
-        }} onPointerCancel={() => { drag.current = null; }} onPointerUp={event => {
-          const start = drag.current;
-          drag.current = null;
-          if (!working && start && event.clientY - start.y > 70 && Math.abs(event.clientX - start.x) < (event.clientY - start.y) / 2) close();
-        }}><div className="held-carts-handle" /></div>
+        <BottomSheetGrip/>
         <div className="between">
           <h2>保留中の会計</h2><small>別のお客様に切り替えるために、この端末に一時保存したカートです。まだ売上には記録されていません。</small>
-          <Button type="button" variant="ghost" size="icon" aria-label="閉じる" onClick={close}><X aria-hidden="true" /></Button>
+          <Button type="button" variant="ghost" size="icon" data-sheet-dismiss disabled={working||changing} aria-label="閉じる" onClick={close}><X aria-hidden="true" /></Button>
         </div>
         {problem && <p role="alert" className="danger">{problem}</p>}
         <div className="held-carts-body">

@@ -6171,7 +6171,7 @@ test("商品ごとの円・率値引きと会計全体率割引を併用して�
   await dialog.getByLabel("値引き方法").selectOption("percent");
   await dialog.getByLabel("割引率（%）",{exact:true}).fill("10");
   await dialog.getByRole("button",{name:"値引きを反映"}).click();
-  await page.getByLabel("会計全体の値引き方法").selectOption("percent");
+  await page.getByRole("group",{name:"会計全体の値引き方法"}).getByRole("radio",{name:"割引率（%）"}).click();
   await page.getByLabel("割引（％）").fill("15");
   await expect(page.getByLabel("合計金額（円）")).toHaveValue("387");
   await page.reload();
