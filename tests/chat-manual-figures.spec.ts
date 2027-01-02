@@ -72,3 +72,40 @@ test("クラウド操作案内の許可済み画面例だけ表示し履歴か�
  await expect(page.locator(".reply").nth(1).locator("figure")).toHaveCount(0);
  expect(asks).toBe(3);
 });
+
+test("短い返信と画像は最新位置に収まり、遅延画像と画面サイズ変更で過去の閲覧位置を奪わない",async({page})=>{
+ let release!:()=>void;
+ const imageGate=new Promise<void>(resolve=>release=resolve);
+ await page.route("**/manual-shots/returns.webp",async route=>{await imageGate;await route.continue();});
+ let asks=0;
+ await page.route("https://neglegere.com/api/pos/help",route=>{
+  const headers={"Access-Control-Allow-Origin":new URL(page.url()).origin,"Access-Control-Allow-Credentials":"true"};
+  const b=route.request().postDataJSON();
+  return route.fulfill({headers,json:b.check?{limit:10,remaining:10-asks}:{answer:"返信"+(++asks)+"。"+"あ".repeat(102),article:"return"}});
+ });
+ await page.goto("/help");
+ const q=page.getByRole("textbox",{name:"質問"}),send=page.getByRole("button",{name:"送信"});
+ const log=page.getByRole("log");
+ const gap=()=>log.evaluate(n=>n.scrollHeight-n.clientHeight-n.scrollTop);
+ const ask=async(text:string,index:number)=>{await expect(q).toBeEnabled();await q.fill(text);await send.click();await expect(log.locator(".reply").last()).toContainText("返信"+index);};
+ await ask("返品方法",1);
+ const f=log.locator('[data-manual-article="return"]').first(),media=f.locator(".manual-figure-media");
+ await expect(f.locator("img")).toHaveAttribute("data-skeleton-image","loading");
+ await expect.poll(gap).toBeLessThan(3);
+ const height=(await media.boundingBox())!.height;
+ await ask("返品する数量",2);
+ await expect.poll(gap).toBeLessThan(3);
+ await log.evaluate(n=>n.scrollTop=0);
+ const latest=page.getByRole("button",{name:"最新の返信へ"});
+ await expect(latest).toBeVisible();
+ release();
+ await expect.poll(()=>f.locator("img").evaluate(el=>(el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+ expect((await media.boundingBox())!.height).toBeCloseTo(height,0);
+ await expect.poll(()=>log.evaluate(n=>n.scrollTop)).toBe(0);
+ await page.setViewportSize({width:390,height:760});
+ await expect.poll(()=>log.evaluate(n=>n.scrollTop)).toBe(0);
+ await latest.click();
+ await expect.poll(gap).toBeLessThan(3);
+ await page.setViewportSize({width:390,height:720});
+ await expect.poll(gap).toBeLessThan(3);
+});

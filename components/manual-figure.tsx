@@ -90,7 +90,11 @@ function Figure({figure,localOnly,chat}:{figure:ManualFigureData;localOnly:boole
   const [opened,setOpened]=useState(false);
   const [error,setError]=useState<string>();
   const unavailable=(!src&&!loading)||!!src&&error===src;
-  const width=`min(100%, ${figure.width}px, ${24*figure.width/figure.height}rem)`;
+  // The manual page is a reading surface, but a chat screenshot is an
+  // expandable thumbnail. Reserve its complete ratio at a smaller height
+  // so a short answer and its screenshot do not need separate scrolling.
+  const maxHeight=chat?16:24;
+  const width=`min(100%, ${figure.width}px, ${maxHeight*figure.width/figure.height}rem)`;
   return <figure ref={figureRef} className={"manual-figure "+(chat?"manual-figure-chat":"")} data-manual-article={figure.articleId} data-manual-step={figure.step}>
     <div className="manual-figure-media" style={{width,aspectRatio:`${figure.width} / ${figure.height}`}} data-unavailable={unavailable?"":undefined}>
       {src&&<SkeletonImage src={src} alt={figure.alt} loading="lazy" width={figure.width} height={figure.height}
