@@ -1,3 +1,4 @@
+import {selectRegisterPickerProduct} from "./support/register-picker";
 import {test,expect,type Page,type CDPSession,type Locator} from "@playwright/test";
 import {skipOptionalCashOpening} from "./support/cash-opening";
 
@@ -88,7 +89,7 @@ test("キーボード表示中は会計メモの下引きが先に入力を閉�
   test.skip(browserName!=="chromium","actual touch via CDP, OS keyboard events simulated");
   await page.setViewportSize({width:390,height:844});await product(page);
   await button(page,"レジ").click();await button(page,"商品一覧から追加").click();
-  await page.getByText("長押しテスト",{exact:true}).filter({visible:true}).click();await button(page,"会計へ進む").click();
+  await selectRegisterPickerProduct(page,"長押しテスト");await button(page,"会計へ進む").click();
   await page.getByRole("button",{name:/会計メモ・値引き理由/}).click();
   const sheet=page.getByRole("dialog",{name:"会計メモ・値引き理由"}),memo=sheet.getByLabel("会計メモ",{exact:true});
   await memo.fill("IMEと未保存を保持");

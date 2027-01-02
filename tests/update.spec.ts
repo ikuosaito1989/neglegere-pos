@@ -1,3 +1,4 @@
+import {selectRegisterPickerProduct} from "./support/register-picker";
 import { createServer, request } from "node:http";
 import { test, expect } from "@playwright/test";
 
@@ -61,7 +62,7 @@ test("会計中の更新保留と手動更新後の商品保持", async ({
     await button("保存する").click();
     await button("レジ").click();
     await button("商品一覧から追加").click();
-    await page.getByText("りんご", { exact: true }).filter({visible:true}).click();
+    await selectRegisterPickerProduct(page,"りんご");
     await button("設定").click();
     await context.setOffline(true);
     await button("アップデートを確認").click();

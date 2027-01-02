@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Button } from "./button";
-import { scrollToPageTop } from "../lib/scroll";
+import { scrollToPageTop,scrollToListStart } from "../lib/scroll";
 import { reportPageSize } from "../lib/report-read";
 /** Same controls as the in-memory pager, but rows come from an indexed query. */
-export function IndexedPager({label,count,page,pending,go,children}:{label:string;count:number;page:number;pending:boolean;go:(n:number)=>void;children:ReactNode}){
+export function IndexedPager({label,count,page,pending,go,children,scrollToList=false}:{label:string;count:number;page:number;pending:boolean;go:(n:number)=>void;children:ReactNode;scrollToList?:boolean}){
   const start=useRef<HTMLDivElement>(null);
   const pages=Math.ceil(count/reportPageSize);
   const requested=useRef<{page:number;keyboard:boolean}|undefined>(undefined);
@@ -11,8 +11,11 @@ export function IndexedPager({label,count,page,pending,go,children}:{label:strin
     if(pending||requested.current?.page!==page)return;
     const keyboard=requested.current.keyboard;requested.current=undefined;
     if(keyboard)start.current?.focus({preventScroll:true});
-    scrollToPageTop();
-  },[pending,page]);
+    // Embedded cash history sits below the opening/closing controls. Keep
+    // its newly loaded rows in the usable viewport, not the whole screen top.
+    if(scrollToList&&start.current)scrollToListStart(start.current);
+    else scrollToPageTop();
+  },[pending,page,scrollToList]);
   function move(n:number,keyboard:boolean){
     if(pending||n<0||n>=pages)return;
     requested.current={page:n,keyboard};go(n);

@@ -58,7 +58,7 @@ test("明示新規店舗だけガイド一度、全5枚・スキップ・再開�
   // alter the starting register, store, inventory, or account.
   const counts=await page.evaluate(id=>new Promise<number[]>((resolve,reject)=>{const q=indexedDB.open("neglegere-pos-"+id);q.onerror=()=>reject(q.error);q.onsuccess=()=>{const db=q.result,tx=db.transaction(["products","sales","saleItems"],"readonly"),requests=["products","sales","saleItems"].map(name=>tx.objectStore(name).count());tx.oncomplete=()=>{db.close();resolve(requests.map(r=>r.result));};tx.onerror=()=>reject(tx.error);};}),localId);
   expect(counts).toEqual([0,0,0]);
-  await page.reload();await expect(button(page,"商品一覧から追加")).toBeEnabled({timeout:20000});await expect(modal).toHaveCount(0);
+  await page.reload();await expect(page.getByRole("main",{name:"設定"})).toBeVisible();await expect(modal).toHaveCount(0);await button(page,"レジ").click();await expect(button(page,"商品一覧から追加")).toBeEnabled({timeout:20000});await expect(modal).toHaveCount(0);
   await button(page,"設定").click();await button(page,"はじめてガイド").click();await slide(page,1,"売りたい商品を登録しよう","商品");
   await modal.getByRole("button",{name:"スキップ"}).click();await expect(modal).toHaveCount(0);
   await page.getByRole("link",{name:"操作マニュアル",exact:true}).click();
@@ -95,11 +95,17 @@ for(const pending of [false,true]) test(`共有化${pending?"前の未表示新�
     throw Error("Unexpected synthetic API action: "+action);
   });
   await page.goto("/");await expect(button(page,"商品一覧から追加")).toBeEnabled({timeout:20000});await expect(guide(page)).toHaveCount(0);
-  await button(page,"設定").click();await button(page,"アカウント管理").click();await expect(button(page,"共有店舗に切り替える")).toBeVisible();
+  await button(page,"設定").click();await button(page,"アカウント管理").click();
+  await expect(page.getByRole("heading",{name:"アカウント管理",exact:true})).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+  await expect(button(page,"共有店舗に切り替える")).toBeVisible();
   // Simulate the creation marker surviving a previously interrupted first
   // display; no real store or session is involved. Existing shop has no marker.
   if(pending)await page.evaluate(key=>localStorage.setItem(key,"pending"),firstGuideKey({kind:"local",id:localId}));
-  await button(page,"共有店舗に切り替える").click();await page.getByRole("dialog",{name:"確認"}).getByRole("button",{name:"続ける",exact:true}).click();
+  const share=button(page,"共有店舗に切り替える");
+  await share.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await expect(share).toBeInViewport();
+  await share.click();await page.getByRole("dialog",{name:"確認"}).getByRole("button",{name:"続ける",exact:true}).click();
   try{await expect.poll(()=>readCalls,{timeout:20000}).toBeGreaterThan(0);expect(shareCalls).toBe(1);await expect(guide(page)).toHaveCount(0);}finally{release();}
   await expect(page.locator(".shop-select")).toContainText("管理者",{timeout:20000});
   if(pending){await expect(guide(page)).toBeVisible({timeout:20000});await slide(page,1,"売りたい商品を登録しよう","商品");await guide(page).getByRole("button",{name:"スキップ"}).click();await expect.poll(()=>page.evaluate(key=>localStorage.getItem(key),firstGuideKey({kind:"shared",id:store.id}))).toBe("shown");}
@@ -171,6 +177,9 @@ test.describe("初回ガイドのオフライン利用",()=>{
     expect(await page.evaluate(key=>localStorage.getItem(key),firstGuideKey({kind:"local",id:localId}))).toBe("shown");
     await page.reload();
     await expect(page.locator(".shop-select")).toContainText("合成オフライン店舗");
+    await expect(page.getByRole("main",{name:"設定"})).toBeVisible();
+    await expect(guide(page)).toHaveCount(0);
+    await button(page,"レジ").click();
     await expect(button(page,"商品一覧から追加")).toBeEnabled({timeout:20000});
     await expect(guide(page)).toHaveCount(0);
     expect(await unreachable()).toBe(true);

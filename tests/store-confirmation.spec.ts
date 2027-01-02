@@ -1,3 +1,4 @@
+import {selectRegisterPickerProduct} from "./support/register-picker";
 import {expect,test,type BrowserContext,type Page} from "@playwright/test";
 import {skipOptionalCashOpening} from "./support/cash-opening";
 test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);context.on("page",p=>void skipOptionalCashOpening(p));});
@@ -156,7 +157,7 @@ test("未同期会計の応答が止まっても確定扱いせず、同じUUID�
   await context.setOffline(true);
   await expect(page.getByText("オフライン（会計のみ）",{exact:true})).toBeVisible({timeout:15000});
   await btn(page,"商品一覧から追加").click();
-  await page.getByText("架空商品0",{exact:true}).filter({visible:true}).last().click();
+  await selectRegisterPickerProduct(page,"架空商品0");
   await btn(page,"会計へ進む").click();await btn(page,"丁度").click();await btn(page,"会計を完了").click();
   await expect.poll(()=>dataCount(page,"pendingSales")).toBe(1);
   const gate=Promise.withResolvers<void>();f.holdCheckout=gate.promise;

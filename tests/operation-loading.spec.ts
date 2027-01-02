@@ -1,3 +1,4 @@
+import {selectRegisterPickerProduct} from "./support/register-picker";
 import {test,expect,type Page} from "@playwright/test";
 import {skipOptionalCashOpening} from "./support/cash-opening";
 test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);context.on("page",p=>void skipOptionalCashOpening(p));});
@@ -39,11 +40,30 @@ test("短いCSV確認は表示なし、長い処理は先にロックし300ms後
     observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["data-loading"]});
   });
   const file={name:"合成.csv",mimeType:"text/csv",buffer:Buffer.from("商品名,価格\n合成未登録,100")};
+  // Keep the short operation at a deterministic 299ms of monotonic app
+  // time. Real File/CSV/IDB work still runs; a busy CI host must not
+  // accidentally turn this boundary case into a legitimately long operation.
+  await page.evaluate(()=>{
+    const w=window as unknown as {releaseShortCsv?:()=>void;restoreShortClock?:()=>void};
+    const descriptor=Object.getOwnPropertyDescriptor(performance,"now"),base=performance.now();
+    let elapsed=0;
+    Object.defineProperty(performance,"now",{value:()=>base+elapsed,configurable:true});
+    const read=File.prototype.text;
+    File.prototype.text=function(){const file=this;File.prototype.text=read;return new Promise<string>((resolve,reject)=>{
+      w.releaseShortCsv=()=>{elapsed=299;read.call(file).then(resolve,reject);};
+    });};
+    w.restoreShortClock=()=>{if(descriptor)Object.defineProperty(performance,"now",descriptor);else Reflect.deleteProperty(performance,"now");};
+  });
   await page.getByLabel("CSV取込").setInputFiles(file);
+  await expect.poll(()=>page.evaluate(()=>typeof (window as unknown as {releaseShortCsv?:()=>void}).releaseShortCsv)).toBe("function");
+  await expect(page.locator("body > main")).toHaveAttribute("inert","");
+  await expect(overlay(page)).toHaveCount(0);
+  await page.evaluate(()=>(window as unknown as {releaseShortCsv:()=>void}).releaseShortCsv());
   const confirm=page.getByRole("dialog",{name:"確認"});
   await expect(confirm).toBeVisible({timeout:20000});
   await expect(overlay(page)).toHaveCount(0);
   expect(await page.evaluate(()=>(window as unknown as {loadingEvents:string[]}).loadingEvents)).toEqual([]);
+  await page.evaluate(()=>(window as unknown as {restoreShortClock:()=>void}).restoreShortClock());
   await confirm.getByRole("button",{name:"キャンセル",exact:true}).click();
   await page.evaluate(()=>{
     const original=File.prototype.text;
@@ -59,7 +79,7 @@ test("短いCSV確認は表示なし、長い処理は先にロックし300ms後
   await expect(page.locator("body > main")).not.toHaveAttribute("inert","");
   const csv=page.waitForEvent("download");await b(page,"商品CSVを保存").click();
   const csvFile=await csv;const data=await readFile(await csvFile.path(),"utf8");expect(data).toContain("合成確認商品");expect(data).not.toContain("合成未登録");
-  await b(page,"レジ").click();await b(page,"商品一覧から追加").click();await page.getByText("合成確認商品",{exact:true}).filter({visible:true}).click();await b(page,"会計へ進む").click();await b(page,"丁度").click();await b(page,"会計を完了").click();
+  await b(page,"レジ").click();await b(page,"商品一覧から追加").click();await selectRegisterPickerProduct(page,"合成確認商品");await b(page,"会計へ進む").click();await b(page,"丁度").click();await b(page,"会計を完了").click();
   await expect(page.getByText(/会計完了/)).toBeVisible();await b(page,"売上").click();
   await delayPng(page);const report=page.waitForEvent("download");await b(page,"PDFを保存").click();
   await expect(overlay(page)).toContainText("帳票を作成中…",{timeout:20000});

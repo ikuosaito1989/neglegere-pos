@@ -331,7 +331,7 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
         </div>
       )}
       <h3>レジ締め履歴</h3>
-      <IndexedPager label="締め履歴" count={data.count} page={data.page} pending={data.requested!==page} go={setPage}>
+      <IndexedPager scrollToList label="締め履歴" count={data.count} page={data.page} pending={data.requested!==page} go={setPage}>
           {data.sessions.filter(session=>session.close).map((session) => (
             <details key={session.id}>
               <summary>

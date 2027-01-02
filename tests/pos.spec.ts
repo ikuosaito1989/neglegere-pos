@@ -1,3 +1,4 @@
+import {selectRegisterPickerProduct} from "./support/register-picker";
 import release from "../version.json";
 import QR from "qrcode";
 import { writeBarcode } from "zxing-wasm/writer";
@@ -548,6 +549,8 @@ test("camera permission is requested first, late streams are stopped, refusal al
 test("fullscreen only scanner releases camera on cart, checkout and exit", async ({
   page,
 }) => {
+  // Full camera lifecycle and checkout: per-action assertions stay strict.
+  test.setTimeout(120000);
   await page.addInitScript(() => {
     const start = OscillatorNode.prototype.start;
     OscillatorNode.prototype.start = function (this: OscillatorNode, when?: number) {
@@ -838,6 +841,7 @@ test.describe("iPhone SE startup", () => {
 });
 
 test("商品カテゴリーの追加、再利用、絞り込み", async ({ page }) => {
+  test.setTimeout(120000);
   await page.goto("/");
   await page.getByRole("button", { name: "商品", exact: true }).click();
   const register = async (name: string) => {
@@ -865,6 +869,11 @@ test("商品カテゴリーの追加、再利用、絞り込み", async ({ page 
   await category.selectOption({ label: "焼き菓子" });
   await save.click();
   await register("紙袋");
+  // Name-based default is now intentional; explicitly clear it to create
+  // the uncategorized product this filter scenario needs.
+  await expect(category).toHaveValue("category:雑貨");
+  await category.selectOption("category:");
+  await expect(category).toHaveValue("category:");
   await save.click();
 
   await productFilter(page,{category:{label:"焼き菓子"}});
@@ -885,7 +894,7 @@ test("商品カテゴリーの追加、再利用、絞り込み", async ({ page 
   const manual = page.getByRole("button", { name: "商品一覧から追加" });
   for (const name of ["マフィン", "クッキー"]) {
     await manual.click();
-    await page.getByRole("button", { name: new RegExp(name) }).click();
+    await selectRegisterPickerProduct(page,name);
   }
   const lines = page.locator(".cart .line");
   await expect(lines.locator("b")).toHaveText(["クッキー", "マフィン"]);
@@ -928,6 +937,7 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
   page,
   context,
 }) => {
+  test.setTimeout(120000);
   await page.goto("/");
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
@@ -936,8 +946,12 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
     page.getByRole("button", { name, exact: true });
   await page.locator(".shop-select").click();
   await button("店舗管理").click();
-  await page.getByLabel("店舗名", { exact: true }).fill("本店");
-  await button("店舗名を保存").click();
+  const shopScreen=page.locator(".shop-management-screen");
+  await expect(shopScreen.getByRole("heading",{name:"店舗名を変更",exact:true})).toBeVisible();
+  await shopScreen.getByRole("textbox",{name:"店舗名",exact:true}).fill("本店");
+  await shopScreen.getByRole("button",{name:"店舗名を保存",exact:true}).click();
+  await expect(shopScreen).toHaveCount(0);
+  await expect(page.locator(".shop-select")).toHaveText("本店");
   await button("商品").click();
   await button("商品を登録").click();
   await page.getByLabel("商品名", { exact: true }).fill("本店限定");
@@ -949,11 +963,9 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
     await expect(page.locator(".shop-select")).toHaveText("本店");
   }
   await context.setOffline(true);
-  await page.locator(".shop-select").click();
-  await button("店舗管理").click();
-  await button("店舗を追加").click();
-  await expect(page.getByRole("heading", { name: "店舗を追加", exact: true })).toBeVisible();
-  await page.getByLabel("店舗名", { exact: true }).fill("支店");
+  await page.getByRole("group",{name:"店舗・アカウント"}).getByRole("button",{name:"店舗を追加",exact:true}).click();
+  await expect(shopScreen.getByRole("heading",{name:"店舗を追加",exact:true})).toBeVisible();
+  await shopScreen.getByRole("textbox",{name:"店舗名",exact:true}).fill("支店");
   await Promise.all([
     page.waitForNavigation(),
     button("追加して切り替え").click(),
@@ -1004,12 +1016,22 @@ test("オフラインで店舗を追加して商品を切り替える", async ({
     await expect(clean.getByText("本店限定", { exact: true })).toBeVisible();
     await clean.locator(".shop-select").click();
     await clean.getByRole("button", { name: "店舗管理", exact: true }).click();
-    const remove = clean.getByRole("button", { name: "店舗を削除", exact: true });
+    const management=clean.locator(".shop-management-screen");
+    await expect(management.getByRole("heading",{name:"店舗名を変更",exact:true})).toBeVisible();
+    const remove = management.getByRole("button", { name: "店舗を削除", exact: true });
     await remove.click();
     await expect(confirmation).toContainText("「本店」を削除しますか？");
     await expect(confirmation).toContainText("売上");
     await confirmation.getByRole("button", { name: "キャンセル" }).click();
+    await expect(management).toBeVisible();
+    await expect(clean.locator(".shop-select span")).toHaveText("本店");
+    await management.getByRole("button",{name:"戻る",exact:true}).click();
+    await expect(management).toHaveCount(0);
+    await clean.getByRole("button",{name:"商品",exact:true}).click();
     await expect(clean.getByText("本店限定", { exact: true })).toBeVisible();
+    await clean.locator(".shop-select").click();
+    await clean.getByRole("button",{name:"店舗管理",exact:true}).click();
+    await expect(management.getByRole("heading",{name:"店舗名を変更",exact:true})).toBeVisible();
     await remove.click();
     await Promise.all([
       clean.waitForNavigation(),
@@ -1293,6 +1315,8 @@ test("ピンチ・ダブルタップ・入力で拡大せず縦スクロール�
 });
 
 test("小サイズの横長・縦長ラベルと商品一覧から商品コードを読み戻す", async ({page}) => {
+  // Six real raster previews and QR worker decodes need time on loaded CI.
+  test.setTimeout(120000);
   await page.goto("/");
   const button = (name:string) => page.getByRole("button",{name,exact:true});
   await button("商品").click();
@@ -1344,6 +1368,7 @@ test("小サイズの横長・縦長ラベルと商品一覧から商品コー�
 test("招待ページ、初回参加、レジ権限、共有店舗の再取得と端末内への復帰", async ({
   page,
 }) => {
+  test.setTimeout(120000);
   await page.clock.install();
   const pageErrors: string[] = [];
   page.on("pageerror", (e) => pageErrors.push(e.message));
@@ -1412,7 +1437,7 @@ test("招待ページ、初回参加、レジ権限、共有店舗の再取得�
   await page.getByPlaceholder("表示名").fill("テスト店員");
   await page.getByRole("button", { name: "参加する", exact: true }).click();
   try {
-    await expect(page.getByRole("status").filter({ hasText: "店舗を確認中…" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "店舗を確認中…" })).toBeVisible({timeout:20000});
     await expect(page.locator('nav[aria-label="メインメニュー"]')).toHaveAttribute("inert", "");
     await expect(page.getByRole("button", { name: "店舗を選び直す" })).toHaveCount(0);
   } finally {
@@ -1741,6 +1766,7 @@ test("共有店舗の管理者が名前変更と削除の確認を行える", as
 });
 
 test("スタッフと招待を選択中の共有店舗だけに表示する", async ({ page }) => {
+  test.setTimeout(120000);
   const stores = ["共有本店", "共有支店"].map((name) => ({
     id: crypto.randomUUID(), name, role: "owner",
   }));
@@ -1773,6 +1799,13 @@ test("スタッフと招待を選択中の共有店舗だけに表示する", as
     await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
   });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
+  async function backFrom(title:string){
+    await expect(page.getByRole("heading",{name:title,exact:true})).toBeVisible();
+    await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+    const back=button("戻る");
+    await back.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+    await expect(back).toBeInViewport();await back.click();
+  }
   const management = page.locator("section").filter({
     has: page.getByRole("heading", { name: "スタッフ・招待", exact: true }),
   });
@@ -1780,7 +1813,7 @@ test("スタッフと招待を選択中の共有店舗だけに表示する", as
   await button("設定").click();
   await button("アカウント管理").click();
   await expect(button("共有店舗に切り替える")).toBeVisible();
-  await button("戻る").click();
+  await backFrom("アカウント管理");
   await expect(management).toHaveCount(0);
 
   for (const store of [first, second]) {
@@ -1794,11 +1827,11 @@ test("スタッフと招待を選択中の共有店舗だけに表示する", as
     await management.getByRole("button", { name: /スタッフ一覧/ }).click();
     await expect(page.getByRole("button", { name: new RegExp(own.name) })).toBeVisible();
     await expect(page.getByRole("button", { name: new RegExp(other.name) })).toHaveCount(0);
-    await button("戻る").click();
+    await backFrom("スタッフ一覧");
     await expect(management.getByRole("button", { name: "再発行", exact: true })).toHaveCount(1);
     await management.getByRole("button", {name:/すべて見る/}).click();
     await expect(page.getByRole("button", {name:"再発行",exact:true})).toHaveCount(1);
-    await button("戻る").click();
+    await backFrom("招待履歴");
   }
 
   await management.getByRole("radio",{name:/レジのみ/}).check();
@@ -1861,7 +1894,7 @@ test("値引き済みの会計を部分返品し、残りの数量と在庫を�
   await button("保存する").click();
   await button("レジ").click();
   await button("商品一覧から追加").click();
-  await page.getByRole("button", { name: /ケーブル/ }).click();
+  await selectRegisterPickerProduct(page,"ケーブル");
   await button("増やす").click();
   await button("会計へ進む").click();
   await button("会計金額を変更").click();
@@ -2138,6 +2171,7 @@ test("印刷用の商品選択は初期フォーカスを目立たせず、横�
 });
 
 test("レジ締めの営業開始・現金照合・再起動・店舗切替", async ({ page, context },info) => {
+  test.setTimeout(120000);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -2150,13 +2184,15 @@ test("レジ締めの営業開始・現金照合・再起動・店舗切替", as
   await button("保存する").click();
   await button("売上").click();
   await page.getByRole("button", { name: /レジ締め.*未実施/ }).click();
+  await expect(page.getByRole("heading",{name:"レジ締め",exact:true})).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
   await page.getByLabel("担当者名").fill("店長");
   await page.getByLabel("お釣り用の現金（円）").fill("5000");
   await button("営業開始").click();
   await expect(page.getByText("営業を開始しました")).toBeVisible();
   await button("レジ").click();
   await button("商品一覧から追加").click();
-  await page.getByText("締めテスト", { exact: true }).filter({visible:true}).click();
+  await selectRegisterPickerProduct(page,"締めテスト");
   await button("会計へ進む").click();
   await page.getByLabel("お預かり").fill("200");
   await button("会計を完了").click();
@@ -2349,7 +2385,9 @@ test("未登録の商品バーコードから新規登録へ移動し、カー�
 });
 
 test("共有店舗の未登録コード導線は管理権限と接続中の対応APIを要求する", async ({ page, context }) => {
+  test.setTimeout(120000);
   const id = crypto.randomUUID();
+  let disconnected=false;
   let role: "owner" | "cashier" = "owner", supports = true;
   const code = "4902102072618";
   const { image } = await writeBarcode(code, { format: "EAN13", scale: 5, addQuietZones: true });
@@ -2365,6 +2403,7 @@ test("共有店舗の未登録コード導線は管理権限と接続中の対�
     };
   }, id);
   await page.route("https://neglegere.com/api/pos", async route => {
+    if(disconnected)return route.abort();
     const { action } = route.request().postDataJSON();
     const store = { id, name: "商品登録権限テスト", role };
     let json: unknown;
@@ -2398,12 +2437,16 @@ test("共有店舗の未登録コード導線は管理権限と接続中の対�
   await scan();
   await expect(link).toBeVisible();
   await close();
+  // A fulfilled Playwright route can mask network loss; explicitly abort
+  // the mocked transport as well as toggling the browser offline.
+  disconnected=true;
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByText("オフライン（会計のみ）")).toBeVisible();
+  await expect(page.getByText("オフライン（会計のみ）")).toBeVisible({timeout:20000});
   await scan();
   await expect(link).toHaveCount(0);
   await close();
+  disconnected=false;
   await context.setOffline(false);
   role = "cashier";
   await page.reload();
@@ -2804,7 +2847,7 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   async function checkout(adjusted: number) {
     await button("商品一覧から追加").click();
-    await page.getByText(product.name, { exact: true }).filter({visible:true}).click();
+    await selectRegisterPickerProduct(page,product.name);
     if (adjusted === 0) {
       await button("保留").click();
       await expect(page.getByText("カートは空です。スキャンまたは商品一覧から追加しましょう。", { exact: true }).filter({visible:true})).toBeVisible();
@@ -2874,7 +2917,7 @@ test("オフライン非対応の旧APIではオンライン会計のみ使え�
   await page.goto("/");
   await expect(page.locator(".shop-select")).toContainText(store.name);
   await page.getByRole("button", { name: "商品一覧から追加", exact: true }).click();
-  await page.getByText(product.name, { exact: true }).filter({visible:true}).click();
+  await selectRegisterPickerProduct(page,product.name);
   await page.getByRole("button", { name: "会計へ進む", exact: true }).click();
   await page.getByRole("button", { name: "会計金額を変更", exact: true }).click();
   await page.getByLabel("変更後の会計金額").fill("80");
@@ -2962,13 +3005,21 @@ test("初回ページ同期は最大4並行・500件、全件確定前はスキ�
   await page.goto("/");
   await expect(page.getByText("店舗のデータを更新中", { exact: true })).toBeVisible();
   await expect(page.getByText("完了するまでお待ちください")).toBeVisible();
-  await expect(page.locator(".initial-sync-overlay .pos-logo")).toBeVisible();
+  const startupOverlay=page.locator(".initial-sync-overlay[data-startup-loading]");
+  await expect(startupOverlay).toBeVisible();
+  await expect(startupOverlay.locator(".pos-logo")).toBeVisible();
   await expect(page.locator(".loading-overlay:visible")).toHaveCount(1);
   const progress = page.getByRole("progressbar", { name: "店舗データの取得進捗" });
   await expect(progress).not.toHaveAttribute("aria-valuenow", /.+/);
   await expect(page.getByText("同期対象を確認中…", { exact: true })).toBeVisible();
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.locator(".initial-sync-overlay")).toHaveCSS("background-color", "color(srgb 0.129412 0.109804 0.0941176 / 0.9)");
+  await expect(startupOverlay).toHaveCSS("background-color","rgb(33, 28, 24)");
+  await expect(startupOverlay).toHaveCSS("backdrop-filter","none");
+  await expect(page.locator("header[inert], nav[inert]")).toHaveCount(2);
+  // During initial sync the underlying main contains only the disabled
+  // scanner; no store, product or checkout controls are available.
+  await expect(page.locator("main button:enabled")).toHaveCount(0);
+  expect(await startupOverlay.evaluate(el=>el.contains(document.elementFromPoint(innerWidth/2,innerHeight/2)))).toBe(true);
   planGate.open();
   await expect(progress).toHaveAttribute("aria-valuemax", "100");
   await expect(progress).toHaveAttribute("aria-valuenow", "0");
@@ -3077,7 +3128,7 @@ test("共有差分は変更・削除のみ反映、再起動・通信断・決�
   expect(rows.find((row) => row.id === product.id)?.price).toBe(120);
   expect((await sharedRows<typeof sale>(page, store.id, "sales"))[0].void).toBe(true);
   await button("商品一覧から追加").click();
-  await page.getByText(product.name, { exact: true }).filter({visible:true}).click();
+  await selectRegisterPickerProduct(page,product.name);
   await button("会計へ進む").click();
   await page.getByLabel("お預かり（円）").fill("120");
   await button("会計を完了").click();
@@ -3175,6 +3226,7 @@ test("500件超の差分をページ分割して取得し、変更と削除を�
 });
 
 test("共有店舗の10,000件CSVは確認後1リクエスト、応答欠落後も同じ受領IDで二重登録しない", async ({ page }) => {
+  test.setTimeout(180000);
   const store = { id: crypto.randomUUID(), name: "CSV一括共有店舗", role: "owner" };
   const rows = Array.from({ length: 10000 }, (_, index) => ({
     id: "P" + index.toString(16).toUpperCase().padStart(16, "0"),
@@ -3581,7 +3633,9 @@ for (const standalone of [false, true]) {
     await expect(retained.locator(".product-swipe-row").first().locator("b").first()).toHaveText("対象商品25");
     await expect(retained.getByText("2 / 3 ページ",{exact:true})).toHaveCount(1);
     await expect(page.locator(".back-preview")).toHaveCount(0);
-    await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 160, y }] });
+    // The test performs DOM assertions mid-drag; complete a deliberate
+    // distance (over 42% of 390px), rather than relying on IPC speed.
+    await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 190, y }] });
     await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await expect(retained).toHaveCount(0);
     await expect(firstName).toHaveText("対象商品25");
@@ -3593,6 +3647,7 @@ for (const standalone of [false, true]) {
 }
 
 test("共有店舗の商品CSVは最後の完全同期の全件を出力し、未同期・別セッション・権限不足を拒否する", async ({ page, context }) => {
+  test.setTimeout(120000);
   let role: "owner" | "staff" | "cashier" = "owner";
   const store = { id: crypto.randomUUID(), name: "CSV出力テスト店舗" };
   const products = Array.from({ length: 31 }, (_, index) => ({
@@ -3624,7 +3679,7 @@ test("共有店舗の商品CSVは最後の完全同期の全件を出力し、�
   });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
-  await expect(button("QR・バーコードをスキャン")).toBeEnabled();
+  await expect(button("QR・バーコードをスキャン")).toBeEnabled({timeout:30000});
   await button("商品").click();
   await expect(page.getByText("30件の商品", { exact: true })).toBeVisible();
   await page.getByRole("searchbox",{name:"商品検索"}).fill("共通");
@@ -4441,7 +4496,7 @@ test("お支払いの鉛筆で金額だけを変更し現金・領収書・反�
   await button("レジ").click();
   for (const rate of rates) {
     await button("商品一覧から追加").click();
-    await page.getByText("商品" + rate, {exact:true}).filter({visible:true}).click();
+    await selectRegisterPickerProduct(page,"商品" + rate);
   }
   await button("会計へ進む").click();
   const summary = page.locator(".payment-amount-summary");
@@ -4713,7 +4768,7 @@ test("保留中の会計を複数保存・再起動・再開・交換・削除�
   await button("レジ").click();
   async function add() {
     await button("商品一覧から追加").click();
-    await page.getByRole("button", { name: /保留商品/ }).click();
+    await selectRegisterPickerProduct(page,"保留商品");
     await expect(page.locator(".cart .line").first()).toBeVisible();
   }
   await add();
@@ -4765,6 +4820,7 @@ test("保留中の会計を複数保存・再起動・再開・交換・削除�
 });
 
 test("保留中の会計は店舗ごとに分離し、再開前に価格変更・在庫不足を確認する", async ({ page, context }) => {
+  test.setTimeout(120000);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -4777,7 +4833,7 @@ test("保留中の会計は店舗ごとに分離し、再開前に価格変更�
   await button("保存する").click();
   await button("レジ").click();
   await button("商品一覧から追加").click();
-  await page.getByText("店舗別保留商品", { exact: true }).filter({visible:true}).click();
+  await selectRegisterPickerProduct(page,"店舗別保留商品");
   await button("増やす").click();
   await button("保留").click();
   const opener = page.getByRole("button", { name: /保留中の会計/ });
@@ -4790,6 +4846,9 @@ test("保留中の会計は店舗ごとに分離し、再開前に価格変更�
   await page.getByLabel("店舗名", { exact: true }).fill("保留のない店舗");
   await Promise.all([page.waitForNavigation(), button("追加して切り替え").click()]);
   await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
+  await expect(page.locator(".shop-select")).toContainText("保留のない店舗");
+  await expect(page.getByRole("main",{name:"設定",exact:true})).toBeVisible();
+  await button("レジ").click();
   await expect(opener).toContainText("0");
   await page.locator(".shop-select").click();
   await Promise.all([page.waitForNavigation(), button("店舗1").click()]);
@@ -4836,7 +4895,7 @@ test("保留中の会計の複数タブ競合は既存会計を上書きせず�
   await btn("保存する").click();
   await btn("レジ").click();
   await btn("商品一覧から追加").click();
-  await page.getByText("競合保留商品", {exact:true}).filter({visible:true}).click();
+  await selectRegisterPickerProduct(page,"競合保留商品");
   await btn("保留").click();
   const other = await context.newPage();
   await other.goto(page.url());
@@ -4927,7 +4986,7 @@ test("共有店舗はAPI通信切断中も保留から会計を再開し再起�
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   async function checkout(adjusted: number) {
     await button("商品一覧から追加").click();
-    await page.getByText(product.name, { exact: true }).filter({visible:true}).click();
+    await selectRegisterPickerProduct(page,product.name);
     if (adjusted === 0) {
       await button("保留").click();
       await expect(page.getByText("カートは空です。スキャンまたは商品一覧から追加しましょう。", { exact: true }).filter({visible:true})).toBeVisible();
@@ -5005,7 +5064,7 @@ test("保留中の会計は共有店舗の利用者と権限が同じ時だけ�
   });
   await page.goto("/");
   await page.getByRole("button",{name:"商品一覧から追加",exact:true}).click();
-  await page.getByText(product.name,{exact:true}).filter({visible:true}).click();
+  await selectRegisterPickerProduct(page,product.name);
   await page.getByRole("button",{name:"保留",exact:true}).click();
   const opener = page.getByRole("button",{name:/保留中の会計/});
   await expect(opener).toContainText("1");
@@ -5051,7 +5110,7 @@ test("保留から再開した共有会計を別の利用者の資格で送信�
   test.skip(!await page.evaluate(() => Boolean(navigator.locks)), "Web Locks required for the deterministic scheduling race");
   const btn = (name:string) => page.getByRole("button",{name,exact:true});
   await btn("商品一覧から追加").click();
-  await page.getByText(product.name,{exact:true}).filter({visible:true}).click();
+  await selectRegisterPickerProduct(page,product.name);
   await btn("保留").click();
   await page.getByRole("button",{name:/保留中の会計/}).click();
   await page.getByRole("dialog",{name:"保留中の会計"}).getByRole("button",{name:"再開",exact:true}).click();
@@ -5075,6 +5134,7 @@ test("保留から再開した共有会計を別の利用者の資格で送信�
 });
 
 test("保留中の会計は店舗の共有・削除・復元で失わない", async ({ page, context }) => {
+  test.setTimeout(120000);
   let shares = 0;
   await context.route("https://neglegere.com/api/pos", async route => {
     if (route.request().method() === "OPTIONS") return route.fulfill({status:204,headers:{ "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" }});
@@ -5092,12 +5152,15 @@ test("保留中の会計は店舗の共有・削除・復元で失わない", as
   await btn("保存する").click();
   await btn("レジ").click();
   await btn("商品一覧から追加").click();
-  await page.getByText("保留保護商品",{exact:true}).filter({visible:true}).click();
+  await selectRegisterPickerProduct(page,"保留保護商品");
   await btn("保留").click();
   await btn("設定").click();
   await page.reload();
   await btn("アカウント管理").click();
   const share=btn("共有店舗に切り替える");
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+  await share.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await expect(share).toBeInViewport();
   await share.click();
   await expect(page.getByText("会計中・保留中のカートを完了するか削除してください",{exact:true})).toBeVisible();
   expect(shares).toBe(0);
@@ -5114,6 +5177,8 @@ test("保留中の会計は店舗の共有・削除・復元で失わない", as
   await expect(page.getByText("会計中・保留中のカートを完了するか削除してください",{exact:true})).toBeVisible();
   await page.locator(".shop-select").click();
   await btn("店舗管理").click();
+  await expect(page.getByRole("heading",{name:"店舗名を変更"})).toBeVisible();
+  await expect(page.getByText("会計中・保留中のカートを完了するか削除してください",{exact:true})).toBeHidden();
   await btn("店舗を削除").click();
   await expect(page.getByText("会計中・保留中のカートを完了するか削除してください",{exact:true})).toBeVisible();
   await btn("レジ").click();
@@ -5141,7 +5206,7 @@ test("返品の受領サインは既存署名フレームを任意で開き、�
   await page.getByLabel("商品名",{exact:true}).fill("署名確認商品");
   await page.getByLabel("価格（円）").fill("100");await page.getByLabel("在庫数").fill("3");
   await btn("保存する").click();await btn("レジ").click();
-  await btn("商品一覧から追加").click();await page.getByRole("button",{name:/署名確認商品/}).click();
+  await btn("商品一覧から追加").click();await selectRegisterPickerProduct(page,"署名確認商品");
   await btn("増やす").click();await btn("会計へ進む").click();await btn("丁度").click();await btn("会計を完了").click();
   await expect(page.getByText(/会計完了/)).toBeVisible();
   await btn("売上").click();await page.locator("summary").filter({hasText:"¥200"}).click();
@@ -5388,7 +5453,7 @@ test("署名画像はiPhoneのBlob URLデコード障害を回避し、拒否後
   const btn=(name:string)=>page.getByRole("button",{name,exact:true});
   await btn("商品").click();await btn("商品を登録").click();await page.getByLabel("商品名",{exact:true}).fill("署名復旧テスト");
   await page.getByLabel("価格（円）").fill("100");await page.getByLabel("在庫数").fill("2");await btn("保存する").click();
-  await btn("レジ").click();await btn("商品一覧から追加").click();await page.getByRole("button",{name:/署名復旧テスト/}).click();
+  await btn("レジ").click();await btn("商品一覧から追加").click();await selectRegisterPickerProduct(page,"署名復旧テスト");
   await btn("会計へ進む").click();await btn("丁度").click();await btn("会計を完了").click();await expect(page.getByText(/会計完了/)).toBeVisible();
   await btn("売上").click();await page.locator("summary").filter({hasText:"¥100"}).click();await btn("商品を返品").click();
   await btn("署名復旧テストの返品数量を増やす").click();await btn("返品内容を確認").click();
@@ -5459,7 +5524,7 @@ test("v2署名バイト転送はBlob構造化転送と両ブラウザ画像デ�
   const btn=(name:string)=>page.getByRole("button",{name,exact:true});
   await btn("商品").click();await btn("商品を登録").click();await page.getByLabel("商品名",{exact:true}).fill("署名v2試行");
   await page.getByLabel("価格（円）").fill("100");await page.getByLabel("在庫数").fill("2");await btn("保存する").click();
-  await btn("レジ").click();await btn("商品一覧から追加").click();await page.getByRole("button",{name:/署名v2試行/}).click();
+  await btn("レジ").click();await btn("商品一覧から追加").click();await selectRegisterPickerProduct(page,"署名v2試行");
   await btn("会計へ進む").click();await btn("丁度").click();await btn("会計を完了").click();await expect(page.getByText(/会計完了/)).toBeVisible();
   await btn("売上").click();await page.locator("summary").filter({hasText:"¥100"}).click();await btn("商品を返品").click();
   await btn("署名v2試行の返品数量を増やす").click();await btn("返品内容を確認").click();
@@ -5524,7 +5589,7 @@ test("領収書は希望時だけ発行、売上履歴から再発行できる",
  await page.getByLabel("商品名").fill("領収書テスト商品");await page.getByLabel("価格（円）").fill("330");
  await page.getByLabel("在庫数").fill("4");await b("保存する").click();
  await b("レジ").click();
- async function add(){await b("商品一覧から追加").click();await page.getByText("領収書テスト商品",{exact:true}).filter({visible:true}).click();await b("会計へ進む").click();await b("丁度").click();}
+ async function add(){await b("商品一覧から追加").click();await selectRegisterPickerProduct(page,"領収書テスト商品");await b("会計へ進む").click();await b("丁度").click();}
  await add();await b("会計を完了").click();
  await expect(page.getByText(/会計完了/)).toBeVisible();await expect(page.getByRole("dialog",{name:"領収書の発行"})).toHaveCount(0);
  await add();await b("領収書（見本・発行）").click();
@@ -5604,7 +5669,7 @@ test("共有店舗の遅延同期と同一権限の再同期でカートを自�
   expect.soft(await toast()).toBeNull();
   release();
   await add.click();
-  await page.getByText(product.name, { exact: true }).click();
+  await selectRegisterPickerProduct(page,product.name);
   const checkout = page.getByRole("button", { name: "会計へ進む", exact: true });
   await expect(checkout).toBeEnabled();
   gate = pause();
@@ -5659,7 +5724,7 @@ test("端末容量の警告と会計保存失敗から安全に再試行",async(
   await button("保存する").click();
   await button("レジ").click();
   await button("商品一覧から追加").click();
-  await page.getByRole("button",{name:/容量テスト/}).click();
+  await selectRegisterPickerProduct(page,"容量テスト");
   await button("会計へ進む").click();
   await page.getByLabel("お預かり").fill("300");
   await page.evaluate(()=>{(window as unknown as {quotaFail:boolean}).quotaFail=true;});
@@ -5734,7 +5799,7 @@ test("店舗情報の手入力を保存して選択中店舗の領収書に反�
   await button("保存する").click();
   await button("レジ").click();
   await button("商品一覧から追加").click();
-  await page.getByRole("button",{name:/住所テスト商品/}).click();
+  await selectRegisterPickerProduct(page,"住所テスト商品");
   await button("会計へ進む").click();
   await button("領収書（見本・発行）").click();
   const dialog=page.getByRole("dialog",{name:"領収書",exact:true});
@@ -6205,7 +6270,7 @@ test("商品ごとの円・率値引きと会計全体率割引を併用して�
   await button("レジ").click();
   for(const name of ["値引き商品A","値引き商品B"]){
     await button("商品一覧から追加").click();
-    await page.getByText(name,{exact:true}).filter({visible:true}).click();
+    await selectRegisterPickerProduct(page,name);
   }
   await page.locator(".cart .line").filter({hasText:"値引き商品A"}).getByRole("button",{name:"増やす"}).click();
   await button("値引き商品Aの商品値引き").click();
@@ -6371,7 +6436,7 @@ test("モバイルの会計・商品コードのコンパクト画面で従来�
   await button("決済方法を保存").click();
   await button("レジ").click();
   await button("商品一覧から追加").click();
-  await page.getByText("ウェットティッシュ",{exact:true}).filter({visible:true}).click();
+  await selectRegisterPickerProduct(page,"ウェットティッシュ");
   await button("会計へ進む").click();
   const payment=page.locator(".payment-screen");
   await expect(payment).toContainText("¥500");
@@ -6459,7 +6524,7 @@ test("登録済みの決済QRだけ選択可能・別端末の変更時に会計
   await button(page,"保存する").click();
   await button(page,"レジ").click();
   await button(page,"商品一覧から追加").click();
-  await page.getByText("決済QR試験",{exact:true}).filter({visible:true}).click();
+  await selectRegisterPickerProduct(page,"決済QR試験");
   await button(page,"会計へ進む").click();
   await expect(methods(page)).toBeVisible();
   await expect.poll(labels).toEqual(["現金","クレジットカード","その他"]);

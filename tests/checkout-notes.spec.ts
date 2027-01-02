@@ -1,3 +1,4 @@
+import {selectRegisterPickerProduct} from "./support/register-picker";
 import { test, expect } from "@playwright/test";
 import {skipOptionalCashOpening} from "./support/cash-opening";
 test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);context.on("page",p=>void skipOptionalCashOpening(p));});
@@ -16,7 +17,7 @@ test("会計メモ・値引き理由は会計履歴とCSVへ保存、顧客表�
   await button("保存する").click();
   await button("レジ").click();
   await button("商品一覧から追加").click();
-  await page.getByText("内部メモ試験商品",{exact:true}).filter({visible:true}).click();
+  await selectRegisterPickerProduct(page,"内部メモ試験商品");
   await button("会計へ進む").click();
   const methods = page.getByLabel("支払い方法");
   const reverse = button("お客さま向けに反転");

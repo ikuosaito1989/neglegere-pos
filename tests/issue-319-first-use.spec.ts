@@ -1,3 +1,4 @@
+import {selectRegisterPickerProduct} from "./support/register-picker";
 import {test,expect} from "@playwright/test";
 test("初回空状態・カテゴリー候補・店舗名・レジの任意案内",async({page},info)=>{
   await page.setViewportSize({width:375,height:667});await page.goto("/");
@@ -25,7 +26,7 @@ test("初回空状態・カテゴリー候補・店舗名・レジの任意案�
   await expect(page.getByText("合成クッキー",{exact:true})).toBeVisible();
   await expect(page.getByText("QR",{exact:true})).toHaveCount(0);
   await b("レジ").click();await b("商品一覧から追加").click();
-  await page.getByText("合成クッキー",{exact:true}).filter({visible:true}).click();
+  await selectRegisterPickerProduct(page,"合成クッキー");
   for(const [width,height] of [[320,568],[360,640],[375,667],[844,390]]){
     await page.setViewportSize({width,height});
     await expect.poll(()=>b("会計へ進む").evaluate(el=>{
@@ -54,7 +55,7 @@ test("営業開始を選ぶと既存の営業開始フォームから会計に�
   await page.getByLabel("商品名",{exact:true}).fill("釣銭確認の商品");
   await page.getByLabel("価格（円）").fill("200");await b("保存する").click();
   await b("レジ").click();await b("商品一覧から追加").click();
-  await page.getByText("釣銭確認の商品",{exact:true}).filter({visible:true}).click();
+  await selectRegisterPickerProduct(page,"釣銭確認の商品");
   await b("会計へ進む").click();
   await page.getByRole("dialog",{name:"本日の営業開始"}).getByRole("button",{name:"営業を開始する"}).click();
   await expect(page.getByRole("heading",{name:"レジ締め",exact:true})).toBeVisible();
@@ -86,10 +87,23 @@ test("クラウド保存案内と店舗名20文字、インストール案内の
   await b("戻る").click();await b("ホーム画面への追加方法").click();
   await expect(page.getByRole("dialog",{name:/ホーム画面に追加して/})).toBeVisible();
   await page.getByRole("dialog",{name:/ホーム画面に追加して/}).getByRole("button",{name:"閉じる"}).click();
-  await b("店舗情報").click();
-  const field=page.getByLabel(/店舗名/).first(),save=b("保存する");
-  await field.fill("あ".repeat(21));await expect(save).toBeDisabled();
-  const valid="👩‍👩‍👦".repeat(20);await field.fill(valid);await expect(save).toBeEnabled();await save.click();
+  await b("店舗名変更・店舗削除").click();
+  const screen=page.locator(".shop-management-screen");
+  await expect(screen.getByRole("heading",{name:"店舗名を変更",exact:true})).toBeVisible();
+  const field=screen.getByRole("textbox",{name:"店舗名",exact:true}),save=screen.getByRole("button",{name:"店舗名を保存",exact:true});
+  const original=await field.inputValue();
+  await expect(field).toHaveAccessibleDescription("20文字まで");
+  await field.fill("あ".repeat(21));
+  expect(await field.evaluate((input:HTMLInputElement)=>input.validity.valid)).toBe(false);
+  await save.click();
+  await expect(screen).toBeVisible();await expect(field).toHaveValue("あ".repeat(21));
+  await expect(page.locator(".shop-select")).toContainText(original);
+  const valid="👩‍👩‍👦".repeat(20);await field.fill(valid);
+  expect(await field.evaluate((input:HTMLInputElement)=>input.validity.valid)).toBe(true);
+  await expect(save).toBeEnabled();await save.click();
+  await expect(screen).toHaveCount(0);
   await expect(page.locator(".shop-select")).toContainText(valid);
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await page.reload();
+  await expect(page.locator(".shop-select")).toContainText(valid);
 });

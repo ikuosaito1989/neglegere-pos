@@ -181,8 +181,9 @@ test("レジの初回・再入場は1万件でも実写真と番号付き売れ�
  await expect(tiles(page).last().locator(".quick-tile-thumb svg")).toBeVisible();
  await expect.poll(()=>tiles(page).locator("img").evaluateAll(imgs=>imgs.every(img=>img instanceof HTMLImageElement&&img.complete&&img.naturalWidth===96&&img.naturalHeight===96))).toBe(true);
  const frames=()=>page.evaluate(()=>(window as unknown as {quickFrames:number[][]}).quickFrames);
- await page.waitForTimeout(150);
- expect((await frames()).length).toBeGreaterThan(0);
+ // Wait for actual paint samples, rather than assuming a busy renderer
+ // produces a frame in an arbitrary wall-clock 150ms.
+ await expect.poll(async()=>(await frames()).length).toBeGreaterThan(0);
  expect((await frames()).every(frame=>frame[0]===3)).toBeTruthy();
  expect(Math.max(...(await frames()).map(frame=>frame[1]))-Math.min(...(await frames()).map(frame=>frame[1]))).toBeLessThanOrEqual(1);
  await page.screenshot({path:info.outputPath("quick-photos-initial-375.png"),animations:"disabled"});
@@ -193,8 +194,9 @@ test("レジの初回・再入場は1万件でも実写真と番号付き売れ�
  await button(page,"レジ").click();
  await expect(tiles(page)).toHaveCount(3);
  console.log("10000件・準備済み再入場",Date.now()-began,"ms（操作待ち含む）");
- await page.waitForTimeout(150);
- expect((await frames()).length).toBeGreaterThan(0);
+ // Wait for actual paint samples, rather than assuming a busy renderer
+ // produces a frame in an arbitrary wall-clock 150ms.
+ await expect.poll(async()=>(await frames()).length).toBeGreaterThan(0);
  expect((await frames()).every(frame=>frame[0]===3)).toBeTruthy();
  await page.emulateMedia({colorScheme:"dark"});
  await expect(page.locator("html")).toHaveAttribute("data-theme","dark");

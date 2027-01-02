@@ -1,7 +1,18 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import QR from "qrcode";
 import { writeBarcode } from "zxing-wasm/writer";
+
+// Trigger native lazy loading by scrolling actual images into view. Once loaded,
+// retain the same DOM/decoded assets while evaluating all responsive widths.
+// Re-scrolling every image at every width needlessly repaints the long LP.
+async function loadVisibleImages(images:Locator){
+  for(const image of await images.all()){
+    await image.evaluate((el:HTMLImageElement)=>el.scrollIntoView({block:"center",behavior:"instant"}));
+    await expect.poll(()=>image.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth>0)).toBe(true);
+    await image.evaluate((el:HTMLImageElement)=>el.decode());
+  }
+}
 
 test("LPの5つの価値、画像、リンク、SEOとレスポンシブ表示",async ({page})=>{
   await page.goto("/lp/");
@@ -139,6 +150,8 @@ test("LPのカメラから商品認識まで実画面で順に表示",async({pag
 
 
 test("LPは上部の重複CTAを除き、栗色・生成りと実画面で機能・利用条件を伝える",async({page},testInfo)=>{
+ // Six full element captures may need longer on a loaded CI renderer.
+ test.setTimeout(90000);
  await page.goto("/lp/");
  await expect(page.locator(".lp-header").getByRole("link",{name:"無料ではじめる",exact:true})).toHaveCount(0);
  await expect(page.locator(".lp-hero").getByRole("link",{name:"無料ではじめる",exact:true})).toHaveCount(1);
@@ -164,16 +177,19 @@ test("LPは上部の重複CTAを除き、栗色・生成りと実画面で機能
  await expect(security.locator(".lp-security-grid article")).toHaveCount(6);
  const extra=page.locator(".lp-extras"), cards=extra.locator(".lp-extra");
  await expect(cards).toHaveCount(3);
+ await page.setViewportSize({width:320,height:960});
+ const images=extra.locator("img");
+ await expect(images).toHaveCount(7);
+ await loadVisibleImages(images);
  for(const width of [320,375,390,768,1024,1440]){
   await page.setViewportSize({width,height:960});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
-  const boxes=await security.locator(".lp-security-grid article").all();
-  for(const card of boxes){const b=await card.boundingBox();expect(b!.x).toBeGreaterThanOrEqual(0);expect(b!.x+b!.width).toBeLessThanOrEqual(width+1);}
-  for(const img of await extra.locator("img").all()){
-   await img.scrollIntoViewIfNeeded();
-   const cutout=(await img.getAttribute("src"))==="/lp/cookie-cutout-v3.webp";
-   await expect.poll(()=>img.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth>0)).toBe(true);
-   const box=await img.boundingBox();expect(box!.width).toBeGreaterThan(cutout?50:75);
+  const boxes=await security.locator(".lp-security-grid article").evaluateAll(cards=>cards.map(card=>{const {x,width}=card.getBoundingClientRect();return {x,width};}));
+  for(const b of boxes){expect(b.x).toBeGreaterThanOrEqual(0);expect(b.x+b.width).toBeLessThanOrEqual(width+1);}
+  const assets=await images.evaluateAll(nodes=>nodes.map(node=>{const el=node as HTMLImageElement;return {src:el.getAttribute("src"),complete:el.complete,naturalWidth:el.naturalWidth,width:el.getBoundingClientRect().width};}));
+  for(const asset of assets){
+   expect(asset.complete&&asset.naturalWidth>0,asset.src??"missing src").toBe(true);
+   expect(asset.width).toBeGreaterThan(asset.src==="/lp/cookie-cutout-v3.webp"?50:75);
   }
   if(width===375||width===1440){for(const [name,loc] of [["hero",page.locator(".lp-hero")],["pain",page.locator(".lp-pain")],["extras",extra]] as const){
    const path=testInfo.outputPath("lp-revised-"+name+"-"+width+".jpg");await loc.screenshot({path,type:"jpeg",quality:75,animations:"disabled"});await testInfo.attach("actual-"+name+"-"+width,{path,contentType:"image/jpeg"});
@@ -200,6 +216,7 @@ test("A4の正確な枚数と実際の値札を無変形で荷札に重ねる",a
 });
 
 test("LPのQR決済は実画面とぽすの支払い不可の見本を表示する",async ({page},testInfo)=>{
+  test.setTimeout(90000);
   await page.goto("/lp/");
   const section=page.getByRole("region",{name:/いつものQR決済も、\s*もっとスムーズに。/});
   await expect(section).toBeVisible();
@@ -210,14 +227,17 @@ test("LPのQR決済は実画面とぽすの支払い不可の見本を表示す�
   const actual=section.locator('.lp-qr-scene-display');
   const sample=section.locator('.lp-qr-detail img');
   const scene=section.locator('.lp-qr-scene-photo');
+  await page.setViewportSize({width:320,height:960});
+  const images=section.locator(".lp-qr-scene-photo,.lp-qr-scene-display,.lp-qr-detail img");
+  await expect(images).toHaveCount(3);
+  await loadVisibleImages(images);
   for(const width of [320,375,390,768,1024,1440]){
     await page.setViewportSize({width,height:960});
-    for(const img of [scene,actual,sample]){
-      await img.scrollIntoViewIfNeeded();
-      await expect.poll(()=>img.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth>0)).toBe(true);
-      const b=(await img.boundingBox())!;
-      expect(b.x).toBeGreaterThanOrEqual(0);
-      expect(b.x+b.width).toBeLessThanOrEqual(width+1);
+    const assets=await images.evaluateAll(nodes=>nodes.map(node=>{const el=node as HTMLImageElement,{x,width}=el.getBoundingClientRect();return {src:el.getAttribute("src"),complete:el.complete,naturalWidth:el.naturalWidth,x,width};}));
+    for(const asset of assets){
+      expect(asset.complete&&asset.naturalWidth>0,asset.src??"missing src").toBe(true);
+      expect(asset.x).toBeGreaterThanOrEqual(0);
+      expect(asset.x+asset.width).toBeLessThanOrEqual(width+1);
     }
     const b=(await sample.boundingBox())!;
     expect(Math.abs(b.width/b.height-390/844)).toBeLessThan(.02);

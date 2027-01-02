@@ -119,7 +119,7 @@ for(const mode of [
   // preceding category list. Locator.click scrolls and retries if a deferred
   // result replaces the DOM before actionability is reached.
   await expect(guide(page).getByRole("heading",{name:/検索結果/})).toBeVisible();
-  await expect(guide(page).locator(".search-focus-results")).not.toHaveAttribute("aria-busy","true");
+  await expect(guide(page).locator("[data-back-retained-front] .search-focus-results")).not.toHaveAttribute("aria-busy","true");
   await article.click();
   await expect(guide(page).getByRole("heading",{name:"商品CSVを一括で取り込む"})).toBeVisible();
   await page.goBack();await expect(q).toHaveValue("CSV");

@@ -15,13 +15,25 @@ type Result={frames:number;mutations:number;steps:Record<string,number>;faults:F
  */
 export async function startVisualContinuity(page:Page,options:{forbid?:string[]}={}){
   await page.evaluate(({forbid})=>{
+    // A retained layout adds a wrapper without changing the real business
+    // surfaces. Observe the actual sections, not the empty/hidden wrapper.
+    const retainedSections=[
+      "body > main [data-back-retained-pane] > section",
+      "body > main [data-back-retained-pane] > .split > section",
+      "body > main [data-back-retained-pane] > .split > .stack > section",
+      "body > main [data-back-retained-pane] > .settings-groups > section",
+      "body > main [data-back-retained-pane] > .settings-groups > .settings-group",
+      "body > main [data-back-retained-front] > section",
+    ];
     const surfaceSelector=[
+      ...retainedSections,
       "body > main","body > header","body > nav","body > main > .shop-bar",
       "body > main > section","body > main > form","body > main > .product-list-layout",
       "body > main > .split","body > main > .stack","body > main > .settings-groups",
       "body > main .stack > section","body > main .settings-group","dialog[open]",
     ].join(",");
     const contentSelector=[
+      ...retainedSections,
       "body > main > section","body > main > form","body > main > .product-list-layout",
       "body > main > .split","body > main > .stack","body > main > .settings-groups",
       "body > main > .scanner","body > main .scanner.active","dialog[open]",

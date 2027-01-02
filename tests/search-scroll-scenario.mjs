@@ -36,13 +36,17 @@ export async function exerciseSearchScroll(page,{nativeKeyboard=false}={}){
  await expect(surface).toBeVisible();
  await expect.poll(()=>surface.evaluate(el=>el.getBoundingClientRect().height)).toBeLessThanOrEqual(391);
  const c=await page.context().newCDPSession(page);
- async function drag(x,y,dx,dy){
-  await c.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y,id:1}]});
+ async function drag(x,y,dx,dy,fast=false){
+  // Define the short deliberate flick with physical event timestamps rather
+  // than letting CI IPC latency turn it into a slow release. Vertical and
+  // row gestures retain their measured real movement/timing.
+  const at=Date.now()/1000-.15,stamp=n=>fast?{timestamp:at+n*.016}:{};
+  await c.send("Input.dispatchTouchEvent",{type:"touchStart",...stamp(0),touchPoints:[{x,y,id:1}]});
   for(let n=1;n<=6;n++){
-   await c.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x+dx*n/6,y:y+dy*n/6,id:1}]});
+   await c.send("Input.dispatchTouchEvent",{type:"touchMove",...stamp(n),touchPoints:[{x:x+dx*n/6,y:y+dy*n/6,id:1}]});
    await page.waitForTimeout(16);
   }
-  await c.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  await c.send("Input.dispatchTouchEvent",{type:"touchEnd",...stamp(7),touchPoints:[]});
   await page.waitForTimeout(90);
  }
  async function measureFrames(action){
@@ -119,7 +123,7 @@ export async function exerciseSearchScroll(page,{nativeKeyboard=false}={}){
  await expect(input).toHaveValue("一味");
  await expect(surface).toBeVisible();
  const blank=await results.boundingBox();
- await drag(blank.x+45,blank.y+blank.height-30,100,0);
+ await drag(blank.x+45,blank.y+blank.height-30,100,0,true);
  await expect(surface).toHaveCount(0);
  await expect(input).toHaveValue("一味");
  await expect(input).not.toBeFocused();

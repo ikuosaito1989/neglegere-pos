@@ -1,3 +1,4 @@
+import {authorizedCatalogScope,prepareConfirmedCatalogProduct} from "./use-product-catalog";
 import {captureBackListGeometry,registerBackListWitness} from "../lib/back-drag-presentation";
 import {useNativeResumeView,type NativeRestore} from "./use-native-resume";
 import {SkeletonBlock,SkeletonImage} from "./skeleton";
@@ -542,8 +543,11 @@ export function Products({
         throw Error("店舗または権限を確認し、開き直してください");
       operation=pendingSaveView.begin(product.id);
       stop=startLoading("商品を削除中…");
+      const catalogScope=authorizedCatalogScope();
       const settled=await remove(product.id, product.updatedAt);
+      const publishProduct=await prepareConfirmedCatalogProduct(catalogScope,product.id);
       flushSync(()=>{
+        publishProduct?.();
         pendingSaveView.finish(operation,settled);
         set(current=>current?.id===product.id?undefined:current);
         notify("商品を削除しました");
@@ -564,8 +568,10 @@ export function Products({
     wait(true);
     const stop=startLoading("商品保存結果を確認中…");
     try{
+      const catalogScope=authorizedCatalogScope();
       const settled=await confirmPendingProductSave(entry);
-      flushSync(()=>{pendingSaveView.finish(operation,entry,settled);notify("商品保存結果を確認しました");});
+      const publishProduct=await prepareConfirmedCatalogProduct(catalogScope,entry.id);
+      flushSync(()=>{publishProduct?.();pendingSaveView.finish(operation,entry,settled);notify("商品保存結果を確認しました");});
     }catch(error){fail(error);}
     finally{stop();wait(false);}
   }
@@ -721,6 +727,7 @@ export function Products({
           const f = new FormData(e.currentTarget);
           if (addingCategory && !String(f.get("newCategory")).trim())
             throw Error("カテゴリー名を入力してください");
+          const catalogScope=authorizedCatalogScope();
           const settled=await save(
             {
               ...p,
@@ -738,11 +745,13 @@ export function Products({
             photoChanged.current && (!edit || src !== initialPhoto.current) ? src : undefined,
           );
 
+          const publishProduct=await prepareConfirmedCatalogProduct(catalogScope,p.id);
           masterRequest.current++;
           // Commit the settled journal projection and list together, while
           // the operation overlay is still active. The stale LiveQuery can
           // never reveal the recovery card between these frames.
           flushSync(()=>{
+            publishProduct?.();
             pendingSaveView.finish(operation,settled);
             set(undefined);
             notify("商品を保存しました");
@@ -751,8 +760,11 @@ export function Products({
           if(e instanceof ProductSaveUncertain){
             const entry=await db.pendingProductSaves.get(p.id).catch(()=>undefined);
             if(entry)recoverOperation(e,async()=>{
+              const currentCatalogScope=authorizedCatalogScope();
               const settled=await confirmPendingProductSave(entry);
+              const publishProduct=await prepareConfirmedCatalogProduct(currentCatalogScope,entry.id);
               flushSync(()=>{
+                publishProduct?.();
                 pendingSaveView.finish(operation,entry,settled);
                 set(undefined);
                 notify("商品保存結果を確認しました");

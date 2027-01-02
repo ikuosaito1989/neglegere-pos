@@ -82,7 +82,10 @@ for(const standalone of [true,false])test(`ページ切替と新規/戻る位置
   await checkPage(page,historic,"2 / 3 ページ");
   await historic.getByRole("button",{name:"前へ"}).click();
   await checkPage(page,historic,"1 / 3 ページ");
-  const sale=page.locator("main details:not(.shop-menu)").first();
+  // The overview's sale rows remain mounted but hidden during history detail.
+  const historyScreen=page.locator("main [data-back-retained-front] > section").filter({has:page.getByRole("heading",{name:"売上履歴一覧",exact:true})});
+  await expect(historyScreen).toBeVisible();
+  const sale=historyScreen.locator("details:not(.shop-menu):visible").first();
   await sale.locator("summary").click();
   const lines=sale.getByRole("group",{name:"会計明細のページ切り替え"});
   await lines.getByRole("button",{name:"次へ"}).click();
