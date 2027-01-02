@@ -1,0 +1,4 @@
+.category-assist{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:-4px}
+.category-assist>small{color:var(--sub);font-weight:600}
+.category-assist>button{font:inherit;font-size:13px;min-height:38px;padding:5px 11px;color:var(--brand-ink);background:var(--success-bg);border:1px solid var(--line);border-radius:999px;max-width:100%;overflow-wrap:anywhere}
+.category-assist>button:focus-visible{outline:2px solid var(--brand-ink);outline-offset:2px}

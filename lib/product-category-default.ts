@@ -12,9 +12,9 @@ const terms: Record<DefaultProductCategory,readonly string[]> = {
   "飲料":["コーラ","サイダー","炭酸飲料","ジュース","コーヒー","珈琲","カフェラテ","紅茶","緑茶","麦茶","ウーロン茶","ミネラルウォーター","天然水","飲料水","スポーツドリンク","エナジードリンク","牛乳","豆乳","スムージー","ビール","発泡酒","ワイン","焼酎","日本酒","チューハイ","ハイボール","ジンジャエール","ジンジャーエール","カルピス","ポカリスエット","ポカリスウェット","アクエリアス","coca-cola","coca cola","cola","coffee","juice","ginger ale","pocari sweat"],
   "衣類":["Tシャツ","ポロシャツ","シャツ","スカート","ズボン","パンツ","靴下","ソックス","セーター","パーカー","ジャケット","帽子","マフラー","スカーフ","半袖ワンピース","ワンピースドレス","ニット手袋","t-shirt","socks"],
   "アクセサリー":["ピアス","イヤリング","ネックレス","ブレスレット","指輪","ヘアゴム","ヘアピン","バレッタ","ペンダント","ブローチ","アンクレット","earrings","necklace","bracelet"],
-  "雑貨":["ボールペン","シャープペン","鉛筆","消しゴム","付箋","定規","はさみ","ハサミ","リングノート","マスキングテープ","ティッシュ","タオル","マグカップ","コーヒーカップ","ワイングラス","茶碗","お皿","カトラリー","文房具","キーホルダー","ポーチ","歯ブラシ","食器用洗剤","洗濯洗剤","電池","折りたたみ傘","空き缶","keychain"],
+  "雑貨":["ボールペン","シャープペン","鉛筆","消しゴム","付箋","定規","はさみ","ハサミ","リングノート","マスキングテープ","ティッシュ","タオル","マグカップ","コーヒーカップ","ワイングラス","茶碗","お皿","カトラリー","文房具","キーホルダー","ポーチ","財布","小銭入れ","カードケース","パスケース","スマホケース","ハンカチ","紙袋","弁当箱","歯ブラシ","食器用洗剤","洗濯洗剤","電池","折りたたみ傘","空き缶","keychain"],
   "本・CD":["書籍","文庫本","単行本","漫画","マンガ","雑誌","同人誌","絵本","参考書","問題集","図鑑","写真集","音楽CD","CDアルバム","CDシングル"],
-  "おもちゃ":["おもちゃ","玩具","ぬいぐるみ","フィギュア","ミニカー","プラモデル","積み木","レゴブロック","ボードゲーム","カードゲーム","トランプ","パズル","ゲームソフト","ラジコン","スライム玩具"],
+  "おもちゃ":["おもちゃ","玩具","ぬいぐるみ","フィギュア","ミニカー","プラモデル","積み木","レゴブロック","ボードゲーム","カードゲーム","トランプ","パズル","ゲームソフト","ゲーム機","任天堂スイッチ","ニンテンドースイッチ","nintendo switch","ラジコン","スライム玩具"],
   "ハンドメイド":["ハンドメイド","手作り作品","手作り雑貨","手芸作品"],
   "美容・コスメ":["化粧水","乳液","美容液","口紅","リップクリーム","ファンデーション","アイシャドウ","マスカラ","アイライナー","マニキュア","ネイルカラー","日焼け止め","クレンジング","洗顔料","シャンプー","コンディショナー","トリートメント","ハンドクリーム","香水","ボディクリーム","コスメ","lipstick"],
   "スポーツ・アウトドア":["サッカーボール","バスケットボール","バレーボール","テニスボール","テニスラケット","バドミントンラケット","ゴルフクラブ","ゴルフボール","ダンベル","ヨガマット","トレーニング器具","テント","タープ","寝袋","シュラフ","焚き火台","キャンプ用品","アウトドア用品"],
@@ -38,6 +38,7 @@ const rules=defaultProductCategories.map(category=>({category,terms:terms[catego
 const descriptive=/^(?:味|風味|柄|模様|色|型|風|用|風景|もちーふ|もと|けーす|かばー|ほるだー|すたんど|ぱーつ|ぐらす|かっぷ|じょっき|みきさー|めーかー|ふぃるたー|すぷーん|缶(?:きーほるだー|けーす))/u;
 const specialAfter:Record<string,RegExp>={
   "こーら":/^る/u,"ぷりん":/^(?:たー|せす)/u,"こーひー":/^(?:豆|まめ|みる)/u,"珈琲":/^(?:豆|まめ|みる)/u,"紅茶":/^(?:葉|茶葉)/u,
+  "お弁当":/^(?:箱|ばこ)/u,"弁当":/^(?:箱|ばこ)/u,
   "ふぃぎゅあ":/^すけーと/u,"牛乳":/^(?:石鹸|せっけん)/u,
 };
 function hasTerm(name:string,raw:string){
@@ -69,6 +70,16 @@ export function classifyProductName(value:string):DefaultProductCategory|undefin
   return matched.size===1?matched.values().next().value:undefined;
 }
 
+/** A bare, known character/work title or an unspecified character good is
+ * not a product type. Offer plausible alternatives even without the model,
+ * never a selected value. Concrete product words still take precedence. */
+const characterTitles = ["星のカービィ","カービィ","ポケットモンスター","ポケモン","スーパーマリオ","マリオ","ドラえもん","アンパンマン","あつまれどうぶつの森","どうぶつの森","すみっコぐらし","ドラゴンクエスト","スプラトゥーン","キャラクターグッズ","キャラクター商品","アニメグッズ"].map(normalizeSearchText);
+export function productNameCategoryChoices(value:string):DefaultProductCategory[]{
+  const name=normalizeSearchText(value);
+  if(classifyProductName(name))return [];
+  return characterTitles.includes(name)?["おもちゃ","雑貨","本・CD"]:[];
+}
+
 export function categoryKey(value:string){return value.normalize("NFKC").trim().toLocaleLowerCase("ja");}
 // Known equivalences and deliberately bounded subtypes. A store's existing
 // "ドリンク" should be reused, not create a new "飲料". Do not guess that
@@ -84,10 +95,12 @@ function subtypeAliases(name:string,category:DefaultProductCategory):readonly st
   const value=normalizeSearchText(name);
   const has=(words:readonly string[])=>words.some(word=>hasTerm(value,normalizeSearchText(word)));
   if(category==="食品"&&has(["クッキー","ビスケット","チョコレート","グミ","ケーキ","ドーナツ","プリン","ゼリー","せんべい","おかき","ポテトチップス","スナック菓子","cookie","cookies","biscuits"]))return ["お菓子","菓子","スイーツ"];
+  if(category==="雑貨"&&has(["財布","小銭入れ"]))return ["財布","財布・小物","革小物"];
   if(category==="雑貨"&&has(["ボールペン","シャープペン","鉛筆","消しゴム","付箋","定規","リングノート","文房具"]))return ["文房具","文具"];
   if(category==="本・CD"&&has(["書籍","文庫本","単行本","漫画","マンガ","雑誌","同人誌","絵本","参考書","問題集","図鑑","写真集"]))return ["書籍","本"];
   if(category==="本・CD"&&has(["音楽CD","CDアルバム","CDシングル"]))return ["CD","音楽CD"];
-  if(category==="おもちゃ"&&has(["ゲームソフト","ボードゲーム","カードゲーム"]))return ["ゲーム"];
+  if(category==="おもちゃ"&&has(["ゲームソフト","ゲーム機","任天堂スイッチ","ニンテンドースイッチ","nintendo switch","ボードゲーム","カードゲーム"]))return ["ゲーム"];
+  if(category==="おもちゃ"&&productNameCategoryChoices(name).includes("おもちゃ"))return ["キャラクターグッズ","ゲーム"];
   if(category==="スポーツ・アウトドア"&&has(["テント","タープ","寝袋","シュラフ","焚き火台","キャンプ用品","アウトドア用品"]))return ["アウトドア用品","キャンプ用品"];
   if(category==="スポーツ・アウトドア"&&has(["ゴルフクラブ","ゴルフボール","ダンベル","ヨガマット","テニスラケット","サッカーボール"]))return ["スポーツ用品"];
   return [];

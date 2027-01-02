@@ -4,7 +4,7 @@ import {RuriClient,ruriManualWorking} from "../lib/manual-ruri-client";
 import {RURI_READY,RURI_REVISION,ruriReady,subscribeRuriBackgroundStop} from "../lib/manual-ruri-model";
 import {capturePageLifecycle,pageLifecycleEnded} from "../lib/page-lifecycle";
 import {categorySemanticQueryAllowed,categorySemanticResult} from "../lib/product-category-ruri";
-import type {DefaultProductCategory} from "../lib/product-category-default";
+import {productNameCategoryChoices,type DefaultProductCategory} from "../lib/product-category-default";
 
 type Runtime={id:string;scope:string;client?:RuriClient;loaded:boolean;epoch:number;generation:number;queue:Promise<void>;idle?:ReturnType<typeof setTimeout>};
 type Publication={id:string;scope:string;name:string;choices:DefaultProductCategory[]};
@@ -34,7 +34,11 @@ export function useCategorySuggestions(id:string|undefined,scope:string|undefine
   useEffect(()=>{
     const state=runtime.current;
     if(!enabled||!id||!scope||state?.id!==id||state.scope!==scope||!categorySemanticQueryAllowed(name))return;
+    const localChoices=productNameCategoryChoices(name);
     const generation=++state.generation,epoch=state.epoch,lifecycle=capturePageLifecycle();let cancelled=false;
+    if(localChoices.length)queueMicrotask(()=>{
+      if(!cancelled&&runtime.current===state&&state.generation===generation&&scopeCurrent(scope,id))publish({id,scope,name,choices:localChoices});
+    });
     const valid=()=>!cancelled&&runtime.current===state&&state.epoch===epoch&&state.generation===generation&&!document.hidden&&!pageLifecycleEnded(lifecycle)&&!ruriManualWorking()&&scopeCurrent(scope,id)&&localStorage.getItem(RURI_READY)===RURI_REVISION;
     async function run(){
       const memory=(navigator as Navigator&{deviceMemory?:number}).deviceMemory;
@@ -52,8 +56,12 @@ export function useCategorySuggestions(id:string|undefined,scope:string|undefine
           const reply=await c.request({operation:"embed",texts:[name.trim()],document:false});
           if(valid()){
             const result=categorySemanticResult(reply.vectors?.[0]);
-            publish({id:id!,scope:scope!,name,choices:result.choices});
-            if(result.automatic)apply(id!,scope!,name,result.automatic);
+            // Known ambiguous titles are never treated as a concrete type.
+            // Local candidates stay useful without the model; Ruri can fill
+            // any remaining slots but cannot override a more grounded option.
+            const choices=[...new Set([...localChoices,...result.choices])].slice(0,3);
+            publish({id:id!,scope:scope!,name,choices});
+            if(result.automatic&&!localChoices.length)apply(id!,scope!,name,result.automatic);
           }
           if(state!.client===c)state!.idle=setTimeout(()=>{if(state!.client===c)close(state!);},8000);
         }finally{clearTimeout(deadline);}

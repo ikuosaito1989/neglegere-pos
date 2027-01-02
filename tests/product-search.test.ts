@@ -149,22 +149,29 @@ describe("local semantic product candidates",()=>{
 });
 
 // Product registration defaults are deliberately stricter than search/fuzzy matches.
-import {classifyProductName,suggestedProductCategory,defaultProductCategories} from "../lib/product-category-default";
+import {classifyProductName,suggestedProductCategory,defaultProductCategories,productNameCategoryChoices} from "../lib/product-category-default";
 import {lookupMasterSource} from "../lib/jan-product-master";
 import {categorySemanticQueryAllowed,categorySemanticSuggestions,categorySemanticResult} from "../lib/product-category-ruri";
 import categoryVectors from "../lib/product-category-vectors.json";
 
 it("suggests only high-confidence product types, brand forms and spelling variants",()=>{
-  const examples:Record<string,string>={"コーラ":"飲料","コカ・コーラ 500mL":"飲料","Ｃｏｃａ－Ｃｏｌａ":"飲料","なっちゃん":"飲料","なっちゃん オレンジ":"飲料","ポカリ":"飲料","ポカリ 500ml":"飲料","ジンジャエール":"飲料","ジンジャーエール":"飲料","ｼﾞﾝｼﾞｬｰｴｰﾙ":"飲料","じんじゃえーる":"飲料","手作りクッキー":"食品","コーラ味グミ":"食品","コーヒー風味クッキー":"食品","コーラ柄Tシャツ":"衣類","ハンドメイドイヤリング":"アクセサリー","ボールペン":"雑貨","コーヒーカップ":"雑貨","文庫本":"本・CD","ぬいぐるみ":"おもちゃ","ハンドメイド作品":"ハンドメイド","化粧水":"美容・コスメ","テニスラケット":"スポーツ・アウトドア","観葉植物":"花・植物"};
+  const examples:Record<string,string>={"コーラ":"飲料","コカ・コーラ 500mL":"飲料","Ｃｏｃａ－Ｃｏｌａ":"飲料","なっちゃん":"飲料","なっちゃん オレンジ":"飲料","ポカリ":"飲料","ポカリ 500ml":"飲料","ジンジャエール":"飲料","ジンジャーエール":"飲料","ｼﾞﾝｼﾞｬｰｴｰﾙ":"飲料","じんじゃえーる":"飲料","手作りクッキー":"食品","コーラ味グミ":"食品","コーヒー風味クッキー":"食品","コーラ柄Tシャツ":"衣類","ハンドメイドイヤリング":"アクセサリー","ボールペン":"雑貨","財布":"雑貨","長財布":"雑貨","スマホケース":"雑貨","ハンカチ":"雑貨","紙袋":"雑貨","カービィのお弁当箱":"雑貨","任天堂スイッチ":"おもちゃ","コーヒーカップ":"雑貨","文庫本":"本・CD","ぬいぐるみ":"おもちゃ","ハンドメイド作品":"ハンドメイド","化粧水":"美容・コスメ","テニスラケット":"スポーツ・アウトドア","観葉植物":"花・植物"};
   for(const [name,category] of Object.entries(examples))expect(classifyProductName(name),name).toBe(category);
   expect(new Set(Object.values(examples))).toEqual(new Set(defaultProductCategories));
-  for(const name of ["", "コー", "ジンジャー", "謎の小物", "不明な商品", "なっちゃんの作品", "なっちゃんさん", "コーラルピンク", "ワンピース", "12345", "コーラとクッキーのセット", "コーヒー豆", "プリンター", "クッキー型"])expect(classifyProductName(name),name).toBeUndefined();
+  for(const name of ["", "コー", "ジンジャー", "謎の小物", "不明な商品", "なっちゃんの作品", "なっちゃんさん", "コーラルピンク", "ワンピース", "12345", "コーラとクッキーのセット", "コーヒー豆", "プリンター", "クッキー型", "星のカービィ", "ドラえもん"])expect(classifyProductName(name),name).toBeUndefined();
   expect(suggestedProductCategory("イヤリング",["ｱｸｾｻﾘｰ","店独自"])).toBe("ｱｸｾｻﾘｰ");
   expect(suggestedProductCategory("イヤリング",["店独自"])).toBe("アクセサリー");
   expect(suggestedProductCategory("コーラ",["ドリンク"])).toBe("ドリンク");
   expect(suggestedProductCategory("クッキー",["食品","お菓子"])).toBe("お菓子");
   expect(suggestedProductCategory("お弁当",["食品","お菓子"])).toBe("食品");
   expect(suggestedProductCategory("コーラ",[],"食品")).toBe("食品");
+  expect(suggestedProductCategory("長財布",["雑貨","財布"])).toBe("財布");
+  expect(productNameCategoryChoices("星のカービィ")).toEqual(["おもちゃ","雑貨","本・CD"]);
+  expect(productNameCategoryChoices("ドラえもん")).toEqual(["おもちゃ","雑貨","本・CD"]);
+  expect(productNameCategoryChoices("星のカービィ キーホルダー")).toEqual([]);
+  expect(productNameCategoryChoices("不明な商品")).toEqual([]);
+  expect(suggestedProductCategory("星のカービィ",["玩具"],"おもちゃ")).toBe("玩具");
+  expect(suggestedProductCategory("星のカービィ",["ゲーム"],"おもちゃ")).toBe("ゲーム");
 });
 
 it("reads trusted categories only from an exact JAN result, not arbitrary names or ambiguous source tags",async()=>{
@@ -184,8 +191,21 @@ it("Ruri candidate ranks are bounded, category-only and never include malformed 
   expect(categoryVectors.rows.map(x=>x.category)).toEqual([...defaultProductCategories]);
   for(const row of categoryVectors.rows){expect(categorySemanticSuggestions(row.vector)[0]).toBe(row.category);expect(categorySemanticResult(row.vector).automatic).toBe(row.category);}
   const avg=categoryVectors.rows[0].vector.map((v,i)=>v+categoryVectors.rows[1].vector[i]),norm=Math.hypot(...avg);expect(categorySemanticResult(avg.map(v=>v/norm)).automatic).toBeUndefined();
+  expect(categorySemanticSuggestions(avg.map(v=>v/norm))).toHaveLength(3);
+  // Construct a direction orthogonal to all category anchors; blend it
+  // with the first anchor to test the new floor independently of Ruri's
+  // generally high baseline cosine similarities.
+  const basis:number[][]=[];
+  const unit=(v:number[])=>{const n=Math.hypot(...v);return v.map(x=>x/n);};
+  const residual=(v:number[])=>basis.reduce((r,b)=>{const dot=r.reduce((sum,x,i)=>sum+x*b[i],0);return r.map((x,i)=>x-dot*b[i]);},v);
+  for(const row of categoryVectors.rows)basis.push(unit(residual(row.vector)));
+  const orthogonal=unit(residual(Array.from({length:256},(_,i)=>i===0?1:0)));
+  const query=(score:number)=>unit(categoryVectors.rows[0].vector).map((v,i)=>v*score+orthogonal[i]*Math.sqrt(1-score*score));
+  expect(categorySemanticSuggestions(query(.39))).toEqual([]);
+  expect(categorySemanticSuggestions(query(.41))[0]).toBe(categoryVectors.rows[0].category);
+  expect(categorySemanticResult(query(.41)).automatic).toBeUndefined();
   expect(categorySemanticSuggestions([1,2])).toEqual([]);
   expect(categorySemanticSuggestions(Array.from({length:256},()=>0))).toEqual([]);
-  for(const name of ["不明な商品","未登録商品","12345","XJQ-509","てすと"])expect(categorySemanticQueryAllowed(name)).toBe(false);
+  for(const name of ["不明な商品","未登録商品","12345","XJQ-509","てすと","商品番号123","あいうえお","サンプル","ダミー商品"])expect(categorySemanticQueryAllowed(name)).toBe(false);
   expect(categorySemanticQueryAllowed("謎の小物")).toBe(true);
 });

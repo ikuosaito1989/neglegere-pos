@@ -58,6 +58,7 @@ import { productMasterLabels, productMasterShortLabels, productMasterLink, produ
 import { currentRegistrationHandoff, registeredScanCode, type ProductRegistrationHandoff } from "../lib/product-registration";
 import {categoryKey,suggestedProductCategory,type DefaultProductCategory} from "../lib/product-category-default";
 import {useCategorySuggestions} from "./use-category-suggestions";
+import "./product-category-assist.css";
 const categoryExamples = [
   ["食品","お弁当・お菓子",Soup],["飲料","コーヒー・ジュース",CupSoda],["衣類","服・靴下",Shirt],["アクセサリー","ピアス・小物",Gem],["雑貨","文具・日用品",Package],["本・CD","本・同人誌・音楽",BookOpen],["おもちゃ","玩具・ゲーム",Gamepad2],["ハンドメイド","手作り作品",HandHeart],["美容・コスメ","化粧品・ケア用品",Sparkles],["スポーツ・アウトドア","運動・キャンプ用品",Dumbbell],["花・植物","花・観葉植物",Flower2]
 ] as const;
@@ -313,7 +314,7 @@ export function Products({
     set(current=>current?.id===id&&current.name===name&&!current.category&&categoryScopeCurrent(scope,id)?{...current,category:suggestedProductCategory(name,currentCategoryNames.current,category)}:current);
   },[categoryScopeCurrent]);
   const semanticCategories=useCategorySuggestions(draft?.id,draft?listScope():undefined,draft?.name??"",Boolean(draft&&categoryAssist&&!draft.category&&!busy&&!addingCategory),categoryScopeCurrent,applyAutomaticCategory);
-  const semanticCategoryNames=draft&&!draft.category?semanticCategories.map(category=>suggestedProductCategory(draft.name,availableCategoryNames,category)).filter(Boolean):[];
+  const semanticCategoryNames=draft&&!draft.category?[...new Set(semanticCategories.map(category=>suggestedProductCategory(draft.name,availableCategoryNames,category)).filter(Boolean))]:[];
   const [photoKind, setPhotoKind] = useState<"photo" | "emoji">("photo");
   const [background, setBackground] = useState<(BackgroundEditorSession & { productId: string; scope: string; original: string })>();
   const backgroundPermission = useShared(backgroundWriteAllowed);
@@ -990,6 +991,14 @@ export function Products({
             <option value="new">新しいカテゴリーを追加</option>
           </select>
         </label>
+        {categoryAssist&&!busy&&!addingCategory&&semanticCategoryNames.length>0&&<div className="category-assist" role="group" aria-label="商品名からのカテゴリー候補">
+          <small>候補</small>
+          {semanticCategoryNames.map(name=><button key={name} type="button" onClick={()=>{
+            if(!categoryScopeCurrent(draftScope.current,p.id))return;
+            protectCategory(p.id);setAddingCategory(false);setNewCategory("");
+            set(current=>current?.id===p.id&&current.name===p.name&&draftScope.current===listScope()?{...current,category:name}:current);
+          }}>{name}</button>)}
+        </div>}
         {addingCategory && (
           <div className="stack">
             <label>新しいカテゴリー名 <RequiredMark /><ClearableInput name="newCategory" required value={newCategory} onValueChange={setNewCategory}/></label>
