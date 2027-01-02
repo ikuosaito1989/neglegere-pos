@@ -1,11 +1,4 @@
-import {
-  createHash,
-  createPrivateKey,
-  createPublicKey,
-  sign,
-} from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { settings } from "./config.mjs";
+import { createHash, createPublicKey, sign } from "node:crypto";
 
 export function release(config, privateKey, zip, sequence, percent) {
   if (
@@ -35,28 +28,4 @@ export function release(config, privateKey, zip, sequence, percent) {
     zipSignature: zip ? signature(zip) : null,
   });
   return { payload, signature: signature(Buffer.from(payload)) };
-}
-
-if (import.meta.main) {
-  const config = settings();
-  if (!config) throw Error("OTA disabled");
-  const action = process.env.MODE;
-  if (!["publish", "builtin"].includes(action)) throw Error("Invalid mode");
-  if (!config || !/^[a-f0-9]{64}$/.test(process.env.CHANNEL))
-    throw Error("Bad channel");
-  if (action === "builtin") config.compat = process.env.CHANNEL;
-  if (config.compat !== process.env.CHANNEL) throw Error("Incompatible binary");
-  const zip = action === "publish" ? readFileSync("update.zip") : null;
-  const manifest = release(
-    config,
-    createPrivateKey(process.env.OTA_SIGNING_KEY),
-    zip,
-    Number(process.env.GITHUB_RUN_NUMBER),
-    zip ? Number(process.env.PERCENT) : 100,
-  );
-  mkdirSync("out");
-  if (zip)
-    writeFileSync("out/" + JSON.parse(manifest.payload).digest + ".zip", zip);
-  writeFileSync("out/latest.json", JSON.stringify(manifest));
-  console.log(config.compat);
 }

@@ -1,4 +1,4 @@
-name: Native OTA
+name: Native OTA Candidate
 on:
   workflow_dispatch:
     inputs:
@@ -25,7 +25,7 @@ env:
   MODE: ${{ inputs.mode }}
 jobs:
   verify:
-    if: github.repository == 'ikuosaito1989/neglegere-pos' && github.ref == 'refs/heads/main' && vars.POS_OTA_ENABLED == 'true' && github.run_attempt == '1'
+    if: github.repository == 'ikuosaito1989/neglegere-pos' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -51,7 +51,7 @@ jobs:
           npm ci
           npm ci --prefix native
           npm --prefix native run check
-          node --test native/ota/policy.test.mjs
+          node --test native/ota/policy.test.mjs native/ota/solo-publish.test.mjs
           npm --prefix native run build
           npx playwright install --with-deps chromium
           npm --prefix native test
@@ -60,56 +60,15 @@ jobs:
           find . -type f -exec touch -t 200001010000 {} +
           find . -type f | LC_ALL=C sort | zip -q -X ../../update.zip -@
           sha256sum ../../update.zip
+      - name: Bind candidate to tested main commit
+        env:
+          PERCENT: ${{ inputs.percent }}
+        run: node native/ota/candidate.mjs
       - uses: actions/upload-artifact@v4
-        if: inputs.mode == 'publish'
         with:
-          name: native-zip
-          path: update.zip
+          name: native-ota-candidate
+          path: |
+            candidate.json
+            update.zip
           if-no-files-found: error
           retention-days: 1
-  distribute:
-    needs: verify
-    environment: pos-native-ota
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: actions/download-artifact@v4
-        if: inputs.mode == 'publish'
-        with:
-          name: native-zip
-      - name: Recheck main after approval
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          test "$GITHUB_RUN_ATTEMPT" = 1
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
-      - name: Sign locally
-        if: inputs.mode != 'stop'
-        env:
-          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
-          PERCENT: ${{ inputs.percent }}
-        run: node native/ota/release.mjs
-      - name: Replace pointer last
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_ENDPOINT_URL_S3: ${{ vars.R2_ENDPOINT }}
-          AWS_DEFAULT_REGION: auto
-          BUCKET: ${{ vars.R2_BUCKET }}
-        run: |
-          [[ "$AWS_ENDPOINT_URL_S3" =~ ^https://[a-f0-9]{32}\.r2\.cloudflarestorage\.com$ ]] || exit 1
-          target="s3://$BUCKET/$CHANNEL"
-          if [[ "$MODE" == stop ]]; then
-            aws s3 rm "$target/latest.json"
-          else
-            if [[ "$MODE" == publish ]]; then
-              aws s3 cp out/*.zip "$target/" --content-type application/zip
-            fi
-            aws s3 cp out/latest.json "$target/latest.json" --content-type application/json --cache-control no-store
-          fi
