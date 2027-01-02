@@ -957,7 +957,7 @@ label:has(input[type="checkbox"]),
    data refresh/save remount, or a freshly captured View Transition snapshot,
    must be opaque from its first rendered frame. Only explicit navigation
    and sheet movements animate geometry. Backdrops appear as one stable layer. */
-dialog[open] {
+dialog[open]:not([data-sheet-panel]) {
   animation: rise 200ms ease-out;
 }
 .quantity,
@@ -2846,7 +2846,7 @@ body > main[aria-label="売上"] { overflow-anchor: none; }
 .scanCart {gap:8px;}
 .quick-pin-row {gap:6px;}
 /* The sheet slides as one opaque surface, not a fading overlay. */
-dialog.shop-menu-panel[open]{animation:shop-sheet-in 180ms ease-out;}
+dialog.shop-menu-panel[open]:not([data-sheet-panel]){animation:shop-sheet-in 180ms ease-out;}
 @keyframes shop-sheet-in{from{transform:translateY(24px)}to{transform:translateY(0)}}
 .shop-sheet-content header{position:relative;padding-top:20px}
 .shop-sheet-content header::before{content:"";position:absolute;top:7px;left:calc(50% - 22px);width:44px;height:5px;border-radius:5px;background:var(--line)}

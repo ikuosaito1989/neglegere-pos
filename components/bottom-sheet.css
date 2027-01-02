@@ -11,3 +11,11 @@
 @media(prefers-reduced-motion:reduce){[data-sheet-panel]{transition:none;translate:none}}
 .shop-sheet-content:has(>.pos-sheet-grip)>header{padding-top:6px}
 .shop-sheet-content:has(>.pos-sheet-grip)>header::before{content:none}
+
+/* Keep a small native-feeling entrance, but never move the 26px grip farther
+   than its center hit area while a touch starts. The heading owns vertical
+   pulls; body scrolling and input/selection keep their own behavior. */
+dialog[data-sheet-panel][open]{animation:pos-sheet-rise 110ms ease-out}
+@keyframes pos-sheet-rise{from{transform:translateY(7px)}}
+dialog[data-sheet-panel] h2{touch-action:pan-x}
+@media(prefers-reduced-motion:reduce){dialog[data-sheet-panel][open]{animation:none}}

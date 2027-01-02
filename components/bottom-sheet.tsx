@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { activeBackSurface, backControlEnabled } from "../lib/back-gesture";
 import "./bottom-sheet.css";
 
@@ -18,7 +18,8 @@ function atScrollStart(target:Element,surface:HTMLElement) {
  * guarded cancel button, not a form submit, history.back(), or a mutation. */
 export function BottomSheetGrip(){
   const ref=useRef<HTMLDivElement>(null);
-  useEffect(()=>{
+  // Install gesture listeners before the first visible frame, not after paint.
+  useLayoutEffect(()=>{
     const grip=ref.current;
     const node=grip?.closest<HTMLElement>("dialog,[role=dialog]");
     if(!node||!grip)return;

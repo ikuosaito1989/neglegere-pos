@@ -52,6 +52,23 @@ for(const width of [320,390]){
     await drag(c,sheet.getByRole("heading"),110);await expect(sheet).toBeHidden();
   });
 }
+test("補助シートの登場演出は操作領域内に収め、開いた直後も閉じられる",async({page})=>{
+  await page.goto("/");
+  const trigger=page.getByRole("button",{name:/^店舗を切り替える：/});
+  await trigger.click();
+  const panel=page.getByRole("dialog",{name:"店舗を切り替える"});
+  const geometry=await panel.evaluate(node=>{
+    const grip=node.querySelector<HTMLElement>(".pos-sheet-grip")!;
+    const style=getComputedStyle(node);
+    const shift=style.transform==="none"?0:Math.abs(new DOMMatrixReadOnly(style.transform).m42);
+    return {height:grip.getBoundingClientRect().height,shift,name:style.animationName,duration:parseFloat(style.animationDuration)};
+  });
+  expect(geometry.name).toBe("pos-sheet-rise");
+  expect(geometry.duration).toBeLessThanOrEqual(.12);
+  expect(geometry.height).toBeGreaterThanOrEqual(26);
+  expect(geometry.shift).toBeLessThan(geometry.height/2);
+  await page.keyboard.press("Escape");await expect(panel).toBeHidden();
+});
 test("店舗シートは動きを減らしてもドラッグで閉じ、切替も外側のタップも発生しない",async({page})=>{
   await page.emulateMedia({reducedMotion:"reduce"});await page.goto("/");
   const shop=page.getByRole("button",{name:/^店舗を切り替える：/});const before=await shop.textContent();
