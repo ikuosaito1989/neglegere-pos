@@ -3029,7 +3029,10 @@ html[data-ios-standalone],html[data-ios-standalone] body {overscroll-behavior-x:
 /* Only unchanged chrome decoration accompanies the authorized retained list. */
 [data-back-chrome-render]{position:fixed;inset:0;z-index:1;pointer-events:none!important;}
 [data-back-chrome-render] *{pointer-events:none!important;}
-[data-back-chrome-render] nav > div{background:var(--paper);-webkit-backdrop-filter:none;backdrop-filter:none;}
+/* Keep native scrollbar geometry stable while suppressing transient thumbs. */
+:root[data-pos-back-live],:root[data-pos-back-live] body,:root[data-pos-back-live] [data-back-live],:root[data-pos-back-live] [data-back-retained-active],:root[data-pos-back-live] main{scrollbar-color:transparent transparent;}
+:root[data-pos-back-live] main,:root[data-pos-back-live] [data-back-live]{overflow-x:clip;}
+:root[data-pos-back-live] ::-webkit-scrollbar-thumb{background:transparent!important;}
 [data-back-rear-paper],[data-back-front-paper]{position:fixed;top:0;bottom:0;background:var(--bg);z-index:0;pointer-events:none!important;}
 [data-back-front-paper]{z-index:2;}
 

@@ -67,12 +67,12 @@ export function createMotionTrack(initial:number, paint:(number:number)=>void){
   function cancel(){revision++;unwatch?.();unwatch=undefined;animation?.stop();animation=undefined;cancelFrame(render);}
   function jump(next:number){if(disposed)return;cancel();value.jump(next);cancelFrame(render);render();}
   function follow(next:number){if(disposed)return;if(animation)cancel();value.set(next);}
-  function settle(target:number,duration=.13,done?:()=>void,ease:"easeOut"|"linear"|"easeInOut"="easeOut"){
+  function settle(target:number,duration=.13,done?:()=>void,ease:"easeOut"|"linear"|"easeInOut"="easeOut",spring=false){
     if(disposed)return;
     cancel();const id=revision;
     const complete=()=>{if(disposed||revision!==id)return;unwatch?.();unwatch=undefined;animation=undefined;value.jump(target);cancelFrame(render);render();done?.();};
     if(!motionEnabled()||Math.abs(value.get()-target)<.01){complete();return;}
-    animation=animate(value,target,{duration,ease,onComplete:complete});
+    animation=animate(value,target,{...(spring?{type:"spring" as const,duration,bounce:0}:{duration,ease}),onComplete:complete});
     unwatch=watchInterruption(()=>{if(disposed||revision!==id)return;animation?.stop();complete();});
   }
   function destroy(){if(disposed)return;disposed=true;cancel();unsubscribe();value.destroy();}

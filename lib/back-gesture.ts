@@ -93,12 +93,33 @@ export function backDirection(dx:number,dy:number):"pending"|"reject"|"right"{
   if(dx>=10&&y<=dx*.68)return "right";
   return travel>=23?"reject":"pending";
 }
-export function completedBackGesture(dx:number,dy:number,elapsed:number,width:number,startX=0){
-  // A deliberate quick flick: >=28 CSS px at >=0.18 px/ms (28px in~155ms).
-  // A slow drag only needs 42px, with a little less room near the right edge.
-  const fast=dx>=28&&elapsed>=0&&dx>=elapsed*.18;
-  const deliberate=Math.max(32,Math.min(42,(width-startX)*.72));
-  return(fast||dx>=deliberate)&&Math.abs(dy)<=dx*.58;
+export type BackMotionSample={dx:number;time:number};
+export function recordBackMotion(samples:BackMotionSample[],dx:number,time:number){
+  const last=samples.at(-1);
+  if(!Number.isFinite(dx)||!Number.isFinite(time)||last&&(time<last.time||Math.abs(dx-last.dx)<1))return;
+  samples.push({dx,time});
+  while(samples.length>2&&samples[1].time<time-120)samples.shift();
+  if(samples.length>20)samples.shift();
+}
+export function backReleaseVelocity(samples:BackMotionSample[],dx:number,time:number){
+  const last=samples.at(-1);
+  // A stationary hold or reversal near release must not inherit an earlier fast flick.
+  if(!last||time-last.time>90||time<last.time)return 0;
+  const windowStart=time-100;
+  const at=samples.findIndex(sample=>sample.time>=windowStart);
+  let first=samples[Math.max(0,at)];
+  if(at>0){
+    const previous=samples[at-1],duration=first.time-previous.time;
+    if(duration>0)first={time:windowStart,dx:previous.dx+(first.dx-previous.dx)*(windowStart-previous.time)/duration};
+  }
+  return Math.max(0,(dx-first.dx)/Math.max(16,time-first.time));
+}
+export function completedBackGesture(dx:number,dy:number,elapsed:number,width:number,startX=0,releaseVelocity=elapsed>0?dx/elapsed:0){
+  // Small slow pulls return to the same screen; a deliberate short fast flick
+  // may still navigate. Use recent release speed, not total travel ÷ hold time.
+  const fast=dx>=28&&releaseVelocity>=.28;
+  const deliberate=Math.min(width*.42,Math.max(width*.24,(width-startX)*.86));
+  return elapsed>=0&&(fast||dx>=deliberate)&&Math.abs(dy)<=dx*.58;
 }
 
 /** Some WebViews synthesize a click even after a committed touch gesture.

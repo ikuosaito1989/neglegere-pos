@@ -1,4 +1,4 @@
-import {backDirection,completedBackGesture} from "../lib/back-gesture";
+import {backDirection,completedBackGesture,backReleaseVelocity,recordBackMotion,type BackMotionSample} from "../lib/back-gesture";
 import "fake-indexeddb/auto";
 import { defaults, printLayout, printPageCount, snapshotPrint, printPDF, type PrintSnapshot } from "../lib/print";
 import { PDFDocument } from "pdf-lib";
@@ -1887,8 +1887,16 @@ it("mobile Back accepts short deliberate horizontal flicks and rejects jitter, s
   expect(back(20,0,50)).toBe(false);
   expect(back(28,3,100)).toBe(true);
   expect(back(28,3,350)).toBe(false);
-  expect(back(42,5,500)).toBe(true);
+  expect(back(42,5,500)).toBe(false);
+  expect(back(112,5,550)).toBe(false);
+  expect(back(165,5,550)).toBe(true);
   expect(back(55,40,100)).toBe(false);
   expect(back(-55,0,100)).toBe(false);
-  expect(back(33,2,500,330)).toBe(true);
+  expect(back(33,2,500,330)).toBe(false);
+  const samples:BackMotionSample[]=[{dx:0,time:0}];
+  recordBackMotion(samples,30,60);
+  expect(backReleaseVelocity(samples,30,60)).toBeGreaterThan(.28);
+  expect(backReleaseVelocity(samples,30,200)).toBe(0);
+  recordBackMotion(samples,20,210);
+  expect(backReleaseVelocity(samples,20,210)).toBe(0);
 });

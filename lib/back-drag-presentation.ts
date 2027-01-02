@@ -121,6 +121,7 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
   }
   const root=document.documentElement,overflow=root.style.overflowX;
   root.style.overflowX="clip";
+  root.dataset.posBackLive="";
   node.dataset.backLive="";
   const isDialog=node instanceof HTMLDialogElement;
   const dim=(dx:number)=>.14*(1-Math.max(0,Math.min(1,dx/rect.width)));
@@ -137,7 +138,7 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
   let offset=0,requested=0,stopped=false;
   const track=createMotionTrack(0,dx=>{
     if(showingRetained&&!current?.()){stop();return;}
-    offset=dx;positions.forEach(position=>position.apply(offset));shade(offset);
+    offset=Math.max(0,Math.min(rect.width,dx));positions.forEach(position=>position.apply(offset));shade(offset);
   });
   const move=(dx:number)=>{requested=Math.max(0,Math.min(rect.width,dx));track.follow(requested);};
   function stop(){
@@ -145,14 +146,14 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
     window.removeEventListener("resize",stop);window.visualViewport?.removeEventListener("resize",stop);
     node.removeAttribute("data-back-live");rearChrome?.remove();rearPaper?.remove();frontPaper?.remove();
     if(showingRetained){retained?.removeAttribute("data-back-retained-active");if(retained)retained.scrollTop=priorRetainedScroll;}
-    saved.reverse().forEach(restore);root.style.overflowX=overflow;
+    saved.reverse().forEach(restore);root.style.overflowX=overflow;root.removeAttribute("data-pos-back-live");
     if(active?.node===node)active=undefined;
   }
   function settle(){
     if(stopped)return;
     if(offset<1){stop();return;}
     // Settle the exact same geometry and single shadow as live tracking.
-    track.jump(offset);requested=0;track.settle(0,.13,stop);
+    track.jump(offset);requested=0;track.settle(0,.24,stop,"easeOut",true);
   }
   window.addEventListener("resize",stop);window.visualViewport?.addEventListener("resize",stop);
   active={node,move,stop,settle,release:()=>({node,offset:requested,width:rect.width,retained:showingRetained,dim:isDialog||showingRetained?dim(requested):0,expires:performance.now()+750})};
@@ -162,7 +163,7 @@ export function moveMainBackDrag(surface:HTMLElement,dx:number){
   if(!active){
     const list=surface.querySelector<HTMLElement>(":scope > .product-list-layout[hidden][data-back-retained]");
     const form=list?.nextElementSibling;
-    const chrome=Array.from(document.querySelectorAll<HTMLElement>("body > header,body > nav"));
+    const chrome=Array.from(document.querySelectorAll<HTMLElement>("body > header"));
     if(list&&form instanceof HTMLElement&&form.matches("form")){
       chrome.push(...Array.from(surface.querySelectorAll<HTMLElement>(":scope > .shop-bar")));
       liveMove(form,list,chrome);
