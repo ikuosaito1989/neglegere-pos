@@ -795,7 +795,7 @@ test("native manager sees own registered account and uses cloud AI and analysis 
     }};
     await route.fulfill({headers,json});
   });
-  let checks=0,analysis=0;
+  let checks=0,analysis=0,operation=0;
   const scope="b".repeat(64);
   await page.route("https://neglegere.com/api/pos/help",async route=>{
     const headersIn=route.request().headers();
@@ -808,6 +808,12 @@ test("native manager sees own registered account and uses cloud AI and analysis 
       checks++;
       assert.equal(body.store,shop.id);
       return route.fulfill({headers,json:{role:"owner",version:1,scope}});
+    }
+    if(body.question==="商品登録の方法は？"){
+      operation++;
+      assert.equal(body.images,undefined);assert.equal(body.figure,undefined);
+      assert.ok(!JSON.stringify(body).includes("/manual-shots/"));
+      return route.fulfill({headers,json:{answer:"商品登録の操作案内",article:"new-product"}});
     }
     assert.equal(body.question,"今日の売上は？");
     analysis++;
@@ -830,7 +836,18 @@ test("native manager sees own registered account and uses cloud AI and analysis 
   await page.getByRole("textbox",{name:"質問"}).fill("今日の売上は？");
   await button("送信").click();
   await expect(page.getByText(/純売上.*0円/)).toBeVisible();
+  await expect(page.locator(".reply .manual-figure")).toHaveCount(0);
   assert.equal(analysis,1);
+  const question=page.getByRole("textbox",{name:"質問"});
+  await expect(question).toBeEnabled();await question.fill("商品登録の方法は？");await button("送信").click();
+  const figure=page.locator('.reply [data-manual-article="new-product"]');
+  await figure.scrollIntoViewIfNeeded();
+  await expect.poll(()=>figure.locator("img").evaluate(el=>el.naturalWidth)).toBeGreaterThan(0);
+  await figure.getByRole("button",{name:/新規商品画面を拡大/}).click();
+  const expanded=page.getByRole("dialog",{name:"操作画面の拡大表示"});
+  await expect(expanded.getByRole("button",{name:"画像を閉じる"})).toBeVisible();
+  await expanded.getByRole("button",{name:"画像を閉じる"}).click();
+  await expect(expanded).not.toBeVisible();assert.equal(operation,1);
   assert.ok(checks>=1);
   assert.ok(!JSON.stringify(await page.evaluate(()=>[localStorage,sessionStorage])).includes(token));
 });
@@ -1059,6 +1076,20 @@ test("iOS Ruri preparation needs neither CacheStorage nor custom-scheme Worker; 
  await expect(question).toBeEnabled();
  await question.fill("商品登録の方法");await button("送信").click();
  await expect(page.locator(".reply").getByText("商品を登録する",{exact:true})).toBeVisible({timeout:45000});
+ const figure=page.locator('.reply [data-manual-article="new-product"]');
+ const image=figure.locator("img");await image.scrollIntoViewIfNeeded();
+ await expect(image).toHaveAttribute("src","/manual-shots/new-product-current.webp");
+ await expect.poll(()=>image.evaluate(el=>el.naturalWidth)).toBeGreaterThan(0);
+ await figure.getByRole("button",{name:/新規商品画面を拡大/}).click();
+ const expanded=page.getByRole("dialog",{name:"操作画面の拡大表示"});await expect(expanded).toBeVisible();
+ await expect.poll(()=>expanded.getByRole("img").evaluate(el=>el.naturalWidth)).toBeGreaterThan(0);
+ const client=await page.context().newCDPSession(page),box=await expanded.boundingBox();
+ const swipeStart={x:box.x+40,y:box.y+Math.min(185,box.height*.4),id:1};
+ await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[swipeStart]});
+ for(let i=1;i<=4;i++)await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{...swipeStart,x:swipeStart.x+40*i}]});
+ await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+ await expect(expanded).not.toBeVisible();
+ await expect(page.locator(".local-ruri-chat")).toBeVisible();
  assert.deepEqual(await page.evaluate(()=>window.nativeRuriLoads),[[false,expectedSizes,4]]);
  assert.equal(requests,before);
  await button("オフラインAIのデータを削除").click();
@@ -1099,6 +1130,12 @@ if(process.env.POS_NATIVE_RURI_FIXTURES){
   await question.fill("商品を登録するには？");
   await button("送信").click();
   await expect(page.locator(".reply").getByText("商品を登録する",{exact:true})).toBeVisible({timeout:120000});
+  const figure=page.locator('.reply [data-manual-article="new-product"]');
+  await figure.locator("img").scrollIntoViewIfNeeded();
+  await expect.poll(()=>figure.locator("img").evaluate(el=>el.naturalWidth)).toBeGreaterThan(0);
+  await figure.getByRole("button",{name:/新規商品画面を拡大/}).click();
+  await expect(page.getByRole("dialog",{name:"操作画面の拡大表示"})).toBeVisible();
+  await page.getByRole("button",{name:"画像を閉じる"}).click();
   assert.equal(requests,3);
  });
 }
@@ -1119,6 +1156,15 @@ test("native manual uses bundled image skeleton with stable dimensions", async t
     const before=await image.boundingBox();assert.ok(before.width>0&&before.height>0);
     release();await expect(image).toHaveAttribute("data-skeleton-image","ready");
     const after=await image.boundingBox();assert.ok(Math.abs(after.width-before.width)<2&&Math.abs(after.height-before.height)<2);
+    await modal.locator(".manual-figure-open").click();
+    const expanded=page.getByRole("dialog",{name:"操作画面の拡大表示"});
+    await expect(expanded.getByRole("button",{name:"画像を閉じる"})).toBeVisible();
+    const stage=expanded.locator(".manual-image-full");
+    await expect.poll(()=>stage.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeGreaterThan(20);
+    await stage.evaluate(el=>el.scrollTop=el.scrollHeight);
+    await expect.poll(()=>stage.evaluate(el=>el.scrollTop)).toBeGreaterThan(20);
+    await expanded.getByRole("button",{name:"画像を閉じる"}).click();
+    await expect(expanded).not.toBeVisible();await expect(modal).toBeVisible();
   }finally{release();}
 });
 
@@ -1402,3 +1448,16 @@ for(const platform of ["ios","android"]){
     await expect(button("アカウント管理")).toBeVisible();
   });
 }
+
+for (const platform of ["ios","android"]) test(platform+" native product category defaults, manual override and save",async(t)=>{
+  const {page,button}=await device(t,platform==="ios"?375:320,false,platform);
+  await button("商品").click();await button("商品を登録").click();
+  const name=page.getByLabel("商品名",{exact:true}),cat=page.getByLabel("カテゴリー",{exact:true});
+  await name.fill("なっちゃん");await expect(cat).toHaveValue("category:飲料");
+  await name.fill("コーラ味グミ");await expect(cat).toHaveValue("category:食品");
+  await name.fill("ジンジャエール");await expect(cat).toHaveValue("category:飲料");
+  await cat.selectOption("category:");await name.fill("クッキー");await expect(cat).toHaveValue("category:");
+  await page.getByLabel("価格（円）").fill("100");await button("保存する").click();
+  await expect(page.getByRole("heading",{name:"新規商品"})).toBeHidden();
+  await expect(page.getByText("クッキー",{exact:true})).toBeVisible();
+});
