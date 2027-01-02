@@ -99,18 +99,18 @@ export function PaymentAmountEditor({
             <label htmlFor={id + "-amount"}>変更後の会計金額</label>
             <div className="payment-amount-input">
               <span aria-hidden="true">¥</span>
-              <input id={id + "-amount"} inputMode="numeric" value={draft}
+              <input id={id + "-amount"} aria-required="true" inputMode="numeric" value={draft}
                 autoComplete="off" maxLength={24}
                 aria-describedby={id + "-help"}
                 aria-invalid={parsed === undefined ? true : undefined}
                 onChange={event => setDraft(event.target.value)} />
             </div>
-            {parsed === undefined && <small role="alert" className="payment-amount-error">0〜{yen(discountBase)}の整数で入力してください。</small>}
+            {parsed === undefined && <small id={id+"-error"} role="alert" className="payment-amount-error">0〜{yen(discountBase)}の整数で入力してください。</small>}
             <div className="between payment-amount-difference" aria-live="polite">
               <span>会計値引き</span><b>{parsed === undefined ? "—" : (discountBase > parsed ? "−" : "") + yen(discountBase - parsed)}</b>
             </div>
             <small id={id + "-help"}>元の商品価格は変更されません。</small>
-            <Button type="submit" disabled={disabled || parsed === undefined}>変更を反映</Button>
+            <Button type="submit" aria-describedby={parsed===undefined?id+"-error":undefined} disabled={disabled || parsed === undefined}>変更を反映</Button>
             <Button type="button" variant="ghost" onClick={() => setDraft(String(discountBase))}>元の金額に戻す</Button>
           </form>
         </div>

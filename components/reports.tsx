@@ -1,3 +1,4 @@
+import {useRetainedBackScreen} from "./use-retained-back-screen";
 import {useNativeResumeView,type NativeRestore} from "./use-native-resume";
 import {SkeletonRows,SkeletonBlock} from "./skeleton";
 import { native } from "../lib/platform";
@@ -123,12 +124,13 @@ function SummaryPanel({initial,onBack,today,indexReady,children,exportButton,exp
 function ReportOverviewSkeleton(){return <div className="split"><section className="sales-overview"><h2>本日の売上</h2><SkeletonBlock className="pos-skeleton-total"/><SkeletonRows label="売上を読み込み中" rows={2}/><SkeletonBlock className="pos-skeleton-panel"/></section><section><h2>売上履歴</h2><SkeletonRows label="売上履歴を読み込み中" rows={2}/></section></div>;}
 export function Reports({prepared,onRegister,nativeRestore}:{prepared?:PreparedReports;onRegister?:()=>void;nativeRestore?:NativeRestore}={}) {
   const currentDay=useSalesDay();
-  const exportSection=useRef<HTMLElement>(null);
+  const exportSection=useRef<HTMLElement>(null),summaryExportSection=useRef<HTMLElement>(null);
   function openExport(){
     // Keep ordinary chart/detail navigation unchanged. Jump directly to the
     // existing report options, without adding a second export form or state.
-    exportSection.current?.focus({preventScroll:true});
-    if(exportSection.current)scrollToListStart(exportSection.current);
+    const target=summary?summaryExportSection.current:exportSection.current;
+    target?.focus({preventScroll:true});
+    if(target)scrollToListStart(target);
   }
   const [history,setHistory]=useState<HistoryPage>();
   const [historyPage,setHistoryPage]=useState(0);
@@ -140,6 +142,8 @@ export function Reports({prepared,onRegister,nativeRestore}:{prepared?:PreparedR
   const canCloseCash=useShared(s=>!remoteId||(s.active?.role==="owner"&&s.account?.cashClosing));
   const scopeReady=useShared(s=>!remoteId||(s.active?.id===remoteId&&s.active?.role!=="cashier"&&!s.offline&&!s.error));
   const completeHistory=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&!s.offline&&!s.syncingInitial&&!s.syncError&&!s.pendingCount));
+  const overviewRetained=useRetainedBackScreen(Boolean(summary||history||cashPrepared&&canCloseCash),()=>scopeReady);
+  const summaryRetained=useRetainedBackScreen(Boolean(history&&summary),()=>scopeReady);
   const [lastOverview,setLastOverview]=useState<{data:PreparedReports;scope:ReturnType<typeof captureReportScope>}>();
   const overviewReturn=useRef<(()=>boolean)|undefined>(undefined);
   const restoringOverview=useRef(false);
@@ -195,17 +199,18 @@ export function Reports({prepared,onRegister,nativeRestore}:{prepared?:PreparedR
   },[history,summary,cashPrepared,result,scopeReady,currentDay]);
   function openHistory(){
     const scope=captureReportScope(),restore=rememberPageScrollPosition();
-    void prepareNavigation("report-history",()=>readReportHistory(0),data=>{if(!summary)overviewReturn.current=restore;setHistoryPage(data.page);setHistory(data);scrollToPageTop();},scope.current).catch(fail);
+    void prepareNavigation("report-history",()=>readReportHistory(0),data=>{if(summary)summaryRetained.capture();else{overviewReturn.current=restore;overviewRetained.capture();}setHistoryPage(data.page);setHistory(data);scrollToPageTop();},scope.current).catch(fail);
   }
   function openDetail(){
     const scope=captureReportScope(),restore=rememberPageScrollPosition();
-    void prepareNavigation("report-detail",()=>readReportSummary("日別"),data=>{overviewReturn.current=restore;setSummary(data);scrollToPageTop();},scope.current).catch(fail);
+    void prepareNavigation("report-detail",()=>readReportSummary("日別"),data=>{overviewReturn.current=restore;overviewRetained.capture();setSummary(data);scrollToPageTop();},scope.current).catch(fail);
   }
   if(!scopeReady)return null;
   if(!currentDay||restoringHistory)return <ReportOverviewSkeleton/>;
-  if(cashPrepared&&canCloseCash)return <CashClosing prepared={cashPrepared} onBack={()=>{restoringOverview.current=true;setCashPrepared(undefined);}}/>;
-  if(history)return <HistoryPanel indexReady={indexReady} initial={history} onPageReady={setHistoryPage} onBack={()=>{if(!summary)restoringOverview.current=true;setHistory(undefined);}}/>;
-  if(!result||result.day!==currentDay)return <ReportOverviewSkeleton/>;
+  if(!result||result.day!==currentDay){
+    if(history&&!summary)return <HistoryPanel indexReady={indexReady} initial={history} onPageReady={setHistoryPage} onBack={()=>setHistory(undefined)}/>;
+    return <ReportOverviewSkeleton/>;
+  }
   const lower=<>
     <section>
       <h2>税率別売上（取消を除く全期間）</h2>
@@ -221,16 +226,16 @@ export function Reports({prepared,onRegister,nativeRestore}:{prepared?:PreparedR
   </>;
   const exportButton=<Button variant="outline" className="w-full justify-between" onClick={openExport}><span className="flex items-center gap-2"><FileText aria-hidden="true" size={18}/>帳票を出力する</span><ChevronRight aria-hidden="true" size={18}/></Button>;
   const exportCard=<SalesExport today={currentDay} sectionRef={exportSection}/>;
-  if(summary)return <SummaryPanel indexReady={indexReady} initial={summary} onBack={()=>{restoringOverview.current=true;setSummary(undefined);}} today={currentDay} exportButton={exportButton} exportCard={exportCard}>{lower}</SummaryPanel>;
+
   const today=indexReady?result.days?.[6]:undefined;
-  return <div className="split">
+  return <><div {...overviewRetained.props}><div className="split">
     <section className="sales-overview">
       <h2>本日の売上</h2>
       {result.count===0&&completeHistory&&<div className="pos-empty-guide"><GuideArt name="empty-guide/sales"/><small>イラストは表示例です</small><h2>売上はここで確認できます</h2><p>会計を完了すると、売上・履歴・グラフ・帳票を自動で確認できます。</p>{onRegister&&<Button onClick={onRegister}>レジへ移動</Button>}</div>}
       {today?<div className="between"><strong className="total">{yen(today.value)}</strong>{today.transactions} 件</div>:<p role="status" className="muted">売上を集計しています{result.count? "（"+Math.min(100,Math.floor((progress?.processed??0)*100/result.count))+"%）":""}</p>}
       {canCloseCash&&<Button variant="outline" className="w-full justify-between" onClick={()=>{
         const scope=captureReportScope(),restore=rememberPageScrollPosition();
-        void prepareNavigation("cash-closing",()=>prepareCashClosing(),data=>{overviewReturn.current=restore;setCashPrepared(data);scrollToPageTop();},scope.current).catch(fail);
+        void prepareNavigation("cash-closing",()=>prepareCashClosing(),data=>{overviewReturn.current=restore;overviewRetained.capture();setCashPrepared(data);scrollToPageTop();},scope.current).catch(fail);
       }}>
         <span className="flex items-center gap-2"><Wallet aria-hidden="true"/>レジ締め</span>
         <span className="flex items-center gap-2 text-sm font-normal">{result.cash.open?"営業中":result.cash.last?.close&&returnDay(result.cash.last.close.at)===currentDay?"締め済み":"未実施"}<ChevronRight aria-hidden="true"/></span>
@@ -241,7 +246,13 @@ export function Reports({prepared,onRegister,nativeRestore}:{prepared?:PreparedR
     </section>
     {exportCard}
     {lower}
-  </div>;
+  </div></div>
+    {(summary||history||cashPrepared&&canCloseCash)&&<div data-back-retained-front>
+      {summary&&<div {...summaryRetained.props}><SummaryPanel indexReady={indexReady} initial={summary} onBack={()=>{restoringOverview.current=true;setSummary(undefined);}} today={currentDay} exportButton={exportButton} exportCard={<SalesExport today={currentDay} sectionRef={summaryExportSection}/>}>{lower}</SummaryPanel></div>}
+      {history&&<div data-back-retained-front><HistoryPanel indexReady={indexReady} initial={history} onPageReady={setHistoryPage} onBack={()=>{if(!summary)restoringOverview.current=true;setHistory(undefined);}}/></div>}
+      {cashPrepared&&canCloseCash&&<CashClosing prepared={cashPrepared} onBack={()=>{restoringOverview.current=true;setCashPrepared(undefined);}}/>}
+    </div>}
+  </>;
 }
 export function SaleRows({ sales, items, preview=false, refundId }: { sales: Sale[]; items: Item[]; preview?: boolean; refundId?:string }) {
   const [returnId, setReturnId] = useState<string>();
@@ -536,6 +547,8 @@ export function Preferences({ preview = false, onHelp, onManual,initialAccount=f
   const [prepared,setPrepared]=useState<{store?:PreparedStoreInfo;payment?:PaymentQr[];sound?:ScanSound;usage?:PreparedUsage}>({});
   const alive=useRef(true);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
+  const detailAllowed=panel==="store"?admin&&profileReady:panel==="staff"?canManage:panel==="join"?canJoin:panel==="payment"?admin:panel==="usage"?hasSharedUsage:panel==="backup"?!remoteId:true;
+  const settingRetained=useRetainedBackScreen(!preview&&Boolean(panel)&&detailAllowed,()=>!preview);
   function open(next: SettingPanel) {
     if (preview) return;
     const database=db, store=remoteId,token=localStorage.getItem("pos.session"), role=activeRole;
@@ -548,7 +561,7 @@ export function Preferences({ preview = false, onHelp, onManual,initialAccount=f
       return {};
     },value=>{
       if(value.store&&!storeInfoScopeCurrent(value.store.scope))return;
-      setPrepared(value);setPanel(next);scrollToPageTop();
+      settingRetained.capture();setPrepared(value);setPanel(next);scrollToPageTop();
     },current).catch(fail);
   }
   function onBack() {
@@ -558,22 +571,23 @@ export function Preferences({ preview = false, onHelp, onManual,initialAccount=f
   }
   // A swipe preview always renders the parent list; it never mounts a second
   // authenticated detail panel or triggers its request while dragging.
+  let detail:React.ReactNode;
   if (!preview && panel) {
     switch (panel) {
-      case "store": if (admin && profileReady) return <StoreInfoScreen onBack={onBack} prepared={prepared.store}/>; break;
-      case "staff": if (canManage) return <Sharing panel="staff" onBack={onBack}/>; break;
-      case "join": if (canJoin) return <Sharing panel="join" onBack={onBack}/>; break;
-      case "account": return <Sharing panel="account" onBack={onBack}/>;
-      case "payment": if (admin) return <PaymentQrSettings onBack={onBack} prepared={prepared.payment}/>; break;
-      case "theme": return <ThemeSettings onBack={onBack}/>;
-      case "sound": return <SoundSettings onBack={onBack} prepared={prepared.sound}/>;
-      case "usage": if (hasSharedUsage) return <SharedStorageUsage onBack={onBack} prepared={prepared.usage}/>; break;
-      case "backup": if (!remoteId) return <BackupSettings onBack={onBack}/>; break;
-      case "contact": return <ContactSettings onBack={onBack}/>;
+      case "store": if (admin && profileReady) {detail=<StoreInfoScreen onBack={onBack} prepared={prepared.store}/>;} break;
+      case "staff": if (canManage) {detail=<Sharing panel="staff" onBack={onBack}/>;} break;
+      case "join": if (canJoin) {detail=<Sharing panel="join" onBack={onBack}/>;} break;
+      case "account": {detail=<Sharing panel="account" onBack={onBack}/>;} break;
+      case "payment": if (admin) {detail=<PaymentQrSettings onBack={onBack} prepared={prepared.payment}/>;} break;
+      case "theme": {detail=<ThemeSettings onBack={onBack}/>;} break;
+      case "sound": {detail=<SoundSettings onBack={onBack} prepared={prepared.sound}/>;} break;
+      case "usage": if (hasSharedUsage) {detail=<SharedStorageUsage onBack={onBack} prepared={prepared.usage}/>;} break;
+      case "backup": if (!remoteId) {detail=<BackupSettings onBack={onBack}/>;} break;
+      case "contact": {detail=<ContactSettings onBack={onBack}/>;} break;
     }
   }
-  return (
-    <div className="settings-groups">
+  return (<>
+    <div {...settingRetained.props}><div className="settings-groups">
       {!preview&&<section className="settings-storage-source">
         <div className="between"><b>データの保存先</b><span className="shop-storage-tag" data-cloud={Boolean(remoteId)}>{remoteId?savedState:"この端末に保存"}</span></div>
         {!remoteId&&!sharedDestination(currentShopId)&&(!account||account.owner)&&<CloudStoreGuide action={()=>open("account")}/>}
@@ -624,6 +638,7 @@ export function Preferences({ preview = false, onHelp, onManual,initialAccount=f
           <p className="settings-beta-note">開発中のため、予期しない不具合が発生する場合があります。</p>
           <UpdateSettings />
         </footer>
-    </div>
-  );
+    </div></div>
+    {detail&&<div data-back-retained-front>{detail}</div>}
+  </>);
 }

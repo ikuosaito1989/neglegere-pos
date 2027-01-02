@@ -1,4 +1,5 @@
 import {useRetainedBackScreen} from "./use-retained-back-screen";
+import {ActionReason,RequiredMark} from "./required-field";
 import { interactionFeedback } from "../lib/interaction-feedback";
 import "./cart-discount.css";
 import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
@@ -491,8 +492,9 @@ export function Register({
           {method === "現金" && (
             <div className="payment-cash-card">
               <label className="payment-received-row">
-                <span>お預かり（円）</span>
+                <span>お預かり（円） {paymentView.total>0&&<RequiredMark/>}</span>
                 <input
+                  aria-required={paymentView.total>0}
                   inputMode="numeric"
                   value={paid}
                   placeholder="0"
@@ -523,7 +525,8 @@ export function Register({
             {checkoutNotesAvailable && <CheckoutNotesEditor disabled={busy || cartLocked || !cart.length}/>}
             <ReceiptPreview cart={paymentView.cart} subtotal={paymentView.subtotal} total={paymentView.total} checkoutId={paymentView.checkoutId} choice={receiptChoice} onChoice={setReceiptChoice} enabled={receiptAvailable&&!busy&&!cartLocked&&valid&&!!cart.length}/>
           </div>
-          <div className="payment-completion-action"><Button className="payment-complete checkout-sticky-action" disabled={busy || cartLocked || adHocBlocked || !valid || !cart.length || !methodAvailable || received < total} onClick={() => void finish()}>
+          <div className="payment-completion-action"><ActionReason id="payment-complete-reason" reason={!busy&&!cartLocked&&(adHocBlocked?"未登録商品を含む会計には通信接続が必要です。":!cart.length?"商品を追加してください。":!valid?"会計金額や値引きの入力を確認してください。":!methodAvailable?"お支払い方法を選んでください。":received<total?"お預かり金額が不足しています。":false)}/>
+          <Button aria-describedby={!busy&&!cartLocked&&(adHocBlocked||!cart.length||!valid||!methodAvailable||received<total)?"payment-complete-reason":undefined} className="payment-complete checkout-sticky-action" disabled={busy || cartLocked || adHocBlocked || !valid || !cart.length || !methodAvailable || received < total} onClick={() => void finish()}>
             会計を完了
           </Button></div>
         </section>
@@ -700,7 +703,7 @@ export function Register({
               )}
             </div>
             {adHocBlocked&&<small>未登録商品を含む共有店舗の会計には通信接続が必要です。</small>}
-            <Button disabled={cartLocked || adHocBlocked || !cart.length || !valid} onClick={beginPayment}>
+            <ActionReason id="cart-payment-reason" reason={!cartLocked&&!adHocBlocked&&(!cart.length?"商品を追加してください。":!valid?"会計金額や値引きの入力を確認してください。":false)}/><Button aria-describedby={!cartLocked&&!adHocBlocked&&(!cart.length||!valid)?"cart-payment-reason":undefined} disabled={cartLocked || adHocBlocked || !cart.length || !valid} onClick={beginPayment}>
               会計へ進む
               <ChevronRight size={20} />
             </Button>

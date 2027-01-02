@@ -117,16 +117,16 @@ export function CartQuantityEditor({line,disabled}:{line:Line;disabled:boolean})
         <form className="stack" onSubmit={event=>{event.preventDefault();void apply();}}>
           <div className="cart-quantity-input">
             <Button type="button" variant="ghost" size="icon" disabled={saving||parsed===undefined||parsed<=1} aria-label="数量を1点減らす" onClick={()=>change(String(parsed!-1))}><Minus aria-hidden="true"/></Button>
-            <input ref={input} aria-label="数量（点）" inputMode="numeric" autoComplete="off" value={draft} maxLength={16}
+            <input ref={input} aria-required="true" aria-label="数量（点）" inputMode="numeric" autoComplete="off" value={draft} maxLength={16}
               disabled={saving} aria-invalid={parsed===undefined||undefined} onChange={event=>change(event.target.value)}/>
             <Button type="button" variant="ghost" size="icon" disabled={saving||parsed===undefined||parsed>=limit} aria-label="数量を1点増やす" onClick={()=>change(String(parsed!+1))}><Plus aria-hidden="true"/></Button>
           </div>
-          {parsed===undefined&&<small className="payment-amount-error" role="alert">{limit===0?"在庫がありません。":"1〜"+limit.toLocaleString("ja-JP")+"点の整数を入力してください。"}</small>}
+          {parsed===undefined&&<small id={id+"-error"} className="payment-amount-error" role="alert">{limit===0?"在庫がありません。":"1〜"+limit.toLocaleString("ja-JP")+"点の整数を入力してください。"}</small>}
           {problem&&<small className="payment-amount-error" role="alert">{problem}</small>}
           {parsed!==undefined&&parsed!==current.q&&current.discount&&!lineDiscount&&<small>この数量では商品値引き額が商品金額を超えるため、値引きを解除します。</small>}
           {parsed!==undefined&&parsed!==current.q&&discountMode==="yen"&&Number(cartDiscount)>0&&<small>会計全体の金額値引きは解除されます。</small>}
           <div className="between payment-amount-difference" aria-live="polite"><span>小計</span><b>{parsed===undefined?"—":productPrice(current.p.price*parsed-discountYen(current.p.price*parsed,lineDiscount),current.p.taxRate)}</b></div>
-          <Button type="submit" disabled={saving||disabled||parsed===undefined}>反映する</Button>
+          <Button type="submit" aria-describedby={parsed===undefined?id+"-error":undefined} disabled={saving||disabled||parsed===undefined}>反映する</Button>
           <Button type="button" variant="outline" disabled={saving} onClick={close}>キャンセル</Button>
         </form>
       </div>}

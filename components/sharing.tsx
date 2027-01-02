@@ -1,3 +1,5 @@
+import {useRetainedBackScreen} from "./use-retained-back-screen";
+import {ActionReason,RequiredMark} from "./required-field";
 import {SkeletonImage} from "./skeleton";
 import { native } from "../lib/platform";
 import {CloudStoreGuide} from "./cloud-store-guide";
@@ -333,6 +335,7 @@ function Join({onBack}: {onBack?: () => void}) {
   const [code,set]=useState(""),[name,rename]=useState(""),[data,show]=useState<Preview>();
   const [busy,setBusy]=useState(false),[error,showError]=useState("");
   const accepted=useRef(false),working=useRef(false),alive=useRef(true);
+  const methodsRetained=useRetainedBackScreen(Boolean(data),()=>alive.current&&!accepted.current);
   const now=useInviteClock();
   useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
   useUnsavedGuard(()=>!accepted.current&&(code!==""||name!=="")?JSON.stringify([code,name]):undefined);
@@ -357,7 +360,7 @@ function Join({onBack}: {onBack?: () => void}) {
       const result=await api<Preview>("preview",{code:parsed});
       if(!result.stores?.length||result.stores.some(store=>store.role!=="staff"&&store.role!=="cashier")||!Number.isFinite(result.expires))throw Error("招待が無効です。再発行を依頼してください");
       stop();
-      if(alive.current)await detailTransition("forward",()=>{show(result);if(parsed!==code)rename("");});
+      if(alive.current)await detailTransition("forward",()=>{methodsRetained.capture();show(result);if(parsed!==code)rename("");});
     }catch(e){if(alive.current)showError(invitationError(e));}
     finally{stop();working.current=false;if(alive.current)setBusy(false);}
   }
@@ -380,17 +383,10 @@ function Join({onBack}: {onBack?: () => void}) {
     finally{working.current=false;if(alive.current)setBusy(false);}
   }
   const backToMethods=()=>{show(undefined);showError("");};
-  return <section className="invite-screen">
-    {onBack?<BackHeading title="店舗に参加する" disabled={busy} protect={data?action=>action():undefined} onBack={data?backToMethods:onBack}/>:<h2>店舗に参加する</h2>}
-    {error&&<p className="invite-error" role="alert">{error}</p>}
-    {data?<div className="invite-card invite-join-confirmation">
-      <h3>招待内容を確認</h3>
-      <Stores stores={data.stores}/>
-      <div className="invite-expiry"><Clock size={16} aria-hidden="true"/>{remaining(data.expires,now)}・1回限り</div>
-      {data.name?<p>{data.name} として参加</p>:<label>店舗内で他のスタッフと異なる表示名<input placeholder="表示名" maxLength={40} value={name} disabled={busy} onChange={e=>rename(e.target.value)}/></label>}
-      <Button disabled={busy||(!data.name&&!name.trim())||data.expires<=now} onClick={()=>void join()}>参加する</Button>
-      <Button variant="ghost" disabled={busy} onClick={()=>void detailTransition("back",backToMethods)}>招待を確認し直す</Button>
-    </div>:<>
+  return <>
+    <div {...methodsRetained.props}><section className="invite-screen">
+      {onBack?<BackHeading title="店舗に参加する" disabled={busy} onBack={onBack}/>:<h2>店舗に参加する</h2>}
+      {!data&&error&&<p className="invite-error" role="alert">{error}</p>}
       <p className="muted">招待を受け取った方法を選んでください。</p>
       <label className="invite-method invite-method-primary" aria-disabled={busy}>
         <ScanLine size={28} aria-hidden="true"/><span><b>QRを読み取る</b><small>相手の画面をカメラで読み取る</small></span><ChevronRight aria-hidden="true"/>
@@ -404,16 +400,28 @@ function Join({onBack}: {onBack?: () => void}) {
         <h3><Keyboard size={24} aria-hidden="true"/>招待コードで参加</h3>
         <form onSubmit={e=>{e.preventDefault();void check(code)}}>
           <label className="sr-only" htmlFor="invite-code-input">招待コード</label>
-          <input id="invite-code-input" placeholder="招待コード（英数字8桁）" autoCapitalize="characters" autoComplete="off" spellCheck={false} value={code} disabled={busy} aria-invalid={Boolean(code&&!/^[A-Z0-9]{8}$/.test(code))||undefined} onChange={e=>{accepted.current=false;showError("");set(invitationCode(e.target.value)??e.target.value.trim().toUpperCase())}}/>
-          {code&&!/^[A-Z0-9]{8}$/.test(code)&&<small className="invite-error">英数字8桁の招待コードを入力してください。</small>}
-          <Button disabled={busy||!/^[A-Z0-9]{8}$/.test(code)} type="submit">招待を確認</Button>
+          <input aria-required="true" id="invite-code-input" placeholder="招待コード（英数字8桁）" autoCapitalize="characters" autoComplete="off" spellCheck={false} value={code} disabled={busy} aria-invalid={Boolean(code&&!/^[A-Z0-9]{8}$/.test(code))||undefined} onChange={e=>{accepted.current=false;showError("");set(invitationCode(e.target.value)??e.target.value.trim().toUpperCase())}}/>
+          <ActionReason id="invite-code-reason" reason={!busy&&!/^[A-Z0-9]{8}$/.test(code)&&"英数字8桁の招待コードを入力してください。"}/><Button aria-describedby={!busy&&!/^[A-Z0-9]{8}$/.test(code)?"invite-code-reason":undefined} disabled={busy||!/^[A-Z0-9]{8}$/.test(code)} type="submit">招待を確認</Button>
         </form>
       </div>
       {busy&&<p role="status" className="muted">招待を確認中…</p>}
       <small className="invite-footnote">招待は発行から30分間・1回限りです。</small>
-    </>}
-  </section>;
+    </section></div>
+    {data&&<div data-back-retained-front><section className="invite-screen">
+      {onBack?<BackHeading title="店舗に参加する" disabled={busy} protect={action=>action()} onBack={backToMethods}/>:<h2>店舗に参加する</h2>}
+      {error&&<p className="invite-error" role="alert">{error}</p>}
+      <div className="invite-card invite-join-confirmation">
+      <h3>招待内容を確認</h3>
+      <Stores stores={data.stores}/>
+      <div className="invite-expiry"><Clock size={16} aria-hidden="true"/>{remaining(data.expires,now)}・1回限り</div>
+      {data.name?<p>{data.name} として参加</p>:<label>店舗内で他のスタッフと異なる表示名 <RequiredMark/><input aria-required="true" placeholder="表示名" maxLength={40} value={name} disabled={busy} onChange={e=>rename(e.target.value)}/></label>}
+      <ActionReason id="join-reason" reason={!busy&&(data.expires<=now?"招待の期限が切れています。":!data.name&&!name.trim()?"表示名を入力してください。":false)}/><Button aria-describedby={!busy&&((!data.name&&!name.trim())||data.expires<=now)?"join-reason":undefined} disabled={busy||(!data.name&&!name.trim())||data.expires<=now} onClick={()=>void join()}>参加する</Button>
+      <Button variant="ghost" disabled={busy} onClick={()=>void detailTransition("back",backToMethods)}>招待を確認し直す</Button>
+      </div>
+    </section></div>}
+  </>;
 }
+
 function RoleCards({value,select,legend,icons=false,disabled=false}:{value:string;select:(value:"staff"|"cashier")=>void;legend:string;icons?:boolean;disabled?:boolean}) {
   const name=useId();
   return <fieldset className="invite-role-cards" aria-label={legend} disabled={disabled}>
@@ -474,6 +482,10 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     const current=useShared.getState();
     return Boolean(token&&navigator.onLine&&!logoutBlocked()&&!localStorage.getItem(scopeBlockedKey())&&(!localStorage.getItem(confirmedRoleKey())||localStorage.getItem(confirmedRoleKey())==="owner")&&!current.offline&&!current.error&&localStorage.getItem("pos.session")===token&&remoteId===store.id&&current.active?.id===store.id&&current.active.role==="owner"&&current.account?.owner&&(localStorage.getItem("pos.remote")??sessionStorage.getItem("pos.remote"))===store.id&&current.account.stores.some(s=>s.id===store.id&&s.role==="owner"));
   }
+  const authorizedBack=()=>managementAlive.current&&currentOwner(localStorage.getItem("pos.session"));
+  const overviewRetained=useRetainedBackScreen(panel!=="overview"||Boolean(issued),authorizedBack);
+  const membersRetained=useRetainedBackScreen(Boolean(person||nameEdit),authorizedBack);
+  const historyRetained=useRetainedBackScreen(Boolean(issued)&&panel==="history",authorizedBack);
   async function issue(targets:Roles,previous?:string) {
     const token=localStorage.getItem("pos.session");
     if(!currentOwner(token)||!token||!targets[store.id])throw Error("招待する店舗を確認してください");
@@ -495,6 +507,7 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     // saving the image cannot reissue the code or extend the expiry.
     issuedScope.current=()=>currentOwner(token);
     await detailTransition("forward",()=>{
+      (panel==="history"?historyRetained:overviewRetained).capture();
       show({...result,code:parsed,qr,message:invitationMessage(targetsStores.map(s=>s.name),parsed),stores:targetsStores});
       set({});
     });
@@ -639,18 +652,76 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     }finally{shareLock.current=false;setSharing(false);}
   }
   const historyRow=(invitation:HistoryInvite)=><InvitationHistoryRow key={invitation.id} invitation={invitation} now={now} storeId={store.id} onCancel={invitation=>void revoke(invitation)} onReissue={invitation=>void reissue(invitation)}/>;
-  const go=(next:typeof panel)=>void detailTransition("forward",()=>{if(next==="members")setMembersPage(0);if(next==="history")setInvitationsPage(0);setPanel(next);});
+  const go=(next:typeof panel)=>void detailTransition("forward",()=>{overviewRetained.capture();if(next==="members")setMembersPage(0);if(next==="history")setInvitationsPage(0);setPanel(next);});
   const finishIssued=()=>{show(undefined);issuedScope.current=()=>false;};
   const completeIssued=()=>void detailTransition("back",()=>{finishIssued();setPanel("overview");},{backSteps:panel==="history"?2:1});
-  const internal=Boolean(issued||panel!=="overview");
-  const screenTitle=issued?"スタッフを招待":person?"スタッフの権限編集":panel==="members"?"スタッフ一覧":panel==="history"?"招待履歴":"スタッフ・招待";
-  const back=()=>person?edit(""):issued?finishIssued():panel!=="overview"?setPanel("overview"):onBack?.();
-  const protect=person?memberGuard:internal?(action:()=>void)=>action():inviteGuard;
   const expired=Boolean(issued&&issued.expires<=now);
-  if(nameEdit) return <StaffDisplayName edit={nameEdit} store={store} onBack={()=>setNameEdit(undefined)}/>;
-  return <section className="invite-screen">
-    {onBack||internal?<BackHeading title={screenTitle} disabled={sharing||roleBusy} protect={protect} onBack={back}/>:<h2>{screenTitle}</h2>}
-    {issued?<>
+  const disabled=sharing||roleBusy;
+  const direct=(action:()=>void)=>action();
+  return <>
+    <div {...overviewRetained.props}><section className="invite-screen">
+      {onBack?<BackHeading title="スタッフ・招待" disabled={disabled} protect={inviteGuard} onBack={onBack}/>:<h2>スタッフ・招待</h2>}
+      <PendingStaffChanges store={store.id}/>
+      <Button variant="outline" className="invite-staff-link" onClick={()=>go("members")}><UsersRound size={24} aria-hidden="true"/><b>スタッフ一覧</b><small>登録済みスタッフを見る</small><ChevronRight size={18} aria-hidden="true"/></Button>
+      <div className="invite-card invite-create">
+        <h3><UserRoundPlus size={26} aria-hidden="true"/>スタッフを招待</h3>
+        <p className="muted">招待する相手の権限を選んでください。</p>
+        <div className="invite-store-row muted"><Store size={20} aria-hidden="true"/><span>{store.name}</span></div>
+        <RoleCards value={roles[store.id]||""} select={role=>set({[store.id]:role})} legend="招待する権限" icons/>
+        <RoleGuide text/>
+        <ActionReason id="invite-role-reason" reason={!roles[store.id]&&"招待する権限を選んでください。"}/><Button aria-describedby={!roles[store.id]?"invite-role-reason":undefined} disabled={!roles[store.id]} onClick={()=>void issueOnce(roles)}><Share size={21} aria-hidden="true"/>招待を発行</Button>
+        <small className="invite-footnote">発行から30分間・1回限り</small>
+      </div>
+      <div className="invite-card invite-history">
+        <div className="invite-history-title"><h3><History size={24} aria-hidden="true"/>招待履歴</h3><Button variant="ghost" disabled={!invitations.length} onClick={()=>go("history")}>すべて見る <ChevronRight size={17} aria-hidden="true"/></Button></div>
+        {invitations.length?historyRow(invitations[0]):<p className="muted">招待履歴はありません。</p>}
+      </div>
+    </section></div>
+    {(panel!=="overview"||issued)&&<div data-back-retained-front>
+      {panel==="members"&&<>
+        <div {...membersRetained.props}><section className="invite-screen">
+          <BackHeading title="スタッフ一覧" disabled={disabled} protect={direct} onBack={()=>setPanel("overview")}/>
+      <PendingStaffChanges store={store.id}/>
+      {!members.length&&<p className="muted">登録済みスタッフはありません。</p>}
+      <Paginated items={members} label="店舗メンバー" page={membersPage} onPageChange={setMembersPage} render={page=>page.map(member=><div key={member.staff} className="invite-member-row">
+        <Button variant="outline" onClick={()=>void detailTransition("forward",()=>{membersRetained.capture();edit(member.staff);initialRole.current=member.role;change({[store.id]:member.role});setRoleError("")})}>{member.name} ・ {labels[member.role]}　権限を編集</Button>
+        {account.staffDisplayNames&&Number.isSafeInteger(member.nameRevision)&&<Button variant="ghost" aria-label={member.name+"の表示名を編集"} onClick={async()=>{
+          const token=localStorage.getItem("pos.session");
+          if(!token||!staffNameOwner(store.id,token)||!navigator.onLine||useShared.getState().offline||useShared.getState().pendingCount){notify("店舗・通信状況を確認してください");return;}
+          try{const prepared=await prepareNameEdit({...member,nameRevision:member.nameRevision!});
+            if(prepared.scope.store===store.id&&prepared.scope.token===token&&prepared.scope.current())void detailTransition("forward",()=>{membersRetained.capture();setNameEdit(prepared)});
+          }catch(error){recoverOperation(error);}
+        }}>表示名を編集</Button>}
+      </div>)}/>
+        </section></div>
+        {(nameEdit||person)&&<div data-back-retained-front>{nameEdit?<StaffDisplayName edit={nameEdit} store={store} onBack={()=>setNameEdit(undefined)}/>:<section className="invite-screen">
+          <BackHeading title="スタッフの権限編集" disabled={disabled} protect={memberGuard} onBack={()=>edit("")}/>
+      <dl className="invite-role-edit-meta"><dt>店舗</dt><dd>{store.name}</dd><dt>スタッフ</dt><dd>{roleBusy&&rolePresentation?.store===store.id&&rolePresentation.staff===person&&currentOwner(rolePresentation.token)?rolePresentation.name:members.find(m=>m.staff===person)?.name}</dd></dl>
+      <div className="role-picker-heading"><strong>権限</strong><RoleGuide/></div>
+      <RoleCards value={assign[store.id]||""} select={role=>{change({[store.id]:role});setRoleError("")}} legend="スタッフの権限" disabled={roleBusy}/>
+      {roleError&&<p className="invite-error" role="alert">{roleError}</p>}
+          {members.some(m=>m.staff===person&&m.role==="staff") && assign[store.id]==="staff" && <Button variant="outline" onClick={async()=>{
+            const code=prompt("本人の店舗分析画面にある16桁のコードを入力してください。空欄で許可を解除します。")?.trim().toLowerCase();
+            if(code===undefined)return;
+            if(code&&!/^[0-9a-f]{16}$/.test(code))return notify("コードを確認してください");
+            if(store.id!==remoteId||!await confirmAction(store.name+" の店舗分析を"+(code?"10分間許可":"解除")+"しますか？"))return;
+            try{const r=await permission(crypto.randomUUID(),{insight:"permit",staff:person,code:code||null});if(!r.updated)throw Error();notify(code?"許可を登録しました":"許可を解除しました")}catch{notify("管理者のログインと接続を確認してください")}
+          }}>店舗分析の許可・解除</Button>}
+
+      <ActionReason id="staff-role-reason" reason={!roleBusy&&(!assign[store.id]?"権限を選択してください。":assign[store.id]===members.find(m=>m.staff===person)?.role?"変更がありません。":false)}/><Button aria-describedby={!roleBusy&&(!assign[store.id]||assign[store.id]===members.find(m=>m.staff===person)?.role)?"staff-role-reason":undefined} disabled={roleBusy||!assign[store.id]||assign[store.id]===members.find(m=>m.staff===person)?.role} onClick={()=>void saveAccess()}>変更を保存</Button>
+      <div className="invite-member-remove">
+        <Button variant="ghost" disabled={roleBusy} className="invite-remove-action" onClick={()=>void saveAccess(true)}><UserRoundMinus size={22} aria-hidden="true"/>この店舗から外す</Button>
+        <p className="muted">他の店舗やアカウントは削除されません</p>
+      </div>
+        </section>}</div>}
+      </>}
+      {panel==="history"&&<div {...historyRetained.props}><section className="invite-screen">
+        <BackHeading title="招待履歴" disabled={disabled} protect={direct} onBack={()=>setPanel("overview")}/>
+      {!invitations.length&&<p className="muted">招待履歴はありません。</p>}
+      <Paginated items={invitations} label="招待履歴" page={invitationsPage} onPageChange={setInvitationsPage} render={page=>page.map(historyRow)}/>
+      </section></div>}
+      {issued&&<div data-back-retained-front><section className="invite-screen">
+        <BackHeading title="スタッフを招待" disabled={disabled} protect={direct} onBack={finishIssued}/>
       <div className="invite-card invite-issued-summary">
         {issued.stores.map(s=><div key={s.id} className="invite-store-row"><Store size={23} aria-hidden="true"/><b>{s.name}</b><span className="invite-role-badge">{labels[s.role]}</span></div>)}
         <div className="invite-expiry"><Clock size={16} aria-hidden="true"/>{remaining(issued.expires,now)}・1回限り</div>
@@ -672,59 +743,11 @@ function Management({ account, store, onBack }: { account: Account; store: Share
         <Copy key={issued.message} text={issued.message} label="招待文をコピー" allowed={issuedAllowed}/>
       </details>
       <Button variant="outline" disabled={sharing} onClick={completeIssued}>完了</Button>
-    </>:person?<>
-      <dl className="invite-role-edit-meta"><dt>店舗</dt><dd>{store.name}</dd><dt>スタッフ</dt><dd>{roleBusy&&rolePresentation?.store===store.id&&rolePresentation.staff===person&&currentOwner(rolePresentation.token)?rolePresentation.name:members.find(m=>m.staff===person)?.name}</dd></dl>
-      <div className="role-picker-heading"><strong>権限</strong><RoleGuide/></div>
-      <RoleCards value={assign[store.id]||""} select={role=>{change({[store.id]:role});setRoleError("")}} legend="スタッフの権限" disabled={roleBusy}/>
-      {roleError&&<p className="invite-error" role="alert">{roleError}</p>}
-          {members.some(m=>m.staff===person&&m.role==="staff") && assign[store.id]==="staff" && <Button variant="outline" onClick={async()=>{
-            const code=prompt("本人の店舗分析画面にある16桁のコードを入力してください。空欄で許可を解除します。")?.trim().toLowerCase();
-            if(code===undefined)return;
-            if(code&&!/^[0-9a-f]{16}$/.test(code))return notify("コードを確認してください");
-            if(store.id!==remoteId||!await confirmAction(store.name+" の店舗分析を"+(code?"10分間許可":"解除")+"しますか？"))return;
-            try{const r=await permission(crypto.randomUUID(),{insight:"permit",staff:person,code:code||null});if(!r.updated)throw Error();notify(code?"許可を登録しました":"許可を解除しました")}catch{notify("管理者のログインと接続を確認してください")}
-          }}>店舗分析の許可・解除</Button>}
-
-      <Button disabled={roleBusy||!assign[store.id]||assign[store.id]===members.find(m=>m.staff===person)?.role} onClick={()=>void saveAccess()}>変更を保存</Button>
-      <div className="invite-member-remove">
-        <Button variant="ghost" disabled={roleBusy} className="invite-remove-action" onClick={()=>void saveAccess(true)}><UserRoundMinus size={22} aria-hidden="true"/>この店舗から外す</Button>
-        <p className="muted">他の店舗やアカウントは削除されません</p>
-      </div>
-    </>:panel==="members"?<>
-      <PendingStaffChanges store={store.id}/>
-      {!members.length&&<p className="muted">登録済みスタッフはありません。</p>}
-      <Paginated items={members} label="店舗メンバー" page={membersPage} onPageChange={setMembersPage} render={page=>page.map(member=><div key={member.staff} className="invite-member-row">
-        <Button variant="outline" onClick={()=>void detailTransition("forward",()=>{edit(member.staff);initialRole.current=member.role;change({[store.id]:member.role});setRoleError("")})}>{member.name} ・ {labels[member.role]}　権限を編集</Button>
-        {account.staffDisplayNames&&Number.isSafeInteger(member.nameRevision)&&<Button variant="ghost" aria-label={member.name+"の表示名を編集"} onClick={async()=>{
-          const token=localStorage.getItem("pos.session");
-          if(!token||!staffNameOwner(store.id,token)||!navigator.onLine||useShared.getState().offline||useShared.getState().pendingCount){notify("店舗・通信状況を確認してください");return;}
-          try{const prepared=await prepareNameEdit({...member,nameRevision:member.nameRevision!});
-            if(prepared.scope.store===store.id&&prepared.scope.token===token&&prepared.scope.current())void detailTransition("forward",()=>setNameEdit(prepared));
-          }catch(error){recoverOperation(error);}
-        }}>表示名を編集</Button>}
-      </div>)}/>
-    </>:panel==="history"?<>
-      {!invitations.length&&<p className="muted">招待履歴はありません。</p>}
-      <Paginated items={invitations} label="招待履歴" page={invitationsPage} onPageChange={setInvitationsPage} render={page=>page.map(historyRow)}/>
-    </>:<>
-      <PendingStaffChanges store={store.id}/>
-      <Button variant="outline" className="invite-staff-link" onClick={()=>go("members")}><UsersRound size={24} aria-hidden="true"/><b>スタッフ一覧</b><small>登録済みスタッフを見る</small><ChevronRight size={18} aria-hidden="true"/></Button>
-      <div className="invite-card invite-create">
-        <h3><UserRoundPlus size={26} aria-hidden="true"/>スタッフを招待</h3>
-        <p className="muted">招待する相手の権限を選んでください。</p>
-        <div className="invite-store-row muted"><Store size={20} aria-hidden="true"/><span>{store.name}</span></div>
-        <RoleCards value={roles[store.id]||""} select={role=>set({[store.id]:role})} legend="招待する権限" icons/>
-        <RoleGuide text/>
-        <Button disabled={!roles[store.id]} onClick={()=>void issueOnce(roles)}><Share size={21} aria-hidden="true"/>招待を発行</Button>
-        <small className="invite-footnote">発行から30分間・1回限り</small>
-      </div>
-      <div className="invite-card invite-history">
-        <div className="invite-history-title"><h3><History size={24} aria-hidden="true"/>招待履歴</h3><Button variant="ghost" disabled={!invitations.length} onClick={()=>go("history")}>すべて見る <ChevronRight size={17} aria-hidden="true"/></Button></div>
-        {invitations.length?historyRow(invitations[0]):<p className="muted">招待履歴はありません。</p>}
-      </div>
-    </>}
-  </section>;
+      </section></div>}
+    </div>}
+  </>;
 }
+
 function OwnerAccountDetails({account}:{account:Account}){
   const identity=account.identity;
   return <div className="staff-account-membership" aria-label="ログイン中のアカウント">

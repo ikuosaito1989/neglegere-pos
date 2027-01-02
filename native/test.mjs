@@ -1573,3 +1573,73 @@ for(const platform of ["ios","android"]) test(platform+" native tab glass follow
   await expect(mark).not.toHaveAttribute("data-glass-moving","");
   await expect(mark.locator(".tab-glass-shape")).toHaveCSS("visibility","hidden");
 });
+
+test("native iOS restored product startup keeps one opaque logo loader through store and catalog preparation",async(t)=>{
+ const {page,button}=await device(t,375,true,"ios","existing");
+ const store={id:crypto.randomUUID(),name:"起動検証店舗",role:"owner"};
+ const handle="session-"+crypto.randomUUID();
+ const rows=Array.from({length:50},(_,i)=>({id:"P"+String(i+1).padStart(16,"0"),name:"起動商品"+(i+1),productNumber:i+1,price:100,stock:10,taxRate:0,category:"",createdAt:1,updatedAt:i+1}));
+ await page.addInitScript(({store,handle})=>{
+   window.secure=JSON.stringify("a".repeat(64));
+   localStorage.setItem("pos.remote",store.id);localStorage.setItem("pos.session",handle);
+ },{store,handle});
+ let gate,release=()=>{};
+ await page.route("https://neglegere.com/api/pos",async route=>{
+   const {action}=route.request().postDataJSON();
+   if(action==="read")await gate;
+   const json=action==="account"?{owner:true,stores:[store],members:[],invitations:[]}:
+     action==="read"?{role:"owner",version:1,data:{products:rows,categories:[],sales:[],saleItems:[],productImages:[],paymentQrs:[]}}:null;
+   if(!json)throw Error("Unexpected action "+action);
+   await route.fulfill({json,headers:{"Access-Control-Allow-Origin":origin}});
+ });
+ await page.reload();
+ await expect(page.locator(".shop-select")).toContainText(store.name);
+ await button("商品").click();
+ await expect(page.getByText("50件の商品",{exact:true})).toBeVisible();
+ await nativePause(page);
+ await expect.poll(async()=>{const state=await nativeResumeRecord(page);return [state?.role,state?.tab];}).toEqual(["owner",0]);
+ await page.addInitScript(store=>{
+   const state={frames:0,overlaps:0,uncovered:0,changed:0,skeletonLogo:0,waits:0};
+   window.startupTrace=state;
+   let old;
+   function frame(){
+     const overlays=Array.from(document.querySelectorAll(".loading-overlay")).filter(node=>node.getClientRects().length);
+     const overlay=overlays[0];
+     if(overlay){
+       state.frames++;if(old&&old!==overlay)state.changed++;old=overlay;
+       if(overlays.length>1)state.overlaps++;
+       if(overlay.querySelector(".pos-logo[data-skeleton-image]"))state.skeletonLogo++;
+     }else if(old&&!document.querySelector(".product-list-layout"))state.uncovered++;
+     if(!old||overlay||!document.querySelector(".product-list-layout"))requestAnimationFrame(frame);
+   }
+   requestAnimationFrame(frame);
+   const original=IDBDatabase.prototype.transaction;
+   IDBDatabase.prototype.transaction=function(...args){
+     const names=args[0];
+     if(this.name==="neglegere-pos-remote-"+store&&args[1]==="readonly"&&Array.isArray(names)&&names.length===3&&["sharedSync","sharedCache","products"].every(n=>names.includes(n))&&!state.waits){
+       state.waits++;
+       const lock=original.call(this,"products","readwrite"),table=lock.objectStore("products"),until=performance.now()+1100;
+       function keep(){if(performance.now()<until){const req=table.get("synthetic-lock");req.onsuccess=keep;}}
+       keep();
+     }
+     return original.apply(this,args);
+   };
+ },store.id);
+ gate=new Promise(resolve=>release=resolve);
+ try {
+   await page.reload();
+   const overlay=page.locator(".loading-overlay[data-startup-loading]");
+   await expect(overlay).toContainText("店舗を確認中…");
+   await expect(overlay.locator(".pos-logo")).not.toHaveAttribute("data-skeleton-image",/.+/);
+   const node=await overlay.elementHandle();
+   await page.waitForTimeout(350);release();
+   await expect(overlay).toContainText("商品を読み込んでいます…");
+   assert.equal(await node.evaluate(el=>el.isConnected&&el===document.querySelector(".loading-overlay[data-startup-loading]")),true);
+   await expect(page.getByText("50件の商品",{exact:true})).toBeVisible();
+   await expect(overlay).toHaveCount(0);
+   await expect(button("商品")).toHaveAttribute("aria-current","true");
+   const trace=await page.evaluate(()=>window.startupTrace);
+   assert.ok(trace.frames>5);assert.equal(trace.waits,1);
+   assert.deepEqual([trace.overlaps,trace.uncovered,trace.changed,trace.skeletonLogo],[0,0,0,0]);
+ }finally{release();}
+});

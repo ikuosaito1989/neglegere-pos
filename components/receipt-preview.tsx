@@ -6,7 +6,7 @@ import { shareCancelled } from "../lib/invite";
 import { publicErrorMessage, reportPublicError } from "../lib/public-error";
 import { isNavigationInterruption } from "../lib/page-lifecycle";
 import {useUnsavedGuard} from "./unsaved-guard";
-import { RequiredMark,RequiredLegend } from "./required-field";
+import {RequiredMark, RequiredLegend, ActionReason} from "./required-field";
 import { formatProductNumber } from "../lib/product-number";
 import { Pencil,ReceiptText,ChevronRight,Printer,Share,X } from "lucide-react";
 import { useEffect,useLayoutEffect,useRef,useState } from "react";
@@ -166,10 +166,10 @@ export function ReceiptIssuance({request,onClose}:{request:ReceiptRequest;onClos
  }
  return <dialog ref={dialog} className="receipt-preview receipt-editor" aria-label="領収書の発行" onClose={onClose} onCancel={e=>{e.preventDefault();if(!busy)guard(()=>dialog.current?.close());}}>
   <div inert={busy} className="receipt-issuance-content"><div className="between"><h2 tabIndex={-1}>領収書の発行</h2><Button size="icon" variant="ghost" aria-label="閉じる" disabled={busy} onClick={()=>guard(()=>dialog.current?.close())}><X/></Button></div>
-  {snapshot&&fields?<>{editing?<><div className="receipt-summary"><small>会計済み</small><strong>{yen(snapshot.sale.total)}</strong></div>{snapshot.issuedAt!==undefined&&!snapshot.fields&&<p>発行済みです。別の端末などで入力した場合は初回と同じ内容を入力してください。宛名等は端末内にのみ保存します。</p>}<Fields value={fields} change={setFields} locked={issued} scope={request.scope}/><div className="receipt-actions"><Button className="w-full" disabled={!valid} onClick={()=>{editOrigin.current=dialog.current?.scrollTop??0;setEditing(false);}}>プレビューへ</Button></div></>:<>
+  {snapshot&&fields?<>{editing?<><div className="receipt-summary"><small>会計済み</small><strong>{yen(snapshot.sale.total)}</strong></div>{snapshot.issuedAt!==undefined&&!snapshot.fields&&<p>発行済みです。別の端末などで入力した場合は初回と同じ内容を入力してください。宛名等は端末内にのみ保存します。</p>}<Fields value={fields} change={setFields} locked={issued} scope={request.scope}/><div className="receipt-actions"><ActionReason id="receipt-fields-reason" reason={!valid&&(!fields.issuer.trim()?"発行者名を入力してください。":"発行内容を確認してください。")}/><Button aria-describedby={!valid?"receipt-fields-reason":undefined} className="w-full" disabled={!valid} onClick={()=>{editOrigin.current=dialog.current?.scrollTop??0;setEditing(false);}}>プレビューへ</Button></div></>:<>
    <small>会計済み　実際の領収書を発行できます。</small><ReceiptDocument snapshot={snapshot} fields={fields}/>
    {!issued&&!snapshot.fields&&<Button variant="ghost" onClick={()=>setEditing(true)}>発行内容を編集する</Button>}{snapshot.issuedAt!==undefined&&!issued&&<p>再発行する場合は初回と同じ内容で発行します。</p>}
-   <div className="receipt-actions">{file?<><div className="row"><Button variant="outline" onClick={print}><Printer size={17}/>印刷</Button><Button onClick={()=>void share()}><Share size={17}/>PDF保存・共有</Button></div><small>閉じれば元の画面に戻ります。</small></>:<Button disabled={busy||!valid} onClick={()=>void prepare()}>{busy?"作成中…":issued?"PDFを作成し直す":snapshot.issuedAt!==undefined?"再発行してPDFを作成":"発行してPDFを作成"}</Button>}</div>
+   <div className="receipt-actions">{file?<><div className="row"><Button variant="outline" onClick={print}><Printer size={17}/>印刷</Button><Button onClick={()=>void share()}><Share size={17}/>PDF保存・共有</Button></div><small>閉じれば元の画面に戻ります。</small></>:<><ActionReason id="receipt-pdf-reason" reason={!busy&&!valid&&"発行内容を確認してください。"}/><Button aria-describedby={!busy&&!valid?"receipt-pdf-reason":undefined} disabled={busy||!valid} onClick={()=>void prepare()}>{busy?"作成中…":issued?"PDFを作成し直す":snapshot.issuedAt!==undefined?"再発行してPDFを作成":"発行してPDFを作成"}</Button></>}</div>
   </>}</>:!error?<p role="status">会計内容を確認中…</p>:null}{error&&<p role="alert">{error}</p>}
   </div>{busy&&visibleLoading?.presentation==="dialog"&&<LoadingOverlay label={visibleLoading.label}/>}
  </dialog>;

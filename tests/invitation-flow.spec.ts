@@ -47,14 +47,16 @@ test("招待発行カード、履歴状態、共有キャンセルと同じ招�
  const staff=page.getByRole("radio",{name:/スタッフ/}),cashier=page.getByRole("radio",{name:/レジのみ/});
  await expect(staff).not.toBeChecked();await expect(cashier).not.toBeChecked();
  await expect(button(page,"招待を発行")).toBeDisabled();
+ await expect(button(page,"招待を発行")).toHaveAccessibleDescription("招待する権限を選んでください。");
  await button(page,"権限の詳細を見る").click();
  await expect(page.getByRole("dialog",{name:"権限について"})).toBeVisible();
  await page.getByRole("dialog",{name:"権限について"}).getByRole("button",{name:"閉じる",exact:true}).click();
  await page.getByRole("button",{name:/スタッフ一覧/}).click();
+ await expect(page.locator("[hidden][inert]").filter({has:page.locator(".invite-create")})).toHaveCount(1);
  await expect(page.getByRole("button",{name:/合成スタッフ.*権限を編集/})).toBeVisible();
  await button(page,"戻る").click();
  await page.getByRole("button",{name:/すべて見る/}).click();
- const history=page.locator(".invite-history-row");
+ const history=page.locator(".invite-history-row:visible");
  await expect(history).toHaveCount(4);
  await expect(history.locator(".invite-state")).toHaveText(["未使用","使用済み","取消済み","期限切れ"]);
  await expect(history.nth(0).getByRole("button")).toHaveCount(2);
@@ -143,6 +145,7 @@ test("カメラと保存画像の招待QRは端末内解析し、サーバーの
  await expect(page.locator(".invite-error[role=alert]")).toContainText("期限切れ・使用済み・取消済み");
  await load(image,"RACE1234");
  await expect(page.getByText("招待内容を確認",{exact:true})).toBeVisible();
+ await expect(button(page,"参加する")).toHaveAccessibleDescription("表示名を入力してください。");
  await expect(page.getByText("合成一号店 ・ レジのみ",{exact:true})).toBeVisible();
  expect(joins).toEqual([]);
  await page.getByPlaceholder("表示名").fill("合成スタッフ");await button(page,"参加する").click();

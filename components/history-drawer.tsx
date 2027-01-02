@@ -243,17 +243,19 @@ export function HistoryDrawer({
                   <>
                     {mode === "rename" ? (
                       <input
-                        aria-label="新しい名前"
+                        aria-label="新しい名前" aria-required="true"
                         value={title}
                         onChange={(e) => rename(e.target.value)}
                       />
                     ) : (
                       <span>この会話を削除しますか？</span>
                     )}
+                    {mode==="rename"&&(!title.trim()||Array.from(title.trim()).length>60)&&<small id="thread-name-reason" role="status">名前を1〜60文字で入力してください。</small>}
                     <button disabled={busy} onClick={() => guard(()=>choose(undefined))}>
                       キャンセル
                     </button>
                     <button
+                      aria-describedby={mode==="rename"&&(!title.trim()||Array.from(title.trim()).length>60)?"thread-name-reason":undefined}
                       disabled={
                         busy ||
                         (mode === "rename" &&

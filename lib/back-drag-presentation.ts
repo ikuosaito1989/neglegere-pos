@@ -166,6 +166,7 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
  * actual Back would exit a different hierarchy. Keep the existing product
  * pair compatible while the rest of the screens adopt the same marker. */
 function retainedPair(surface:HTMLElement,control?:HTMLElement){
+  if(control?.dataset.back==="search")return undefined;
   return Array.from(surface.querySelectorAll<HTMLElement>("[hidden][data-back-retained]")).reverse().flatMap(list=>{
     const form=[list.nextElementSibling,list.previousElementSibling].find(candidate=>candidate instanceof HTMLElement&&candidate.getClientRects().length>0&&
       (candidate.hasAttribute("data-back-retained-front")||list.matches(".product-list-layout")&&candidate.matches("form"))&&
@@ -186,7 +187,7 @@ export function moveMainBackDrag(surface:HTMLElement,dx:number,control?:HTMLElem
 }
 export function moveSurfaceBackDrag(surface:HTMLElement,control:HTMLElement,dx:number){
   if(!active){
-    const pair=retainedPair(surface,control.matches(".guide-toolbar > a[data-back]")?undefined:control);
+    const pair=control.dataset.back==="search"?undefined:retainedPair(surface,control.matches(".guide-toolbar > a[data-back]")?undefined:control);
     if(pair){liveMove(pair.form,pair.list,Array.from(surface.querySelectorAll<HTMLElement>(":scope > .guide-toolbar")));moveExistingBackDrag(dx);return !!active;}
     const dialog=surface.closest<HTMLDialogElement>("dialog[open]");
     const search=control.dataset.back==="search";

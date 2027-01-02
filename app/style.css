@@ -1311,7 +1311,7 @@ body[data-back-gesture]:not(:has([data-back-live]))::after {
 }
 
 /* The server cannot read the selected shared store from browser storage. */
-[data-pos-remote] main[data-shop-initial] > :not(.loading-overlay) {
+:is([data-pos-remote],[data-pos-entry-tab]) main[data-shop-initial] > * {
   display: none;
 }
 
@@ -1320,7 +1320,7 @@ body[data-back-gesture]:not(:has([data-back-live]))::after {
 }
 
 .loading-overlay[data-loading],
-[data-pos-remote] main[data-shop-initial] > .loading-overlay {
+:is([data-pos-remote],[data-pos-entry-tab]) .loading-overlay[data-startup-initial] {
   display: grid;
   position: fixed;
   inset: 0;
@@ -1331,6 +1331,13 @@ body[data-back-gesture]:not(:has([data-back-live]))::after {
   backdrop-filter: blur(5px);
   padding: 24px;
   touch-action: none;
+}
+/* Cold start is one opaque surface: the pre-hydration fallback, confirmed
+   store and catalog cannot reveal different underlying navigation/skeletons. */
+.loading-overlay[data-startup-loading] {
+  background: var(--bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .pull-refresh {

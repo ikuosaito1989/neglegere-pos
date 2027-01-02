@@ -1639,10 +1639,11 @@ test("共有店舗は初回描画からローディングを表示する", async
 
   await page.goto("/");
   const initial = page.locator("main[data-shop-initial]");
-  const overlay = initial.getByRole("status");
+  const overlay = page.locator(".loading-overlay[data-startup-initial]");
   await expect(overlay).toBeVisible();
   await expect(overlay).toHaveCSS("position", "fixed");
   await expect(overlay.locator(".pos-logo")).toBeVisible();
+  await expect(overlay.locator(".pos-logo")).not.toHaveAttribute("data-skeleton-image",/.+/);
   await expect(overlay.getByRole("progressbar", { name: "処理の進捗" })).not.toHaveAttribute("aria-valuenow", /.+/);
   expect(await overlay.boundingBox()).toEqual({ x: 0, y: 0, ...page.viewportSize() });
   await expect(initial.getByText("QR・バーコードをスキャン", { exact: true })).toBeHidden();
@@ -6235,7 +6236,7 @@ test("設定は5グループのコンパクトな一覧から個別画面へ進�
   for(const [row,title] of sections){
     await b(row).click();
     await expect(page.getByRole("heading",{name:title,exact:true})).toBeVisible();
-    await expect(menu).toHaveCount(0);
+    await expect(menu).toBeHidden();
     await b("戻る").click();
     await expect(menu).toBeVisible();
   }

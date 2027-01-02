@@ -1,6 +1,6 @@
 import {SkeletonRows} from "./skeleton";
 import {useUnsavedGuard} from "./unsaved-guard";
-import { RequiredMark, RequiredLegend } from "./required-field";
+import {RequiredMark, RequiredLegend, ActionReason} from "./required-field";
 import { useState, useRef, useLayoutEffect } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../lib/db";
@@ -187,7 +187,7 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
               onChange={(e) => setOpening(e.target.value)}
             />
           </label>
-          <Button disabled={busy || !name || unavailable}>営業開始</Button>
+          <ActionReason id="cash-open-reason" reason={!busy&&(unavailable?"クラウド保存の完了をお待ちください。":!name?"担当者名を入力してください。":false)}/><Button aria-describedby={!busy&&(unavailable||!name)?"cash-open-reason":undefined} disabled={busy || !name || unavailable}>営業開始</Button>
         </form>
       ) : (
         <div className="stack">
@@ -270,7 +270,7 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
               />
             </label>
             {movementError && <small id="cash-movement-error" role="alert" className="danger">{movementError}</small>}
-            <Button variant="outline" disabled={busy || !name || unavailable}>
+            <ActionReason id="cash-movement-reason" reason={!busy&&(unavailable?"クラウド保存の完了をお待ちください。":!name?"担当者名を入力してください。":false)}/><Button aria-describedby={!busy&&(unavailable||!name)?"cash-movement-reason":undefined} variant="outline" disabled={busy || !name || unavailable}>
               入出金を登録
             </Button>
           </form>
@@ -326,7 +326,7 @@ export function CashClosing({ onBack,prepared,onOpened }: { onBack: () => void;p
                 <b>{yen(money(actual) - summary!.expected)}</b>
               </div>
             )}
-            <Button disabled={busy || !name || unavailable}>レジ締めを確定する</Button>
+            <ActionReason id="cash-close-reason" reason={!busy&&(unavailable?"クラウド保存の完了をお待ちください。":!name?"担当者名を入力してください。":false)}/><Button aria-describedby={!busy&&(unavailable||!name)?"cash-close-reason":undefined} disabled={busy || !name || unavailable}>レジ締めを確定する</Button>
           </form>
         </div>
       )}

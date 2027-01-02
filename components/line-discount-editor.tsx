@@ -54,10 +54,10 @@ export function LineDiscountEditor({line,disabled}:{line:Line;disabled:boolean})
         <form className="stack" onSubmit={e=>{e.preventDefault();void save();}}>
           <label>値引き方法<select aria-label="値引き方法" value={mode} onChange={e=>{setMode(e.target.value as DiscountMode);setValue("");}}><option value="yen">金額（円）</option><option value="percent">割引率（%）</option></select></label>
           <label>{mode==="percent"?"割引率（%）":"値引き金額（円）"}<input inputMode="numeric" value={value} placeholder="0" onChange={e=>setValue(e.target.value)} maxLength={15}/></label>
-          {parsed===undefined&&<small role="alert">0〜{mode==="percent"?"100%":yen(gross)}の整数を入力してください。</small>}
+          {parsed===undefined&&<small id={id+"-error"} role="alert">0〜{mode==="percent"?"100%":yen(gross)}の整数を入力してください。</small>}
           <small>この商品の合計金額から先に値引きします。割引額の1円未満は切り捨てます。</small>
           <div className="between"><span>値引き後</span><strong>{reduction===undefined?"—":yen(gross-reduction)}</strong></div>
-          <Button type="submit" disabled={disabled||parsed===undefined}>値引きを反映</Button>
+          <Button type="submit" aria-describedby={parsed===undefined?id+"-error":undefined} disabled={disabled||parsed===undefined}>値引きを反映</Button>
           <Button type="button" variant="outline" onClick={()=>setValue("0")}>値引きを解除する</Button>
         </form>
       </div>}

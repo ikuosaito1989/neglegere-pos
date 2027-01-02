@@ -1,4 +1,5 @@
 import {useRetainedBackScreen} from "./use-retained-back-screen";
+import {ActionReason,RequiredMark} from "./required-field";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Info, RotateCcw } from "lucide-react";
 import { flushSync } from "react-dom";
@@ -333,6 +334,7 @@ export function InventoryScreen({products,initialDraft,canWrite,current,onBack}:
   const adjustmentBlocked=mode==="adjustment"&&draft&&!isAdjustment(draft)&&!pending;
   const stocktakeBlocked=mode==="stocktake"&&draft&&isAdjustment(draft)&&!pending;
   const lines=draft?.lines??[];
+  const inventoryReason=busy?undefined:saveFailure?"下書きを保存し直してください。":!saved?"下書きを保存中です。":staleLines.length?"在庫が更新されました。数え直してください。":review||mode==="stocktake"||draft?!lines.length?"1商品以上の実際の数を入力してください。":undefined:!currentSelected?"商品を選んでください。":!parseCount(quantity)?"変更する数量を1点以上の整数で入力してください。":undefined;
   const deltaCount=lines.filter(line=>line.stock!==line.expectedStock).length;
   const uncounted=Math.max(0,tracked.length-lines.length);
   const blocked=!canWrite;
@@ -397,8 +399,8 @@ export function InventoryScreen({products,initialDraft,canWrite,current,onBack}:
               {reason==="other"&&<div className="inventory-tabs" role="group" aria-label="在庫数の増減">
                 <Button variant="ghost" aria-pressed={increase} onClick={()=>setIncrease(true)}>増やす</Button><Button variant="ghost" aria-pressed={!increase} onClick={()=>setIncrease(false)}>減らす</Button>
               </div>}
-              <label>{reason==="receipt"||reason==="other"&&increase?"増やす数":"減らす数"}（点）
-                <ClearableInput aria-label="変更する数量" inputMode="numeric" pattern="[0-9０-９]{1,8}" value={quantity}
+              <label>{reason==="receipt"||reason==="other"&&increase?"増やす数":"減らす数"}（点） <RequiredMark/>
+                <ClearableInput aria-required="true" aria-label="変更する数量" inputMode="numeric" pattern="[0-9０-９]{1,8}" value={quantity}
                   onValueChange={setQuantity} placeholder="例：3"/>
               </label>
               {parseCount(quantity)!==undefined&&<small>変更後の在庫：{number((currentSelected.stock??0)+(reason==="receipt"||reason==="other"&&increase?1:-1)*parseCount(quantity)!)} 点</small>}
@@ -428,7 +430,7 @@ export function InventoryScreen({products,initialDraft,canWrite,current,onBack}:
     </section>
     {!blocked&&!pending&&mode!=="history"&&(
       !stocktakeBlocked&&!adjustmentBlocked&&(mode==="stocktake"||draft&&isAdjustment(draft)||currentSelected)&&<div className="inventory-primary-action">
-        <Button type="button" disabled={busy||!saved||saveFailure||Boolean(staleLines.length)||
+        <ActionReason id="inventory-action-reason-entry" reason={inventoryReason}/><Button aria-describedby={inventoryReason?"inventory-action-reason-entry":undefined} type="button" disabled={busy||!saved||saveFailure||Boolean(staleLines.length)||
           (mode==="stocktake"||draft?lines.length===0:!currentSelected||!parseCount(quantity))}
           onClick={()=>void (mode==="adjustment"&&!draft?prepareAdjustment():beginReview())}>内容を確認する</Button>
       </div>
@@ -453,7 +455,7 @@ export function InventoryScreen({products,initialDraft,canWrite,current,onBack}:
       </>}
         </>}
       </section>
-      {!blocked&&!pending&&mode!=="history"&&<div className="inventory-primary-action"><Button disabled={busy||!lines.length||!saved||Boolean(staleLines.length)} onClick={()=>void commit()}>在庫を確定する</Button></div>}
+      {!blocked&&!pending&&mode!=="history"&&<div className="inventory-primary-action"><ActionReason id="inventory-action-reason-review" reason={inventoryReason}/><Button aria-describedby={inventoryReason?"inventory-action-reason-review":undefined} disabled={busy||!lines.length||!saved||Boolean(staleLines.length)} onClick={()=>void commit()}>在庫を確定する</Button></div>}
     </div>}
   </div>;
 }

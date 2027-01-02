@@ -1,3 +1,4 @@
+import {ActionReason} from "./required-field";
 import {useNativeResumeView,type NativeRestore} from "./use-native-resume";
 import { native } from "../lib/platform";
 import {GuideArt} from "./guide-art";
@@ -488,7 +489,9 @@ export function Print({ products,onProducts,onManual,nativeRestore }: { products
             </Button>
           </div>
         </fieldset>
+        <ActionReason id="print-selection-reason" reason={!selectedLength&&!busy&&"印刷する商品を選んでください。"}/>
         <Button
+          aria-describedby={!selectedLength&&!busy?"print-selection-reason":undefined}
           disabled={!selectedLength || busy}
           onClick={() =>
             void run("プレビューを作成中…", async (signal) => {

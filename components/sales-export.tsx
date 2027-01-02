@@ -1,4 +1,4 @@
-import { useRef,useState,type RefObject } from "react";
+import { useRef,useState,useId,type RefObject } from "react";
 import { readReportPeriod } from "../lib/report-read";
 import { day } from "../lib/sales";
 import {
@@ -13,6 +13,7 @@ import { reportPdf } from "../lib/report-pdf";
 import { download, fail } from "../lib/store";
 import { AccountingExport } from "./accounting-export";
 import { Button } from "./button";
+import {RequiredMark,RequiredLegend} from "./required-field";
 import { localShopSelectionStamp } from "../lib/shops";
 import { remoteId, useShared } from "../lib/shared";
 
@@ -22,6 +23,7 @@ export function SalesExport({
   today: string;
   sectionRef?:RefObject<HTMLElement|null>;
 }) {
+  const reasonId=useId()+"-sales-period-reason";
   const [name, setName] = useState<ReportName>("売上報告書");
   const [mode, setMode] = useState("日次");
   const [date, setDate] = useState(today);
@@ -111,21 +113,21 @@ export function SalesExport({
           ))}
         </select>
       </label>
-      <div className="sales-export-period">
+      <RequiredLegend/><div className="sales-export-period">
         {mode === "日次" ? (
           <label>
-            日付
+            日付 <RequiredMark/>
             <input
-              type="date"
+              aria-required="true" type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
             />
           </label>
         ) : mode === "月次" ? (
           <label>
-            対象月
+            対象月 <RequiredMark/>
             <input
-              type="month"
+              aria-required="true" type="month"
               value={month}
               placeholder="YYYY-MM"
               onChange={(e) => setMonth(e.target.value)}
@@ -134,17 +136,17 @@ export function SalesExport({
         ) : (
           <div className="sales-export-dates">
             <label>
-              開始日
+              開始日 <RequiredMark/>
               <input
-                type="date"
+                aria-required="true" type="date"
                 value={start}
                 onChange={(e) => setStart(e.target.value)}
               />
             </label>
             <label>
-              終了日
+              終了日 <RequiredMark/>
               <input
-                type="date"
+                aria-required="true" type="date"
                 value={end}
                 onChange={(e) => setEnd(e.target.value)}
               />
@@ -152,17 +154,17 @@ export function SalesExport({
           </div>
         )}
       </div>
-      {!valid && <p role="alert">集計期間を確認してください。</p>}
+      {!valid && <p id={reasonId} role="alert">集計期間を確認してください。</p>}
       <p>
         部分返品は返品日、会計取消は操作日に記録します。売上・値引きは返品分を差し引いた金額です。
       </p>
       <div className="sales-export-dates">
-        <Button disabled={!valid || busy} onClick={() => void save("pdf")}>
+        <Button aria-describedby={!valid?reasonId:undefined} disabled={!valid || busy} onClick={() => void save("pdf")}>
           PDFを保存
         </Button>
         <Button
           variant="outline"
-          disabled={!valid || busy}
+          aria-describedby={!valid?reasonId:undefined} disabled={!valid || busy}
           onClick={() => void save("csv")}
         >
           CSVを保存

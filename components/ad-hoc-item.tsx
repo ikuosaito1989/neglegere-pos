@@ -1,6 +1,6 @@
 "use client";
 import {useUnsavedGuard} from "./unsaved-guard";
-import { RequiredMark, RequiredLegend } from "./required-field";
+import {RequiredMark, RequiredLegend, ActionReason} from "./required-field";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { Plus, X } from "lucide-react";
 import { newAdHocLine } from "../lib/ad-hoc-item";
@@ -56,7 +56,7 @@ export function AdHocItemEntry({disabled, add}: {disabled:boolean; add:(line:Lin
         </select></label>
         <div className="between"><b>小計</b><strong>{(Number(price)*Number(quantity)).toLocaleString("ja-JP")}円</strong></div>
         {error&&<p role="alert">{error}</p>}
-        <Button type="submit" disabled={disabled||!available||busy||price===""||Number(quantity)<1}>カートに追加</Button>
+        <ActionReason id="adhoc-add-reason" reason={!busy&&!disabled&&available&&(price===""?"単価を入力してください。":Number(quantity)<1?"数量を1点以上入力してください。":false)}/><Button aria-describedby={!busy&&!disabled&&available&&(price===""||Number(quantity)<1)?"adhoc-add-reason":undefined} type="submit" disabled={disabled||!available||busy||price===""||Number(quantity)<1}>カートに追加</Button>
       </form>
     </>}
     </dialog>

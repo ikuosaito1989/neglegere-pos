@@ -1,4 +1,5 @@
-import {useCallback,useEffect,useLayoutEffect,useRef,useState} from "react";
+import {RequiredMark,RequiredLegend,ActionReason} from "./required-field";
+import {useCallback,useEffect,useLayoutEffect,useRef,useState,useId} from "react";
 import {flushSync} from "react-dom";
 import {ChevronRight,ExternalLink,FileSpreadsheet,X} from "lucide-react";
 import {Button} from "./button";
@@ -46,6 +47,7 @@ function asHistory(value?:string):History[]{
   try{const json=JSON.parse(value??"[]");return Array.isArray(json)?json.filter((r:History)=>r&&dateValid(r.start)&&dateValid(r.end)&&r.start<=r.end&&Object.hasOwn(names,r.format)&&Number.isSafeInteger(r.at)&&Number.isSafeInteger(r.count)&&Number.isSafeInteger(r.net)).slice(0,100):[];}catch{return [];}
 }
 export function AccountingExport({today}:{today:string}){
+  const id=useId();
   const dialog=useRef<HTMLDialogElement>(null),scope=useRef<ReturnType<typeof captureReportScope>|undefined>(undefined),lock=useRef(false);
   const visible=useVisibleLoading();
   const [opened,setOpened]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
@@ -62,7 +64,7 @@ export function AccountingExport({today}:{today:string}){
     const timer=setInterval(check,250);window.addEventListener("storage",check);window.addEventListener("offline",check);const unsub=useShared.subscribe(check);
     return()=>{clearInterval(timer);window.removeEventListener("storage",check);window.removeEventListener("offline",check);unsub();};
   },[opened]);
-  const period:JournalPeriod=periodMode==="日次"?{start:date,end:date}:periodMode==="月次"?{start:month+"-01",end:new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).toISOString().slice(0,10)}:periodMode==="年間"?{start:year+"-01-01",end:year+"-12-31"}:{start,end};
+  const period:JournalPeriod=periodMode==="日次"?{start:date,end:date}:periodMode==="月次"?{start:month+"-01",end:dateValid(month+"-01")?new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).toISOString().slice(0,10):""}:periodMode==="年間"?{start:year+"-01-01",end:year+"-12-31"}:{start,end};
   const valid=dateValid(period.start)&&dateValid(period.end)&&period.start<=period.end;
   function invalidate(){setEvents(undefined);setChecked(false);setError("");setEditingGeneric(false);setAccountOpen(false);}
   function change(next:JournalSettings){setSettings(next);setChecked(false);setError("");}
@@ -100,6 +102,7 @@ export function AccountingExport({today}:{today:string}){
   const overlap=history.filter(h=>h.start<=period.end&&h.end>=period.start);
   const genericSelected=settings.format==="generic";
   const reviewing=!!summary&&!!events;
+  const saveReason=busy?undefined:!entries?"勘定科目・税区分の入力を確認してください。":!entries.length?"出力できる仕訳がありません。":genericSelected&&genericFormatError(generic)?genericFormatError(generic):!checked?"科目・税区分・期間の確認をオンにしてください。":undefined;
   useLayoutEffect(()=>{if(opened)scrollTop();},[opened,reviewing,editingGeneric,scrollTop]);
   function applyGeneric(next:GenericCsvFormat,remember:boolean){
     const s=scope.current,key=presetKey.current;
@@ -130,7 +133,7 @@ export function AccountingExport({today}:{today:string}){
       },"dialog");
     }catch(e){failed(e);}finally{lock.current=false;setBusy(false);}
   }
-  const accountFields=(label:string,v:JournalAccount,update:(a:JournalAccount)=>void)=><div className="stack accounting-account"><b>{label}</b><label>勘定科目<input aria-label={label+"の勘定科目"} value={v.account} onChange={e=>update({...v,account:e.target.value})}/></label><label>補助科目（任意）<input aria-label={label+"の補助科目"} value={v.sub} onChange={e=>update({...v,sub:e.target.value})}/></label></div>;
+  const accountFields=(label:string,v:JournalAccount,update:(a:JournalAccount)=>void,needed:boolean)=><div className="stack accounting-account"><b>{label}</b><label>勘定科目 {needed&&<RequiredMark/>}<input aria-required={needed||undefined} aria-label={label+"の勘定科目"} value={v.account} onChange={e=>update({...v,account:e.target.value})}/></label><label>補助科目（任意）<input aria-label={label+"の補助科目"} value={v.sub} onChange={e=>update({...v,sub:e.target.value})}/></label></div>;
   return <>
     <Button variant="outline" className="w-full" onClick={()=>void open()}><FileSpreadsheet size={20} aria-hidden="true"/>会計ソフト向け仕訳CSV</Button>
     <dialog ref={dialog} className="receipt-preview receipt-editor accounting-export" aria-label="会計ソフト向け仕訳CSV" onCancel={e=>{e.preventDefault();if(editingGeneric)setEditingGeneric(false);else close();}} onClose={()=>{setOpened(false);scope.current=undefined;presetKey.current=undefined;setEvents(undefined);setEditingGeneric(false);setGeneric(genericDefaults());setRemembered(false);}}>
@@ -145,10 +148,10 @@ export function AccountingExport({today}:{today:string}){
           </label>)}
         </fieldset>
         <small>他社サービスへの自動連携ではありません。</small>
-        <label>集計期間<select value={periodMode} onChange={e=>{setPeriodMode(e.target.value);invalidate();}}>{["日次","月次","年間","任意期間"].map(x=><option key={x}>{x}</option>)}</select></label>
-        {periodMode==="日次"?<label>対象日<input type="date" value={date} onChange={e=>{setDate(e.target.value);invalidate();}}/></label>:periodMode==="月次"?<label>対象月<input type="month" value={month} onChange={e=>{if(e.target.value){setMonth(e.target.value);invalidate();}}}/></label>:periodMode==="年間"?<label>対象年<input type="number" min="1900" max="9999" value={year} onChange={e=>{setYear(e.target.value);invalidate();}}/></label>:<div className="sales-export-dates"><label>開始日<input type="date" value={start} onChange={e=>{setStart(e.target.value);invalidate();}}/></label><label>終了日<input type="date" value={end} onChange={e=>{setEnd(e.target.value);invalidate();}}/></label></div>}
+        <RequiredLegend/><label>集計期間<select value={periodMode} onChange={e=>{setPeriodMode(e.target.value);invalidate();}}>{["日次","月次","年間","任意期間"].map(x=><option key={x}>{x}</option>)}</select></label>
+        {periodMode==="日次"?<label>対象日 <RequiredMark/><input aria-required="true" type="date" value={date} onChange={e=>{setDate(e.target.value);invalidate();}}/></label>:periodMode==="月次"?<label>対象月 <RequiredMark/><input aria-required="true" type="month" value={month} onChange={e=>{setMonth(e.target.value);invalidate();}}/></label>:periodMode==="年間"?<label>対象年 <RequiredMark/><input aria-required="true" type="number" min="1900" max="9999" value={year} onChange={e=>{setYear(e.target.value);invalidate();}}/></label>:<div className="sales-export-dates"><label>開始日 <RequiredMark/><input aria-required="true" type="date" value={start} onChange={e=>{setStart(e.target.value);invalidate();}}/></label><label>終了日 <RequiredMark/><input aria-required="true" type="date" value={end} onChange={e=>{setEnd(e.target.value);invalidate();}}/></label></div>}
         <small>日本時間で集計。返品は返品日、取消は操作日。共有店舗は同期済みの記録が対象です。別の端末に未同期会計がないことも確認してください。</small>
-        <Button disabled={!valid||busy} onClick={()=>void preview()}>集計・出力内容を確認</Button>
+        <ActionReason id={id+"-journal-period-reason"} reason={!valid&&!busy&&"集計期間を正しく入力してください。"}/><Button aria-describedby={!valid&&!busy?id+"-journal-period-reason":undefined} disabled={!valid||busy} onClick={()=>void preview()}>集計・出力内容を確認</Button>
         </>:<>
           {genericSelected?<div className="between"><strong>汎用CSV</strong><Button variant="ghost" onClick={invalidate}>形式・期間を変更</Button></div>:<>
             <label>出力形式<select value={settings.format} onChange={e=>change(journalDefaults(e.target.value as JournalFormat,settings.mode))}>{Object.entries(names).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
@@ -163,23 +166,23 @@ export function AccountingExport({today}:{today:string}){
             <Button variant="outline" className="generic-settings-row" onClick={()=>setAccountOpen(!accountOpen)} aria-expanded={accountOpen||!entries}><span><b>勘定科目・税区分</b><small>{entries?"通常は初期値のまま、必要に応じて変更":"必要な項目を入力してください"}</small></span><ChevronRight size={18}/></Button>
             <Button variant="outline" className="generic-settings-row" onClick={()=>{setChecked(false);setEditingGeneric(true);}}><span><b>CSV形式のカスタマイズ（任意）</b><small>{generic.name||"列名・並び順・文字コード"}</small></span><ChevronRight size={18}/></Button>
           </>}
-          {(!genericSelected||accountOpen||!entries)&&<><h3>会計ソフトの設定に合わせる</h3>
+          {(!genericSelected||accountOpen||!entries)&&<><h3>会計ソフトの設定に合わせる</h3><RequiredLegend/>
           <label>仕訳のまとめ方<select value={settings.granularity} onChange={e=>change({...settings,granularity:e.target.value as JournalSettings["granularity"]})}><option value="transaction">会計ごと</option><option value="daily">日別・決済方法・税率ごと</option></select></label>
           <label>経理方式<select value={settings.mode} onChange={e=>change({...settings,mode:e.target.value as JournalSettings["mode"],tax:journalDefaults(settings.format,e.target.value as JournalSettings["mode"]).tax})}><option value="gross">税込経理</option><option value="net-included">税抜経理（内税入力）</option></select></label>
           <small>販売価格の税込額を出力します。税抜別記方式の仕訳には対応していません。{settings.format==="freee"&&"freeeでの取込設定は「全ての金額が内税（税込）」を選びます。"}</small>
           <label><input type="checkbox" checked={settings.taxExempt} onChange={e=>change({...settings,taxExempt:e.target.checked,tax:e.target.checked?{0:{sale:"",refund:""},1:{sale:"",refund:""},8:{sale:"",refund:""},10:{sale:"",refund:""}}:journalDefaults(settings.format,settings.mode).tax})}/>免税事業者として税額を0円にする（各税区分は会計ソフト設定に合わせる）</label>
-          {accountFields("売上",settings.revenue,v=>change({...settings,revenue:v}))}
-          {events.some(e=>returnTax(e.kind))&&accountFields("返品・取消",settings.refund,v=>change({...settings,refund:v}))}
-          {distinctMethods.map(e=>{const key=methodKey(e);return <div key={key}>{accountFields(e.method,settings.settlements[key]??defaultSettlement(e.cash),v=>change({...settings,settlements:{...settings.settlements,[key]:v}}))}</div>;})}
+          {accountFields("売上",settings.revenue,v=>change({...settings,revenue:v}),events.some(e=>!returnTax(e.kind)&&e.parts.length>0))}
+          {events.some(e=>returnTax(e.kind))&&accountFields("返品・取消",settings.refund,v=>change({...settings,refund:v}),events.some(e=>returnTax(e.kind)&&e.parts.length>0))}
+          {distinctMethods.map(e=>{const key=methodKey(e);return <div key={key}>{accountFields(e.method,settings.settlements[key]??defaultSettlement(e.cash),v=>change({...settings,settlements:{...settings.settlements,[key]:v}}),events.some(event=>methodKey(event)===key&&event.parts.length>0))}</div>;})}
           <h3>税区分</h3><TaxCategoryGuide format={settings.format}/>
-          {usedRates.map(rate=><div className="accounting-account" key={rate}><b>{rate===0?"税設定なし":rate+"%"}</b>{rate===0&&<small>ぽすで税率が未設定です。非課税・対象外とは限りません。取引に合った税区分を入力してください（0をそのまま入力する必要はありません）。</small>}{events.some(e=>e.kind==="sale"&&e.parts.some(p=>p.rate===rate))&&<label>売上の税区分<input value={settings.tax[rate].sale} onChange={e=>change({...settings,tax:{...settings.tax,[rate]:{...settings.tax[rate],sale:e.target.value}}})}/></label>}{events.some(e=>returnTax(e.kind)&&e.parts.some(p=>p.rate===rate))&&<label>返品の税区分<input value={settings.tax[rate].refund} onChange={e=>change({...settings,tax:{...settings.tax,[rate]:{...settings.tax[rate],refund:e.target.value}}})}/></label>}</div>)}
+          {usedRates.map(rate=><div className="accounting-account" key={rate}><b>{rate===0?"税設定なし":rate+"%"}</b>{rate===0&&<small>ぽすで税率が未設定です。非課税・対象外とは限りません。取引に合った税区分を入力してください（0をそのまま入力する必要はありません）。</small>}{events.some(e=>e.kind==="sale"&&e.parts.some(p=>p.rate===rate))&&<label>売上の税区分 <RequiredMark/><input aria-required="true" value={settings.tax[rate].sale} onChange={e=>change({...settings,tax:{...settings.tax,[rate]:{...settings.tax[rate],sale:e.target.value}}})}/></label>}{events.some(e=>returnTax(e.kind)&&e.parts.some(p=>p.rate===rate))&&<label>返品の税区分 <RequiredMark/><input aria-required="true" value={settings.tax[rate].refund} onChange={e=>change({...settings,tax:{...settings.tax,[rate]:{...settings.tax[rate],refund:e.target.value}}})}/></label>}</div>)}
           {!genericSelected&&<label>文字コード<select value={settings.encoding} onChange={e=>change({...settings,encoding:e.target.value as JournalSettings["encoding"]})}><option value="utf8">UTF-8</option><option value="sjis">Shift-JIS（Windows・弥生会計）</option></select></label>}</>}
           {entries?<div className="accounting-summary"><b>仕訳プレビュー（{entries.length.toLocaleString("ja-JP")} 件）</b>{entries.slice(0,3).map(e=><div key={e.id} className="accounting-preview-entry"><small>{e.date}</small>{e.rows.map((row,i)=><div key={i} className="between"><span>{row.debit.account} / {row.credit.account} <small>{row.rate}%</small></span><b>{yen(row.debit.gross)}</b></div>)}</div>)}</div>:<p role="alert">必要な科目名と税区分を入力するとプレビューを表示できます。</p>}
           {genericSelected&&<small>その他の会計ソフトで取り込む際は列の対応をご確認ください。無加工での取り込みは保証しません。会計ごとの摘要には保存済み会計メモ・値引き理由を含みます（摘要列を外すこともできます）。</small>}
           {settings.format==="mf"&&<small>マネーフォワードは取込時に税額を計算するため、丸め設定、日別集約により税額が異なることがあります。取込後に照合してください。</small>}
           {overlap.length>0&&<p role="alert">この期間は出力履歴と重複しています。会計ソフト側で二重登録しないよう確認してください。</p>}
-          <label><input type="checkbox" checked={checked} onChange={e=>setChecked(e.target.checked)}/>科目・税区分・期間を確認しました</label>
-          <Button disabled={!entries?.length||!checked||busy||genericSelected&&!!genericFormatError(generic)} onClick={()=>void save()}>仕訳CSVを保存</Button>
+          {genericSelected&&!accountOpen&&entries&&<RequiredLegend/>}<label><input type="checkbox" aria-required="true" checked={checked} onChange={e=>setChecked(e.target.checked)}/>科目・税区分・期間を確認しました <RequiredMark/></label>
+          <ActionReason id={id+"-journal-save-reason"} reason={saveReason}/><Button aria-describedby={saveReason?id+"-journal-save-reason":undefined} disabled={!entries?.length||!checked||busy||genericSelected&&!!genericFormatError(generic)} onClick={()=>void save()}>仕訳CSVを保存</Button>
           {settings.format!=="generic"&&<a href={guides[settings.format]} target="_blank" rel="noreferrer">公式の取り込み方法を見る</a>}
         </>}</>}
         {error&&<p role="alert">{error}</p>}

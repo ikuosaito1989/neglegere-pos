@@ -203,8 +203,17 @@ export default function App() {
     if(!sharedId||active?.id===sharedId||!helpOpen)return;
     if(!helpClosing.current&&history.state?.posAiHelp){helpClosing.current=true;history.back();}
   },[sharedId,active?.id,helpOpen]);
-  const blocked = shopLoading || Boolean(operation);
+  // The document's initial selection, verified store and first authorized
+  // catalog are one startup. Do not expose a placeholder tab or remove the
+  // store loader while the catalog observation is still preparing. Once the
+  // initial destination is ready, normal navigation and refresh take over.
+  const [startupFinished,setStartupFinished]=useState(false);
+  const catalogWaiting=catalogScreen&&catalogAllowed&&!catalogDenied&&(loadedProducts===undefined||Boolean(restoringProduct));
+  const startupPending=!startupFinished&&(!restored||sharedId===undefined||nativeLaunch.waiting||shopLoading||catalogWaiting);
+  useLayoutEffect(()=>{if(!startupFinished&&!startupPending)setStartupFinished(true);},[startupFinished,startupPending]);
+  const blocked = startupPending || shopLoading || Boolean(operation);
   const initialSync = shopLoading && syncingInitial;
+  const startupCatalogLoading=startupPending&&!shopLoading&&catalogWaiting;
   if (external)
     return (
       <>
@@ -281,6 +290,8 @@ export default function App() {
         </section>
         </>
       );
+    // The inert startup surface covers the existing catalog preparation.
+    // Keep its normal layout mounted for native cold scroll restoration.
     return (
       <>
         <ShopSwitcher onHelp={openHelp} onCloud={openCloudSettings}/>
@@ -341,18 +352,14 @@ export default function App() {
           </a>
         </div>
       </header>
-      {!shopLoading && <InstallGuide inert={Boolean(operation)} /> }
+      {!startupPending&&!shopLoading && <InstallGuide inert={Boolean(operation)} /> }
       <main
         {...gestures}
         key={tab}
         aria-label={tabs[tab]}
-        inert={Boolean(operation)||navigationPending}
+        inert={Boolean(operation)||navigationPending||(startupPending&&!shopLoading&&sharedId!==undefined)}
         data-shop-initial={sharedId === undefined ? "" : undefined}
       >
-        {/* Keep the pre-hydration fallback inside main for the SSR rule. */}
-        {!blocked && sharedId === undefined && (
-          <LoadingOverlay label="店舗を確認中…" visible={false} />
-        )}
         {canRefresh && (
           <div className="pull-refresh">
             <LoaderCircle aria-hidden="true" className="size-6" />
@@ -364,13 +371,16 @@ export default function App() {
       {!blocked&&!navigationPending&&[0,1].includes(tab)&&catalogAllowed&&!catalogDenied&&loadedProducts===undefined&&(
         <DelayedLoadingOverlay navigation label="商品を読み込んでいます…" cancel={()=>visit(2)}/>
       )}
-      {(shopLoading || visibleOperation && visibleOperation.presentation!=="dialog") && (
+      {(startupPending || shopLoading || visibleOperation && visibleOperation.presentation!=="dialog") && (
         <LoadingOverlay
-          label={initialSync ? "店舗のデータを更新中" : visibleOperation?.label ?? "店舗を確認中…"}
-          progress={initialSync ? undefined : visibleOperation?.progress}
+          startup={startupPending}
+          startupInitial={sharedId===undefined}
+          visible={sharedId!==undefined||!startupPending}
+          label={initialSync ? "店舗のデータを更新中" : startupCatalogLoading ? "商品を読み込んでいます…" : startupPending||shopLoading ? "店舗を確認中…" : visibleOperation?.label ?? "店舗を確認中…"}
+          progress={startupPending||shopLoading ? undefined : visibleOperation?.progress}
           initialSyncProgress={initialSync ? syncProgress : undefined}
           progressUnit="ページ"
-          cancel={shopLoading ? undefined : visibleOperation?.cancel}
+          cancel={startupPending||shopLoading ? startupCatalogLoading&&!nativeLaunch.waiting&&!operation ? ()=>visit(2) : undefined : visibleOperation?.cancel}
         />
       )}
       <UpdateNotice settings={tab === 4 || blocked} />

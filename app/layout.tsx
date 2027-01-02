@@ -73,6 +73,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ja" suppressHydrationWarning>
       <head>
+        <link rel="preload" as="image" href="/pos-logo.webp" />
         {/* Declare the links directly here. This placement was verified on iPhone SE. */}
         {startupImages.map(({ url, media }) => (
           <link
@@ -94,6 +95,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               if (navigator.standalone === true) document.documentElement.setAttribute("data-ios-standalone", "");
               try {
                 if (localStorage.getItem("pos.remote") ?? sessionStorage.getItem("pos.remote")) document.documentElement.setAttribute("data-pos-remote", "");
+                if (/^[0134]$/.test(localStorage.getItem("pos.tab") ?? "")) document.documentElement.setAttribute("data-pos-entry-tab", "");
               } catch {}
               if (/Android/i.test(navigator.userAgent)) {
                 window.addEventListener("beforeinstallprompt", event => {

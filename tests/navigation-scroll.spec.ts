@@ -196,7 +196,7 @@ test("招待発行・再発行とメンバー詳細は先頭で開き、戻る�
   const pagination=page.getByRole("group",{name:"招待履歴のページ切り替え"});
   await pagination.getByRole("button",{name:"次へ"}).click();
   await checkPage(page,pagination,"2 / 3 ページ");
-  const row=page.locator(".invite-history-row").nth(10);
+  const row=page.locator(".invite-history-row:visible").nth(10);
   await row.getByRole("button",{name:"再発行",exact:true}).scrollIntoViewIfNeeded();
   const reissueTop=await rootY(page);
   expect(reissueTop).toBeGreaterThan(100);

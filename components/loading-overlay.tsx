@@ -14,6 +14,8 @@ export function LoadingOverlay({
   initialSyncProgress,
   cancel,
   navigation=false,
+  startup=false,
+  startupInitial=false,
 }: {
   label: string;
   visible?: boolean;
@@ -24,6 +26,8 @@ export function LoadingOverlay({
   initialSyncProgress?: SharedSyncProgress | null;
   cancel?: () => void;
   navigation?: boolean;
+  startup?: boolean;
+  startupInitial?: boolean;
 }) {
   const initialSync = initialSyncProgress !== undefined;
   const canCancel = Boolean(cancel && visible && !initialSync);
@@ -46,9 +50,11 @@ export function LoadingOverlay({
       aria-live="polite"
       className={"loading-overlay"+(initialSync?" initial-sync-overlay":"")+(navigation?" navigation-preparation-overlay":"")}
       data-loading={visible ? "" : undefined}
+      data-startup-loading={startup?"":undefined}
+      data-startup-initial={startupInitial?"":undefined}
     >
       <div className="loading-content">
-        <Logo width={188} height={148} alt="" />
+        <Logo width={188} height={148} alt="" immediate />
         <p className="loading-title">{label}</p>
         <div className="loading-progress">
           <div

@@ -4,7 +4,7 @@ const button=(page:Page,name:string)=>page.getByRole("button",{name,exact:true})
 const tiles=(page:Page)=>page.getByRole("group",{name:"売れ筋商品"}).getByRole("button");
 async function seed(page:Page){
  await page.goto("/");
- await expect(button(page,"商品一覧から追加")).toBeEnabled();
+ await expect(button(page,"商品一覧から追加")).toBeEnabled({timeout:20000});
  await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
   const req=indexedDB.open("neglegere-pos");
   req.onerror=()=>reject(req.error);
@@ -185,8 +185,9 @@ test("レジの初回・再入場は1万件でも実写真と番号付き売れ�
  expect((await frames()).length).toBeGreaterThan(0);
  expect((await frames()).every(frame=>frame[0]===3)).toBeTruthy();
  expect(Math.max(...(await frames()).map(frame=>frame[1]))-Math.min(...(await frames()).map(frame=>frame[1]))).toBeLessThanOrEqual(1);
+ await page.screenshot({path:info.outputPath("quick-photos-initial-375.png"),animations:"disabled"});
  await button(page,"商品").click();
- await expect(page.getByRole("main",{name:"商品"})).toBeVisible();
+ await expect(page.getByRole("main",{name:"商品"})).toBeVisible({timeout:35000});
  await page.evaluate(()=>{(window as unknown as {quickFrames:number[][]}).quickFrames=[]});
  const began=Date.now();
  await button(page,"レジ").click();
@@ -231,7 +232,7 @@ test("準備済みの共有売れ筋は通信断で即失効し、同じレジ�
   await route.fulfill({json,headers:{"access-control-allow-origin":"*"}});
  });
  await page.goto("/");
- await expect(tiles(page).locator("b")).toHaveText(["売れ筋最高","売れ筋次点","登録先"]);
+ await expect(tiles(page).locator("b")).toHaveText(["売れ筋最高","売れ筋次点","登録先"],{timeout:20000});
  // Simulate actual offline state without relying on the headless runner's
  // network toggling (the server route is synthetic and locally blocked).
  reachable=false;

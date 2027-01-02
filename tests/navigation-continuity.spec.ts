@@ -400,15 +400,16 @@ test("AIチャットの不透明な実画面が指に追従し、下の元画面
   await expect(dialog).toBeVisible();
   await expect.poll(async()=>Math.abs((await dialog.boundingBox())!.x-initial.x)).toBeLessThanOrEqual(1);
   checkOpaque(await finish(page));
-  await send("touchStart",0);await send("touchMove",90);await send("touchEnd",90);
+  const fastBase=Date.now()/1000-.2;
+  for(const [type,part] of [["touchStart",0],["touchMove",.8],["touchEnd",1]] as const)await client.send("Input.dispatchTouchEvent",{type,timestamp:fastBase+part*.09,touchPoints:type==="touchEnd"?[]:[{x:x+(part?90:0),y}]});
   await expect(dialog).toHaveCount(0);
   await expect(button(page,"アカウント管理")).toBeVisible();
   await client.detach();
 });
 
-test("一般詳細の全画面が同一量だけ指に追従して戻り、離指で跳ねない",async({page,context})=>{
+test("一般詳細の実背面と固定ナビ、前面追従・離指で跳ねない",async({page,context})=>{
   await instrument(page);await page.goto("/");
-  await button(page,"設定").click();await button(page,"アカウント管理").click();
+  await button(page,"設定").click();await page.evaluate(()=>Object.assign(window,{retainedSettings:document.querySelector(".settings-groups")}));await button(page,"アカウント管理").click();
   const title=page.getByRole("heading",{name:"アカウント管理",exact:true}),shop=page.locator("body > main > .shop-bar"),nav=page.locator("body > nav");
   await expect(title).toBeVisible();await page.waitForTimeout(350);
   const before=(await title.boundingBox())!,shopBefore=(await shop.boundingBox())!,navBefore=(await nav.boundingBox())!;
@@ -417,14 +418,17 @@ test("一般詳細の全画面が同一量だけ指に追従して戻り、離�
   await send("touchStart",0);await send("touchMove",65);
   await expect.poll(async()=>Math.abs((await title.boundingBox())!.x-before.x-65)).toBeLessThanOrEqual(2);
   await expect.poll(async()=>Math.abs((await shop.boundingBox())!.x-shopBefore.x-65)).toBeLessThanOrEqual(2);
-  await expect.poll(async()=>Math.abs((await nav.boundingBox())!.x-navBefore.x-65)).toBeLessThanOrEqual(2);
+  await expect.poll(async()=>Math.abs((await nav.boundingBox())!.x-navBefore.x)).toBeLessThanOrEqual(2);
   expect(Math.abs((await shop.boundingBox())!.y-shopBefore.y)).toBeLessThanOrEqual(1);
   expect(Math.abs((await nav.boundingBox())!.y-navBefore.y)).toBeLessThanOrEqual(1);
+  await expect(page.locator("[data-back-retained-active]")).toHaveCount(1);
+  expect(await page.evaluate(()=>document.querySelector(".settings-groups")===(window as unknown as {retainedSettings:Element}).retainedSettings)).toBe(true);
   await send("touchMove",8);await send("touchEnd",8);
   await expect.poll(async()=>Math.abs((await title.boundingBox())!.x-before.x)).toBeLessThanOrEqual(1);
   expect(Math.abs((await shop.boundingBox())!.x-shopBefore.x)).toBeLessThanOrEqual(1);
   expect(Math.abs((await nav.boundingBox())!.x-navBefore.x)).toBeLessThanOrEqual(1);
-  await send("touchStart",0);await send("touchMove",65);await send("touchEnd",65);
+  const fastBase=Date.now()/1000-.2;
+  for(const [type,part] of [["touchStart",0],["touchMove",.8],["touchEnd",1]] as const)await client.send("Input.dispatchTouchEvent",{type,timestamp:fastBase+part*.09,touchPoints:type==="touchEnd"?[]:[{x:x+(part?65:0),y}]});
   await expect(title).toHaveCount(0);
   await expect(button(page,"アカウント管理")).toBeVisible();
   expect(Math.abs((await shop.boundingBox())!.x-shopBefore.x)).toBeLessThanOrEqual(1);
