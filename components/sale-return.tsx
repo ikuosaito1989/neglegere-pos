@@ -1,3 +1,4 @@
+import {ActionReason,RequiredMark} from "./required-field";
 import {SignatureSkeletonImage} from "./refund-sign-preview";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { Paginated } from "./paginated";
@@ -170,8 +171,8 @@ export function SaleReturn({
           <strong>{yen(refundTotal(request))}</strong>
         </div>
         <label className="date-field">
-          返品日
-          <input
+          返品日 <RequiredMark/>
+          <input aria-required="true"
             type="date"
             min={earliest}
             max={today}
@@ -209,7 +210,9 @@ export function SaleReturn({
             onCancel={()=>setEditor(undefined)} onResult={image=>{setPreviewFailed(false);setSignature(image);setEditor(undefined);}}/>}
         </div>
         {confirmed ? <p role="status">返品は登録済みです。再度返品せず履歴を確認してください。</p> : submitted && !busy && <p role="status">返品結果を確認中です。同じ内容で再試行してください。</p>}
+        {!confirmed&&<ActionReason id="return-date-reason" reason={!busy&&(!current?"店舗または権限を確認してください。":stale?"返品内容を確認し直してください。":!request.returnDate||request.returnDate<earliest||request.returnDate>today?"返品日を入力可能な範囲で指定してください。":false)}/>}
         {confirmed ? <Button disabled={busy||!current} onClick={()=>void checkConfirmed()}>履歴を確認</Button> : <Button
+          aria-describedby={!busy&&(!current||stale||!request.returnDate||request.returnDate<earliest||request.returnDate>today)?"return-date-reason":undefined}
           disabled={
             busy || !current || stale ||
             !request.returnDate ||
@@ -290,7 +293,8 @@ export function SaleReturn({
         <b>返金額</b>
         <strong>{yen(refundTotal({ lines: selected }))}</strong>
       </div>
-      <Button
+      <ActionReason id="return-items-reason" reason={!selected.length&&"返品する商品の数量を1点以上選んでください。"}/><Button
+        aria-describedby={!selected.length?"return-items-reason":undefined}
         disabled={!selected.length}
         onClick={() => {
           try {setScope(captureRefundScope());setBaseSaleVersion(sale.updatedAt);} catch(error){fail(error);return;}

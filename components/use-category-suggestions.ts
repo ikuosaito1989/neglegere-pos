@@ -4,7 +4,7 @@ import {RuriClient,ruriManualWorking} from "../lib/manual-ruri-client";
 import {RURI_READY,RURI_REVISION,ruriReady,subscribeRuriBackgroundStop} from "../lib/manual-ruri-model";
 import {capturePageLifecycle,pageLifecycleEnded} from "../lib/page-lifecycle";
 import {categorySemanticQueryAllowed,categorySemanticResult} from "../lib/product-category-ruri";
-import type {DefaultProductCategory} from "../lib/product-category-default";
+import {productNameCategoryChoices,type DefaultProductCategory} from "../lib/product-category-default";
 
 type Runtime={id:string;scope:string;client?:RuriClient;loaded:boolean;epoch:number;generation:number;queue:Promise<void>;idle?:ReturnType<typeof setTimeout>};
 type Publication={id:string;scope:string;name:string;choices:DefaultProductCategory[]};
@@ -34,7 +34,11 @@ export function useCategorySuggestions(id:string|undefined,scope:string|undefine
   useEffect(()=>{
     const state=runtime.current;
     if(!enabled||!id||!scope||state?.id!==id||state.scope!==scope||!categorySemanticQueryAllowed(name))return;
+    const localChoices=productNameCategoryChoices(name);
     const generation=++state.generation,epoch=state.epoch,lifecycle=capturePageLifecycle();let cancelled=false;
+    if(localChoices.length)queueMicrotask(()=>{
+      if(!cancelled&&runtime.current===state&&state.generation===generation&&scopeCurrent(scope,id))publish({id,scope,name,choices:localChoices});
+    });
     const valid=()=>!cancelled&&runtime.current===state&&state.epoch===epoch&&state.generation===generation&&!document.hidden&&!pageLifecycleEnded(lifecycle)&&!ruriManualWorking()&&scopeCurrent(scope,id)&&localStorage.getItem(RURI_READY)===RURI_REVISION;
     async function run(){
       const memory=(navigator as Navigator&{deviceMemory?:number}).deviceMemory;
@@ -45,18 +49,31 @@ export function useCategorySuggestions(id:string|undefined,scope:string|undefine
         if(!valid())return;
         clearTimeout(state!.idle);state!.idle=undefined;
         const c=state!.client??(state!.client=new RuriClient("background"));
-        const deadline=setTimeout(()=>{if(state!.client===c)close(state!);},6500);
+        let deadline:ReturnType<typeof setTimeout>|undefined;
+        const arm=(ms:number)=>{clearTimeout(deadline);deadline=setTimeout(()=>{if(state!.client===c)close(state!);},ms);};
         try{
-          if(!state!.loaded){await c.request({operation:"load",download:false});if(state!.client!==c)return;state!.loaded=true;}
+          // Reading and verifying the cached model and initializing WASM are
+          // substantially slower than one embedding on older/loaded devices.
+          // Neither is on the save or input critical path; each has its own bound.
+          if(!state!.loaded){arm(15000);await c.request({operation:"load",download:false});if(state!.client!==c)return;state!.loaded=true;}
           if(!valid())return;
+          arm(6500);
           const reply=await c.request({operation:"embed",texts:[name.trim()],document:false});
           if(valid()){
             const result=categorySemanticResult(reply.vectors?.[0]);
-            publish({id:id!,scope:scope!,name,choices:result.choices});
-            if(result.automatic)apply(id!,scope!,name,result.automatic);
+            // Known ambiguous titles are never treated as a concrete type.
+            // Local candidates stay useful without the model; Ruri can fill
+            // any remaining slots but cannot override a more grounded option.
+            const choices=[...new Set([...localChoices,...result.choices])].slice(0,3);
+            publish({id:id!,scope:scope!,name,choices});
+            if(result.automatic&&!localChoices.length)apply(id!,scope!,name,result.automatic);
           }
-          if(state!.client===c)state!.idle=setTimeout(()=>{if(state!.client===c)close(state!);},8000);
-        }finally{clearTimeout(deadline);}
+        }finally{
+          clearTimeout(deadline);
+          // A newer name can invalidate a load before an embedding starts.
+          // Release even that loaded-but-unused worker after the same idle bound.
+          if(state!.client===c){clearTimeout(state!.idle);state!.idle=setTimeout(()=>{if(state!.client===c)close(state!);},8000);}
+        }
       });
       state!.queue=work.then(()=>undefined,()=>undefined);
       await work;

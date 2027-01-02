@@ -4,6 +4,9 @@ import {shopNameError,validShopName} from "../lib/shop-name";
 import {markLocalGuidePending} from "../lib/first-guide-state";
 import {useFormGuard} from "./unsaved-guard";
 import {confirmDiscardApproval,authorizedReload} from "../lib/unsaved-drafts";
+import {logoutBlocked} from "../lib/logout-state";
+import {BackHeading} from "./back-heading";
+import {detailTransition} from "../lib/detail-transition";
 import { RequiredMark, RequiredLegend } from "./required-field";
 import { assertNoActiveCart, assertNoCartDrafts, withCartWriteLock } from "../lib/cart-drafts";
 import { confirmAction } from "./confirmation-dialog";
@@ -18,7 +21,7 @@ import {
   sharedDestination,
   saveShop,shopGeneration,
   removeShop,
-  currentShopId,
+  currentShopId,localShopSelectionStamp,
   switchShop,
   clearSharedSelection,
   type Shop,
@@ -27,18 +30,41 @@ import { fail, notify, usePOS } from "../lib/store";
 import { db, openShopDatabase } from "../lib/db";
 import { Button } from "./button";
 
-export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:()=>void }) {
+export type ShopManagementMode="rename"|"add";
+
+export function useShopManagementAvailability(){
+  const {account,active,archived,offline,pendingCount,error}=useShared();
+  const onlineShared=Boolean(remoteId&&active?.id===remoteId&&account?.stores.some(store=>store.id===remoteId&&store.role===active.role)&&!offline&&!pendingCount&&!error);
+  return {
+    canRename:!remoteId?!archived&&!sharedDestination(currentShopId):onlineShared&&active?.role==="owner"&&account?.canManageStores===true,
+    canAdd:!remoteId||onlineShared,
+  };
+}
+function managementScope(mode:ShopManagementMode){
+  if(typeof window==="undefined"||logoutBlocked())return;
+  const state=useShared.getState();
+  const selected=(localStorage.getItem("pos.remote")??sessionStorage.getItem("pos.remote"))||null;
+  if(selected!==(remoteId??null))return;
+  if(!remoteId){
+    if(mode==="rename"&&(state.archived||sharedDestination(currentShopId)||!localShops().some(item=>item.id===currentShopId)))return;
+    return JSON.stringify([db.name,localShopSelectionStamp(),localStorage.getItem("pos.session"),localShops().find(item=>item.id===currentShopId)?.name]);
+  }
+  const token=localStorage.getItem("pos.session"),active=state.active;
+  if(!token||active?.id!==remoteId||!state.account?.stores.some(store=>store.id===remoteId&&store.role===active.role)||state.offline||state.pendingCount||state.error||localStorage.getItem("pos.sharedScopeBlocked:"+remoteId))return;
+  const confirmed=localStorage.getItem("pos.sharedConfirmedRole:"+remoteId);
+  if(confirmed&&confirmed!==active.role)return;
+  if(mode==="rename"&&(active.role!=="owner"||state.account?.canManageStores!==true))return;
+  return JSON.stringify([db.name,remoteId,token,active.role,active.name]);
+}
+
+export function ShopSwitcher({ onHelp,onCloud,onManagement }: { onHelp?: () => void;onCloud?:()=>void;onManagement?:(mode:ShopManagementMode)=>void }) {
   const [items, setItems] = useState<Shop[]>([]);
-  const [mode, setMode] = useState<"add" | "rename">();
-  const [busy, setBusy] = useState(false);
-  const {attach:attachShopForm,markClean:markShopFormClean,guard:guardShopForm,confirmOthers:confirmOtherForms}=useFormGuard(mode);
   const menu = useRef<HTMLDialogElement>(null);
   const cart = usePOS((s) => s.cart);
   const { account, active: shared, archived, offline, pendingCount } = useShared();
+  const {canRename,canAdd}=useShopManagementAvailability();
   useEffect(() => {
-    function refresh() {
-      setItems(localShops());
-    }
+    function refresh() {setItems(localShops());}
     refresh();
     window.addEventListener("storage", refresh);
     window.addEventListener("pos:shop-profile-changed",refresh);
@@ -50,9 +76,6 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
     if (!remoteId && id === currentShopId) return;
     if (cart.length)
       return notify("会計を完了するか、カートを空にしてください");
-    // Opening the form is not a store mutation. Mount it immediately so
-    // a name typed into the old rename form is never lost to a late remount.
-    if (id === "add") { guardShopForm(()=>setMode("add")); return; }
     const approval=await confirmDiscardApproval();
     if (!approval || !await canSwitchShared()) return;
     try {
@@ -65,59 +88,6 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
       fail(error);
     }
   }
-  async function deleteShop() {
-    if (!active || busy || !await canSwitchShared()) return;
-    const approval=await confirmDiscardApproval();
-    if(!approval)return;
-    if (usePOS.getState().cart.length)
-      return notify("カートを空にしてください");
-    try { await assertNoCartDrafts(db); } catch (error) { fail(error); return; }
-    const warning = shared
-      ? "共有店舗の商品・在庫・売上・画像・決済QRがすべて削除され、スタッフはアクセスできなくなります。スタッフ本人だけが閲覧できるこの店舗のクラウドAI履歴も削除されます。事前に全員に知らせてください。この店舗を含む未使用の招待も無効になります。この端末に共有前のデータがあれば削除します。"
-      : "端末内のこの店舗の商品・在庫・売上・画像・設定・決済QRがすべて削除されます。";
-    if (!await confirmAction(`「${active.name}」を削除しますか？\n\n${warning}\n削除は取り消せません。`))
-      return;
-    setBusy(true);
-    const stop = startLoading("店舗を削除中…");
-    try {
-      await withCartWriteLock(db.name, async () => {
-      await assertNoCartDrafts(db);
-      if(!approval()) return;
-      if (shared) {
-        await withSharedOperation(async () => {
-          await assertNoCartDrafts(db);
-          await api("deleteStore", { name: active.name, confirmed: true }, shared.id);
-          // If a different tab staged a sale on a browser without Web Locks,
-          // retain its outbox even though the remote store was deleted.
-          if (await db.pendingSales.count() || await db.cartDrafts.count() || await db.pendingInventoryAdjustments.count() || await db.inventoryDrafts.count())
-            throw Error("店舗は削除済みですが、未完了の会計・在庫変更は端末に保存されています");
-          try {
-            await db.delete();
-            for (const item of shops().filter((item) => sharedDestination(item.id) === shared.id)) {
-              await openShopDatabase(item.id).delete();
-              removeShop(item.id);
-            }
-          } finally {
-            // The server confirmed deletion; the database may already be
-            // closed/deleted and must not be re-opened by the switch guard.
-            localStorage.setItem("pos.pick", "1");
-            clearSharedSelection();
-            authorizedReload(true);
-          }
-        });
-      } else {
-        await db.delete();
-        switchShop(removeShop(active.id));
-      }
-      });
-    } catch (error) {
-      fail(error);
-      setBusy(false);
-    } finally {
-      stop();
-    }
-  }
-
   return (
     <>
     <div className="shop-bar">
@@ -171,23 +141,24 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
           </div>
           {!(remoteId&&(offline||pendingCount>0))&&<div className="shop-sheet-footer">
           {!remoteId&&!archived&&(!account||account.owner)&&onCloud&&<Button variant="ghost" onClick={()=>{menu.current?.close();onCloud();}}><CloudCheck size={18}/>クラウド保存について</Button>}
-          {active && (!remoteId || (shared?.role === "owner" && account?.canManageStores)) && (
+          {active&&canRename&&onManagement && (
             <Button
               variant="default"
               onClick={() => {
                 menu.current?.close();
-                guardShopForm(()=>setMode(mode ? undefined : "rename"));
+                onManagement("rename");
               }}
             >
               店舗管理
             </Button>
           )}
-          {(!active || remoteId) && (
+          {(!active || remoteId)&&canAdd&&onManagement && (
             <Button
               variant="outline"
               onClick={() => {
                 menu.current?.close();
-                select("add");
+                if(cart.length)notify("会計を完了するか、カートを空にしてください");
+                else onManagement("add");
               }}
             >
               <Plus size={18} />
@@ -200,9 +171,77 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
       </div>
       {onHelp && <button type="button" className="shop-ai-help" onClick={onHelp}><span aria-hidden="true">✦</span> AIチャット</button>}
     </div>
-      {mode && (
-        <section>
-          <h2>{mode === "add" ? "店舗を追加" : "店舗名を変更"}</h2>
+    </>
+  );
+}
+
+export function ShopManagement({mode,onBack,onAdd}:{mode:ShopManagementMode;onBack:()=>void;onAdd?:()=>void}){
+  const [busy,setBusy]=useState(false);
+  const cart=usePOS(s=>s.cart);
+  const {active:shared,archived}=useShared();
+  const {canRename,canAdd}=useShopManagementAvailability();
+  const {attach:attachShopForm,markClean:markShopFormClean,guard:guardShopForm,confirmOthers:confirmOtherForms}=useFormGuard(mode);
+  const active=shared??(typeof window!=="undefined"?localShops().find(item=>item.id===currentShopId):undefined);
+  async function deleteShop() {
+    const scope=managementScope("rename");
+    if (!active || busy || !scope || !await canSwitchShared()||managementScope("rename")!==scope) return;
+    const approval=await confirmDiscardApproval();
+    if(!approval||managementScope("rename")!==scope)return;
+    if (usePOS.getState().cart.length)
+      return notify("カートを空にしてください");
+    try { await assertNoCartDrafts(db); } catch (error) { fail(error); return; }
+    const warning = shared
+      ? "共有店舗の商品・在庫・売上・画像・決済QRがすべて削除され、スタッフはアクセスできなくなります。スタッフ本人だけが閲覧できるこの店舗のクラウドAI履歴も削除されます。事前に全員に知らせてください。この店舗を含む未使用の招待も無効になります。この端末に共有前のデータがあれば削除します。"
+      : "端末内のこの店舗の商品・在庫・売上・画像・設定・決済QRがすべて削除されます。";
+    if (!await confirmAction(`「${active.name}」を削除しますか？\n\n${warning}\n削除は取り消せません。`))
+      return;
+    setBusy(true);
+    const stop = startLoading("店舗を削除中…");
+    try {
+      await withCartWriteLock(db.name, async () => {
+      await assertNoCartDrafts(db);
+      if(!approval()||managementScope("rename")!==scope) return;
+      if (shared) {
+        await withSharedOperation(async () => {
+          await assertNoCartDrafts(db);
+          if(!approval()||managementScope("rename")!==scope)return;
+          await api("deleteStore", { name: active.name, confirmed: true }, shared.id);
+          // If a different tab staged a sale on a browser without Web Locks,
+          // retain its outbox even though the remote store was deleted.
+          if (await db.pendingSales.count() || await db.cartDrafts.count() || await db.pendingInventoryAdjustments.count() || await db.inventoryDrafts.count())
+            throw Error("店舗は削除済みですが、未完了の会計・在庫変更は端末に保存されています");
+          try {
+            await db.delete();
+            for (const item of shops().filter((item) => sharedDestination(item.id) === shared.id)) {
+              await openShopDatabase(item.id).delete();
+              removeShop(item.id);
+            }
+          } finally {
+            // The server confirmed deletion; the database may already be
+            // closed/deleted and must not be re-opened by the switch guard.
+            localStorage.setItem("pos.pick", "1");
+            clearSharedSelection();
+            authorizedReload(true);
+          }
+        });
+      } else {
+        await db.delete();
+        switchShop(removeShop(active.id));
+      }
+      });
+    } catch (error) {
+      fail(error);
+    } finally {
+      stop();
+      setBusy(false);
+    }
+  }
+
+  if(mode==="rename"&&(!canRename||!active)||mode==="add"&&!canAdd)
+    return <section className="stack"><BackHeading title="店舗管理" onBack={onBack}/><p role="alert">店舗または権限を確認してください。</p></section>;
+  return (
+        <section className="stack shop-management-screen">
+          <BackHeading title={mode==="add"?"店舗を追加":"店舗名を変更"} onBack={onBack} disabled={busy} protect={guardShopForm}/>
           <form
             key={mode}
             ref={attachShopForm}
@@ -211,7 +250,8 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
               event.preventDefault();
               const form = new FormData(event.currentTarget);
               const name = String(form.get("shop")).trim();
-              if (busy || !await canSwitchShared()) return;
+              const scope=managementScope(mode);
+              if (busy || !scope || !await canSwitchShared()||managementScope(mode)!==scope) return;
               if (!validShopName(name,mode==="rename"?active?.name:undefined))return notify(shopNameError);
               if (mode === "add" && cart.length)
                 return notify("カートを空にしてください");
@@ -221,7 +261,8 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
                 if (mode === "rename" && shared) {
                   await api("renameStore", { name }, shared.id);
                   await refresh();
-                  setMode(undefined);
+                  markShopFormClean();
+                  onBack();
                   return;
                 }
                 if (mode === "add") {
@@ -229,19 +270,20 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
                   if (!approval) return;
                   await withCartWriteLock(db.name, async () => {
                     if (!archived) await assertNoActiveCart();
-                    if(!approval())return;
+                    if(!approval()||managementScope(mode)!==scope)return;
                     const saved = form.has("duplicate") ? await duplicateShop(name) : saveShop(name);
                     markLocalGuidePending(localStorage,saved.id,shopGeneration);
                     if (!archived) await assertNoActiveCart();
-                    if(!approval()){setItems(localShops());setMode(undefined);notify("店舗を追加しました。入力変更があるため現在の店舗を維持します");return;}
+                    if(!approval()||managementScope(mode)!==scope){markShopFormClean();onBack();notify("店舗を追加しました。入力変更があるため現在の店舗を維持します");return;}
                     markShopFormClean();
                     switchShop(saved.id);
                   });
                   return;
                 }
-                saveShop(name, active?.id);
-                setItems(localShops());
-                setMode(undefined);
+                if(!active||managementScope(mode)!==scope)return;
+                saveShop(name, active.id);
+                markShopFormClean();
+                onBack();
               } catch (error) {
                 fail(error);
               } finally {
@@ -261,7 +303,7 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
                 aria-describedby="shop-name-hint"
                 defaultValue={mode === "rename" ? active?.name : ""}
                 onInput={event=>event.currentTarget.setCustomValidity(validShopName(event.currentTarget.value,mode==="rename"?active?.name:undefined)?"":shopNameError)}
-              /><small id="shop-name-hint">20文字まで（現在の長い店舗名はそのまま使えます）</small>
+              /><small id="shop-name-hint">20文字まで</small>
             </label>
             {mode === "add" && active && (!remoteId || shared?.role === "owner") && (
               <div className="stack">
@@ -276,8 +318,8 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
               <Button
                 type="button"
                 variant="ghost"
-                data-back
-                onClick={() => guardShopForm(()=>setMode(undefined))}
+                disabled={busy}
+                onClick={() => guardShopForm(()=>void detailTransition("back",onBack))}
               >
                 キャンセル
               </Button>
@@ -288,8 +330,8 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
           </form>
           {mode === "rename" && (
             <>
-              {!shared && (
-                <Button variant="outline" onClick={() => select("add")}>
+              {!shared && onAdd && (
+                <Button variant="outline" disabled={busy} onClick={() => guardShopForm(()=>{if(usePOS.getState().cart.length)notify("会計を完了するか、カートを空にしてください");else onAdd();})}>
                   <Plus size={18} />
                   店舗を追加
                 </Button>
@@ -300,7 +342,5 @@ export function ShopSwitcher({ onHelp,onCloud }: { onHelp?: () => void;onCloud?:
             </>
           )}
         </section>
-      )}
-    </>
-  );
+      );
 }

@@ -9,7 +9,7 @@ test("設定→目次→記事、検索履歴・ページ位置を保って戻�
  // The category list initially contains this article too. Wait for the
  // deferred search results and let click scroll/retry on DOM replacement.
  await expect(page.getByRole("heading",{name:/検索結果/})).toBeVisible();
- await expect(page.locator(".search-focus-results")).not.toHaveAttribute("aria-busy","true");
+ await expect(page.locator("[data-back-retained-front] .search-focus-results")).not.toHaveAttribute("aria-busy","true");
  const link=page.getByRole("link",{name:/商品CSVを一括で取り込む/});await link.click();
  await expect(page.getByRole("heading",{name:"商品CSVを一括で取り込む"})).toBeVisible();await expect(page.getByRole("heading",{name:"操作手順"})).toBeVisible();
  const image=page.getByRole("img");await image.scrollIntoViewIfNeeded();await expect.poll(()=>image.evaluate(el=>(el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);

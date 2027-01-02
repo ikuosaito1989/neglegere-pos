@@ -1,3 +1,5 @@
+import {useRetainedBackScreen} from "./use-retained-back-screen";
+import {ActionReason,RequiredMark} from "./required-field";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Info, RotateCcw } from "lucide-react";
 import { flushSync } from "react-dom";
@@ -131,6 +133,7 @@ export function InventoryScreen({products,initialDraft,canWrite,current,onBack}:
   useEffect(()=>{liveCurrent.current=current;},[current]);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   const valid=()=>alive.current&&liveCurrent.current();
+  const reviewBack=useRetainedBackScreen<HTMLDivElement>(review,()=>canWrite&&valid());
   const tracked=useMemo(()=>products.map(p=>{
     const confirmed=confirmedRows.get(p.id);
     return confirmed&&confirmed.updatedAt>p.updatedAt?confirmed:p;
@@ -260,7 +263,7 @@ export function InventoryScreen({products,initialDraft,canWrite,current,onBack}:
   }
   async function beginReview() {
     if(!canWrite||!valid()||!draftRef.current?.lines.length||running.current||!saved||saveFailure||staleLines.length)return;
-    await detailTransition("forward",()=>{if(!valid())return false;setReview(true);});
+    await detailTransition("forward",()=>{if(!valid())return false;reviewBack.capture();setReview(true);});
   }
   async function prepareAdjustment() {
     if(!canWrite||!valid()||running.current||draftRef.current||!currentSelected||currentSelected.stock===null)return;
@@ -281,7 +284,7 @@ export function InventoryScreen({products,initialDraft,canWrite,current,onBack}:
       await saveInventoryDraft(next);
       if(!valid())return;
       acceptDraft(next);setQuantity("");setSaved(true);setSaveFailure(false);
-      await detailTransition("forward",()=>{if(!valid())return false;setReview(true);},{immediate:true});
+      await detailTransition("forward",()=>{if(!valid())return false;reviewBack.capture();setReview(true);},{immediate:true});
     }catch(error){if(valid())fail(error);}
     finally{stop();running.current=false;if(alive.current)wait(false);}
   }
@@ -331,35 +334,25 @@ export function InventoryScreen({products,initialDraft,canWrite,current,onBack}:
   const adjustmentBlocked=mode==="adjustment"&&draft&&!isAdjustment(draft)&&!pending;
   const stocktakeBlocked=mode==="stocktake"&&draft&&isAdjustment(draft)&&!pending;
   const lines=draft?.lines??[];
+  const inventoryReason=busy?undefined:saveFailure?"下書きを保存し直してください。":!saved?"下書きを保存中です。":staleLines.length?"在庫が更新されました。数え直してください。":review||mode==="stocktake"||draft?!lines.length?"1商品以上の実際の数を入力してください。":undefined:!currentSelected?"商品を選んでください。":!parseCount(quantity)?"変更する数量を1点以上の整数で入力してください。":undefined;
   const deltaCount=lines.filter(line=>line.stock!==line.expectedStock).length;
   const uncounted=Math.max(0,tracked.length-lines.length);
   const blocked=!canWrite;
-  return <div className="inventory-screen">
+  return <div className="inventory-screen" data-back-retained-front>
+    <div {...reviewBack.props} className="inventory-screen">
     <section className="inventory-card">
-      <BackHeading title={review?"在庫変更の確認":"在庫管理"} disabled={busy} protect={protect}
-        onBack={review?()=>setReview(false):onBack}/>
+      <BackHeading title="在庫管理" disabled={busy} protect={protect}
+        onBack={onBack}/>
       {blocked ? <p role="alert">現在は在庫管理を利用できません。店舗・通信状況・権限を確認して開き直してください。</p> :
       <>
-      {!review&&<div className="inventory-tabs" role="group" aria-label="在庫管理の操作">
+      {<div className="inventory-tabs" role="group" aria-label="在庫管理の操作">
         {tabs.map(tab=><Button key={tab.id} type="button" variant="ghost" aria-pressed={mode===tab.id}
           disabled={busy} onClick={()=>protect(()=>void switchMode(tab.id))}>{tab.label}</Button>)}
       </div>}
-      {pending&&<div className="inventory-warning" role="status"><strong>在庫の保存結果が未確定です</strong><p>新しく在庫を変更せず、同じ操作の結果を確認してください。</p>
+      {!review&&pending&&<div className="inventory-warning" role="status"><strong>在庫の保存結果が未確定です</strong><p>新しく在庫を変更せず、同じ操作の結果を確認してください。</p>
         <Button disabled={busy} onClick={()=>void commit()}>在庫の保存結果を確認</Button></div>}
-      {saveFailure&&!pending&&<div className="inventory-warning" role="alert"><strong>下書きを保存できませんでした</strong><p>入力はこの画面に残っています。</p><Button variant="outline" disabled={busy} onClick={()=>persist(draftRef.current)}>下書きを保存し直す</Button></div>}
-      {review&&!pending&&<>
-        <div className="inventory-review-summary">
-          <strong>{isAdjustment(draft)?"入荷・調整の内容":`確認済み ${number(lines.length)} / ${number(tracked.length)} 商品`}</strong>
-          <span>変更 {number(deltaCount)}件{!isAdjustment(draft)&&` ・ 未確認 ${number(uncounted)}件は変更しません`}</span>
-        </div>
-        {staleLines.length>0&&<p className="inventory-warning" role="alert">他の操作により在庫が変わりました。戻って、商品を数え直してください。</p>}
-        <div className="inventory-row-heading" aria-hidden="true"><span>商品</span><span>登録数</span><span>変更後</span><span>差</span></div>
-        <Paginated items={lines} label="確認済み商品" render={page=>page.map(line=><div className="inventory-count-row" key={line.productId}>
-          <ProductTitle product={byId.get(line.productId)}/><span>{number(line.expectedStock)}</span><strong>{number(line.stock)}</strong><Delta value={difference(line.expectedStock,line.stock)}/>
-        </div>)}/>
-        <p className="inventory-note"><Info size={16} aria-hidden="true"/>内容を確認して確定してください。</p>
-      </>}
-      {!review&&mode==="stocktake"&&!pending&&<>
+      {!review&&saveFailure&&!pending&&<div className="inventory-warning" role="alert"><strong>下書きを保存できませんでした</strong><p>入力はこの画面に残っています。</p><Button variant="outline" disabled={busy} onClick={()=>persist(draftRef.current)}>下書きを保存し直す</Button></div>}
+      {mode==="stocktake"&&!pending&&<>
         {stocktakeBlocked?<div className="inventory-note-panel"><strong>入荷・調整の下書きがあります</strong><p>確認するか、不要な下書きを破棄してください。</p><Button variant="outline" onClick={()=>void switchMode("adjustment")}>入荷・調整を開く</Button></div>:<>
         <p>実際に数えた在庫を入力します。</p>
         {tracked.length>maxBatch&&<small>一度に500商品まで確認できます。</small>}
@@ -389,7 +382,7 @@ export function InventoryScreen({products,initialDraft,canWrite,current,onBack}:
         {!!lines.length&&<Button type="button" variant="ghost" className="inventory-discard" onClick={()=>void discard()} disabled={busy}>下書きを破棄</Button>}
         </>}
       </>}
-      {!review&&mode==="adjustment"&&!pending&&<>
+      {mode==="adjustment"&&!pending&&<>
         {adjustmentBlocked?<div className="inventory-note-panel"><strong>棚卸しの下書きがあります</strong><p>棚卸しを確定するか下書きを破棄してから入荷・調整を行ってください。</p><Button type="button" variant="outline" onClick={()=>void switchMode("stocktake")}>棚卸しを開く</Button></div>
           :draft&&isAdjustment(draft)?<div className="inventory-note-panel"><strong>入荷・調整の下書き</strong><ProductTitle product={byId.get(lines[0]?.productId??"")}/>
             <p>{number(lines[0]?.expectedStock)} → {number(lines[0]?.stock)}（{reasonLabels[lines[0]?.reason??""]??"調整"}）</p>
@@ -406,8 +399,8 @@ export function InventoryScreen({products,initialDraft,canWrite,current,onBack}:
               {reason==="other"&&<div className="inventory-tabs" role="group" aria-label="在庫数の増減">
                 <Button variant="ghost" aria-pressed={increase} onClick={()=>setIncrease(true)}>増やす</Button><Button variant="ghost" aria-pressed={!increase} onClick={()=>setIncrease(false)}>減らす</Button>
               </div>}
-              <label>{reason==="receipt"||reason==="other"&&increase?"増やす数":"減らす数"}（点）
-                <ClearableInput aria-label="変更する数量" inputMode="numeric" pattern="[0-9０-９]{1,8}" value={quantity}
+              <label>{reason==="receipt"||reason==="other"&&increase?"増やす数":"減らす数"}（点） <RequiredMark/>
+                <ClearableInput aria-required="true" aria-label="変更する数量" inputMode="numeric" pattern="[0-9０-９]{1,8}" value={quantity}
                   onValueChange={setQuantity} placeholder="例：3"/>
               </label>
               {parseCount(quantity)!==undefined&&<small>変更後の在庫：{number((currentSelected.stock??0)+(reason==="receipt"||reason==="other"&&increase?1:-1)*parseCount(quantity)!)} 点</small>}
@@ -418,9 +411,8 @@ export function InventoryScreen({products,initialDraft,canWrite,current,onBack}:
             </InventorySearch>}
           </>}
       </>}
-      {!review&&mode==="history"&&<>
+      {mode==="history"&&<>
         <p>在庫数が変わった記録を新しい順に表示します。</p>
-        <small>機能追加前の履歴は表示されません。</small>
         {historyFilter&&<div className="inventory-selected"><strong>{historyFilter.name}の履歴</strong><Button type="button" variant="outline" disabled={busy} onClick={()=>void changeHistory()}>すべて</Button></div>}
         <Button type="button" variant="outline" disabled={busy} onClick={()=>void changeHistory(historyFilter)}>
           <RotateCcw size={17} aria-hidden="true"/> 更新
@@ -436,13 +428,34 @@ export function InventoryScreen({products,initialDraft,canWrite,current,onBack}:
       </>}
     </section>
     {!blocked&&!pending&&mode!=="history"&&(
-      review ? <div className="inventory-primary-action"><Button disabled={busy||!lines.length||!saved||Boolean(staleLines.length)} onClick={()=>void commit()}>在庫を確定する</Button></div>
-      : !stocktakeBlocked&&!adjustmentBlocked&&(mode==="stocktake"||draft&&isAdjustment(draft)||currentSelected)&&<div className="inventory-primary-action">
-        <Button type="button" disabled={busy||!saved||saveFailure||Boolean(staleLines.length)||
+      !stocktakeBlocked&&!adjustmentBlocked&&(mode==="stocktake"||draft&&isAdjustment(draft)||currentSelected)&&<div className="inventory-primary-action">
+        <ActionReason id="inventory-action-reason-entry" reason={inventoryReason}/><Button aria-describedby={inventoryReason?"inventory-action-reason-entry":undefined} type="button" disabled={busy||!saved||saveFailure||Boolean(staleLines.length)||
           (mode==="stocktake"||draft?lines.length===0:!currentSelected||!parseCount(quantity))}
           onClick={()=>void (mode==="adjustment"&&!draft?prepareAdjustment():beginReview())}>内容を確認する</Button>
       </div>
     )}
+    </div>
+    {review&&<div data-back-retained-front className="inventory-screen">
+      <section className="inventory-card">
+        <BackHeading title="在庫変更の確認" disabled={busy} protect={protect} onBack={()=>setReview(false)}/>
+        {blocked?<p role="alert">店舗・通信状況・権限を確認して開き直してください。</p>:<>
+        {pending&&<div className="inventory-warning" role="status"><strong>在庫の保存結果が未確定です</strong><p>新しく在庫を変更せず、同じ操作の結果を確認してください。</p><Button disabled={busy} onClick={()=>void commit()}>在庫の保存結果を確認</Button></div>}
+      {!pending&&<>
+        <div className="inventory-review-summary">
+          <strong>{isAdjustment(draft)?"入荷・調整の内容":`確認済み ${number(lines.length)} / ${number(tracked.length)} 商品`}</strong>
+          <span>変更 {number(deltaCount)}件{!isAdjustment(draft)&&` ・ 未確認 ${number(uncounted)}件は変更しません`}</span>
+        </div>
+        {staleLines.length>0&&<p className="inventory-warning" role="alert">他の操作により在庫が変わりました。戻って、商品を数え直してください。</p>}
+        <div className="inventory-row-heading" aria-hidden="true"><span>商品</span><span>登録数</span><span>変更後</span><span>差</span></div>
+        <Paginated items={lines} label="確認済み商品" render={page=>page.map(line=><div className="inventory-count-row" key={line.productId}>
+          <ProductTitle product={byId.get(line.productId)}/><span>{number(line.expectedStock)}</span><strong>{number(line.stock)}</strong><Delta value={difference(line.expectedStock,line.stock)}/>
+        </div>)}/>
+        <p className="inventory-note"><Info size={16} aria-hidden="true"/>内容を確認して確定してください。</p>
+      </>}
+        </>}
+      </section>
+      {!blocked&&!pending&&mode!=="history"&&<div className="inventory-primary-action"><ActionReason id="inventory-action-reason-review" reason={inventoryReason}/><Button aria-describedby={inventoryReason?"inventory-action-reason-review":undefined} disabled={busy||!lines.length||!saved||Boolean(staleLines.length)} onClick={()=>void commit()}>在庫を確定する</Button></div>}
+    </div>}
   </div>;
 }
 function HistoryRow({move,filter,disabled}:{move:InventoryMovement;filter?:()=>void;disabled:boolean}){

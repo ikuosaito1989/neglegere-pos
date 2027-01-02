@@ -25,7 +25,7 @@ test("マニュアル検索: 表記ゆれ・AND・同義語・厳格な誤字候
   await expect(row("商品CSVを一括で取り込む")).toBeVisible();
   await search.dispatchEvent("compositionstart");
   await search.fill("ぜったいにない検索語");
-  await expect(page.locator(".search-focus-results")).toHaveAttribute("inert","");
+  await expect(page.locator("[data-back-retained-front] .search-focus-results")).toHaveAttribute("inert","");
   await expect(page.getByText(/該当する記事はありません/)).toBeVisible();
   await search.dispatchEvent("compositionend",{data:"ぜったいにない検索語"});
   await expect(page.getByText(/該当する記事はありません/)).toBeVisible();
@@ -125,8 +125,13 @@ test("オフライン履歴のタイトルだけを検索し、スコープと�
   await page.locator(".shop-select").click();
   await page.getByRole("button",{name:"店舗管理",exact:true}).click();
   await page.getByRole("button",{name:"店舗を追加",exact:true}).click();
-  await page.getByLabel("店舗名",{exact:true}).fill("合成新店舗");
-  await Promise.all([page.waitForNavigation(),page.getByRole("button",{name:"追加して切り替え",exact:true}).click()]);
+  const addScreen=page.locator(".shop-management-screen").filter({has:page.getByRole("heading",{name:"店舗を追加",exact:true})});
+  await expect(addScreen).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+  const newShop=addScreen.getByRole("textbox",{name:"店舗名",exact:true});
+  await newShop.fill("合成新店舗");
+  await expect(newShop).toHaveValue("合成新店舗");
+  await Promise.all([page.waitForNavigation(),addScreen.getByRole("button",{name:"追加して切り替え",exact:true}).click()]);
   await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
   await expect(page.locator(".shop-select span")).toHaveText("合成新店舗");
   await page.getByRole("button",{name:"設定",exact:true}).click();

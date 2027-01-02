@@ -1,3 +1,4 @@
+import {authorizedCatalogScope,prepareConfirmedCatalogProduct} from "./use-product-catalog";
 import {captureBackListGeometry,registerBackListWitness} from "../lib/back-drag-presentation";
 import {useNativeResumeView,type NativeRestore} from "./use-native-resume";
 import {SkeletonBlock,SkeletonImage} from "./skeleton";
@@ -25,7 +26,7 @@ import { ProductBackgroundEditor } from "./product-background-editor";
 import { ProductImagePicker } from "./product-image-picker";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Bell, Package, Plus, Copy, Trash2, ChevronRight, ExternalLink, Search, ImagePlus, X, Barcode, Check, Soup, CupSoda, Shirt, Gem, BookOpen, Gamepad2, HandHeart, Sparkles, Dumbbell, Flower2 } from "lucide-react";
+import { Bell, Package, Plus, Copy, Trash2, ChevronRight, ExternalLink, Search, ImagePlus, X, Barcode, Check, Soup, CupSoda, Shirt, Gem, BookOpen, Gamepad2, HandHeart, Sparkles, Dumbbell, Flower2, Wallet, Star, Smartphone, Armchair, Pencil } from "lucide-react";
 import QR from "qrcode";
 import {
   blank,
@@ -56,11 +57,18 @@ import { sortProducts, type ProductSort } from "../lib/product-sort";
 import { findProductName, isRegistrationBarcode, isRegistrationCodeText, registrationBarcodeNotice, registrationMasterKey, type ScannedCode } from "../lib/product-code";
 import { productMasterLabels, productMasterShortLabels, productMasterLink, productMasterOriginalLinks, type ProductMasterSource } from "../lib/jan-product-master";
 import { currentRegistrationHandoff, registeredScanCode, type ProductRegistrationHandoff } from "../lib/product-registration";
-import {categoryKey,suggestedProductCategory,type DefaultProductCategory} from "../lib/product-category-default";
+import {categoryKey,suggestedProductCategory,defaultProductCategories,type DefaultProductCategory} from "../lib/product-category-default";
 import {useCategorySuggestions} from "./use-category-suggestions";
-const categoryExamples = [
-  ["食品","お弁当・お菓子",Soup],["飲料","コーヒー・ジュース",CupSoda],["衣類","服・靴下",Shirt],["アクセサリー","ピアス・小物",Gem],["雑貨","文具・日用品",Package],["本・CD","本・同人誌・音楽",BookOpen],["おもちゃ","玩具・ゲーム",Gamepad2],["ハンドメイド","手作り作品",HandHeart],["美容・コスメ","化粧品・ケア用品",Sparkles],["スポーツ・アウトドア","運動・キャンプ用品",Dumbbell],["花・植物","花・観葉植物",Flower2]
-] as const;
+import "./product-category-assist.css";
+const categoryInfo:Record<DefaultProductCategory,readonly [string,typeof Package]>={
+  "食品":["お弁当・お菓子",Soup],"飲料":["コーヒー・ジュース",CupSoda],"衣類":["服・靴下",Shirt],
+  "アクセサリー":["ピアス・小物",Gem],"雑貨":["日用品・小物",Package],"本・CD":["本・同人誌・音楽",BookOpen],
+  "おもちゃ":["玩具・ゲーム",Gamepad2],"ハンドメイド":["手作り作品",HandHeart],"美容・コスメ":["化粧品・ケア用品",Sparkles],
+  "スポーツ・アウトドア":["運動・キャンプ用品",Dumbbell],"花・植物":["花・観葉植物",Flower2],
+  "バッグ・財布":["かばん・財布",Wallet],"キャラクターグッズ":["アクスタ・缶バッジ",Star],"家電・電子機器":["スマホ・充電器",Smartphone],
+  "家具・インテリア":["椅子・照明",Armchair],"文房具":["ペン・ノート",Pencil],
+};
+const categoryExamples=defaultProductCategories.map(name=>[name,...categoryInfo[name]] as const);
 function ProductCodes({product}:{product:Product}) {
   return product.scanCode&&isRegistrationCodeText(product.scanCode)?<div className="product-code-chips"><span><Barcode size={14} aria-hidden="true"/>市販品バーコード</span></div>:null;
 }
@@ -313,7 +321,7 @@ export function Products({
     set(current=>current?.id===id&&current.name===name&&!current.category&&categoryScopeCurrent(scope,id)?{...current,category:suggestedProductCategory(name,currentCategoryNames.current,category)}:current);
   },[categoryScopeCurrent]);
   const semanticCategories=useCategorySuggestions(draft?.id,draft?listScope():undefined,draft?.name??"",Boolean(draft&&categoryAssist&&!draft.category&&!busy&&!addingCategory),categoryScopeCurrent,applyAutomaticCategory);
-  const semanticCategoryNames=draft&&!draft.category?semanticCategories.map(category=>suggestedProductCategory(draft.name,availableCategoryNames,category)).filter(Boolean):[];
+  const semanticCategoryNames=draft&&!draft.category?[...new Set(semanticCategories.map(category=>suggestedProductCategory(draft.name,availableCategoryNames,category)).filter(Boolean))]:[];
   const [photoKind, setPhotoKind] = useState<"photo" | "emoji">("photo");
   const [background, setBackground] = useState<(BackgroundEditorSession & { productId: string; scope: string; original: string })>();
   const backgroundPermission = useShared(backgroundWriteAllowed);
@@ -331,7 +339,7 @@ export function Products({
     const scope=listScope();
     try{
       await prepareNavigation("inventory:home",()=>loadInventoryDraft(),value=>{
-        returnView.current={top:getPageScrollPosition(),scope,database:db};
+        returnView.current={top:getPageScrollPosition(),scope,database:db,preview:captureBackListGeometry(listPane.current)};
         setInventoryScreen({scope,draft:value});
       },()=>inventoryCurrent(scope));
     }catch(error){fail(error);}
@@ -411,11 +419,11 @@ export function Products({
   const listPane=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
     const node=listPane.current,record=returnView.current;
-    if(!draftId||!node||!record?.preview)return;
+    if((!draftId&&!inventoryScreen)||!node||!record?.preview)return;
     return registerBackListWitness(node,()=>record===returnView.current&&record.database===db&&record.scope===listScope()&&
       (!remoteId||(()=>{const state=useShared.getState();return state.active?.id===remoteId&&state.active.role!=="cashier"&&
         !state.offline&&!state.pendingCount&&!state.error&&!state.syncError&&!state.syncingInitial;})()));
-  },[draftId]);
+  },[draftId,inventoryScreen]);
   const duplicateFromList = async (product:Product) => {
     if(busy||draft||inventoryScreen||!canDelete)return;
     const scope=listScope(), selectedDb=db;
@@ -535,8 +543,11 @@ export function Products({
         throw Error("店舗または権限を確認し、開き直してください");
       operation=pendingSaveView.begin(product.id);
       stop=startLoading("商品を削除中…");
+      const catalogScope=authorizedCatalogScope();
       const settled=await remove(product.id, product.updatedAt);
+      const publishProduct=await prepareConfirmedCatalogProduct(catalogScope,product.id);
       flushSync(()=>{
+        publishProduct?.();
         pendingSaveView.finish(operation,settled);
         set(current=>current?.id===product.id?undefined:current);
         notify("商品を削除しました");
@@ -557,8 +568,10 @@ export function Products({
     wait(true);
     const stop=startLoading("商品保存結果を確認中…");
     try{
+      const catalogScope=authorizedCatalogScope();
       const settled=await confirmPendingProductSave(entry);
-      flushSync(()=>{pendingSaveView.finish(operation,entry,settled);notify("商品保存結果を確認しました");});
+      const publishProduct=await prepareConfirmedCatalogProduct(catalogScope,entry.id);
+      flushSync(()=>{publishProduct?.();pendingSaveView.finish(operation,entry,settled);notify("商品保存結果を確認しました");});
     }catch(error){fail(error);}
     finally{stop();wait(false);}
   }
@@ -714,6 +727,7 @@ export function Products({
           const f = new FormData(e.currentTarget);
           if (addingCategory && !String(f.get("newCategory")).trim())
             throw Error("カテゴリー名を入力してください");
+          const catalogScope=authorizedCatalogScope();
           const settled=await save(
             {
               ...p,
@@ -731,11 +745,13 @@ export function Products({
             photoChanged.current && (!edit || src !== initialPhoto.current) ? src : undefined,
           );
 
+          const publishProduct=await prepareConfirmedCatalogProduct(catalogScope,p.id);
           masterRequest.current++;
           // Commit the settled journal projection and list together, while
           // the operation overlay is still active. The stale LiveQuery can
           // never reveal the recovery card between these frames.
           flushSync(()=>{
+            publishProduct?.();
             pendingSaveView.finish(operation,settled);
             set(undefined);
             notify("商品を保存しました");
@@ -744,8 +760,11 @@ export function Products({
           if(e instanceof ProductSaveUncertain){
             const entry=await db.pendingProductSaves.get(p.id).catch(()=>undefined);
             if(entry)recoverOperation(e,async()=>{
+              const currentCatalogScope=authorizedCatalogScope();
               const settled=await confirmPendingProductSave(entry);
+              const publishProduct=await prepareConfirmedCatalogProduct(currentCatalogScope,entry.id);
               flushSync(()=>{
+                publishProduct?.();
                 pendingSaveView.finish(operation,entry,settled);
                 set(undefined);
                 notify("商品保存結果を確認しました");
@@ -990,6 +1009,14 @@ export function Products({
             <option value="new">新しいカテゴリーを追加</option>
           </select>
         </label>
+        {categoryAssist&&!busy&&!addingCategory&&semanticCategoryNames.length>0&&<div className="category-assist" role="group" aria-label="商品名からのカテゴリー候補">
+          <small>候補</small>
+          {semanticCategoryNames.map(name=><button key={name} type="button" onClick={()=>{
+            if(!categoryScopeCurrent(draftScope.current,p.id))return;
+            protectCategory(p.id);setAddingCategory(false);setNewCategory("");
+            set(current=>current?.id===p.id&&current.name===p.name&&draftScope.current===listScope()?{...current,category:name}:current);
+          }}>{name}</button>)}
+        </div>}
         {addingCategory && (
           <div className="stack">
             <label>新しいカテゴリー名 <RequiredMark /><ClearableInput name="newCategory" required value={newCategory} onValueChange={setNewCategory}/></label>

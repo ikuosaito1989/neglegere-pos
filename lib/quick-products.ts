@@ -37,6 +37,8 @@ export async function readQuickSelection(): Promise<{
   pins: string[];
   ranked: boolean;
   products:Product[];
+  // Read only the chosen three cached thumbnails inside the verified snapshot.
+  images:Record<string,string>;
   day: string;
   catalogVersion: number;
   salesReadable: boolean;
@@ -47,7 +49,7 @@ export async function readQuickSelection(): Promise<{
   const catalogVersion = useShared.getState().catalogVersion;
   const now = Date.now();
   const window = quickProductWindow(now);
-  const tables = readSales ? [db.products, db.settings, db.sales, db.saleItems,db.cartDrafts,db.pendingSales] : [db.products, db.settings];
+  const tables = readSales ? [db.products, db.settings, db.sales, db.saleItems,db.productImages,db.cartDrafts,db.pendingSales] : [db.products, db.settings,db.productImages];
   const result = await db.transaction("r", tables, async () => {
     scope.verify();
     const savedPins=parsePins((await db.settings.get(quickPinsKey(scope)))?.name);
@@ -92,6 +94,7 @@ export async function readQuickSelection(): Promise<{
       for(const row of rows)if(row)candidates.set(row.id,row);
     }
     const ranking = rankQuickProducts([...candidates.values()],pins,sales,items,now);
+    const photos=await db.productImages.bulkGet(ranking.ids);
     // Know the first-use state before mounting register content. The same
     // authorized read also reserves illustration geometry on the first paint.
     const firstStatus=readSales?await (async()=>{
@@ -99,7 +102,7 @@ export async function readQuickSelection(): Promise<{
       const [products,holds,pending]=await Promise.all([db.products.filter(p=>!p.deleted).limit(1).count(),db.cartDrafts.where("scope").equals(scope.key).filter(row=>row.status==="held"||Boolean(row.payment)).count(),db.pendingSales.count()]);
       return {sales,products,holds,pending,key:scope.key};
     })():undefined;
-    return { pins, ...ranking,firstStatus, products:ranking.ids.map(id=>candidates.get(id)).filter((p):p is Product=>Boolean(p)) };
+    return { pins, ...ranking,firstStatus, products:ranking.ids.map(id=>candidates.get(id)).filter((p):p is Product=>Boolean(p)),images:Object.fromEntries(photos.filter(photo=>photo!==undefined).map(photo=>[photo.id,photo.src])) };
   });
   scope.verify();
   if (readSales !== salesAllowed(scope) || window.lastDay !== quickProductWindow(Date.now()).lastDay) throw Error("店舗データを読み直してください");

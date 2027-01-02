@@ -1,3 +1,4 @@
+import {ActionReason,RequiredMark,RequiredLegend} from "./required-field";
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Button } from "./button";
@@ -69,16 +70,16 @@ export function GrossProfit({initial,today}:{initial:PreparedGross;today:string}
         <option>日次</option><option>月次</option><option>任意期間</option>
       </select>
     </label>
-    <div className="sales-export-period">
-      {mode==="日次"?<label>日付<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>:
-        mode==="月次"?<label>対象月<input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label>:
+    <RequiredLegend/><div className="sales-export-period">
+      {mode==="日次"?<label>日付 <RequiredMark/><input aria-required="true" type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>:
+        mode==="月次"?<label>対象月 <RequiredMark/><input aria-required="true" type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label>:
         <div className="sales-export-dates">
-          <label>開始日<input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label>
-          <label>終了日<input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label>
+          <label>開始日 <RequiredMark/><input aria-required="true" type="date" value={start} onChange={e=>setStart(e.target.value)}/></label>
+          <label>終了日 <RequiredMark/><input aria-required="true" type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label>
         </div>}
     </div>
-    {!validGrossPeriod(requested)&&<small role="alert">集計期間を確認してください。</small>}
-    <Button type="button" className="w-full" disabled={preparing||!validGrossPeriod(requested)||same(period,requested)} onClick={submit}>集計する</Button>
+
+    <ActionReason id="gross-period-reason" reason={!preparing&&(!validGrossPeriod(requested)?"集計期間を確認してください。":same(period,requested)?"選択期間は集計済みです。":false)}/><Button aria-describedby={!preparing&&(!validGrossPeriod(requested)||same(period,requested))?"gross-period-reason":undefined} type="button" className="w-full" disabled={preparing||!validGrossPeriod(requested)||same(period,requested)} onClick={submit}>集計する</Button>
     <p className="muted" aria-live="polite">{period.start} 〜 {period.end}（日本時間）</p>
     {!result?<p role="status">同期状況を確認してから、もう一度粗利を開いてください。</p>:<>
       <div className="gross-profit-total">

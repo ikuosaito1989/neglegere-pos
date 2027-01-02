@@ -1,6 +1,5 @@
 "use client";
 import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
-import {findBackControl} from "../lib/back-gesture";
 import {GuideArt} from "./guide-art";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import {Package,Barcode,ScanLine,ChartNoAxesColumn,Settings,ChevronLeft,ChevronRight} from "lucide-react";
@@ -21,7 +20,7 @@ export function FirstGuideDialog({onDismiss}:{onDismiss:()=>void}){
   const dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null),content=useRef<HTMLDivElement>(null),forward=useRef<HTMLButtonElement>(null);
   const dismissRef=useRef(onDismiss),dismissed=useRef(false);
   const [step,setStep]=useState(0);
-  useSurfaceBackSwipe(step>0,()=>dialog.current,surface=>findBackControl(surface,"[data-guide-back]"));const title=useId(),description=useId();
+  useSurfaceBackSwipe(step>0,()=>dialog.current);const title=useId(),description=useId();
   const drag=useRef<{id:number;x:number;y:number}|null>(null);
   const slide=slides[step],last=step===slides.length-1,Icon=slide.Icon;
   useEffect(()=>{dismissRef.current=onDismiss;},[onDismiss]);
@@ -73,7 +72,7 @@ export function FirstGuideDialog({onDismiss}:{onDismiss:()=>void}){
       <div className="first-guide-hint"><Icon size={18} aria-hidden="true"/><span>下の「{slide.tab}」タブで操作できます</span></div>
     </div>
     <div className="first-guide-controls">
-      {step>0&&<Button type="button" variant="outline" data-guide-back onClick={()=>move(-1)}><ChevronLeft size={16} aria-hidden="true"/>戻る</Button>}
+      {step>0&&<Button type="button" variant="outline" data-guide-back data-back="screen" onClick={()=>move(-1)}><ChevronLeft size={16} aria-hidden="true"/>戻る</Button>}
       <Button ref={forward} type="button" onClick={()=>last?dismiss():move(1)}>{last?"はじめる":<>次へ<ChevronRight size={17} aria-hidden="true"/></>}</Button>
     </div>
   </dialog>;

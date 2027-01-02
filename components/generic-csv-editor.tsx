@@ -33,7 +33,7 @@ export function GenericCsvEditor({initial,remembered,entries,onApply,onBack,scro
     {step==="columns"?<>
       <div className="between"><h3>出力する列</h3><Button variant="ghost" onClick={()=>{edit(genericDefaults());setRemember(remembered);setAdding(false);}}><RotateCcw size={16}/>初期値に戻す</Button></div>
       <small>列名を変更し、取っ手をドラッグするか上下ボタンで並べ替えられます。必須の列は削除できません。</small>
-      <small>元の項目・CSVに出す列名</small>
+      <small>元の項目・CSVに出す列名（入力必須）</small>
       <ol className="generic-column-list" aria-label="出力する列">{draft.columns.map((column,index)=>{
         const [,label]=genericField(column.field),required=requiredGenericField(column.field);
         return <li className="generic-column" data-generic-column={index} data-drag-target={dragTarget===index||undefined} key={column.field}>
@@ -44,7 +44,7 @@ export function GenericCsvEditor({initial,remembered,entries,onApply,onBack,scro
               onPointerUp={e=>{const d=drag.current;if(!d||d.id!==e.pointerId)return;drag.current=undefined;setDragTarget(undefined);reorder(d.from,d.to);}}
               onPointerCancel={()=>{drag.current=undefined;setDragTarget(undefined);}}
               onKeyDown={e=>{if(e.key==="ArrowUp"||e.key==="ArrowDown"){e.preventDefault();reorder(index,index+(e.key==="ArrowUp"?-1:1));}}}><GripVertical size={20}/></Button>
-            <label><span>{label}{required&&<small className="generic-required"> 必須</small>}</span><input aria-label={label+"の列名"} maxLength={60} value={column.name} onChange={e=>edit({...draft,columns:draft.columns.map(c=>c.field===column.field?{...c,name:e.target.value}:c)})}/></label>
+            <label><span>{label}{required&&<small className="generic-required"> 必須</small>}</span><input aria-required="true" aria-label={label+"の列名"} maxLength={60} value={column.name} onChange={e=>edit({...draft,columns:draft.columns.map(c=>c.field===column.field?{...c,name:e.target.value}:c)})}/></label>
             <Button type="button" size="icon" variant="ghost" aria-label={label+"を削除"} disabled={required} title={required?"必須列は削除できません":"列を削除"} onClick={()=>edit({...draft,columns:draft.columns.filter(c=>c.field!==column.field)})}><X size={20}/></Button>
           </div>
           <div className="generic-column-order"><Button size="icon" variant="outline" aria-label={label+"を上へ"} disabled={index===0} onClick={()=>reorder(index,index-1)}><ArrowUp size={18}/></Button><Button size="icon" variant="outline" aria-label={label+"を下へ"} disabled={index===draft.columns.length-1} onClick={()=>reorder(index,index+1)}><ArrowDown size={18}/></Button></div>
@@ -55,8 +55,8 @@ export function GenericCsvEditor({initial,remembered,entries,onApply,onBack,scro
         <Button variant="outline" onClick={()=>{const row=missing.find(([field])=>field===candidate)??missing[0];edit({...draft,columns:[...draft.columns,{field:row[0],name:row[2]}]});setAdding(false);setCandidate(undefined);}}>追加する</Button></div>:
         <Button variant="outline" disabled={!missing.length} onClick={()=>{setCandidate(undefined);setAdding(true);}}><Plus size={18}/>出力する項目を追加</Button>}
       <small>補助科目・税区分・摘要などを追加できます。</small>
-      {validation&&<p role="alert" className="danger">{validation}</p>}
-      <Button disabled={!!validation} onClick={()=>setStep("file")}>次へ：ファイル設定</Button>
+      {validation&&<p id="generic-column-reason" role="alert" className="danger">{validation}</p>}
+      <Button aria-describedby={validation?"generic-column-reason":undefined} disabled={!!validation} onClick={()=>setStep("file")}>次へ：ファイル設定</Button>
     </>:<>
       <h3>ファイル設定</h3>
       <label className="generic-switch"><span>1行目に列名を出力</span><input type="checkbox" checked={draft.header} onChange={e=>edit({...draft,header:e.target.checked})}/></label>
@@ -69,8 +69,8 @@ export function GenericCsvEditor({initial,remembered,entries,onApply,onBack,scro
       <label className="generic-switch"><span>次回もこの設定を使う</span><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/></label>
       <small>この端末・現在の店舗と権限にのみ保存します。クラウドには送信しません。</small>
       <label>設定名（任意）<input maxLength={60} placeholder="税理士さん指定の形式" value={draft.name} onChange={e=>edit({...draft,name:e.target.value})}/></label>
-      {(validation||encodingError||error)&&<p role="alert" className="danger">{validation||encodingError||error}</p>}
-      <Button disabled={!!validation||!!encodingError} onClick={()=>{try{onApply(draft,remember);}catch(e){setError(e instanceof Error?e.message:"形式を保存できませんでした。");}}}>この形式を使う</Button>
+      {(validation||encodingError||error)&&<p id="generic-file-reason" role="alert" className="danger">{validation||encodingError||error}</p>}
+      <Button aria-describedby={validation||encodingError?"generic-file-reason":undefined} disabled={!!validation||!!encodingError} onClick={()=>{try{onApply(draft,remember);}catch(e){setError(e instanceof Error?e.message:"形式を保存できませんでした。");}}}>この形式を使う</Button>
       <Button variant="ghost" onClick={()=>setStep("columns")}><ChevronLeft size={18}/>列名・並び順に戻る</Button>
     </>}
   </div>;

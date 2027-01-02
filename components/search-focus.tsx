@@ -87,7 +87,7 @@ export function useSearchFocus(enabled=true,providedRoot?:RefObject<HTMLElement|
 
 export function SearchFocusHeader({title,finish}:{title:string;finish:()=>void}){
   return <header className="search-focus-heading">
-    <Button variant="ghost" size="icon" type="button" aria-label="検索を閉じる" onClick={finish}><ChevronLeft aria-hidden="true"/></Button>
+    <Button variant="ghost" size="icon" type="button" data-back="search" aria-label="検索を閉じる" onClick={finish}><ChevronLeft aria-hidden="true"/></Button>
     <strong>{title}</strong><Button variant="ghost" type="button" onClick={finish}>完了</Button>
   </header>;
 }

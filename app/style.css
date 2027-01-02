@@ -1311,7 +1311,7 @@ body[data-back-gesture]:not(:has([data-back-live]))::after {
 }
 
 /* The server cannot read the selected shared store from browser storage. */
-[data-pos-remote] main[data-shop-initial] > :not(.loading-overlay) {
+:is([data-pos-remote],[data-pos-entry-tab]) main[data-shop-initial] > * {
   display: none;
 }
 
@@ -1320,7 +1320,7 @@ body[data-back-gesture]:not(:has([data-back-live]))::after {
 }
 
 .loading-overlay[data-loading],
-[data-pos-remote] main[data-shop-initial] > .loading-overlay {
+:is([data-pos-remote],[data-pos-entry-tab]) .loading-overlay[data-startup-initial] {
   display: grid;
   position: fixed;
   inset: 0;
@@ -1331,6 +1331,13 @@ body[data-back-gesture]:not(:has([data-back-live]))::after {
   backdrop-filter: blur(5px);
   padding: 24px;
   touch-action: none;
+}
+/* Cold start is one opaque surface: the pre-hydration fallback, confirmed
+   store and catalog cannot reveal different underlying navigation/skeletons. */
+.loading-overlay[data-startup-loading] {
+  background: var(--bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .pull-refresh {
@@ -3027,9 +3034,13 @@ html[data-ios-standalone],html[data-ios-standalone] body {overscroll-behavior-x:
 .manual-image-caption {margin:0;padding:12px 16px;text-align:center;color:var(--sub);background:var(--paper);border-top:1px solid var(--line);font-size:13px;line-height:1.5;}
 
 /* Only unchanged chrome decoration accompanies the authorized retained list. */
+[data-back-retained-pane][hidden]{display:none!important;}
 [data-back-chrome-render]{position:fixed;inset:0;z-index:1;pointer-events:none!important;}
 [data-back-chrome-render] *{pointer-events:none!important;}
-[data-back-chrome-render] nav > div{background:var(--paper);-webkit-backdrop-filter:none;backdrop-filter:none;}
+/* Keep native scrollbar geometry stable while suppressing transient thumbs. */
+:root[data-pos-back-live],:root[data-pos-back-live] body,:root[data-pos-back-live] [data-back-live],:root[data-pos-back-live] [data-back-retained-active],:root[data-pos-back-live] main{scrollbar-color:transparent transparent;}
+:root[data-pos-back-live] main,:root[data-pos-back-live] [data-back-live]{overflow-x:clip;}
+:root[data-pos-back-live] ::-webkit-scrollbar-thumb{background:transparent!important;}
 [data-back-rear-paper],[data-back-front-paper]{position:fixed;top:0;bottom:0;background:var(--bg);z-index:0;pointer-events:none!important;}
 [data-back-front-paper]{z-index:2;}
 

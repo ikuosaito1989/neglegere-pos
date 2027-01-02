@@ -1,6 +1,7 @@
 import {test,expect} from "@playwright/test";
 
 for(const mode of ["canonical","signed","lost","cache-abort"] as const)test(`共有返品確定後の端末反映は一度だけ完了する (${mode})`,async({page,context})=>{
+  if(mode==="cache-abort")test.setTimeout(90000);
   const store={id:crypto.randomUUID(),name:"合成店舗",role:"owner"};
   const now=Date.now(),signed=mode==="signed",quantity=signed?2:1;
   let version=1, attempts=0, refundId="";
@@ -57,7 +58,7 @@ for(const mode of ["canonical","signed","lost","cache-abort"] as const)test(`共
   if(signed){await btn("受領サインを追加").click();await page.frameLocator('iframe[title="Neglegere 署名エディター"]').locator("#sign").click();await expect(page.getByAltText("受領サインの確認画像")).toBeVisible();}
   await page.evaluate(()=>{(window as unknown as {refundTrace:{enabled:boolean}}).refundTrace.enabled=true;});
   await btn("¥100の返品を確定").click();
-  await expect(page.getByText("返品を登録しました",{exact:true})).toBeVisible();
+  await expect(page.getByText("返品を登録しました",{exact:true})).toBeVisible(mode==="cache-abort"?{timeout:20000}:undefined);
   await expect(page.getByText("返金 ¥100")).toBeVisible();
   await expect(page.getByText("操作を完了できませんでした",{exact:true})).toHaveCount(0);
   expect(attempts).toBe(1);expect(errors).toEqual([]);

@@ -2,7 +2,6 @@ import { Check, X, CircleHelp } from "lucide-react";
 import { useId, useRef } from "react";
 import { Button } from "./button";
 import { useSurfaceBackSwipe } from "./use-surface-back-swipe";
-import { findBackControl } from "../lib/back-gesture";
 
 // Matches shared-store authorization in app/page.tsx, components/reports.tsx,
 // components/sharing.tsx and voice-clone/server/pos/service.ts.
@@ -32,8 +31,7 @@ export function RoleGuide({text=false}: {text?:boolean} = {}) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   function close() { dialog.current?.close(); }
-  useSurfaceBackSwipe(true,()=>dialog.current?.open?dialog.current:null,
-    surface=>findBackControl(surface,'button[aria-label="権限の説明を閉じる"]'),false,true);
+  useSurfaceBackSwipe(true,()=>dialog.current?.open?dialog.current:null,{allowLinks:false,physicalTarget:true});
   return (
     <>
       <button type="button" className={text?"invite-role-guide-link":"role-guide-trigger"} aria-label={text?"権限の詳細を見る":"権限について"} aria-haspopup="dialog"
@@ -51,7 +49,7 @@ export function RoleGuide({text=false}: {text?:boolean} = {}) {
         <div className="role-guide-content" tabIndex={-1} ref={node => { node?.setAttribute("autofocus", ""); }}>
           <div className="role-guide-heading">
             <h2 id={id + "-title"}>権限について</h2>
-            <Button type="button" size="icon" variant="ghost" aria-label="権限の説明を閉じる" onClick={close}><X aria-hidden="true" /></Button>
+            <Button type="button" size="icon" variant="ghost" data-back="screen" aria-label="権限の説明を閉じる" onClick={close}><X aria-hidden="true" /></Button>
           </div>
           <div className="role-guide-body">
             <p id={id + "-description"}>招待・編集する相手の権限を選んでください。</p>

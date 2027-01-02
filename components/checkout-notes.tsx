@@ -84,9 +84,9 @@ export function CheckoutNotesEditor({ disabled }: { disabled: boolean }) {
             aria-invalid={!checkoutNote.safeParse(discountReason).success || undefined} disabled={saving}
             placeholder="まとめ買い・イベント割引など"/>
           <small className="text-right">{[...discountReason].length}/{maxCheckoutNoteLength}</small>
-          {!valid && <small role="alert" className="payment-amount-error">各300文字以内・入力可能な文字で記入してください。</small>}
+          {!valid && <small id={id+"-error"} role="alert" className="payment-amount-error">各300文字以内・入力可能な文字で記入してください。</small>}
           <small>店舗内の履歴・売上明細CSVに保存します。領収書・レシート・お客さま向け画面には表示しません。個人情報は入力しないでください。</small>
-          <Button type="submit" disabled={disabled || saving || !valid}>メモを反映</Button>
+          <Button type="submit" aria-describedby={!valid?id+"-error":undefined} disabled={disabled || saving || !valid}>メモを反映</Button>
         </form>
       </div>
     </dialog>

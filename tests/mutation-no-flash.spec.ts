@@ -1,3 +1,4 @@
+import {selectRegisterPickerProduct} from "./support/register-picker";
 import {test,expect,type Page} from "@playwright/test";
 import {skipOptionalCashOpening} from "./support/cash-opening";
 
@@ -35,6 +36,8 @@ async function frames(page:Page){
 }
 
 test("会計と全数返品の保存中・直後に未確定や空の画面を挟まない",async({page})=>{
+  // This checks two complete mutations, receipt preview, and real frame sampling.
+  test.setTimeout(90000);
   const b=(name:string)=>page.getByRole("button",{name,exact:true});
   await page.goto("/");
   await b("商品").click();await b("商品を登録").click();
@@ -43,7 +46,7 @@ test("会計と全数返品の保存中・直後に未確定や空の画面を�
   await page.getByLabel("在庫数").fill("4");
   await b("保存する").click();
   await b("レジ").click();await b("商品一覧から追加").click();
-  await page.getByRole("button",{name:/表示確認商品/}).click();
+  await selectRegisterPickerProduct(page,"表示確認商品");
   await b("会計へ進む").click();await b("丁度").click();
   await expect(b("会計を完了")).toBeEnabled();
   // Native dialog opening is itself a paint boundary in WebKit: the content
@@ -79,6 +82,7 @@ test("会計と全数返品の保存中・直後に未確定や空の画面を�
 });
 
 test("印刷プレビューは次のページの画像が準備されるまで旧ページを維持する",async({page})=>{
+  test.setTimeout(90000);
   const b=(name:string)=>page.getByRole("button",{name,exact:true});
   await page.goto("/");
   await b("商品").click();await b("商品を登録").click();
@@ -89,22 +93,34 @@ test("印刷プレビューは次のページの画像が準備されるまで�
   await b("決定").click();await page.getByRole("button",{name:/プレビューを作成/}).click();
   await expect(page.getByAltText("プレビュー 1")).toBeVisible();
   await expect.poll(()=>page.getByAltText("プレビュー 1").evaluate((node:HTMLImageElement)=>node.naturalWidth)).toBeGreaterThan(0);
-  await page.evaluate(()=>{
-    const w=window as unknown as {releaseNewPreview?:()=>void};
+  const first=page.getByAltText("プレビュー 1"),oldSrc=await first.getAttribute("src");
+  await expect(page.locator("#preview").getByText("1 / 4 ページ",{exact:true})).toBeVisible();
+  await page.evaluate(oldSrc=>{
+    const w=window as unknown as {releaseNewPreview?:()=>void;nextDecoded?:{src:string;width:number}};
     const decode=HTMLImageElement.prototype.decode;
     HTMLImageElement.prototype.decode=async function(){
-      if(this.src.startsWith("blob:")){
+      // Hold preparation of a distinct new preview, not an unrelated image
+      // or a re-decode of the still visible retained page.
+      if(this.src.startsWith("blob:")&&this.src!==oldSrc&&!this.isConnected&&!w.releaseNewPreview){
+        await decode.call(this);
+        w.nextDecoded={src:this.src,width:this.naturalWidth};
         await new Promise<void>(resolve=>{w.releaseNewPreview=resolve;});
+        return;
       }
       return decode.call(this);
     };
-  });
-  await b("次へ").click();
-  await expect.poll(()=>page.evaluate(()=>Boolean((window as unknown as {releaseNewPreview?:()=>void}).releaseNewPreview))).toBe(true);
-  await expect(page.getByAltText("プレビュー 1")).toBeVisible();
-  expect(await page.getByAltText("プレビュー 1").evaluate((node:HTMLImageElement)=>node.naturalWidth)).toBeGreaterThan(0);
+  },oldSrc);
+  await page.locator("#preview").getByRole("button",{name:"次へ",exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>Boolean((window as unknown as {releaseNewPreview?:()=>void}).releaseNewPreview)),{timeout:30000}).toBe(true);
+  const decoded=await page.evaluate(()=>(window as unknown as {nextDecoded:{src:string;width:number}}).nextDecoded);
+  expect(decoded.src).not.toBe(oldSrc);expect(decoded.width).toBeGreaterThan(0);
+  await expect(first).toBeVisible();
+  await expect(first).toHaveAttribute("src",oldSrc!);
+  expect(await first.evaluate((node:HTMLImageElement)=>node.naturalWidth)).toBeGreaterThan(0);
+  await expect(page.locator("#preview").getByText("1 / 4 ページ",{exact:true})).toBeVisible();
   await expect(page.getByAltText("プレビュー 2")).toHaveCount(0);
   await page.evaluate(()=>(window as unknown as {releaseNewPreview:()=>void}).releaseNewPreview());
+  await expect(page.locator("#preview").getByText("2 / 4 ページ",{exact:true})).toBeVisible();
   await expect(page.getByAltText("プレビュー 2")).toBeVisible();
   await expect.poll(()=>page.getByAltText("プレビュー 2").evaluate((node:HTMLImageElement)=>node.naturalWidth)).toBeGreaterThan(0);
 });

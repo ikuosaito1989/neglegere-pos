@@ -1,3 +1,4 @@
+import {selectRegisterPickerProduct} from "./support/register-picker";
 import {expect,test,type Page,type Locator,type BrowserContext} from "@playwright/test";
 import {skipOptionalCashOpening} from "./support/cash-opening";
 test.use({serviceWorkers:"block"});
@@ -31,7 +32,7 @@ test("K01/K02: 小型・横向き・タブレットの会計操作を中央と�
   await button(page,"商品").click();await button(page,"商品を登録").click();
   await page.getByLabel("商品名",{exact:true}).fill("合成会計商品");await page.getByLabel("価格（円）").fill("100");await button(page,"保存する").click();
   await expect(page.getByText("合成会計商品",{exact:true})).toBeVisible();
-  await button(page,"レジ").click();await button(page,"商品一覧から追加").click();await page.getByText("合成会計商品",{exact:true}).click();
+  await button(page,"レジ").click();await button(page,"商品一覧から追加").click();await selectRegisterPickerProduct(page,"合成会計商品");
   for(const [width,height] of [[320,568],[360,640],[375,667],[390,844],[412,915],[844,390],[768,1024]]){
     await page.setViewportSize({width,height});
     const next=button(page,"会計へ進む");
@@ -93,7 +94,7 @@ for(const [width,height] of [[320,568],[390,844]])test("F03: "+width+"px 期限�
   });
   await page.goto("/");await expect(scan(page)).toBeEnabled({timeout:15000});
   reachable=false;await setFixtureOnline(page,context,browserName,false);await expect(page.getByText("オフライン（会計のみ）",{exact:true})).toBeVisible({timeout:15000});
-  await button(page,"商品一覧から追加").click();await page.getByText(product.name,{exact:true}).last().click();await button(page,"会計へ進む").click();await button(page,"丁度").click();
+  await button(page,"商品一覧から追加").click();await selectRegisterPickerProduct(page,product.name);await button(page,"会計へ進む").click();await button(page,"丁度").click();
   const before=(await rows<Draft>(page,"cartDrafts")).find(d=>d.status==="active");
   expect(before?.cart[0]?.q).toBe(1);expect(before?.checkoutId).toBeTruthy();
   const savedClock=(await rows<{receivedAt:number;serverTime?:number;grant:{issuedAt:number;expiresAt:number}}>(page,"sharedCache"))[0];
@@ -148,10 +149,10 @@ test("F03: サーバー確定・応答消失後の期限切れではクラウド
     throw Error("unexpected API operation");
   });
   await page.goto("/");await expect(scan(page)).toBeEnabled({timeout:15000});
-  await button(page,"商品一覧から追加").click();await page.getByText(product.name,{exact:true}).last().click();
+  await button(page,"商品一覧から追加").click();await selectRegisterPickerProduct(page,product.name);
   await button(page,"会計へ進む").click();await button(page,"丁度").click();await button(page,"会計を完了").click();
   await expect.poll(()=>rows(page,"pendingSales"),{timeout:15000}).toHaveLength(1);
-  await expect(page.getByText("オフライン（会計のみ）",{exact:true})).toBeVisible({timeout:15000});
+  await expect(page.getByText("オフライン（会計のみ）",{exact:true}).filter({visible:true})).toBeVisible({timeout:15000});
   await setFixtureOnline(page,context,browserName,false);
   await expect.poll(()=>rows<Draft>(page,"cartDrafts")).toHaveLength(0);
   const prior=writes[0].id;expect(writes).toEqual([{id:prior,replay:false}]);expect(stock).toBe(4);

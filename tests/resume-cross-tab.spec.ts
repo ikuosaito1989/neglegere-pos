@@ -1,3 +1,4 @@
+import {selectRegisterPickerProduct} from "./support/register-picker";
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import {skipOptionalCashOpening} from "./support/cash-opening";
 test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);context.on("page",p=>void skipOptionalCashOpening(p));});
@@ -190,11 +191,11 @@ test("通信切断・未同期会計の実操作と別タブ復帰は冪等、�
   expect(f.stats().full).toBe(1);
   f.loseResponse();
   await button(page,"商品一覧から追加").click();
-  await page.getByText(f.product.name,{exact:true}).click();
+  await selectRegisterPickerProduct(page,f.product.name);
   await button(page,"会計へ進む").click();
   await page.getByLabel("お預かり（円）").fill("100");
   await button(page,"会計を完了").click();
-  await expect(page.getByText("クラウド保存待ちの会計 1 件",{exact:true})).toBeVisible();
+  await expect(page.getByText("クラウド保存待ちの会計 1 件",{exact:true}).filter({visible:true})).toBeVisible();
   const pending=(await rows<{id:string}>(page,f.store.id,"pendingSales"))[0];
   expect(pending.id).toBe(f.stats().attempts[0]);
   expect(f.stats().uniqueCheckouts).toBe(1);

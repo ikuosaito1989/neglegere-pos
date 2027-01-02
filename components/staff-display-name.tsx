@@ -5,7 +5,7 @@ import {isNavigationInterruption} from "../lib/page-lifecycle";
 import {detailTransition} from "../lib/detail-transition";
 import {BackHeading} from "./back-heading";
 import {Button} from "./button";
-import {RequiredMark,RequiredLegend} from "./required-field";
+import {RequiredMark, RequiredLegend, ActionReason} from "./required-field";
 import {useUnsavedGuard} from "./unsaved-guard";
 import {withLoading} from "../lib/loading";
 import {captureSettingsOwner,clearPendingSettings,listPendingMemberSettings,memberPendingId,pendingRecordBase,stageSettingsSave,SettingsSaveUncertain,type PendingMemberName,type SettingsOwner} from "../lib/pending-settings-save";
@@ -116,7 +116,7 @@ export function StaffDisplayName({edit,store,onBack}:{edit:NameEdit;store:Shared
         <small className="muted">店舗内で使用する名前です。ログイン情報、権限、過去の会計は変更されません。</small>
         {!validName(name)&&<p className="invite-error" role="status">表示名は1〜40文字で入力してください。「管理者」は使用できません。</p>}
         {error&&<p className="invite-error" role="alert">{error}</p>}
-        <Button type="submit" disabled={busy||!online||stale||!changed||!validName(name)}>{busy?"処理中…":unknown?"保存結果を確認":"表示名を保存"}</Button>
+        <ActionReason id="staff-name-reason" reason={!busy&&(!online?"通信接続を確認してください。":stale?"店舗または権限を確認してください。":!validName(name)?"表示名を1〜40文字で入力してください。":!changed?"変更がありません。":false)}/><Button aria-describedby={!busy&&(!online||stale||!changed||!validName(name))?"staff-name-reason":undefined} type="submit" disabled={busy||!online||stale||!changed||!validName(name)}>{busy?"処理中…":unknown?"保存結果を確認":"表示名を保存"}</Button>
         <Button type="button" variant="outline" disabled={busy} onClick={()=>protect(()=>void detailTransition("back",close))}>キャンセル</Button>
       </form>
     </div>

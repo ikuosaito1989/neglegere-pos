@@ -12,7 +12,7 @@ async function setupSale(page:Page){
   await page.getByLabel("税込価格の税率").selectOption("10");
   await page.getByLabel("在庫を管理しない").check();
   await button(page,"保存する").click();await expect(page.getByText("合成CSV商品",{exact:true})).toBeVisible();
-  await button(page,"レジ").click();await button(page,"商品一覧から追加").click();await page.getByText("合成CSV商品",{exact:true}).click();
+  await button(page,"レジ").click();await button(page,"商品一覧から追加").click();await page.getByRole("button",{name:/^合成CSV商品 No\./}).click();
   await button(page,"会計へ進む").click();await button(page,"丁度").click();await button(page,"会計を完了").click();
   await expect(page.getByRole("heading",{name:"会計完了",exact:true})).toBeVisible();
 }

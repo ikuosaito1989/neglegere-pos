@@ -4,7 +4,6 @@ import { useCallback,useEffect,useRef,useState } from "react";
 import HelpChat,{requestCloudHelp} from "./help-chat";
 import { LocalRuriChat } from "./local-ruri-chat";
 import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
-import {findBackControl} from "../lib/back-gesture";
 import type { ChatModel } from "./ai-chat-model";
 import "../app/help/help.css";
 import "../app/local-ai/local-ai.css";
@@ -13,8 +12,7 @@ import "../app/local-ai/local-ai.css";
 // prior questions and replies never become the other engine's context.
 export default function AiChat({active=true,onClose,initialModel="luna"}:{active?:boolean;onClose?:()=>void;initialModel?:ChatModel}) {
   usePosMotionPresentation();
-  useSurfaceBackSwipe(active,()=>document.querySelector<HTMLElement>(".help-chat[data-active]"),
-    surface=>findBackControl(surface,'header > [aria-label="「ぽす」へ戻る"]'),true);
+  useSurfaceBackSwipe(active,()=>document.querySelector<HTMLElement>(".help-chat[data-active]"));
   const [model,setModel]=useState<ChatModel>(initialModel);
   const [fresh,setFresh]=useState(false);
   const [openHistory,setOpenHistory]=useState(false);

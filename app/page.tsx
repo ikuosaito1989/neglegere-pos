@@ -20,7 +20,7 @@ import { useLoading, useVisibleLoading } from "../lib/loading";
 import { useShared, remoteId, refresh, selectShared,sharedStorageReadFailed,sharedStorageReadInterrupted } from "../lib/shared";
 import {retryIdbRead} from "../lib/shared-recovery";
 import { useSharing, ExternalInvite, Sharing } from "../components/sharing";
-import { ShopSwitcher } from "../components/shops";
+import { ShopSwitcher, ShopManagement, type ShopManagementMode } from "../components/shops";
 import { usePullToRefresh } from "../components/use-pull-to-refresh";
 import { useTabNavigation } from "../components/use-tab-navigation";
 import { TabGlassMarker } from "../components/tab-glass-marker";
@@ -48,7 +48,7 @@ import { useQuickPreparation } from "../components/use-quick-preparation";
 import { useReportWarm } from "../components/use-report-warm";
 import { Scanner } from "../components/scanner";
 import { Reports, Preferences,prepareReports,type PreparedReports } from "../components/reports";
-import { usePOS, fail } from "../lib/store";
+import { usePOS, fail, notify } from "../lib/store";
 import { initializeCartDrafts, invalidateCartDrafts, useCartDrafts } from "../lib/cart-drafts";
 import { offlineCheckoutExpiredMessage } from "../lib/shared-offline";
 import { expiryGuidance } from "../components/offline-checkout-notice";
@@ -68,6 +68,7 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsMenuVisit, setSettingsMenuVisit] = useState(0);
   const [settingsAccountEntry,setSettingsAccountEntry]=useState(false);
+  const [settingsShopEntry,setSettingsShopEntry]=useState<ShopManagementMode>();
   const [helpMounted, setHelpMounted] = useState(false);
   const helpClosing = useRef(false);
   const [manualOpen,setManualOpen]=useState(false);
@@ -144,10 +145,19 @@ export default function App() {
   const { tab, restored, visit, gestures, menu } = useTabNavigation(2,tabs.length,disabledTabs,prepareTab,tabScope,nativeLaunch.initialTab);
   const nativeRestore=nativeLaunch.restore?.snapshot.tab===tab?nativeLaunch.restore:undefined;
   function openCloudSettings(){
-    if(tab===4)guardUnsaved(()=>{flushSync(()=>{setSettingsAccountEntry(true);setSettingsMenuVisit(n=>n+1);});visit(4);});
-    else visit(4,()=>{setSettingsAccountEntry(true);setSettingsMenuVisit(n=>n+1);});
+    if(tab===4)guardUnsaved(()=>{flushSync(()=>{setSettingsShopEntry(undefined);setSettingsAccountEntry(true);setSettingsMenuVisit(n=>n+1);});visit(4);});
+    else visit(4,()=>{setSettingsShopEntry(undefined);setSettingsAccountEntry(true);setSettingsMenuVisit(n=>n+1);});
   }
   const consumeAccountEntry=useCallback(()=>setSettingsAccountEntry(false),[setSettingsAccountEntry]);
+  const consumeShopEntry=useCallback(()=>setSettingsShopEntry(undefined),[]);
+  function openShopManagement(mode:ShopManagementMode){
+    if(mode==="add"&&usePOS.getState().cart.length){notify("会計を完了するか、カートを空にしてください");return;}
+    const entry=()=>{setSettingsAccountEntry(false);setSettingsShopEntry(mode);setSettingsMenuVisit(n=>n+1);};
+    // In particular, a product draft must be discarded before we leave
+    // that tab. Never render a store form beside the active product form.
+    if(tab===4)guardUnsaved(()=>{flushSync(entry);visit(4);});
+    else visit(4,entry);
+  }
 
   const external = useSharing(restored ? tab : undefined);
   const sharedId = useSyncExternalStore(
@@ -203,8 +213,24 @@ export default function App() {
     if(!sharedId||active?.id===sharedId||!helpOpen)return;
     if(!helpClosing.current&&history.state?.posAiHelp){helpClosing.current=true;history.back();}
   },[sharedId,active?.id,helpOpen]);
-  const blocked = shopLoading || Boolean(operation);
+  // The document's initial selection, verified store and first authorized
+  // catalog are one startup. Do not expose a placeholder tab or remove the
+  // store loader while the catalog observation is still preparing. Once the
+  // initial destination is ready, normal navigation and refresh take over.
+  const [startupFinished,setStartupFinished]=useState(false);
+  const catalogWaiting=catalogScreen&&catalogAllowed&&!catalogDenied&&(loadedProducts===undefined||Boolean(restoringProduct));
+  const startupPending=!startupFinished&&(!restored||sharedId===undefined||nativeLaunch.waiting||shopLoading||catalogWaiting);
+  useLayoutEffect(()=>{
+    if(startupFinished||startupPending)return;
+    // Latch only after the ready frame commits, before the next paint. A
+    // superseding render/cleanup must not publish a stale readiness decision.
+    let cancelled=false;
+    queueMicrotask(()=>{if(!cancelled)setStartupFinished(true);});
+    return()=>{cancelled=true;};
+  },[startupFinished,startupPending]);
+  const blocked = startupPending || shopLoading || Boolean(operation);
   const initialSync = shopLoading && syncingInitial;
+  const startupCatalogLoading=startupPending&&!shopLoading&&catalogWaiting;
   if (external)
     return (
       <>
@@ -213,10 +239,13 @@ export default function App() {
       </>
     );
   function screen(index: number) {
+    if (!sharedId && archived&&index===4&&settingsShopEntry==="add")
+      return <><ShopSwitcher onHelp={openHelp} onCloud={openCloudSettings} onManagement={openShopManagement}/>
+        <ShopManagement mode="add" onBack={consumeShopEntry}/></>;
     if (!sharedId && archived)
       return (
         <>
-          <ShopSwitcher onHelp={openHelp} onCloud={openCloudSettings}/>
+          <ShopSwitcher onHelp={openHelp} onCloud={openCloudSettings} onManagement={openShopManagement}/>
           <DeviceStorageWarning/>
           <section>
             <h2>店舗を選択してください</h2>
@@ -281,9 +310,11 @@ export default function App() {
         </section>
         </>
       );
+    // The inert startup surface covers the existing catalog preparation.
+    // Keep its normal layout mounted for native cold scroll restoration.
     return (
       <>
-        <ShopSwitcher onHelp={openHelp} onCloud={openCloudSettings}/>
+        <ShopSwitcher onHelp={openHelp} onCloud={openCloudSettings} onManagement={openShopManagement}/>
         <DeviceStorageWarning/>
         {sharedId && !checkoutInProgress && (offline || pendingCount > 0) && (
           <section role="status" className="stack shared-sync-notice">
@@ -321,7 +352,7 @@ export default function App() {
         ) : index === 3 ? (
           <Reports nativeRestore={nativeRestore} onRegister={()=>visit(2)} prepared={preparedReports&&preparedReports.scope===tabScope()?preparedReports.data:undefined}/>
         ) : (
-          <Preferences nativeRestore={nativeRestore} initialAccount={settingsAccountEntry} onAccountOpened={consumeAccountEntry} key={db.name + ":" + (active?.role ?? "local") + ":" + settingsMenuVisit} onHelp={openHelp} onManual={()=>openManual()} />
+          <Preferences nativeRestore={nativeRestore} initialAccount={settingsAccountEntry} onAccountOpened={consumeAccountEntry} initialShopManagement={settingsShopEntry} onShopManagementOpened={consumeShopEntry} key={db.name + ":" + (active?.role ?? "local") + ":" + settingsMenuVisit} onHelp={openHelp} onManual={()=>openManual()} />
         )}
       </>
     );
@@ -341,18 +372,14 @@ export default function App() {
           </a>
         </div>
       </header>
-      {!shopLoading && <InstallGuide inert={Boolean(operation)} /> }
+      {!startupPending&&!shopLoading && <InstallGuide inert={Boolean(operation)} /> }
       <main
         {...gestures}
         key={tab}
         aria-label={tabs[tab]}
-        inert={Boolean(operation)||navigationPending}
+        inert={Boolean(operation)||navigationPending||(startupPending&&!shopLoading&&sharedId!==undefined)}
         data-shop-initial={sharedId === undefined ? "" : undefined}
       >
-        {/* Keep the pre-hydration fallback inside main for the SSR rule. */}
-        {!blocked && sharedId === undefined && (
-          <LoadingOverlay label="店舗を確認中…" visible={false} />
-        )}
         {canRefresh && (
           <div className="pull-refresh">
             <LoaderCircle aria-hidden="true" className="size-6" />
@@ -364,13 +391,16 @@ export default function App() {
       {!blocked&&!navigationPending&&[0,1].includes(tab)&&catalogAllowed&&!catalogDenied&&loadedProducts===undefined&&(
         <DelayedLoadingOverlay navigation label="商品を読み込んでいます…" cancel={()=>visit(2)}/>
       )}
-      {(shopLoading || visibleOperation && visibleOperation.presentation!=="dialog") && (
+      {(startupPending || shopLoading || visibleOperation && visibleOperation.presentation!=="dialog") && (
         <LoadingOverlay
-          label={initialSync ? "店舗のデータを更新中" : visibleOperation?.label ?? "店舗を確認中…"}
-          progress={initialSync ? undefined : visibleOperation?.progress}
+          startup={startupPending}
+          startupInitial={sharedId===undefined}
+          visible={sharedId!==undefined||!startupPending}
+          label={initialSync ? "店舗のデータを更新中" : startupCatalogLoading ? "商品を読み込んでいます…" : startupPending||shopLoading ? "店舗を確認中…" : visibleOperation?.label ?? "店舗を確認中…"}
+          progress={startupPending||shopLoading ? undefined : visibleOperation?.progress}
           initialSyncProgress={initialSync ? syncProgress : undefined}
           progressUnit="ページ"
-          cancel={shopLoading ? undefined : visibleOperation?.cancel}
+          cancel={startupPending||shopLoading ? startupCatalogLoading&&!nativeLaunch.waiting&&!operation ? ()=>visit(2) : undefined : visibleOperation?.cancel}
         />
       )}
       <UpdateNotice settings={tab === 4 || blocked} />
@@ -391,8 +421,8 @@ export default function App() {
                 aria-current={i === tab}
                 disabled={disabledTabs.includes(i)}
                 onClick={() => {
-                  if (i === 4 && tab === 4) guardUnsaved(() => {flushSync(()=>{setSettingsAccountEntry(false);setSettingsMenuVisit(n => n + 1);});visit(i);});
-                  else visit(i,()=>{setSettingsAccountEntry(false);});
+                  if (i === 4 && tab === 4) guardUnsaved(() => {flushSync(()=>{setSettingsAccountEntry(false);setSettingsShopEntry(undefined);setSettingsMenuVisit(n => n + 1);});visit(i);});
+                  else visit(i,()=>{setSettingsAccountEntry(false);setSettingsShopEntry(undefined);});
                 }}
               >
                 <I />
@@ -402,8 +432,8 @@ export default function App() {
           })}
         </div>
       </nav>
-      <AutomaticFirstGuide authorized={sharedId!==undefined&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}
-        ready={!restoringProduct&&!nativeLaunch.waiting&&sharedId!==undefined&&(!catalogScreen||loadedProducts!==undefined)&&(tab!==2||preparedQuick!==undefined)&&!blocked&&!navigationPending&&!external&&!helpOpen&&!manualOpen&&!syncingInitial&&!refreshing&&(!sharedId||!syncError)&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}/>
+      <AutomaticFirstGuide waitingForRegister={tab===2&&preparedQuick===undefined} authorized={sharedId!==undefined&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}
+        ready={!restoringProduct&&!nativeLaunch.waiting&&sharedId!==undefined&&(!catalogScreen||loadedProducts!==undefined)&&!blocked&&!navigationPending&&!external&&!helpOpen&&!manualOpen&&!syncingInitial&&!refreshing&&(!sharedId||!syncError)&&(!sharedId&&!archived||Boolean(sharedId&&active?.id===sharedId&&active.role==="owner"&&account?.owner&&!offline&&!error))}/>
       <DeviceStorageDialog/>
       <OperationRecovery/>
       {helpMounted && (!sharedId || active?.id===sharedId) && <HelpOverlay open={helpOpen} close={closeHelp} />}

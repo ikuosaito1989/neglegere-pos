@@ -1,3 +1,4 @@
+import {selectRegisterPickerProduct} from "./support/register-picker";
 import {test,expect} from "@playwright/test";
 import {readFile} from "node:fs/promises";
 import Papa from "papaparse";
@@ -407,7 +408,7 @@ test("保留からの新規会計はサーバー確定の担当者名を履歴�
   await page.goto("/");
   await expect(button("QR・バーコードをスキャン")).toBeEnabled({timeout:25000});
   await button("商品一覧から追加").click();
-  await page.getByText(product.name,{exact:true}).click();
+  await selectRegisterPickerProduct(page,product.name);
   await button("保留").click();
   await expect(page.getByRole("button",{name:/保留中の会計/})).toContainText("1");
   store.displayName="新担当";

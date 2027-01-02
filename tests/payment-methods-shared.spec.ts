@@ -1,3 +1,4 @@
+import {selectRegisterPickerProduct} from "./support/register-picker";
 import { test, expect } from "@playwright/test";
 
 test("共有店舗のレジのみ権限でも登録済み決済QRだけ会計画面に表示する",async({page})=>{
@@ -25,7 +26,7 @@ test("共有店舗のレジのみ権限でも登録済み決済QRだけ会計画
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
   await expect(button("売上")).toBeDisabled();
   await button("商品一覧から追加").click();
-  await page.getByText(product.name,{exact:true}).click();
+  await selectRegisterPickerProduct(page,product.name);
   await button("会計へ進む").click();
   const method=page.getByLabel("支払い方法");
   await expect(method).toBeVisible();

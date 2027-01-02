@@ -1,10 +1,11 @@
-import {SkeletonBlock} from "./skeleton";
+import {SkeletonBlock,SkeletonImage} from "./skeleton";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { useMemo, useState, useRef, useLayoutEffect, type RefObject } from "react";
 import "./quick-products.css";
-import { ArrowDown, ArrowUp, ChevronRight, LayoutGrid, Plus, Search, Pin, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, LayoutGrid, Plus, Search, Pin, X, Package } from "lucide-react";
 import { Button } from "./button";
 import { Paginated } from "./paginated";
+import {useShared} from "../lib/shared";
 import { db, type Product } from "../lib/db";
 import { useLiveQuery } from "dexie-react-hooks";
 import type { Line } from "../lib/store";
@@ -13,6 +14,15 @@ import {formatProductNumber} from "../lib/product-number";
 import { QUICK_PRODUCT_LIMIT } from "../lib/quick-product-ranking";
 import { quickSelectionMayDisplay, type QuickSelection } from "../lib/quick-products";
 
+// Photos and emoji-generated JPEGs use the same local product image row.
+// The fixed image slot never consumes the number/name/price width.
+function QuickProductThumb({src,pending}:{src?:string;pending?:boolean}){
+  const [failed,setFailed]=useState(false);
+  return <span className="quick-tile-thumb" aria-hidden="true">
+    {src&&!failed?<SkeletonImage src={src} alt="" decoding="async" onError={()=>setFailed(true)}/>:pending?<SkeletonBlock className="quick-tile-image-skeleton"/>:<Package size={16}/>}
+  </span>;
+}
+
 export function QuickProductCard({selection,loading,loadingFailed,cart,disabled,open,add}:{
   selection?:QuickSelection;loading?:boolean;loadingFailed?:boolean;cart:Line[];disabled:boolean;
   open:()=>void;add:(p:Product)=>void;
@@ -20,7 +30,8 @@ export function QuickProductCard({selection,loading,loadingFailed,cart,disabled,
 
   // Resolve current catalog fields, including the actual number, while
   // preserving the prepared ranking and verified store/user scope.
-  const productKey=JSON.stringify([selection?.scope.store,selection?.scope.key,selection?.scope.role,selection?.scope.epoch,selection?.ids,selection?.catalogVersion,selection?.products.map(p=>[p.id,p.updatedAt,p.productNumber])]);
+  const imageKey=selection?JSON.stringify([selection.scope.store,selection.scope.key,selection.scope.role,selection.scope.epoch,selection.ids]):"";
+  const productKey=JSON.stringify([imageKey,selection?.catalogVersion,selection?.products.map(p=>[p.id,p.updatedAt,p.productNumber])]);
   const latestProducts=useLiveQuery(async()=>{
     if(!selection||!quickSelectionMayDisplay(selection))return undefined;
     try{
@@ -33,6 +44,20 @@ export function QuickProductCard({selection,loading,loadingFailed,cart,disabled,
     const products=latestProducts?.key===productKey?latestProducts.products:selection?.products??[];
     return new Map(products.filter(p=>!p.deleted).map(p=>[p.id,p]));
   },[latestProducts,productKey,selection]);
+  // Re-read only the selected (maximum three) local images when the current
+  // shared image download finishes. Never fetch all images or reuse a result
+  // across shop/account/role changes, and don't disturb the frozen ranking.
+  const fetching=useShared(s=>!!s.active&&s.imageFetchStore===s.active.id&&!s.offline&&!s.error);
+  const latestImages=useLiveQuery(async()=>{
+    if(!selection||!quickSelectionMayDisplay(selection))return undefined;
+    try{
+      const rows=await db.productImages.bulkGet(selection.ids);
+      const refs=selection.scope.store?await db.sharedImageRefs.bulkGet(selection.ids):[];
+      if(!quickSelectionMayDisplay(selection))return undefined;
+      return {key:imageKey,fetching,pending:refs.filter(ref=>ref?.pending===1).map(ref=>ref!.id),images:Object.fromEntries(rows.filter(row=>row!==undefined).map(row=>[row.id,row.src]))};
+    }catch{return undefined;}
+  },[imageKey,fetching]);
+  const images=latestImages?.key===imageKey?latestImages.images:selection?.images;
   return <section className="quick-products-card">
     <Button variant="ghost" className="quick-products-list-button" disabled={disabled} onClick={open}>
       <span><LayoutGrid size={20}/>商品一覧から追加</span>
@@ -52,6 +77,8 @@ export function QuickProductCard({selection,loading,loadingFailed,cart,disabled,
           const unavailable=!p||p.stock!==null&&(cart.find(line=>line.p.id===id)?.q??0)>=p.stock;
           return <Button key={id} variant="outline" className="quick-product-tile" disabled={disabled||unavailable}
             aria-label={p?p.name+" "+yen(p.price)+" カートに追加"+(number?" No."+number:"")+(selection.pins.includes(id)?"（固定商品）":"")+(unavailable?"（在庫不足）":""):"販売不可"} onClick={()=>p&&add(p)}>
+            <span className="quick-tile-image-row"><QuickProductThumb key={p?images?.[id]:undefined} src={p?images?.[id]:undefined}
+              pending={!!p&&(latestImages?.key===imageKey?latestImages.pending.includes(id)&&(fetching||latestImages.fetching!==fetching):fetching)}/></span>
             <span className="quick-tile-number-row"><small className={"quick-tile-number"+(number.length>7?" quick-tile-number-wide":"")} aria-hidden={!number||undefined}>{number?"No."+number:""}</small></span>
             <b title={p?.name}>{long?<><span className="quick-tile-name-prefix">{chars.slice(0,6).join("")}</span><span className="quick-tile-name-suffix">…{chars.slice(-5).join("")}</span></>:p?.name??"販売不可"}</b>
             <span className="quick-tile-price-row"><span className={"quick-tile-price"+(p&&yen(p.price).length>=10?" quick-tile-price-wide":"")}>{p?yen(p.price):"―"}</span><span className="quick-tile-plus" aria-hidden="true"><Plus size={13}/></span></span>

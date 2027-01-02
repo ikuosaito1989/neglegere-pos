@@ -128,6 +128,7 @@ writeFileSync(
 [data-pos-reload] #pos-launch{display:none}
 </style>
 <title>ぽす</title><script src="./startup.js"></script>
+<link rel="preload" as="image" href="./pos-logo.webp">
 <link rel="stylesheet" href="./base.css"><link rel="stylesheet" href="./pos.css">
 <script type="module" src="./pos.js"></script></head><body><div id="pos-launch" aria-hidden="true"></div></body></html>`,
 );

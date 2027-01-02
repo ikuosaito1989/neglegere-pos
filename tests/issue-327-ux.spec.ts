@@ -1,3 +1,4 @@
+import {selectRegisterPickerProduct} from "./support/register-picker";
 import {test,expect} from "@playwright/test";
 
 test("数量を直接入力し、在庫・キャンセル・再起動を確認して次の会計へ",async({page,context},info)=>{
@@ -10,7 +11,7 @@ test("数量を直接入力し、在庫・キャンセル・再起動を確認�
   await page.getByLabel("商品名",{exact:true}).fill("数量確認商品");
   await page.getByLabel("価格（円）").fill("300");await page.getByLabel("在庫数",{exact:true}).fill("30");
   await b("保存する").click();
-  await b("レジ").click();await b("商品一覧から追加").click();await page.getByText("数量確認商品",{exact:true}).click();
+  await b("レジ").click();await b("商品一覧から追加").click();await selectRegisterPickerProduct(page,"数量確認商品");
   const row=page.locator(".cart .line").filter({hasText:"数量確認商品"});
   const open=row.getByRole("button",{name:"数量確認商品の数量を変更"});
   await row.getByRole("button",{name:"増やす",exact:true}).click();
@@ -89,7 +90,7 @@ test("編集中に在庫が減っても最新在庫と照合して数量・金�
   await page.getByLabel("商品名",{exact:true}).fill("在庫競合商品");
   await page.getByLabel("価格（円）").fill("300");await page.getByLabel("在庫数",{exact:true}).fill("30");
   await b("保存する").click();await b("レジ").click();await b("商品一覧から追加").click();
-  await page.getByText("在庫競合商品",{exact:true}).click();
+  await selectRegisterPickerProduct(page,"在庫競合商品");
   const count=page.getByRole("button",{name:"在庫競合商品の数量を変更"});
   await count.click();
   const modal=page.getByRole("dialog",{name:"数量を変更"});

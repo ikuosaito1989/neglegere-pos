@@ -4,7 +4,7 @@ import {shopNameLength,validShopName} from "../lib/shop-name";
 import { publicErrorMessage, reportPublicError } from "../lib/public-error";
 import { isNavigationInterruption } from "../lib/page-lifecycle";
 import {useUnsavedGuard} from "./unsaved-guard";
-import { RequiredMark, RequiredLegend } from "./required-field";
+import {RequiredMark, RequiredLegend, ActionReason} from "./required-field";
 import { useEffect,useRef,useState } from "react";
 import { Search,CheckCircle2 } from "lucide-react";
 import { BackHeading } from "./back-heading";
@@ -159,7 +159,7 @@ export function StoreInfoScreen({onBack,prepared}:{onBack:()=>void;prepared?:Pre
         {Object.values(conflict.actual.profile).filter(Boolean).map((value,i)=><small key={i}>{value}</small>)}
         <Button type="button" variant="outline" disabled={busy} onClick={()=>void discardConflict()}>現在の設定を残し保留入力を破棄</Button></section>}
       {uncertain&&scope&&<Button type="button" variant="outline" disabled={busy} onClick={()=>{setBusy(true);void checkResult(scope).catch(e=>showPending(e,scope)).finally(()=>setBusy(false));}}>保存結果を確認する</Button>}
-      <Button type="submit" disabled={busy||uncertain||!validShopName(name,initial?.name)}>保存する</Button>
+      <ActionReason id="store-save-reason" reason={!busy&&!validShopName(name,initial?.name)&&"店舗名を確認してください。"}/><Button aria-describedby={!busy&&!validShopName(name,initial?.name)?"store-save-reason":undefined} type="submit" disabled={busy||uncertain||!validShopName(name,initial?.name)}>保存する</Button>
     </form>}
   </section>;
 }

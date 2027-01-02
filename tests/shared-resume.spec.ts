@@ -176,9 +176,9 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
   await button("商品一覧から追加").click();
   const cashierSearch=page.getByRole("searchbox",{name:"商品検索"});
   await cashierSearch.fill("合成カフェラテ");
-  await expect(page.getByText("該当する商品はありません。",{exact:true})).toBeVisible();
+  await expect(page.getByText("該当する商品はありません。",{exact:true}).filter({visible:true})).toBeVisible();
   await cashierSearch.fill("期間限定抹茶らて");
-  await expect(page.getByText("期間限定抹茶ラテ",{exact:true})).toBeVisible();
+  await expect(page.getByText("期間限定抹茶ラテ",{exact:true}).filter({visible:true})).toBeVisible();
   console.log(JSON.stringify({firstMs,requests:{full,delta,pageReads,completionReads,accountReads},returnedProducts}));
 });
 

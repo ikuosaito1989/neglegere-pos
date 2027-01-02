@@ -145,6 +145,29 @@ async function device(t, width = 375, online = false, platform = "android", guid
   if (guideMode === "show") {
     await page.addInitScript(() => {
       window.launchFrames = [];
+      // Hold the first real ranking transaction on a blank installation.
+      // This is a read-only fixture (no business rows are changed). The
+      // first guide must be usable even before the register is prepared.
+      if (!localStorage.getItem("pos.firstGuide.v1:local:legacy:default")) {
+        const transaction=IDBDatabase.prototype.transaction;
+        let held=false,released=false;
+        window.releaseGuideRanking=()=>{released=true};
+        IDBDatabase.prototype.transaction=function(stores,mode,options){
+          const names=typeof stores==="string"?[stores]:Array.from(stores);
+          if(!held&&mode==="readonly"&&["products","settings","sales","saleItems","productImages","cartDrafts","pendingSales"].every(name=>names.includes(name))){
+            held=true;
+            const locker=transaction.call(this,["products"],"readwrite");
+            const keep=()=>{
+              if(released)return;
+              const request=locker.objectStore("products").get("guide-test-only");
+              request.onsuccess=keep;
+            };
+            keep();
+            window.guideRankingHeld=true;
+          }
+          return transaction.call(this,stores,mode,options);
+        };
+      }
       const sample = () => {
         const launch = document.getElementById("pos-launch");
         if (launch && document.elementFromPoint(innerWidth / 2, innerHeight / 2) === launch) {
@@ -159,7 +182,7 @@ async function device(t, width = 375, online = false, platform = "android", guid
   await page.goto(origin);
   const guide = page.getByRole("dialog", { name: "はじめてガイド" });
   if (guideMode !== "existing") {
-    await expect(guide).toBeVisible();
+    await expect(guide).toBeVisible({timeout:15000});
     if (guideMode === "skip")
       await guide.getByRole("button", { name: "スキップ" }).click();
   }
@@ -248,6 +271,20 @@ for (const platform of ["ios", "android"]) {
   });
 }
 
+// A product choice belongs to the newly opened picker, not the outgoing
+// quick-product tile that remains mounted for the interactive Back gesture.
+async function selectManualProduct(page,name){
+  const picker=page.locator("section.search-focus-surface[data-back-retained-front]");
+  await expect(picker.getByRole("heading",{name:"商品一覧",exact:true})).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide", /.+/);
+  const row=picker.getByRole("button").filter({has:page.getByText(name,{exact:true})});
+  await expect(row).toHaveCount(1);
+  await expect(row).toBeVisible();
+  await row.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await expect(row).toBeInViewport();
+  await row.click();
+}
+
 test("SE2 offline cold launch, checkout, persistence and explicit transfer", async (t) => {
   const { page, button } = await device(t);
   await button("商品").click();
@@ -259,7 +296,7 @@ test("SE2 offline cold launch, checkout, persistence and explicit transfer", asy
   await page.reload();
   await button("レジ").click();
   await button("商品一覧から追加").click();
-  await page.getByText("合成商品", { exact: true }).click();
+  await selectManualProduct(page,"合成商品");
   await button("会計へ進む").click();
   await button("丁度").click();
   await button("会計を完了").click();
@@ -380,6 +417,9 @@ test("external approval is bound to the initiating device and bearer stays out o
 
 test("shared session survives reload, replays a lost checkout once with its UUID, expires and blocks revoked access", async (t) => {
   const { page, button } = await device(t, 375, true);
+  // Only after the real clean-install guide: isolate this accounting scenario
+  // from public model preparation, which is exercised by its own tests.
+  await page.evaluate(()=>localStorage.setItem("pos.manualRuri.autoDisabled","1"));
   const shop = { id: crypto.randomUUID(), name: "合成店舗", role: "owner" };
   const product = {
     id: "P1234567890ABCDEF",
@@ -396,6 +436,7 @@ test("shared session survives reload, replays a lost checkout once with its UUID
     revoked = false;
   await page.addInitScript(({ id }) => {
     window.secure = JSON.stringify("a".repeat(64));
+    localStorage.setItem("pos.manualRuri.autoDisabled","1");
     localStorage.setItem("pos.remote", id);
     localStorage.setItem("pos.session", "session-test");
     localStorage.setItem("pos.tab", "2");
@@ -456,7 +497,7 @@ test("shared session survives reload, replays a lost checkout once with its UUID
   await page.reload();
   await expect(page.locator(".shop-select")).toContainText(shop.name);
   await button("商品一覧から追加").click();
-  await page.getByText(product.name, { exact: true }).click();
+  await selectManualProduct(page,product.name);
   await button("会計へ進む").click();
   await button("丁度").click();
   await button("会計を完了").click();
@@ -735,8 +776,11 @@ for(const platform of ["ios","android"]){
     async function swipe(surface,start=8,y=185,dx=170,dy=0){
       const box=await surface.boundingBox();
       assert.ok(box);
-      const send=(type,m,d)=>client.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x:box.x+start+m,y:box.y+y+d}]});
-      await send("touchStart",0,0);await send("touchMove",dx*.2,dy*.2);await send("touchMove",dx,dy);await send("touchEnd",0,0);
+      // Timestamp a real CDP flick explicitly. Host IPC/CPU delays must not
+      // turn it into an unintended slow-release cancellation.
+      const at=Date.now()/1000-.15;
+      const send=(type,m,d,time)=>client.send("Input.dispatchTouchEvent",{type,timestamp:at+time,touchPoints:type==="touchEnd"?[]:[{x:box.x+start+m,y:box.y+y+d}]});
+      await send("touchStart",0,0,0);await send("touchMove",dx*.2,dy*.2,.02);await send("touchMove",dx,dy,.08);await send("touchEnd",0,0,.09);
     }
     await button("設定").click();await button("アカウント管理").click();
     const account=page.getByRole("heading",{name:"アカウント管理",exact:true});
@@ -744,8 +788,8 @@ for(const platform of ["ios","android"]){
     await button("AIチャット").click();
     const chat=page.locator(".help-chat[data-active]");
     await expect(chat).toBeVisible();await page.waitForTimeout(350);
-    await swipe(chat,8,185,20);await expect(chat).toBeVisible();
-    await swipe(chat,8,185,10,100);await expect(chat).toBeVisible();
+    await swipe(chat,8,185,20);await expect(chat).toBeVisible();await expect(page.locator("html")).not.toHaveAttribute("data-pos-back-live",/.*/);
+    await swipe(chat,8,185,10,100);await expect(chat).toBeVisible();await expect(page.locator("html")).not.toHaveAttribute("data-pos-back-live",/.*/);
     {const box=await chat.boundingBox();await swipe(chat,box.width*.58,185,box.width*.34);}
     await expect(chat).not.toBeVisible();await expect(account).toBeVisible();
     await button("AIチャット").click();await page.getByLabel("AIの種類").selectOption("local");
@@ -763,11 +807,21 @@ for(const platform of ["ios","android"]){
     await expect(dialog).toBeVisible();await page.waitForTimeout(350);
     await dialog.getByRole("link",{name:/商品 登録・在庫/}).click();
     await dialog.getByRole("link",{name:"商品を登録する",exact:true}).click();
-    await expect(dialog.locator("article")).toBeVisible();
-    await page.waitForTimeout(350);await swipe(manual,8,185);await expect(dialog.locator("article")).toHaveCount(0);
-    await expect(dialog.getByRole("heading",{name:"商品",exact:true})).toBeVisible();
-    await page.waitForTimeout(350);await swipe(manual,8,185);await expect(dialog.getByRole("heading",{name:"機能別ガイド"})).toBeVisible();
-    await page.waitForTimeout(350);await swipe(manual,8,185);await expect(dialog).not.toBeVisible();await expect(button("設定")).toHaveAttribute("aria-current","true");
+    const front=manual.locator("[data-back-retained-front]");
+    await expect(front.locator("article")).toBeVisible();
+    async function manualBack(){
+      await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+      const heading=front.locator(".guide-paper h2").first();
+      await heading.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+      const box=await manual.boundingBox(),h=await heading.boundingBox();assert.ok(box&&h);
+      const y=h.y+h.height/2-box.y,x=8;
+      assert.equal(await page.evaluate(({x,y})=>Boolean(document.elementFromPoint(x,y)?.closest("[data-back-retained-front]")),{x:box.x+x,y:box.y+y}),true);
+      await swipe(manual,x,y,box.width*.55);
+    }
+    await manualBack();await expect(front.locator("article")).toHaveCount(0);
+    await expect(front.getByRole("heading",{name:"商品",exact:true})).toBeVisible();
+    await manualBack();await expect(front.getByRole("heading",{name:"機能別ガイド"})).toBeVisible();
+    await manualBack();await expect(dialog).not.toBeVisible();await expect(button("設定")).toHaveAttribute("aria-current","true");
     assert.equal(await page.evaluate(()=>window.loginUrl),undefined);
     await client.detach();
   });
@@ -886,6 +940,9 @@ for (const platform of ["ios", "android"]) {
     const {page, button, guide} = await device(t, platform === "ios" ? 375 : 320, false, platform, "show");
     assert.deepEqual(await page.evaluate(() => window.launchFrames[0]), [true, true, true]);
     await expect(page.locator("#pos-launch")).toHaveCount(0);
+    await page.waitForFunction(()=>window.guideRankingHeld===true);
+    await expect(page.locator(".register-preparation")).toHaveCount(1);
+    await page.evaluate(()=>window.releaseGuideRanking());
     for (let step = 1; step <= 5; step++) {
       await expect(guide.getByText(step + " / 5", {exact:true})).toBeVisible();
       const next = guide.getByRole("button", {name:step === 5 ? "はじめる" : "次へ"});
@@ -896,6 +953,7 @@ for (const platform of ["ios", "android"]) {
     await page.reload();
     await expect(button("商品一覧から追加")).toBeEnabled();
     await expect(guide).toHaveCount(0);
+    assert.equal(await page.evaluate(()=>localStorage.getItem("pos.firstGuide.v1:local:legacy:default")),"shown");
     assert.deepEqual(await page.evaluate(() => window.launchFrames), []);
     await button("設定").click();
     await button("はじめてガイド").click();
@@ -903,6 +961,19 @@ for (const platform of ["ios", "android"]) {
     await guide.getByRole("button", {name:"スキップ"}).click();
     await expect(guide).toBeHidden();
 
+  });
+  test(platform + " skips the native first guide once and reopens without it", async t=>{
+    const {page,button,guide}=await device(t,platform==="ios"?375:320,false,platform,"show");
+    await page.waitForFunction(()=>window.guideRankingHeld===true);
+    await expect(page.locator(".register-preparation")).toHaveCount(1);
+    await guide.getByRole("button",{name:"スキップ"}).click();
+    await page.evaluate(()=>window.releaseGuideRanking());
+    await expect(guide).toBeHidden();
+    await expect(button("商品一覧から追加")).toBeEnabled();
+    await page.reload();
+    await expect(button("商品一覧から追加")).toBeEnabled();
+    await expect(guide).toHaveCount(0);
+    assert.equal(await page.evaluate(()=>localStorage.getItem("pos.firstGuide.v1:local:legacy:default")),"shown");
   });
 }
 
@@ -937,7 +1008,7 @@ if (manifest) for (const platform of ["ios","android"]) {
     await expect(page.getByText("在庫 1")).toBeVisible();
     await button("レジ").click();
     await button("商品一覧から追加").click();
-    await page.getByText("更新後も保持", {exact:true}).click();
+    await page.getByText("更新後も保持", {exact:true}).filter({visible:true}).click();
     await page.addInitScript(() => {
       Object.defineProperty(window, "next", {value:null, writable:true});
       window.otaActive = true;
@@ -1444,7 +1515,8 @@ for(const platform of ["ios","android"]){
     await flick(30,28,90);await expect(heading).toBeVisible();
     await flick(30,2,90);await expect(heading).not.toBeVisible();
     await button("アカウント管理").tap();await expect(heading).toBeVisible();await page.waitForTimeout(350);
-    await flick(42,2,550);await expect(heading).not.toBeVisible();
+    await flick(42,2,550);await expect(heading).toBeVisible();
+    await flick(30,2,80);await expect(heading).not.toBeVisible();
     await expect(button("アカウント管理")).toBeVisible();
   });
 }
@@ -1509,6 +1581,7 @@ for(const platform of ["ios","android"])test(platform+" physical left edge uses 
   const color=await dialog.evaluate(el=>getComputedStyle(el,"::backdrop").backgroundColor);
   const dim=Number(color.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)/)?.[1]);
   assert.ok(dim>0&&dim<=.14);
+  await c.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:Math.round(page.viewportSize().width*.48)+5,y:182}]});
   await c.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});await c.detach();
   await expect(dialog).not.toBeVisible();
   await expect(page.locator("body > main")).toHaveCount(1);
@@ -1516,7 +1589,7 @@ for(const platform of ["ios","android"])test(platform+" physical left edge uses 
   await expect(page.locator("[data-back-live],[data-back-exit]")).toHaveCount(0);
 });
 
-for(const platform of ["ios","android"])test(platform+" entire app chrome moves together with retained product editor",async(t)=>{
+for(const platform of ["ios","android"])test(platform+" retained product editor moves with fixed bottom navigation",async(t)=>{
   const {page,button}=await device(t,platform==="ios"?375:320,false,platform);
   await button("商品").click();await button("商品を登録").click();
   await page.getByLabel("商品名",{exact:true}).fill("全画面検証商品");
@@ -1528,15 +1601,18 @@ for(const platform of ["ios","android"])test(platform+" entire app chrome moves 
   const rects=await Promise.all(parts.map(p=>p.boundingBox()));assert.ok(rects.every(Boolean));
   const x=rects[0].x+Math.max(40,rects[0].width*.3),y=rects[0].y+rects[0].height/2;
   const client=await page.context().newCDPSession(page);
-  const send=(type,dx)=>client.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x:x+dx,y}]});
-  await send("touchStart",0);await send("touchMove",75);
+  let base=Date.now()/1000-.8;
+  const send=(type,dx,time)=>client.send("Input.dispatchTouchEvent",{type,timestamp:base+time,touchPoints:type==="touchEnd"?[]:[{x:x+dx,y}]});
+  const distance=Math.round(page.viewportSize().width*.30);
+  await send("touchStart",0,0);await send("touchMove",distance,.55);
   for(let i=0;i<parts.length;i++){
-    await expect.poll(async()=>Math.abs((await parts[i].boundingBox()).x-rects[i].x-75)).toBeLessThanOrEqual(2);
+    await expect.poll(async()=>Math.abs((await parts[i].boundingBox()).x-rects[i].x-(i===2?0:distance))).toBeLessThanOrEqual(2);
     const box=await parts[i].boundingBox();assert.ok(Math.abs(box.y-rects[i].y)<=1&&Math.abs(box.width-rects[i].width)<=1);
   }
   await expect(page.locator("[data-back-chrome-render][inert][aria-hidden=true]")).toHaveCount(1);
   await expect(page.locator(".product-list-layout")).toHaveCount(1);
-  await send("touchEnd",0);await client.detach();await expect(row).toBeVisible();
+  await send("touchEnd",distance,.56);await expect(title).toBeVisible();await expect(page.locator("[data-back-live]")).toHaveCount(0);
+  base=Date.now()/1000-.15;await send("touchStart",0,0);await send("touchMove",30,.06);await send("touchEnd",30,.07);await client.detach();await expect(row).toBeVisible();
   await expect(page.locator("[data-back-chrome-render],[data-back-rear-paper],[data-back-front-paper]")).toHaveCount(0);
 });
 
@@ -1567,4 +1643,74 @@ for(const platform of ["ios","android"]) test(platform+" native tab glass follow
   await button("設定").tap();await expect(button("設定")).toHaveAttribute("aria-current","true");
   await expect(mark).not.toHaveAttribute("data-glass-moving","");
   await expect(mark.locator(".tab-glass-shape")).toHaveCSS("visibility","hidden");
+});
+
+test("native iOS restored product startup keeps one opaque logo loader through store and catalog preparation",async(t)=>{
+ const {page,button}=await device(t,375,true,"ios","existing");
+ const store={id:crypto.randomUUID(),name:"起動検証店舗",role:"owner"};
+ const handle="session-"+crypto.randomUUID();
+ const rows=Array.from({length:50},(_,i)=>({id:"P"+String(i+1).padStart(16,"0"),name:"起動商品"+(i+1),productNumber:i+1,price:100,stock:10,taxRate:0,category:"",createdAt:1,updatedAt:i+1}));
+ await page.addInitScript(({store,handle})=>{
+   window.secure=JSON.stringify("a".repeat(64));
+   localStorage.setItem("pos.remote",store.id);localStorage.setItem("pos.session",handle);
+ },{store,handle});
+ let gate,release=()=>{};
+ await page.route("https://neglegere.com/api/pos",async route=>{
+   const {action}=route.request().postDataJSON();
+   if(action==="read")await gate;
+   const json=action==="account"?{owner:true,stores:[store],members:[],invitations:[]}:
+     action==="read"?{role:"owner",version:1,data:{products:rows,categories:[],sales:[],saleItems:[],productImages:[],paymentQrs:[]}}:null;
+   if(!json)throw Error("Unexpected action "+action);
+   await route.fulfill({json,headers:{"Access-Control-Allow-Origin":origin}});
+ });
+ await page.reload();
+ await expect(page.locator(".shop-select")).toContainText(store.name);
+ await button("商品").click();
+ await expect(page.getByText("50件の商品",{exact:true})).toBeVisible();
+ await nativePause(page);
+ await expect.poll(async()=>{const state=await nativeResumeRecord(page);return [state?.role,state?.tab];}).toEqual(["owner",0]);
+ await page.addInitScript(store=>{
+   const state={frames:0,overlaps:0,uncovered:0,changed:0,skeletonLogo:0,waits:0};
+   window.startupTrace=state;
+   let old;
+   function frame(){
+     const overlays=Array.from(document.querySelectorAll(".loading-overlay")).filter(node=>node.getClientRects().length);
+     const overlay=overlays[0];
+     if(overlay){
+       state.frames++;if(old&&old!==overlay)state.changed++;old=overlay;
+       if(overlays.length>1)state.overlaps++;
+       if(overlay.querySelector(".pos-logo[data-skeleton-image]"))state.skeletonLogo++;
+     }else if(old&&!document.querySelector(".product-list-layout"))state.uncovered++;
+     if(!old||overlay||!document.querySelector(".product-list-layout"))requestAnimationFrame(frame);
+   }
+   requestAnimationFrame(frame);
+   const original=IDBDatabase.prototype.transaction;
+   IDBDatabase.prototype.transaction=function(...args){
+     const names=args[0];
+     if(this.name==="neglegere-pos-remote-"+store&&args[1]==="readonly"&&Array.isArray(names)&&names.length===3&&["sharedSync","sharedCache","products"].every(n=>names.includes(n))&&!state.waits){
+       state.waits++;
+       const lock=original.call(this,"products","readwrite"),table=lock.objectStore("products"),until=performance.now()+1100;
+       function keep(){if(performance.now()<until){const req=table.get("synthetic-lock");req.onsuccess=keep;}}
+       keep();
+     }
+     return original.apply(this,args);
+   };
+ },store.id);
+ gate=new Promise(resolve=>release=resolve);
+ try {
+   await page.reload();
+   const overlay=page.locator(".loading-overlay[data-startup-loading]");
+   await expect(overlay).toContainText("店舗を確認中…");
+   await expect(overlay.locator(".pos-logo")).not.toHaveAttribute("data-skeleton-image",/.+/);
+   const node=await overlay.elementHandle();
+   await page.waitForTimeout(350);release();
+   await expect(overlay).toContainText("商品を読み込んでいます…");
+   assert.equal(await node.evaluate(el=>el.isConnected&&el===document.querySelector(".loading-overlay[data-startup-loading]")),true);
+   await expect(page.getByText("50件の商品",{exact:true})).toBeVisible();
+   await expect(overlay).toHaveCount(0);
+   await expect(button("商品")).toHaveAttribute("aria-current","true");
+   const trace=await page.evaluate(()=>window.startupTrace);
+   assert.ok(trace.frames>5);assert.equal(trace.waits,1);
+   assert.deepEqual([trace.overlaps,trace.uncovered,trace.changed,trace.skeletonLogo],[0,0,0,0]);
+ }finally{release();}
 });

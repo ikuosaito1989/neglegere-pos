@@ -19,7 +19,7 @@ test("会計ソフト仕訳CSVは売上から出力し、通常帳票を残し�
   await expect(page.getByText("合成商品",{exact:true})).toBeVisible();
   await btn("レジ").click();
   await btn("商品一覧から追加").click();
-  await page.getByText("合成商品",{exact:true}).click();
+  await page.getByRole("button",{name:/^合成商品 No\./}).click();
   await page.getByLabel("値引き（円）").fill("2");
   await btn("会計へ進む").click();
   await btn("丁度").click();
@@ -38,7 +38,15 @@ test("会計ソフト仕訳CSVは売上から出力し、通常帳票を残し�
   await expect(modal.getByText("税区分は、会計ソフトで消費税の扱いを指定する名前です。8%・10%の初期値は一般的な課税売上・返品向けです。")).toBeVisible();
   await expect(modal.getByLabel("売上の税区分")).toHaveValue("課売 (軽)8%");
   await expect(modal.getByRole("button",{name:"仕訳CSVを保存"})).toBeDisabled();
+  await expect(modal.getByRole("button",{name:"仕訳CSVを保存"})).toHaveAccessibleDescription("科目・税区分・期間の確認をオンにしてください。");
+  await expect(modal.getByLabel("科目・税区分・期間を確認しました")).toHaveAttribute("aria-required","true");
+  const tax=modal.getByLabel("売上の税区分");
+  await expect(tax).toHaveAttribute("aria-required","true");
+  await tax.fill("");
+  await expect(modal.getByRole("button",{name:"仕訳CSVを保存"})).toHaveAccessibleDescription("勘定科目・税区分の入力を確認してください。");
+  await tax.fill("課売 (軽)8%");
   await modal.getByLabel("科目・税区分・期間を確認しました").check();
+  await expect(modal.getByRole("button",{name:"仕訳CSVを保存"})).toBeEnabled();
   const d=page.waitForEvent("download");await modal.getByRole("button",{name:"仕訳CSVを保存"}).click();
   const file=await d;expect(file.suggestedFilename()).toMatch(/ぽす_仕訳_mf/);
   const rows=Papa.parse<string[]>(await readFile(await file.path() as string,"utf8"),{skipEmptyLines:true}).data;

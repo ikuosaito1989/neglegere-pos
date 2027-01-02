@@ -1,4 +1,4 @@
-import {activeBackSurface,backControlEnabled,backDirection,backGestureInput,backInputMoveAllowed,backInputProtected,backGestureElement,hasBackTextSelection,canStartBackGesture,completedBackGesture,consumeBackGesture,findBackControl,guardBackDragClick} from "../lib/back-gesture";
+import {activeBackSurface,backControlEnabled,backDirection,backGestureInput,backInputMoveAllowed,backInputProtected,backGestureElement,hasBackTextSelection,canStartBackGesture,completedBackGesture,backReleaseVelocity,recordBackMotion,type BackMotionSample,consumeBackGesture,findBackControl,guardBackDragClick} from "../lib/back-gesture";
 import {cancelBackDragPresentation,clearBackRelease,moveMainBackDrag,moveExistingBackDrag,finishBackDragPresentation,settleBackDragPresentation,hasBackReleaseAwaitingHistory} from "../lib/back-drag-presentation";
 import {guardUnsaved,hasUnsavedDrafts} from "../lib/unsaved-drafts";
 import {cancelPendingNavigation,cancelDetailPresentation} from "../lib/detail-transition";
@@ -17,6 +17,7 @@ type Gesture = {
   scope: string;
   input?:ReturnType<typeof backGestureInput>;
   inputDrag:boolean;
+  motion:BackMotionSample[];
 };
 
 const tabKey = "pos.tab";
@@ -128,7 +129,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
       back,
       destination,
       scope: scope(),
-      input:backGestureInput(target),inputDrag:false,
+      input:backGestureInput(target),inputDrag:false,motion:[{dx:0,time:event.timeStamp}],
     };
   }
 
@@ -137,6 +138,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     if(!g)return;
     if(event.touches.length!==1||!touch||touch.identifier!==g.touch.identifier||g.scope!==scope())return clear();
     const dx=touch.clientX-g.touch.clientX,dy=touch.clientY-g.touch.clientY;
+    recordBackMotion(g.motion,dx,event.timeStamp);
     const direction=backDirection(dx,dy);
     if(direction==="reject"||!backInputMoveAllowed(g.input,event.timeStamp-g.time,g.inputDrag))return clear();
     if(direction==="pending"){moveExistingBackDrag(Math.max(0,dx));return;}
@@ -144,7 +146,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     if(document.fullscreenElement||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
     // Move the actual surface; do not clone screens or shift fixed-child geometry.
     document.body.dataset.backGesture="";
-    const following=pane.current&&moveMainBackDrag(pane.current,dx);
+    const following=pane.current&&moveMainBackDrag(pane.current,dx,g.back);
     if(!cue.current)cue.current=createMotionTrack(0,value=>document.body.style.setProperty("--back-gesture-x",value+"px"));
     cue.current.jump(following?0:Math.min(36,dx/5));
   }
@@ -191,7 +193,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     )
       return finish(false);
     const dx = end.clientX - g.touch.clientX;
-    const committed=completedBackGesture(dx,end.clientY-g.touch.clientY,event.timeStamp-g.time,surface.clientWidth,g.surfaceStartX);
+    const committed=completedBackGesture(dx,end.clientY-g.touch.clientY,event.timeStamp-g.time,surface.clientWidth,g.surfaceStartX,backReleaseVelocity(g.motion,dx,event.timeStamp));
     if(committed){consumeBackGesture(event);finishBackDragPresentation(!!g.back&&!hasUnsavedDrafts(),false,surface);finish(true);}
     else {settleBackDragPresentation();clear(true);}
   }

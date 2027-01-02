@@ -82,7 +82,10 @@ for(const standalone of [true,false])test(`ページ切替と新規/戻る位置
   await checkPage(page,historic,"2 / 3 ページ");
   await historic.getByRole("button",{name:"前へ"}).click();
   await checkPage(page,historic,"1 / 3 ページ");
-  const sale=page.locator("main details:not(.shop-menu)").first();
+  // The overview's sale rows remain mounted but hidden during history detail.
+  const historyScreen=page.locator("main [data-back-retained-front] > section").filter({has:page.getByRole("heading",{name:"売上履歴一覧",exact:true})});
+  await expect(historyScreen).toBeVisible();
+  const sale=historyScreen.locator("details:not(.shop-menu):visible").first();
   await sale.locator("summary").click();
   const lines=sale.getByRole("group",{name:"会計明細のページ切り替え"});
   await lines.getByRole("button",{name:"次へ"}).click();
@@ -196,7 +199,7 @@ test("招待発行・再発行とメンバー詳細は先頭で開き、戻る�
   const pagination=page.getByRole("group",{name:"招待履歴のページ切り替え"});
   await pagination.getByRole("button",{name:"次へ"}).click();
   await checkPage(page,pagination,"2 / 3 ページ");
-  const row=page.locator(".invite-history-row").nth(10);
+  const row=page.locator(".invite-history-row:visible").nth(10);
   await row.getByRole("button",{name:"再発行",exact:true}).scrollIntoViewIfNeeded();
   const reissueTop=await rootY(page);
   expect(reissueTop).toBeGreaterThan(100);

@@ -1,3 +1,4 @@
+import {selectRegisterPickerProduct} from "./support/register-picker";
 import {test,expect,type Page} from "@playwright/test";
 import {skipOptionalCashOpening} from "./support/cash-opening";
 import {assertVisualContinuity,startVisualContinuity,visualFrames,visualStep} from "./support/visual-continuity";
@@ -55,7 +56,7 @@ for(const c of cases)test(`連続フレームの画面面不透明・中間空�
       await expect(page.getByRole("status").filter({hasText:"商品を保存しました"})).toBeVisible();
     });
   }else if(c.flow==="checkout"){
-    await action("pick",async()=>{await b(page,"商品一覧から追加").click();await page.getByText(name,{exact:true}).click();await expect(b(page,"会計へ進む")).toBeVisible();});
+    await action("pick",async()=>{await b(page,"商品一覧から追加").click();await selectRegisterPickerProduct(page,name);await expect(b(page,"会計へ進む")).toBeVisible();});
     await action("checkout-forward",async()=>{await b(page,"会計へ進む").click();await expect(page.getByRole("heading",{name:"お支払い"})).toBeVisible();});
     await action("checkout-complete",async()=>{
       await b(page,"丁度").click();await b(page,"会計を完了").click();await expect(page.getByText(/会計完了/).first()).toBeVisible();

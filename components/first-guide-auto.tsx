@@ -8,6 +8,7 @@ import {sessionHash} from "../lib/shared-offline";
 import {logoutBlocked} from "../lib/logout-state";
 import {hasUnsavedDrafts} from "../lib/unsaved-drafts";
 import {useLoading} from "../lib/loading";
+import {native} from "../lib/platform";
 import {useNavigationPreparation} from "../lib/navigation-preparation";
 
 type Candidate={scope:FirstGuideScope;token?:string};
@@ -40,10 +41,16 @@ function noCompetingOperation(){
 
 /** Only the creation device has a pending marker. Synchronization, invitation,
  * app update and ordinary opening/switching of an old shop cannot manufacture it. */
-export function AutomaticFirstGuide({ready,authorized}:{ready:boolean;authorized:boolean}){
+export function AutomaticFirstGuide({ready,authorized,waitingForRegister=false}:{ready:boolean;authorized:boolean;waitingForRegister?:boolean}){
   const [opened,setOpened]=useState(false),claimed=useRef<Candidate|undefined>(undefined);
+  // A native clean install explicitly marks the original local shop before
+  // mounting POS. Its fixed help artwork does not need ranking/cart reads.
+  // The effect checks the actual pending marker and authorization below.
+  // Other stores and Web keep their existing register-readiness condition.
+  const nativeInitial=!!native&&!remoteId&&currentShopId==="default"&&!shopGeneration;
+  const readyForGuide=ready&&(!waitingForRegister||nativeInitial);
   useEffect(()=>{
-    if(!ready||opened)return;
+    if(!readyForGuide||opened)return;
     const candidate=currentCandidate();if(!candidate||!guidePending(localStorage,candidate.scope))return;
     let cancelled=false,running=false,finished=false;
     let creatorHash:Promise<string>|undefined;
@@ -74,7 +81,7 @@ export function AutomaticFirstGuide({ready,authorized}:{ready:boolean;authorized
     document.addEventListener("visibilitychange",resume);window.addEventListener("focus",resume);window.addEventListener("storage",resume);document.addEventListener("focusout",resume);
     queueMicrotask(resume);
     return()=>{cancelled=true;observer.disconnect();document.removeEventListener("visibilitychange",resume);window.removeEventListener("focus",resume);window.removeEventListener("storage",resume);document.removeEventListener("focusout",resume);};
-  },[ready,opened]);
+  },[readyForGuide,opened]);
   useEffect(()=>{
     if(!opened)return;
     const closeIfChanged=()=>{const previous=claimed.current;if(!authorized||!previous||!sameCandidate(previous))setOpened(false);};

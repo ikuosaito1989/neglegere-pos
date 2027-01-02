@@ -2,22 +2,22 @@ import { createMotionTrack } from "./pos-motion";
 
 /** Live presentation only. Never construct another React screen, touch IndexedDB,
  * change the selected tab, or authorize an operation. */
-type Geometry={x:number;top:number;width:number;bottom:number;viewportWidth:number;viewportHeight:number};
+type Geometry={x:number;top:number;width:number;bottom:number;viewportWidth:number;viewportHeight:number;display:string};
 type Release={node:HTMLElement;offset:number;width:number;retained:boolean;dim:number;expires:number};
 let release:Release|undefined;
 let historyReleaseTimer=0;
 export function hasBackReleaseAwaitingHistory(){return !!historyReleaseTimer&&!!release&&release.node.isConnected&&performance.now()<=release.expires;}
 const retainedWitnesses=new WeakMap<HTMLElement,()=>boolean>();
-export function registerBackListWitness(node:HTMLElement,current:()=>boolean){retainedWitnesses.set(node,current);return()=>{retainedWitnesses.delete(node);if(active)active.stop();};}
+export function registerBackListWitness(node:HTMLElement,current:()=>boolean){retainedWitnesses.set(node,current);return()=>{retainedWitnesses.delete(node);if(active?.retained===node)active.stop();};}
 type Saved={node:HTMLElement;style:string|null};
 type Position={node:HTMLElement;apply:(dx:number)=>void};
-let active:{move:(dx:number)=>void;stop:()=>void;settle:()=>void;release:()=>Release;node:HTMLElement}|undefined;
+let active:{move:(dx:number)=>void;stop:()=>void;settle:()=>void;release:()=>Release;node:HTMLElement;retained?:HTMLElement}|undefined;
 export function captureBackListGeometry(node:HTMLElement|null):Geometry|undefined{
   if(!node||!node.getClientRects().length)return;
-  const rect=node.getBoundingClientRect(),main=node.closest("main")?.getBoundingClientRect(),nav=document.querySelector("body > nav")?.getBoundingClientRect();
+  const rect=node.getBoundingClientRect(),host=node.closest("main")??node.closest("dialog[open]")??node.parentElement,main=host?.getBoundingClientRect(),nav=host?.matches("body > main:not(.op-guide)")?document.querySelector("body > nav")?.getBoundingClientRect():undefined;
   if(!main)return;
   return {x:rect.x,top:rect.top,width:rect.width,bottom:Math.min(innerHeight,nav?.top??innerHeight,main.bottom),
-    viewportWidth:innerWidth,viewportHeight:innerHeight};
+    viewportWidth:innerWidth,viewportHeight:innerHeight,display:getComputedStyle(node).display};
 }
 function save(node:HTMLElement):Saved{return {node,style:node.getAttribute("style")};}
 function restore(entry:Saved){if(entry.style===null)entry.node.removeAttribute("style");else entry.node.setAttribute("style",entry.style);}
@@ -75,20 +75,23 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
   if(retained?.dataset.backRetained){
     try{
       const geometry=JSON.parse(retained.dataset.backRetained) as Geometry;
-      const pane=retained.closest("main")?.getBoundingClientRect();
-      if(pane&&geometry.viewportWidth===innerWidth&&geometry.viewportHeight===innerHeight&&geometry.width>0){
+      const host=retained.closest("main")??retained.closest("dialog[open]")??retained.parentElement;
+      const pane=host?.getBoundingClientRect();
+      if(host&&pane&&geometry.viewportWidth===innerWidth&&geometry.viewportHeight===innerHeight&&geometry.width>0){
         const top=Math.max(0,pane.top,geometry.top);
         if(geometry.bottom>top){
           saved.push(save(retained));
-          retained.style.setProperty("display","grid","important");
+          retained.style.setProperty("display",geometry.display&&geometry.display!=="none"?geometry.display:"grid","important");
           retained.style.position="fixed";retained.style.left=geometry.x+"px";
           retained.style.top=top+"px";retained.style.width=geometry.width+"px";
           retained.style.height=geometry.bottom-top+"px";retained.style.overflow="hidden";
-          retained.style.alignContent="start";retained.style.background="var(--bg)";
+          retained.style.alignContent="start";
+          if(getComputedStyle(retained).backgroundColor==="rgba(0, 0, 0, 0)")retained.style.background="var(--bg)";
           retained.style.pointerEvents="none";retained.style.zIndex="1";
-          retained.scrollTop=Math.max(0,top-geometry.top);
+          retained.scrollTop=priorRetainedScroll+Math.max(0,top-geometry.top);
           retained.dataset.backRetainedActive="";
-          node.style.background="var(--bg)";node.style.zIndex="3";
+          if(getComputedStyle(node).backgroundColor==="rgba(0, 0, 0, 0)")node.style.background="var(--bg)";node.style.zIndex="3";
+          if(getComputedStyle(node).position==="static")node.style.position="relative";
           // The original authorized list stays mounted. Shared chrome is
           // represented once behind the moving foreground as inert
           // decoration, not a second list, React screen or snapshot.
@@ -105,22 +108,26 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
             el.style.zIndex="6";
             if(getComputedStyle(el).position==="static")el.style.position="relative";
           }
-          const host=retained.closest("main")!;host.append(rearChrome);
+          host.append(rearChrome);
           rearPaper=document.createElement("div");rearPaper.dataset.backRearPaper="";
           rearPaper.setAttribute("aria-hidden","true");rearPaper.inert=true;
-          const bounds=host.getBoundingClientRect();
-          Object.assign(rearPaper.style,{left:bounds.left+"px",width:bounds.width+"px"});host.append(rearPaper);
+          const bounds=host.getBoundingClientRect(),partial=node.hasAttribute("data-back-retained-partial");
+          const bandTop=Math.max(0,Math.min(geometry.top,rect.top)),bandBottom=Math.min(innerHeight,Math.max(geometry.bottom,rect.bottom));
+          const paperPosition=partial?{left:Math.min(geometry.x,rect.left)+"px",width:Math.max(geometry.width,rect.width)+"px",top:bandTop+"px",bottom:"auto",height:Math.max(1,bandBottom-bandTop)+"px"}:{left:bounds.left+"px",width:bounds.width+"px"};
+          Object.assign(rearPaper.style,paperPosition);host.append(rearPaper);
           frontPaper=document.createElement("div");frontPaper.dataset.backFrontPaper="";
           frontPaper.setAttribute("aria-hidden","true");frontPaper.inert=true;
-          Object.assign(frontPaper.style,{left:bounds.left+"px",width:bounds.width+"px"});host.append(frontPaper);
+          Object.assign(frontPaper.style,paperPosition);host.append(frontPaper);
           positions.push({node:frontPaper,apply:dx=>frontPaper?.style.setProperty("translate",dx+"px 0")});
           showingRetained=true;
         }
       }
     }catch{/* Never fabricate a previous screen. */}
   }
+  if(retained&&!showingRetained){saved.reverse().forEach(restore);return;}
   const root=document.documentElement,overflow=root.style.overflowX;
   root.style.overflowX="clip";
+  root.dataset.posBackLive="";
   node.dataset.backLive="";
   const isDialog=node instanceof HTMLDialogElement;
   const dim=(dx:number)=>.14*(1-Math.max(0,Math.min(1,dx/rect.width)));
@@ -137,7 +144,7 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
   let offset=0,requested=0,stopped=false;
   const track=createMotionTrack(0,dx=>{
     if(showingRetained&&!current?.()){stop();return;}
-    offset=dx;positions.forEach(position=>position.apply(offset));shade(offset);
+    offset=Math.max(0,Math.min(rect.width,dx));positions.forEach(position=>position.apply(offset));shade(offset);
   });
   const move=(dx:number)=>{requested=Math.max(0,Math.min(rect.width,dx));track.follow(requested);};
   function stop(){
@@ -145,37 +152,50 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
     window.removeEventListener("resize",stop);window.visualViewport?.removeEventListener("resize",stop);
     node.removeAttribute("data-back-live");rearChrome?.remove();rearPaper?.remove();frontPaper?.remove();
     if(showingRetained){retained?.removeAttribute("data-back-retained-active");if(retained)retained.scrollTop=priorRetainedScroll;}
-    saved.reverse().forEach(restore);root.style.overflowX=overflow;
+    saved.reverse().forEach(restore);root.style.overflowX=overflow;root.removeAttribute("data-pos-back-live");
     if(active?.node===node)active=undefined;
   }
   function settle(){
     if(stopped)return;
     if(offset<1){stop();return;}
     // Settle the exact same geometry and single shadow as live tracking.
-    track.jump(offset);requested=0;track.settle(0,.13,stop);
+    track.jump(offset);requested=0;track.settle(0,.24,stop,"easeOut",true);
   }
   window.addEventListener("resize",stop);window.visualViewport?.addEventListener("resize",stop);
-  active={node,move,stop,settle,release:()=>({node,offset:requested,width:rect.width,retained:showingRetained,dim:isDialog||showingRetained?dim(requested):0,expires:performance.now()+750})};
+  active={node,retained,move,stop,settle,release:()=>({node,offset:requested,width:rect.width,retained:showingRetained,dim:isDialog||showingRetained?dim(requested):0,expires:performance.now()+750})};
 }
-export function moveMainBackDrag(surface:HTMLElement,dx:number){
+/** Find the current registered sibling pair, never a retained ancestor whose
+ * actual Back would exit a different hierarchy. Keep the existing product
+ * pair compatible while the rest of the screens adopt the same marker. */
+function retainedPair(surface:HTMLElement,control?:HTMLElement){
+  if(control?.dataset.back==="search")return undefined;
+  return Array.from(surface.querySelectorAll<HTMLElement>("[hidden][data-back-retained]")).reverse().flatMap(list=>{
+    const form=[list.nextElementSibling,list.previousElementSibling].find(candidate=>candidate instanceof HTMLElement&&candidate.getClientRects().length>0&&
+      (candidate.hasAttribute("data-back-retained-front")||list.matches(".product-list-layout")&&candidate.matches("form"))&&
+      (!control||candidate.contains(control)||candidate.hasAttribute("data-back-retained-shared-control")&&candidate.closest(".search-focus-surface")===control.closest(".search-focus-surface")));
+    return form instanceof HTMLElement&&retainedWitnesses.get(list)?.()?[{list,form}]:[];
+  })[0];
+}
+export function moveMainBackDrag(surface:HTMLElement,dx:number,control?:HTMLElement){
   if(surface.querySelector(".scanner.active"))return false;
   if(!active){
-    const list=surface.querySelector<HTMLElement>(":scope > .product-list-layout[hidden][data-back-retained]");
-    const form=list?.nextElementSibling;
-    const chrome=Array.from(document.querySelectorAll<HTMLElement>("body > header,body > nav"));
-    if(list&&form instanceof HTMLElement&&form.matches("form")){
-      chrome.push(...Array.from(surface.querySelectorAll<HTMLElement>(":scope > .shop-bar")));
-      liveMove(form,list,chrome);
-    }else{
-      liveMove(surface,undefined,chrome);
-    }
+    const pair=retainedPair(surface,control);
+    if(!pair)return false;
+    const chrome=pair.form.hasAttribute("data-back-retained-partial")?[]:Array.from(document.querySelectorAll<HTMLElement>("body > header"));
+    if(!pair.form.hasAttribute("data-back-retained-partial"))chrome.push(...Array.from(surface.querySelectorAll<HTMLElement>(":scope > .shop-bar")));
+    liveMove(pair.form,pair.list,chrome);
   }
   active?.move(dx);return !!active;
 }
 export function moveSurfaceBackDrag(surface:HTMLElement,control:HTMLElement,dx:number){
+  // Never translate a live camera: the scanner crop depends on physical
+  // coordinates. Its ordinary Back still stops and releases the camera.
+  if(surface.matches(".scanner.active"))return false;
   if(!active){
+    const pair=control.dataset.back==="search"?undefined:retainedPair(surface,control.matches(".guide-toolbar > a[data-back]")?undefined:control);
+    if(pair){liveMove(pair.form,pair.list,Array.from(surface.querySelectorAll<HTMLElement>(":scope > .guide-toolbar")));moveExistingBackDrag(dx);return !!active;}
     const dialog=surface.closest<HTMLDialogElement>("dialog[open]");
-    const search=control.getAttribute("aria-label")==="検索を閉じる";
+    const search=control.dataset.back==="search";
     // Only the outer-manual close reveals the mounted POS page. Internal
     // article/category transitions move their own content, not an unrelated page.
     const full=dialog&&!search&&(dialog.matches(".pos-help-dialog,.print-product-picker,.role-guide,.help-detail,.thread-drawer,.customer-view")||

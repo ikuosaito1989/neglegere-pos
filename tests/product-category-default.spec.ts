@@ -88,7 +88,8 @@ test("準備済みRuriは確信の高い候補だけ初期選択、低信頼は�
   await openNew(page);const name=nameField(page),cat=category(page);
   await name.fill("特製ミニボトル");await expect(cat).toHaveValue("category:ドリンク",{timeout:10000});
   await name.fill("曖昧な特製セット");await expect(cat).toHaveValue("category:");
-  await expect(cat.locator('optgroup[label="商品名からの候補（自動選択なし）"] option')).toHaveCount(2,{timeout:10000});await expect(cat).toHaveValue("category:");
+  await expect(cat.locator('optgroup[label="商品名からの候補（自動選択なし）"] option')).toHaveCount(3,{timeout:10000});await expect(cat).toHaveValue("category:");
+  await expect(page.getByRole("group",{name:"商品名からのカテゴリー候補"}).getByRole("button")).toHaveCount(3);
   await name.fill("特製限定ボトル");
   await expect.poll(()=>page.evaluate(()=>(window as unknown as {categoryRuriCalls:{texts?:string[]}[]}).categoryRuriCalls.some(m=>m.texts?.[0]==="特製限定ボトル"))).toBe(true);
   await cat.selectOption("category:");await page.waitForTimeout(1500);await expect(cat).toHaveValue("category:");
@@ -96,4 +97,37 @@ test("準備済みRuriは確信の高い候補だけ初期選択、低信頼は�
   const calls=await page.evaluate(()=>(window as unknown as {categoryRuriCalls:{operation:string;download?:boolean;document?:boolean;texts?:string[]}[]}).categoryRuriCalls);
   expect(calls.filter(c=>c.operation==="load").every(c=>c.download===false)).toBe(true);
   expect(calls.filter(c=>c.operation==="embed").every(c=>c.document===false&&c.texts?.length===1)).toBe(true);
+});
+
+
+test("モデル未準備でも曖昧な作品名の候補3つを表示、明示選択と既存店舗のカテゴリーを優先",async({page})=>{
+  await page.setViewportSize({width:320,height:720});
+  await page.goto("/");await b(page,"商品").click();await putCategories(page,["玩具","財布"]);await page.reload();
+  await openNew(page);
+  const name=nameField(page),cat=category(page),choices=page.getByRole("group",{name:"商品名からのカテゴリー候補"});
+  await name.fill("星のカービィ");
+  await expect(cat).toHaveValue("category:");
+  await expect(choices.getByRole("button")).toHaveCount(3);
+  await expect(choices.getByRole("button",{name:"玩具",exact:true})).toBeVisible();
+  await expect(choices.getByRole("button",{name:"キャラクターグッズ",exact:true})).toBeVisible();
+  await expect(choices.getByRole("button",{name:"本・CD",exact:true})).toBeVisible();
+  await choices.getByRole("button",{name:"玩具",exact:true}).click();
+  await expect(cat).toHaveValue("category:玩具");await expect(choices).toHaveCount(0);
+  await name.fill("長財布");await expect(cat).toHaveValue("category:玩具");
+  await save(page);await openNew(page);
+  await nameField(page).fill("長財布");await expect(category(page)).toHaveValue("category:財布");
+  await nameField(page).fill("商品番号123");await expect(category(page)).toHaveValue("category:");await expect(choices).toHaveCount(0);
+});
+
+
+test("新しい5標準カテゴリーは新規だけに適用し、既存値・独自値と既存同義語を守る",async({page})=>{
+  await page.goto("/");await b(page,"商品").click();await putCategories(page,["雑貨","家具","アニメグッズ","店独自"]);await page.reload();
+  await openNew(page);
+  const name=nameField(page),cat=category(page);
+  for(const [value,expected] of [["長財布","バッグ・財布"],["アクリルスタンド","アニメグッズ"],["充電器","家電・電子機器"],["ソファ","家具"],["ボールペン","文房具"]]){
+    await name.fill(value);await expect(cat).toHaveValue("category:"+expected);
+  }
+  await cat.selectOption("category:雑貨");await save(page);
+  await page.getByRole("button",{name:/ボールペン No\./}).click();await expect(cat).toHaveValue("category:雑貨");
+  await name.fill("充電器");await expect(cat).toHaveValue("category:雑貨");
 });

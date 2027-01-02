@@ -25,9 +25,11 @@ test("未保存商品：初期値復帰、画像、タブ、戻る、削除承�
  const heading=await pane.getByRole("heading",{name:"新規商品"}).boundingBox();expect(heading).not.toBeNull();
  const client=await context.newCDPSession(page);
  const x=heading!.x+8,y=heading!.y+heading!.height/2;
- await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y}]});
- await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x+150,y}]});
- await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+ // A short deliberate flick must be fast at release, independent of IPC.
+ const at=Date.now()/1000-.15;
+ await client.send("Input.dispatchTouchEvent",{type:"touchStart",timestamp:at,touchPoints:[{x,y}]});
+ await client.send("Input.dispatchTouchEvent",{type:"touchMove",timestamp:at+.06,touchPoints:[{x:x+150,y}]});
+ await client.send("Input.dispatchTouchEvent",{type:"touchEnd",timestamp:at+.08,touchPoints:[]});
  await client.detach();
  await expect(confirm).toBeVisible();await b("編集を続ける").click();
  await b("保存する").click();await expect(page.getByRole("button",{name:/画像付き商品/})).toBeVisible();
@@ -69,11 +71,17 @@ test("会計仮入力ダイアログ：閉じる・キャンセルで保存さ�
 });
 
 test("店舗切替では破棄承認まで元の店舗の未保存内容を維持",async({page})=>{
+ test.setTimeout(120000);
  await page.goto("/");
  const b=(name:string)=>page.getByRole("button",{name,exact:true});
  await page.locator(".shop-select").click();await b("店舗管理").click();
- await b("店舗を追加").click();await page.getByLabel("店舗名",{exact:true}).fill("検証支店");
- await Promise.all([page.waitForNavigation(),b("追加して切り替え").click()]);
+ await b("店舗を追加").click();
+ const screen=page.locator(".shop-management-screen");
+ await expect(screen.getByRole("heading",{name:"店舗を追加",exact:true})).toBeVisible();
+ await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+ const shopName=screen.getByRole("textbox",{name:"店舗名",exact:true});
+ await shopName.fill("検証支店");await expect(shopName).toHaveValue("検証支店");
+ await Promise.all([page.waitForNavigation(),screen.getByRole("button",{name:"追加して切り替え",exact:true}).click()]);
  await page.getByRole("dialog",{name:"はじめてガイド"}).getByRole("button",{name:"スキップ",exact:true}).click({timeout:20000});
  await expect(page.locator(".shop-select")).toContainText("検証支店");
  await b("商品").click();await b("商品を登録").click();

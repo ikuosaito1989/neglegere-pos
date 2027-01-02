@@ -1,5 +1,4 @@
 import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
-import {findBackControl} from "../lib/back-gesture";
 import {SkeletonRows} from "./skeleton";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
@@ -59,7 +58,7 @@ export function HistoryDrawer({
   close: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useSurfaceBackSwipe(true,()=>ref.current,surface=>findBackControl(surface,'button[aria-label="履歴を閉じる"]'));
+  useSurfaceBackSwipe(true,()=>ref.current);
   const [page, setPage] = useState<Page>(),
     [query, setQuery] = useState(""),
     [menu, choose] = useState<string>(),
@@ -154,7 +153,7 @@ export function HistoryDrawer({
       <SearchFocusHeader title="チャット履歴を検索" finish={finishSearch}/>
       <div className="thread-cap search-focus-hide">
         <b>チャット履歴</b>
-        <button aria-label="履歴を閉じる" disabled={busy} onClick={()=>guard(close)}>
+        <button data-back="screen" aria-label="履歴を閉じる" disabled={busy} onClick={()=>guard(close)}>
           <X />
         </button>
       </div>
@@ -244,17 +243,19 @@ export function HistoryDrawer({
                   <>
                     {mode === "rename" ? (
                       <input
-                        aria-label="新しい名前"
+                        aria-label="新しい名前" aria-required="true"
                         value={title}
                         onChange={(e) => rename(e.target.value)}
                       />
                     ) : (
                       <span>この会話を削除しますか？</span>
                     )}
+                    {mode==="rename"&&(!title.trim()||Array.from(title.trim()).length>60)&&<small id="thread-name-reason" role="status">名前を1〜60文字で入力してください。</small>}
                     <button disabled={busy} onClick={() => guard(()=>choose(undefined))}>
                       キャンセル
                     </button>
                     <button
+                      aria-describedby={mode==="rename"&&(!title.trim()||Array.from(title.trim()).length>60)?"thread-name-reason":undefined}
                       disabled={
                         busy ||
                         (mode === "rename" &&

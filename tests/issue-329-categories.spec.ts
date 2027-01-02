@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
 
-const names = ["食品","飲料","衣類","アクセサリー","雑貨","本・CD","おもちゃ","ハンドメイド","美容・コスメ","スポーツ・アウトドア","花・植物"];
+const names = ["食品","飲料","衣類","アクセサリー","雑貨","本・CD","おもちゃ","ハンドメイド","美容・コスメ","スポーツ・アウトドア","花・植物","バッグ・財布","キャラクターグッズ","家電・電子機器","家具・インテリア","文房具"];
 
-test("カテゴリー候補11種類を初めから表示し、小画面で選択・編集・保存できる", async ({ page }, info) => {
+test("カテゴリー候補16種類を初めから表示し、小画面で選択・編集・保存できる", async ({ page }, info) => {
   await page.goto("/");
   const b = (name: string) => page.getByRole("button", { name, exact: true });
   await b("商品").click();
@@ -12,7 +12,7 @@ test("カテゴリー候補11種類を初めから表示し、小画面で選択
   await page.getByLabel("カテゴリー", { exact: true }).selectOption("new");
   const grid = page.locator(".category-example-grid");
   const candidates = grid.getByRole("button");
-  await expect(candidates).toHaveCount(11);
+  await expect(candidates).toHaveCount(16);
   await expect(grid.locator(".category-example-text strong")).toHaveText(names);
   await expect(b("ほかの候補を見る")).toHaveCount(0);
   const name = page.getByLabel(/新しいカテゴリー名/);
@@ -64,11 +64,11 @@ test("登録済みのカテゴリー候補を正規化して除外し、候補�
   await b("商品").click();
   await b("商品を登録").click();
   const category = page.getByLabel("カテゴリー", { exact: true });
-  await expect(category.locator("option")).toHaveCount(12);
+  await expect(category.locator("option")).toHaveCount(17);
   await category.selectOption("new");
   const grid = page.locator(".category-example-grid");
   await expect(grid.getByRole("button")).toHaveCount(1);
-  await expect(grid.locator(".category-example-text strong")).toHaveText(["花・植物"]);
+  await expect(grid.locator(".category-example-text strong")).toHaveText(["文房具"]);
   await grid.getByRole("button").click();
   await page.getByLabel("商品名",{exact:true}).fill("合成花");
   await page.getByLabel("価格（円）").fill("100");

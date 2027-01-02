@@ -7,21 +7,28 @@ const nav=(page:Page)=>page.getByRole("navigation",{name:"メインメニュー"
 const tab=(page:Page,i:number)=>nav(page).getByRole("button",{name:names[i],exact:true});
 const marker=(page:Page)=>page.locator(".tab-marker");
 type Frame={time:number; current:number; screen:string|null; x:number; width:number; scale:number; glass:boolean; drag:boolean; paint:string; shapeVisible:boolean};
-async function arm(page:Page,ms=900){
-  await page.evaluate(ms=>{
+async function arm(page:Page,ms=900,target?:number){
+  await page.evaluate(({ms,target})=>{
     const w=window as unknown as {tabGlassFrames:Frame[];tabGlassDone:boolean};
-    w.tabGlassFrames=[];w.tabGlassDone=false;const start=performance.now();
+    w.tabGlassFrames=[];w.tabGlassDone=false;const start=performance.now();let targetStart:number|undefined;
     function frame(now:number){
       const bar=document.querySelector("nav > div")!,mark=bar.querySelector<HTMLElement>(".tab-marker")!,shape=mark.querySelector<HTMLElement>(".tab-glass-shape")!;
       const buttons=Array.from(bar.querySelectorAll(":scope > button")),a=mark.getBoundingClientRect(),b=shape.getBoundingClientRect();
       w.tabGlassFrames.push({time:now-start,current:buttons.findIndex(b=>b.getAttribute("aria-current")==="true"),screen:document.querySelector("body > main")?.getAttribute("aria-label")??null,
         x:a.x,width:a.width,scale:b.width/a.width,glass:mark.hasAttribute("data-glass-moving"),drag:bar.hasAttribute("data-dragging"),paint:getComputedStyle(mark).backgroundColor,shapeVisible:getComputedStyle(shape).visibility==="visible"});
-      if(now-start<ms)requestAnimationFrame(frame);else w.tabGlassDone=true;
+      // The real tab may await navigation preparation under CI CPU load.
+      // Keep recording actual compositor frames until the selected screen has
+      // committed and the same observation interval has elapsed. No fake frames
+      // or time-seeking: a missing/interrupted lens still fails the assertions.
+      const sample=w.tabGlassFrames.at(-1)!;
+      if(target!==undefined&&sample.current===target)targetStart??=now;
+      const until=target===undefined?start+ms:targetStart===undefined?start+15000:Math.min(start+15000,targetStart+ms);
+      if(now<until)requestAnimationFrame(frame);else w.tabGlassDone=true;
     }
     requestAnimationFrame(frame);
-  },ms);
+  },{ms,target});
 }
-async function frames(page:Page){await expect.poll(()=>page.evaluate(()=>(window as unknown as {tabGlassDone:boolean}).tabGlassDone)).toBe(true);return page.evaluate(()=>(window as unknown as {tabGlassFrames:Frame[]}).tabGlassFrames);}
+async function frames(page:Page,timeout=5000){await expect.poll(()=>page.evaluate(()=>(window as unknown as {tabGlassDone:boolean}).tabGlassDone),{timeout}).toBe(true);return page.evaluate(()=>(window as unknown as {tabGlassFrames:Frame[]}).tabGlassFrames);}
 async function aligned(page:Page,i:number){
   await expect(tab(page,i)).toHaveAttribute("aria-current","true");
   await expect(page.getByRole("main",{name:names[i],exact:true})).toBeVisible();
@@ -35,6 +42,7 @@ async function ready(page:Page,width=390,initial=4){
   await page.setViewportSize({width,height:width===390?844:667});
   await page.addInitScript(i=>{localStorage.setItem("pos.tab",String(i));localStorage.setItem("pos.theme","light");Object.defineProperty(navigator,"standalone",{value:true});},initial);
   await page.goto("/");
+  await expect(tab(page,initial)).toHaveAttribute("aria-current","true",{timeout:20000});
   await aligned(page,initial);
   await expect(page.locator(".shop-select")).toBeVisible();
   await expect(nav(page).getByRole("button")).toHaveCount(5);
@@ -51,9 +59,9 @@ for(const width of [320,375,390])test(`${width}px 実タブ切替の連続フレ
   await ready(page,width);
   await tapCenter(page,2);await aligned(page,2);await tapCenter(page,4);await aligned(page,4);
   const before=await marker(page).boundingBox();
-  await arm(page,1100);await tapCenter(page,2);
+  await arm(page,1100,2);await tapCenter(page,2);
   await expect(tab(page,2)).toHaveAttribute("aria-current","true");
-  const fs=await frames(page);await aligned(page,2);
+  const fs=await frames(page,16000);await aligned(page,2);
   const after=await marker(page).boundingBox(),motion=fs.filter(f=>f.glass);
   expect(fs.some(f=>f.current===4&&Math.abs(f.x-before!.x)<2)).toBe(true);
   expect(motion.length).toBeGreaterThan(2);

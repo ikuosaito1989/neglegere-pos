@@ -7,6 +7,7 @@ import {remoteId,useShared,refresh,sharedStorageReadFailed,sharedStorageReadInte
 import {retryIdbRead} from "../lib/shared-recovery";
 import {sessionHash} from "../lib/shared-offline";
 import {localShopSelectionStamp} from "../lib/shops";
+import {capturePageLifecycle,pageLifecycleEnded} from "../lib/page-lifecycle";
 
 export function authorizedCatalogScope(){
   if(typeof window==="undefined"||logoutBlocked())return undefined;
@@ -22,10 +23,10 @@ export function authorizedCatalogScope(){
   return state.archived?undefined:JSON.stringify([db.name,localShopSelectionStamp()]);
 }
 
-type CatalogRead={scope:string;products:Product[]|undefined;denied:boolean;version:number};
+type CatalogRead={scope:string;products:Product[]|undefined;denied:boolean;version:number;readNumber:number;tokenHash?:string};
 export type PreparedProductCatalog=CatalogRead & {products:Product[]};
 
-async function readAuthorizedProductCatalog(scope:string):Promise<CatalogRead|undefined>{
+async function readAuthorizedProductCatalog(scope:string,readNumber:number):Promise<CatalogRead|undefined>{
   if(authorizedCatalogScope()!==scope)return undefined;
   const version=useShared.getState().catalogVersion;
   let interrupted=false;
@@ -53,7 +54,7 @@ async function readAuthorizedProductCatalog(scope:string):Promise<CatalogRead|un
     });
     if(interrupted){void refresh().catch(()=>undefined);return undefined;}
     if(authorizedCatalogScope()!==scope)return undefined;
-    return {scope,version,products,denied:products===undefined};
+    return {scope,version,products,denied:products===undefined,readNumber,tokenHash:hash};
   }catch(error){
     if(remoteId){if(authorizedCatalogScope()===scope)sharedStorageReadFailed(error);return undefined;}
     throw error;
@@ -72,6 +73,8 @@ type CatalogObservation={
   readers:number;
   handoff?:()=>void;
   subscription?:Subscription;
+  readNumber:number;
+  confirmed:Map<string,{row:Product|undefined;through:number}>;
 };
 let observation:CatalogObservation|undefined;
 const mounted=new Map<()=>void,string>();
@@ -80,30 +83,101 @@ function discard(entry:CatalogObservation){
   entry.handoff?.();entry.handoff=undefined;
   entry.subscription?.unsubscribe();
   if(observation===entry)observation=undefined;
-  entry.result=undefined;
+  entry.result=undefined;entry.confirmed.clear();
   publish(entry);
 }
 function currentObservation(scope:string){
   if(observation?.scope===scope)return observation;
   if(observation)discard(observation);
-  const entry:CatalogObservation={scope,watchers:new Set(),readers:0};
+  const entry:CatalogObservation={scope,watchers:new Set(),readers:0,readNumber:0,confirmed:new Map()};
   observation=entry;
   for(const [notify,mountedScope] of mounted)if(mountedScope===scope)entry.watchers.add(notify);
-  entry.subscription=liveQuery(()=>readAuthorizedProductCatalog(scope)).subscribe({
+  entry.subscription=liveQuery(()=>readAuthorizedProductCatalog(scope,++entry.readNumber)).subscribe({
     next(read){
       if(observation!==entry)return;
       if(authorizedCatalogScope()!==scope){discard(entry);return;}
-      entry.result=read??{scope,version:useShared.getState().catalogVersion,products:undefined,denied:true};
+      entry.result=applyConfirmedRows(entry,read??{scope,version:useShared.getState().catalogVersion,products:undefined,denied:true,readNumber:entry.readNumber});
       publish(entry);
     },
     error(error){
       if(observation!==entry)return;
       entry.failed=error;
-      entry.result={scope,version:useShared.getState().catalogVersion,products:undefined,denied:true};
+      entry.confirmed.clear();entry.result={scope,version:useShared.getState().catalogVersion,products:undefined,denied:true,readNumber:entry.readNumber};
       publish(entry);
     }
   });
   return entry;
+}
+// A committed single-row write must not reveal the old 10,000-row view while
+// its original observation is still reading. Never guess from the submitted
+// form or server response: project only the canonical, scoped IndexedDB row.
+function reflectConfirmedRow(rows:Product[],id:string,row:Product|undefined){
+  const existing=rows.find(p=>p.id===id);
+  if(existing&&row&&existing.updatedAt>row.updatedAt)return rows;
+  if(!row||row.deleted)return existing?rows.filter(p=>p.id!==id):rows;
+  if(existing&&JSON.stringify(existing)===JSON.stringify(row))return rows;
+  const next=rows.filter(p=>p.id!==id);
+  // Preserve IndexedDB's descending updatedAt order (including key tiebreak).
+  const index=next.findIndex(p=>p.updatedAt<row.updatedAt||p.updatedAt===row.updatedAt&&p.id<row.id);
+  next.splice(index<0?next.length:index,0,row);return next;
+}
+function applyConfirmedRows(entry:CatalogObservation,read:CatalogRead){
+  if(read.denied||!read.products){entry.confirmed.clear();return read;}
+  let products=read.products;
+  for(const [id,confirmed] of entry.confirmed){
+    // A read started after the scoped PK lookup completed is authoritative,
+    // including subsequent removals or changes from another device.
+    if(read.readNumber>confirmed.through){entry.confirmed.delete(id);continue;}
+    const observed=products.find(p=>p.id===id),row=confirmed.row;
+    // The current observed rows may already include this mutation, while
+    // an older in-flight read will still emit later. Keep the marker until
+    // a newer read starts, even when this result already matches. Preserve
+    // a proven newer row from another operation instead of regressing it.
+    if(observed&&row&&observed.updatedAt>row.updatedAt){confirmed.row=observed;continue;}
+    products=reflectConfirmedRow(products,id,row);
+  }
+  return products===read.products?read:{...read,products};
+}
+
+/** Prepare a one-row view update after a successful durable mutation, before
+ * the UI removes its loading surface. The caller commits this inside the
+ * same flushSync as closing the form and retiring its exact journal. */
+export async function prepareConfirmedCatalogProduct(scope:string|undefined,id:string):Promise<(()=>void)|undefined>{
+  const entry=observation,database=db,verified=entry?.result,lifecycle=capturePageLifecycle();
+  const current=()=>Boolean(!pageLifecycleEnded(lifecycle)&&scope&&entry&&observation===entry&&entry.scope===scope&&authorizedCatalogScope()===scope&&database===db&&entry.result?.products&&!entry.result.denied);
+  if(!scope||!entry||!verified?.products||!current())return;
+  try{
+    const shop=useShared.getState().active;
+    const row=await database.transaction("r",database.sharedSync,database.sharedCache,database.products,async()=>{
+      if(!current())throw Error("catalog scope changed");
+      if(remoteId){
+        const hash=verified.tokenHash;
+        const [snapshot,cache]=await Promise.all([database.sharedSync.get("snapshot"),database.sharedCache.get("catalog")]);
+        const matches=(record?:{shop:{id:string;role:string};tokenHash:string})=>Boolean(hash&&shop&&record?.shop.id===shop.id&&record.shop.role===shop.role&&record.tokenHash===hash);
+        if(!(snapshot?matches(snapshot):matches(cache))||useShared.getState().offline&&!matches(cache))throw Error("catalog scope changed");
+      }
+      return database.products.get(id);
+    });
+    if(!current())return;
+    const through=entry.readNumber;
+    return ()=>{
+      if(!current()||!entry.result?.products||entry.result.readNumber>through)return;
+      entry.confirmed.set(id,{row,through});
+      entry.result=applyConfirmedRows(entry,entry.result);
+      publish(entry);
+    };
+  }catch{
+    // A confirmed mutation cannot be turned into an uncertain save because
+    // an optional UI lookup failed. If still in this scope, withdraw the
+    // old observation instead of exposing an unverified pre-save row.
+    // Restart an authorized scan only for this exceptional failure.
+    if(!current())return;
+    return ()=>{
+      if(!current())return;
+      discard(entry);
+      if(Array.from(mounted.values()).includes(scope))currentObservation(scope);
+    };
+  }
 }
 function unobserved(entry:CatalogObservation){
   if(!entry.watchers.size&&!entry.readers&&!entry.handoff)discard(entry);

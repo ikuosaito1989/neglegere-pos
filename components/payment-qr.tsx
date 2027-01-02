@@ -1,3 +1,4 @@
+import {ActionReason,RequiredMark} from "./required-field";
 import {SkeletonImage,SkeletonRows} from "./skeleton";
 import { native } from "../lib/platform";
 import {useUnsavedGuard} from "./unsaved-guard";
@@ -143,8 +144,8 @@ function PaymentQrForm({
       </label>
       <small id="payment-qr-name-hint">空欄の場合は選択した決済方法の名前を使います。</small>
       <label>
-        QRコード画像
-        <input
+        QRコード画像 {!saved&&<RequiredMark/>}
+        <input aria-required={!saved}
           type="file"
           accept="image/png,image/jpeg"
           disabled={busy||pendingLocked||loadingPending}
@@ -196,7 +197,7 @@ function PaymentQrForm({
             画像を外す
           </Button>
         )}
-        <Button disabled={busy || uncertain || loadingPending || (!src && !saved)}>決済方法を保存</Button>
+        <ActionReason id="payment-qr-reason" reason={!busy&&!uncertain&&!loadingPending&&!src&&!saved&&"QRコード画像を選択してください。"}/><Button aria-describedby={!busy&&!uncertain&&!loadingPending&&!src&&!saved?"payment-qr-reason":undefined} disabled={busy || uncertain || loadingPending || (!src && !saved)}>決済方法を保存</Button>
       </div>
     </form>
   );

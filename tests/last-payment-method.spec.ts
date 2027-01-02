@@ -1,3 +1,4 @@
+import {selectRegisterPickerProduct} from "./support/register-picker";
 import {test,expect,type Page} from "@playwright/test";
 import QR from "qrcode";
 import {skipOptionalCashOpening} from "./support/cash-opening";
@@ -13,7 +14,7 @@ async function nextCheckout(page:Page){
 }
 async function addItem(page:Page,name:string){
   await button(page,"商品一覧から追加").click();
-  await page.getByText(name,{exact:true}).click();
+  await selectRegisterPickerProduct(page,name);
 }
 async function enterCheckout(page:Page,expected:string){
   // Observe only physically displayed payment forms on consecutive frames;

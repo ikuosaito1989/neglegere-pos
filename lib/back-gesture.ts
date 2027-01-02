@@ -35,11 +35,11 @@ export function activeBackSurface(surface:HTMLElement){
   const dialog=topOpenDialog();
   return !dialog||dialog===surface||dialog.contains(surface);
 }
-export function findBackControl(surface:HTMLElement, selector="button[data-back]"){
+export function findBackControl(surface:HTMLElement){
   const top=topOpenDialog();
-  const visible=(b:HTMLElement)=>b.getClientRects().length>0&&getComputedStyle(b).visibility!=="hidden"&&(!top||top.contains(b));
-  return Array.from(surface.querySelectorAll<HTMLElement>('[data-search-focus] button[aria-label="検索を閉じる"]')).findLast(visible)
-    ??Array.from(surface.querySelectorAll<HTMLElement>(selector)).findLast(visible);
+  const visible=(b:HTMLElement)=>b.getClientRects().length>0&&!b.closest("[inert]")&&getComputedStyle(b).visibility!=="hidden"&&(!top||top.contains(b));
+  return Array.from(surface.querySelectorAll<HTMLElement>('[data-search-focus] button[data-back=search]')).findLast(visible)
+    ??Array.from(surface.querySelectorAll<HTMLElement>("button[data-back],a[data-back]")).findLast(visible);
 }
 export function backControlEnabled(control:HTMLElement){
   return control.isConnected&&!control.matches(":disabled,[aria-disabled=true]")&&!control.closest("[inert]");
@@ -63,7 +63,7 @@ export function canStartBackGesture(surface:HTMLElement,target:Element,clientX:n
   // Do not reserve the edge on Android, native, or desktop touch surfaces
   // simply because a standalone layout attribute is present.
   if(clientX<box.left||clientX>box.right||clientY<box.top||clientY>box.bottom||(osOwnsBackEdge()&&clientX<32))return false;
-  if(hit.closest("select,[contenteditable],[role=slider],[role=checkbox],[role=radio],[role=switch],canvas,video,.product-swipe-row[data-open],.product-swipe-delete,.print-zoom-stage,.first-guide-art,.generic-drag,.print-picker-copy,.cart-quantity-stepper,.scanNumber,.scanner.active .target,.scanFoot,.payment-completion-action,.checkout-sticky-cart,[data-back-swipe-ignore],[data-sheet-panel]"))return false;
+  if(hit.closest("select,[contenteditable],[role=slider],[role=checkbox],[role=radio],[role=switch],canvas,video,.product-swipe-row[data-open],.product-swipe-delete,.print-zoom-stage[data-zoomed],.first-guide-art,.generic-drag,.print-picker-copy,.cart-quantity-stepper,.scanNumber,.scanner.active .target,.scanFoot,.payment-completion-action,.checkout-sticky-cart,[data-back-swipe-ignore],[data-sheet-panel]"))return false;
   if(hit.closest("input,textarea")&&!backGestureInput(hit))return false;
   if(backInputProtected(backGestureInput(hit)))return false;
   // A label's ordinary text and a disclosure/link title are swipe origins.
@@ -93,12 +93,33 @@ export function backDirection(dx:number,dy:number):"pending"|"reject"|"right"{
   if(dx>=10&&y<=dx*.68)return "right";
   return travel>=23?"reject":"pending";
 }
-export function completedBackGesture(dx:number,dy:number,elapsed:number,width:number,startX=0){
-  // A deliberate quick flick: >=28 CSS px at >=0.18 px/ms (28px in~155ms).
-  // A slow drag only needs 42px, with a little less room near the right edge.
-  const fast=dx>=28&&elapsed>=0&&dx>=elapsed*.18;
-  const deliberate=Math.max(32,Math.min(42,(width-startX)*.72));
-  return(fast||dx>=deliberate)&&Math.abs(dy)<=dx*.58;
+export type BackMotionSample={dx:number;time:number};
+export function recordBackMotion(samples:BackMotionSample[],dx:number,time:number){
+  const last=samples.at(-1);
+  if(!Number.isFinite(dx)||!Number.isFinite(time)||last&&(time<last.time||Math.abs(dx-last.dx)<1))return;
+  samples.push({dx,time});
+  while(samples.length>2&&samples[1].time<time-120)samples.shift();
+  if(samples.length>20)samples.shift();
+}
+export function backReleaseVelocity(samples:BackMotionSample[],dx:number,time:number){
+  const last=samples.at(-1);
+  // A stationary hold or reversal near release must not inherit an earlier fast flick.
+  if(!last||time-last.time>90||time<last.time)return 0;
+  const windowStart=time-100;
+  const at=samples.findIndex(sample=>sample.time>=windowStart);
+  let first=samples[Math.max(0,at)];
+  if(at>0){
+    const previous=samples[at-1],duration=first.time-previous.time;
+    if(duration>0)first={time:windowStart,dx:previous.dx+(first.dx-previous.dx)*(windowStart-previous.time)/duration};
+  }
+  return Math.max(0,(dx-first.dx)/Math.max(16,time-first.time));
+}
+export function completedBackGesture(dx:number,dy:number,elapsed:number,width:number,startX=0,releaseVelocity=elapsed>0?dx/elapsed:0){
+  // Small slow pulls return to the same screen; a deliberate short fast flick
+  // may still navigate. Use recent release speed, not total travel ÷ hold time.
+  const fast=dx>=28&&releaseVelocity>=.28;
+  const deliberate=Math.min(width*.42,Math.max(width*.24,(width-startX)*.86));
+  return elapsed>=0&&(fast||dx>=deliberate)&&Math.abs(dy)<=dx*.58;
 }
 
 /** Some WebViews synthesize a click even after a committed touch gesture.
