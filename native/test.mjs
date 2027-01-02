@@ -1052,6 +1052,20 @@ test("iOS Ruri preparation needs neither CacheStorage nor custom-scheme Worker; 
  await expect(question).toBeEnabled();
  await question.fill("商品登録の方法");await button("送信").click();
  await expect(page.locator(".reply").getByText("商品を登録する",{exact:true})).toBeVisible({timeout:45000});
+ const figure=page.locator('.reply [data-manual-article="new-product"]');
+ const image=figure.locator("img");await image.scrollIntoViewIfNeeded();
+ await expect(image).toHaveAttribute("src","/manual-shots/new-product-current.webp");
+ await expect.poll(()=>image.evaluate(el=>el.naturalWidth)).toBeGreaterThan(0);
+ await figure.getByRole("button",{name:/新規商品画面を拡大/}).click();
+ const expanded=page.getByRole("dialog",{name:"操作画面の拡大表示"});await expect(expanded).toBeVisible();
+ await expect.poll(()=>expanded.getByRole("img").evaluate(el=>el.naturalWidth)).toBeGreaterThan(0);
+ const client=await page.context().newCDPSession(page),box=await expanded.boundingBox();
+ const swipeStart={x:box.x+40,y:box.y+Math.min(185,box.height*.4),id:1};
+ await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[swipeStart]});
+ for(let i=1;i<=4;i++)await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{...swipeStart,x:swipeStart.x+40*i}]});
+ await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+ await expect(expanded).not.toBeVisible();
+ await expect(page.locator(".local-ruri-chat")).toBeVisible();
  assert.deepEqual(await page.evaluate(()=>window.nativeRuriLoads),[[false,expectedSizes,4]]);
  assert.equal(requests,before);
  await button("オフラインAIのデータを削除").click();
@@ -1093,6 +1107,12 @@ if(process.env.POS_NATIVE_RURI_FIXTURES){
   await question.fill("商品を登録するには？");
   await button("送信").click();
   await expect(page.locator(".reply").getByText("商品を登録する",{exact:true})).toBeVisible({timeout:120000});
+  const figure=page.locator('.reply [data-manual-article="new-product"]');
+  await figure.locator("img").scrollIntoViewIfNeeded();
+  await expect.poll(()=>figure.locator("img").evaluate(el=>el.naturalWidth)).toBeGreaterThan(0);
+  await figure.getByRole("button",{name:/新規商品画面を拡大/}).click();
+  await expect(page.getByRole("dialog",{name:"操作画面の拡大表示"})).toBeVisible();
+  await page.getByRole("button",{name:"画像を閉じる"}).click();
   assert.equal(requests,3);
  });
 }
@@ -1113,6 +1133,15 @@ test("native manual uses bundled image skeleton with stable dimensions", async t
     const before=await image.boundingBox();assert.ok(before.width>0&&before.height>0);
     release();await expect(image).toHaveAttribute("data-skeleton-image","ready");
     const after=await image.boundingBox();assert.ok(Math.abs(after.width-before.width)<2&&Math.abs(after.height-before.height)<2);
+    await modal.locator(".manual-figure-open").click();
+    const expanded=page.getByRole("dialog",{name:"操作画面の拡大表示"});
+    await expect(expanded.getByRole("button",{name:"画像を閉じる"})).toBeVisible();
+    const stage=expanded.locator(".manual-image-full");
+    await expect.poll(()=>stage.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeGreaterThan(20);
+    await stage.evaluate(el=>el.scrollTop=el.scrollHeight);
+    await expect.poll(()=>stage.evaluate(el=>el.scrollTop)).toBeGreaterThan(20);
+    await expanded.getByRole("button",{name:"画像を閉じる"}).click();
+    await expect(expanded).not.toBeVisible();await expect(modal).toBeVisible();
   }finally{release();}
 });
 

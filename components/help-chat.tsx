@@ -14,6 +14,8 @@ import { remoteId, useShared } from "../lib/shared";
 import { protectStoreText } from "../lib/help-privacy";
 import { resizeChatComposer } from "../lib/chat-composer";
 import Link from "next/link";
+import {ManualFigure} from "./manual-figure";
+import {cloudManualFigure,manualArticle} from "../lib/manual-figures";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -277,7 +279,7 @@ export default function HelpChat({
     const stores=useShared.getState().account?.stores??[];
     const protectedQuestion=protectStoreText(q,stores,remoteId);
     const history=messages.filter(m=>m.answer).slice(-3).map(m=>protectStoreText(m.q,stores,remoteId)).filter(m=>!m.other).map(m=>m.text);
-    const context=messages.filter(m=>!m.private).reverse().find(m=>m.answer&&m.article)?.article;
+    const context=messages.filter(m=>!m.private&&m.answer).reverse().map(m=>manualArticle(m.article)?.id).find(Boolean);
     if (document.documentElement.hasAttribute("data-pos-touch-focus")) input.current?.blur();
     edit("");
     set(prev=>[...prev,{id,q,private:true}]);
@@ -330,7 +332,7 @@ export default function HelpChat({
         return;
       }
       if(typeof data.answer!=="string"||!data.answer.trim())throw Error();
-      finish({answer:data.answer,article:typeof data.article==="string"?data.article:undefined},false,true);
+      finish({answer:data.answer,article:manualArticle(data.article)?.id},false,true);
     }catch{
       finish({error:navigator.onLine?"応答を確認できません。時間をおいてお試しください。":offline},true,false);
     }finally{
@@ -497,7 +499,8 @@ export default function HelpChat({
                     </b>
                   </button>
                 ))}
-                {article && (
+                {cloudManualFigure({answer,article,private:privateResult,links,presentation})&&<ManualFigure articleId={article} chat/>}
+                {article && manualArticle(article) && (
                   <a
                     href={"/manual#article=" + encodeURIComponent(article)}
                     target={onClose ? "_blank" : undefined}
