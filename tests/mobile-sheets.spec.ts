@@ -9,7 +9,7 @@ async function setupSale(p:Page){
   await p.getByLabel("商品名",{exact:true}).fill("シート操作テスト");
   await p.getByLabel("価格（円）").fill("300");
   await button(p,"保存する").click();await expect(p.getByText("シート操作テスト",{exact:true})).toBeVisible();
-  await button(p,"レジ").click();await button(p,"商品一覧から追加").click();await p.getByText("シート操作テスト",{exact:true}).click();
+  await button(p,"レジ").click();await button(p,"商品一覧から追加").click();await p.getByText("シート操作テスト",{exact:true}).filter({visible:true}).click();
 }
 async function drag(c:CDPSession,start:Locator,dy:number,dx=0,mid?:()=>Promise<void>,cancel=false){
   const b=await start.boundingBox();if(!b)throw Error("drag target not visible");const x=b.x+b.width/2,y=b.y+b.height/2;

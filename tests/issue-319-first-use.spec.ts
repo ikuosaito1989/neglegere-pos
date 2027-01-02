@@ -25,7 +25,7 @@ test("初回空状態・カテゴリー候補・店舗名・レジの任意案�
   await expect(page.getByText("合成クッキー",{exact:true})).toBeVisible();
   await expect(page.getByText("QR",{exact:true})).toHaveCount(0);
   await b("レジ").click();await b("商品一覧から追加").click();
-  await page.getByText("合成クッキー",{exact:true}).click();
+  await page.getByText("合成クッキー",{exact:true}).filter({visible:true}).click();
   for(const [width,height] of [[320,568],[360,640],[375,667],[844,390]]){
     await page.setViewportSize({width,height});
     await expect.poll(()=>b("会計へ進む").evaluate(el=>{
@@ -54,7 +54,7 @@ test("営業開始を選ぶと既存の営業開始フォームから会計に�
   await page.getByLabel("商品名",{exact:true}).fill("釣銭確認の商品");
   await page.getByLabel("価格（円）").fill("200");await b("保存する").click();
   await b("レジ").click();await b("商品一覧から追加").click();
-  await page.getByText("釣銭確認の商品",{exact:true}).click();
+  await page.getByText("釣銭確認の商品",{exact:true}).filter({visible:true}).click();
   await b("会計へ進む").click();
   await page.getByRole("dialog",{name:"本日の営業開始"}).getByRole("button",{name:"営業を開始する"}).click();
   await expect(page.getByRole("heading",{name:"レジ締め",exact:true})).toBeVisible();
@@ -80,7 +80,7 @@ test("クラウド保存案内と店舗名20文字、インストール案内の
   await expect(b("追加案内を閉じる")).toBeVisible();
   await b("追加案内を閉じる").click();await page.reload();
   await expect(b("商品一覧から追加")).toBeVisible();await expect(b("追加案内を閉じる")).toHaveCount(0);
-  await b("設定").click();await expect(page.locator(".settings-storage-source").getByText("この端末に保存",{exact:true})).toBeVisible();
+  await b("設定").click();await expect(page.locator(".settings-storage-source").getByText("この端末に保存",{exact:true}).filter({visible:true})).toBeVisible();
   await expect(page.locator(".settings-storage-source").getByText(/大切なデータを、クラウドに/)).toBeVisible();
   await b("共有店舗に切り替える").click();await expect(b("Googleで管理者ログイン")).toBeVisible();
   await b("戻る").click();await b("ホーム画面への追加方法").click();

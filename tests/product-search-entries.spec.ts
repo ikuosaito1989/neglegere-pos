@@ -181,7 +181,7 @@ test("日本語の読み／在庫フィルタ／縮小した検索画面／印�
   await b(page,"レジ").click();
   await b(page,"商品一覧から追加").click();
   await page.getByRole("searchbox",{name:"商品検索"}).fill("ぎゅうにゅう");
-  await expect(page.getByText("牛乳",{exact:true})).toBeVisible({timeout:30000});
+  await expect(page.getByText("牛乳",{exact:true}).filter({visible:true})).toBeVisible({timeout:30000});
   await page.screenshot({path:info.outputPath(`316-register-search-${width}.png`),animations:"disabled"});
   await finish(page);await b(page,"バーコード").click();await b(page,"印刷する商品を選ぶ").click();
   const picker=page.getByRole("dialog",{name:"印刷する商品"});

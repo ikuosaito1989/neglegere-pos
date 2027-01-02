@@ -248,7 +248,7 @@ test("支払い画面の入力と会計カートをAIチャットから戻って
   await button("保存する").click();
   await button("レジ").click();
   await button("商品一覧から追加").click();
-  await page.getByText("ヘルプ試験商品",{exact:true}).click();
+  await page.getByText("ヘルプ試験商品",{exact:true}).filter({visible:true}).click();
   await button("会計へ進む").click();
   await page.getByLabel("お預かり").fill("500");
   await button("AIチャット").click();

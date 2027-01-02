@@ -138,7 +138,7 @@ test("モバイルで登録、印刷、オフライン会計、取消", async ({
   await button("商品一覧から追加").click();
   await productFilter(page,{category:"category:"});
   await page.getByRole("searchbox", { name: "商品検索" }).fill("いちご");
-  await page.getByText("いちご", { exact: true }).click();
+  await page.getByText("いちご", { exact: true }).filter({visible:true}).click();
   await expect(scanIllustration).toBeVisible();
   const sizeAfter = await scanCard.boundingBox();
   expect(sizeAfter?.width).toBe(sizeBefore?.width);
@@ -2152,7 +2152,7 @@ test("レジ締めの営業開始・現金照合・再起動・店舗切替", as
   await expect(page.getByText("営業を開始しました")).toBeVisible();
   await button("レジ").click();
   await button("商品一覧から追加").click();
-  await page.getByText("締めテスト", { exact: true }).click();
+  await page.getByText("締めテスト", { exact: true }).filter({visible:true}).click();
   await button("会計へ進む").click();
   await page.getByLabel("お預かり").fill("200");
   await button("会計を完了").click();
@@ -2800,10 +2800,10 @@ test("共有店舗は通信切断中も会計し、再起動後に未同期を�
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   async function checkout(adjusted: number) {
     await button("商品一覧から追加").click();
-    await page.getByText(product.name, { exact: true }).click();
+    await page.getByText(product.name, { exact: true }).filter({visible:true}).click();
     if (adjusted === 0) {
       await button("保留").click();
-      await expect(page.getByText("カートは空です。スキャンまたは商品一覧から追加しましょう。", { exact: true })).toBeVisible();
+      await expect(page.getByText("カートは空です。スキャンまたは商品一覧から追加しましょう。", { exact: true }).filter({visible:true})).toBeVisible();
       await expect.poll(async () => (await sharedRows<{status:string}>(page, store.id, "cartDrafts")).map(row => row.status)).toEqual(["held"]);
       await page.reload();
       await page.getByRole("button", { name: /保留中の会計/ }).click();
@@ -2870,7 +2870,7 @@ test("オフライン非対応の旧APIではオンライン会計のみ使え�
   await page.goto("/");
   await expect(page.locator(".shop-select")).toContainText(store.name);
   await page.getByRole("button", { name: "商品一覧から追加", exact: true }).click();
-  await page.getByText(product.name, { exact: true }).click();
+  await page.getByText(product.name, { exact: true }).filter({visible:true}).click();
   await page.getByRole("button", { name: "会計へ進む", exact: true }).click();
   await page.getByRole("button", { name: "会計金額を変更", exact: true }).click();
   await page.getByLabel("変更後の会計金額").fill("80");
@@ -3073,7 +3073,7 @@ test("共有差分は変更・削除のみ反映、再起動・通信断・決�
   expect(rows.find((row) => row.id === product.id)?.price).toBe(120);
   expect((await sharedRows<typeof sale>(page, store.id, "sales"))[0].void).toBe(true);
   await button("商品一覧から追加").click();
-  await page.getByText(product.name, { exact: true }).click();
+  await page.getByText(product.name, { exact: true }).filter({visible:true}).click();
   await button("会計へ進む").click();
   await page.getByLabel("お預かり（円）").fill("120");
   await button("会計を完了").click();
@@ -4437,7 +4437,7 @@ test("お支払いの鉛筆で金額だけを変更し現金・領収書・反�
   await button("レジ").click();
   for (const rate of rates) {
     await button("商品一覧から追加").click();
-    await page.getByText("商品" + rate, {exact:true}).click();
+    await page.getByText("商品" + rate, {exact:true}).filter({visible:true}).click();
   }
   await button("会計へ進む").click();
   const summary = page.locator(".payment-amount-summary");
@@ -4718,9 +4718,9 @@ test("保留中の会計を複数保存・再起動・再開・交換・削除�
   await page.getByLabel("値引き（円）").fill("10");
   await expect(page.getByRole("textbox", { name: "合計金額（円）" })).toHaveValue("190");
   await button("保留").click();
-  await expect(page.getByText("カートは空です。スキャンまたは商品一覧から追加しましょう。", { exact: true })).toBeVisible();
+  await expect(page.getByText("カートは空です。スキャンまたは商品一覧から追加しましょう。", { exact: true }).filter({visible:true})).toBeVisible();
   await add(); await button("保留").click();
-  await expect(page.getByText("カートは空です。スキャンまたは商品一覧から追加しましょう。", { exact: true })).toBeVisible();
+  await expect(page.getByText("カートは空です。スキャンまたは商品一覧から追加しましょう。", { exact: true }).filter({visible:true})).toBeVisible();
   await context.setOffline(true);
   await page.reload();
   const opener = page.getByRole("button", { name: /保留中の会計/ });
@@ -4773,7 +4773,7 @@ test("保留中の会計は店舗ごとに分離し、再開前に価格変更�
   await button("保存する").click();
   await button("レジ").click();
   await button("商品一覧から追加").click();
-  await page.getByText("店舗別保留商品", { exact: true }).click();
+  await page.getByText("店舗別保留商品", { exact: true }).filter({visible:true}).click();
   await button("増やす").click();
   await button("保留").click();
   const opener = page.getByRole("button", { name: /保留中の会計/ });
@@ -4832,7 +4832,7 @@ test("保留中の会計の複数タブ競合は既存会計を上書きせず�
   await btn("保存する").click();
   await btn("レジ").click();
   await btn("商品一覧から追加").click();
-  await page.getByText("競合保留商品", {exact:true}).click();
+  await page.getByText("競合保留商品", {exact:true}).filter({visible:true}).click();
   await btn("保留").click();
   const other = await context.newPage();
   await other.goto(page.url());
@@ -4855,7 +4855,7 @@ test("保留中の会計の複数タブ競合は既存会計を上書きせず�
   await other.getByRole("button",{name:"会計を完了",exact:true}).click();
   await expect(other.getByText(/別の画面でカートが更新されました/)).toBeVisible();
   await other.reload();
-  await expect(other.getByText("カートは空です。スキャンまたは商品一覧から追加しましょう。",{exact:true})).toBeVisible();
+  await expect(other.getByText("カートは空です。スキャンまたは商品一覧から追加しましょう。",{exact:true}).filter({visible:true})).toBeVisible();
   await btn("商品").click();
   await expect(page.getByText("在庫 4")).toBeVisible();
   await other.close();
@@ -4923,10 +4923,10 @@ test("共有店舗はAPI通信切断中も保留から会計を再開し再起�
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   async function checkout(adjusted: number) {
     await button("商品一覧から追加").click();
-    await page.getByText(product.name, { exact: true }).click();
+    await page.getByText(product.name, { exact: true }).filter({visible:true}).click();
     if (adjusted === 0) {
       await button("保留").click();
-      await expect(page.getByText("カートは空です。スキャンまたは商品一覧から追加しましょう。", { exact: true })).toBeVisible();
+      await expect(page.getByText("カートは空です。スキャンまたは商品一覧から追加しましょう。", { exact: true }).filter({visible:true})).toBeVisible();
       await expect.poll(async () => (await sharedRows<{status:string}>(page, store.id, "cartDrafts")).map(row => row.status)).toEqual(["held"]);
       await page.reload();
       await page.getByRole("button", { name: /保留中の会計/ }).click();
@@ -4958,7 +4958,7 @@ test("共有店舗はAPI通信切断中も保留から会計を再開し再起�
   // without resurrecting the already completed cart or replaying early.
   await page.reload();
   await expect(page.getByText("クラウド保存待ちの会計 2 件", { exact: true })).toBeVisible();
-  await expect(page.getByText("カートは空です。スキャンまたは商品一覧から追加しましょう。", { exact: true })).toBeVisible();
+  await expect(page.getByText("カートは空です。スキャンまたは商品一覧から追加しましょう。", { exact: true }).filter({visible:true})).toBeVisible();
   expect(await sharedRows(page, store.id, "cartDrafts")).toHaveLength(0);
   expect(saved.size).toBe(1);
   reachable = true;
@@ -5001,7 +5001,7 @@ test("保留中の会計は共有店舗の利用者と権限が同じ時だけ�
   });
   await page.goto("/");
   await page.getByRole("button",{name:"商品一覧から追加",exact:true}).click();
-  await page.getByText(product.name,{exact:true}).click();
+  await page.getByText(product.name,{exact:true}).filter({visible:true}).click();
   await page.getByRole("button",{name:"保留",exact:true}).click();
   const opener = page.getByRole("button",{name:/保留中の会計/});
   await expect(opener).toContainText("1");
@@ -5047,7 +5047,7 @@ test("保留から再開した共有会計を別の利用者の資格で送信�
   test.skip(!await page.evaluate(() => Boolean(navigator.locks)), "Web Locks required for the deterministic scheduling race");
   const btn = (name:string) => page.getByRole("button",{name,exact:true});
   await btn("商品一覧から追加").click();
-  await page.getByText(product.name,{exact:true}).click();
+  await page.getByText(product.name,{exact:true}).filter({visible:true}).click();
   await btn("保留").click();
   await page.getByRole("button",{name:/保留中の会計/}).click();
   await page.getByRole("dialog",{name:"保留中の会計"}).getByRole("button",{name:"再開",exact:true}).click();
@@ -5088,7 +5088,7 @@ test("保留中の会計は店舗の共有・削除・復元で失わない", as
   await btn("保存する").click();
   await btn("レジ").click();
   await btn("商品一覧から追加").click();
-  await page.getByText("保留保護商品",{exact:true}).click();
+  await page.getByText("保留保護商品",{exact:true}).filter({visible:true}).click();
   await btn("保留").click();
   await btn("設定").click();
   await page.reload();
@@ -5516,7 +5516,7 @@ test("領収書は希望時だけ発行、売上履歴から再発行できる",
  await page.getByLabel("商品名").fill("領収書テスト商品");await page.getByLabel("価格（円）").fill("330");
  await page.getByLabel("在庫数").fill("4");await b("保存する").click();
  await b("レジ").click();
- async function add(){await b("商品一覧から追加").click();await page.getByText("領収書テスト商品",{exact:true}).click();await b("会計へ進む").click();await b("丁度").click();}
+ async function add(){await b("商品一覧から追加").click();await page.getByText("領収書テスト商品",{exact:true}).filter({visible:true}).click();await b("会計へ進む").click();await b("丁度").click();}
  await add();await b("会計を完了").click();
  await expect(page.getByText(/会計完了/)).toBeVisible();await expect(page.getByRole("dialog",{name:"領収書の発行"})).toHaveCount(0);
  await add();await b("領収書（見本・発行）").click();
@@ -6197,7 +6197,7 @@ test("商品ごとの円・率値引きと会計全体率割引を併用して�
   await button("レジ").click();
   for(const name of ["値引き商品A","値引き商品B"]){
     await button("商品一覧から追加").click();
-    await page.getByText(name,{exact:true}).click();
+    await page.getByText(name,{exact:true}).filter({visible:true}).click();
   }
   await page.locator(".cart .line").filter({hasText:"値引き商品A"}).getByRole("button",{name:"増やす"}).click();
   await button("値引き商品Aの商品値引き").click();
@@ -6363,7 +6363,7 @@ test("モバイルの会計・商品コードのコンパクト画面で従来�
   await button("決済方法を保存").click();
   await button("レジ").click();
   await button("商品一覧から追加").click();
-  await page.getByText("ウェットティッシュ",{exact:true}).click();
+  await page.getByText("ウェットティッシュ",{exact:true}).filter({visible:true}).click();
   await button("会計へ進む").click();
   const payment=page.locator(".payment-screen");
   await expect(payment).toContainText("¥500");
@@ -6451,7 +6451,7 @@ test("登録済みの決済QRだけ選択可能・別端末の変更時に会計
   await button(page,"保存する").click();
   await button(page,"レジ").click();
   await button(page,"商品一覧から追加").click();
-  await page.getByText("決済QR試験",{exact:true}).click();
+  await page.getByText("決済QR試験",{exact:true}).filter({visible:true}).click();
   await button(page,"会計へ進む").click();
   await expect(methods(page)).toBeVisible();
   await expect.poll(labels).toEqual(["現金","クレジットカード","その他"]);

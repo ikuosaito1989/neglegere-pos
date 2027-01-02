@@ -190,11 +190,11 @@ test("通信切断・未同期会計の実操作と別タブ復帰は冪等、�
   expect(f.stats().full).toBe(1);
   f.loseResponse();
   await button(page,"商品一覧から追加").click();
-  await page.getByText(f.product.name,{exact:true}).click();
+  await page.getByText(f.product.name,{exact:true}).filter({visible:true}).click();
   await button(page,"会計へ進む").click();
   await page.getByLabel("お預かり（円）").fill("100");
   await button(page,"会計を完了").click();
-  await expect(page.getByText("クラウド保存待ちの会計 1 件",{exact:true})).toBeVisible();
+  await expect(page.getByText("クラウド保存待ちの会計 1 件",{exact:true}).filter({visible:true})).toBeVisible();
   const pending=(await rows<{id:string}>(page,f.store.id,"pendingSales"))[0];
   expect(pending.id).toBe(f.stats().attempts[0]);
   expect(f.stats().uniqueCheckouts).toBe(1);

@@ -47,7 +47,7 @@ test("H2: wide payment completion stays actually tappable without scroll correct
   await page.setViewportSize({width:1024,height:768});
   await seed(page,1);
   await b(page,"商品一覧から追加").click();
-  await page.getByText(target,{exact:true}).click();
+  await page.getByText(target,{exact:true}).filter({visible:true}).click();
   await b(page,"会計へ進む").click();
   const complete=b(page,"会計を完了");
   await expect(complete).toBeDisabled();
@@ -89,7 +89,7 @@ for(const view of ["商品","レジ","バーコード"] as const)test(`H1: ${vie
     const surface=view==="バーコード"?page.getByRole("dialog",{name:"印刷する商品"}):page.locator("main");
     const input=surface.getByRole("searchbox",{name:"商品検索"});
     await input.fill("抹茶");
-    await expect(surface.getByText(target,{exact:true})).toBeVisible();
+    await expect(surface.getByText(target,{exact:true}).filter({visible:true})).toBeVisible();
     // Audit every painted result during the delayed query, not only the
     // settled state that Playwright's assertions would otherwise observe.
     await page.evaluate(()=>{

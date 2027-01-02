@@ -127,7 +127,7 @@ test("確定済み会計のローカル在庫更新後、背景差分が遅く�
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
   const checkout=async()=>{
     await button("商品一覧から追加").click();
-    await page.getByText(product.name,{exact:true}).click();
+    await page.getByText(product.name,{exact:true}).filter({visible:true}).click();
     await button("会計へ進む").click();
     await page.getByLabel("お預かり（円）").fill("100");
     await button("会計を完了").click();

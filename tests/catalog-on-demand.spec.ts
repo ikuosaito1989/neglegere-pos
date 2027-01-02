@@ -44,9 +44,9 @@ test("1万商品: レジ基本・設定・売上では全商品走査せず商�
   await b("商品一覧から追加").click();
   const input=page.getByRole("searchbox",{name:"商品検索"});
   await input.fill("くつした");
-  await expect(page.getByText("靴下",{exact:true})).toBeVisible({timeout:35000});await finishFrames();
+  await expect(page.getByText("靴下",{exact:true}).filter({visible:true})).toBeVisible({timeout:35000});await finishFrames();
   expect(await count()).toBe(1);
-  await page.getByText("靴下",{exact:true}).click();
+  await page.getByText("靴下",{exact:true}).filter({visible:true}).click();
   const afterPicker=await count();
   await b("設定").click();await b("売上").click();await expect(page.getByRole("main",{name:"売上"})).toBeVisible();
   expect(await count()).toBe(afterPicker);
@@ -121,9 +121,9 @@ test("共有大規模一覧の同期・タブ・権限変更は準備済みの�
   await expect(b("商品一覧から追加")).toBeEnabled({timeout:60000});
   const before=await count();
   await b("商品").click();
-  await expect(page.getByText("10,001件の商品",{exact:true})).toBeVisible({timeout:45000});
+  await expect(page.getByText("10,001件の商品",{exact:true}).filter({visible:true})).toBeVisible({timeout:45000});
   expect(await count()).toBe(before+1);
-  await expect(page.getByText("更新対象の合成商品",{exact:true})).toBeVisible();
+  await expect(page.getByText("更新対象の合成商品",{exact:true}).filter({visible:true})).toBeVisible();
   // Observe every painted frame through a blocked same-scope refresh and
   // the committed changed row. Any intermediate "empty" is a regression.
   await page.evaluate(()=>{

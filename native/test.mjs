@@ -282,7 +282,7 @@ test("SE2 offline cold launch, checkout, persistence and explicit transfer", asy
   await page.reload();
   await button("レジ").click();
   await button("商品一覧から追加").click();
-  await page.getByText("合成商品", { exact: true }).click();
+  await page.getByText("合成商品", { exact: true }).filter({visible:true}).click();
   await button("会計へ進む").click();
   await button("丁度").click();
   await button("会計を完了").click();
@@ -479,7 +479,7 @@ test("shared session survives reload, replays a lost checkout once with its UUID
   await page.reload();
   await expect(page.locator(".shop-select")).toContainText(shop.name);
   await button("商品一覧から追加").click();
-  await page.getByText(product.name, { exact: true }).click();
+  await page.getByText(product.name, { exact: true }).filter({visible:true}).click();
   await button("会計へ進む").click();
   await button("丁度").click();
   await button("会計を完了").click();
@@ -977,7 +977,7 @@ if (manifest) for (const platform of ["ios","android"]) {
     await expect(page.getByText("在庫 1")).toBeVisible();
     await button("レジ").click();
     await button("商品一覧から追加").click();
-    await page.getByText("更新後も保持", {exact:true}).click();
+    await page.getByText("更新後も保持", {exact:true}).filter({visible:true}).click();
     await page.addInitScript(() => {
       Object.defineProperty(window, "next", {value:null, writable:true});
       window.otaActive = true;
