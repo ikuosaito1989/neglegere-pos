@@ -11,8 +11,23 @@ async function product(p:Page){
 }
 async function start(c:CDPSession,target:Locator){
   await target.scrollIntoViewIfNeeded();
-  const b=await target.boundingBox();if(!b)throw Error("touch target missing");
-  const point={x:b.x+b.width/2,y:b.y+b.height/2,id:1};
+  // The retained list can already contain both rows while React is still
+  // completing the save and restoring the list position. A real user cannot
+  // start long-press until the intended row receives input. Wait for that
+  // observable condition, never a fixed post-save sleep or a synthetic click.
+  if(await target.evaluate(n=>n.matches(".product-swipe-content"))){
+    await expect(target).toHaveAttribute("aria-haspopup","dialog");
+    await target.click({trial:true});
+  }
+  let point:{x:number;y:number;id:number}|undefined;
+  await expect.poll(async()=>{
+    const hit=await target.evaluate(el=>{
+      const b=el.getBoundingClientRect(),x=b.x+b.width/2,y=b.y+b.height/2;
+      return b.width&&b.height&&!el.closest("[hidden],[inert]")&&el.contains(document.elementFromPoint(x,y))?{x,y,id:1}:null;
+    });
+    point=hit??undefined;return Boolean(point);
+  },{message:"gesture target center must receive the actual touch"}).toBe(true);
+  if(!point)throw Error("touch target missing");
   await c.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point]});return point;
 }
 async function end(c:CDPSession){await c.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});}
@@ -28,15 +43,22 @@ test("商品長押しは編集・複製だけを開き、短押しと横移動�
   await page.setViewportSize({width:320,height:720});
   await product(page);
   const row=page.locator(".product-swipe-content"),menu=page.getByRole("dialog",{name:"長押しテストの操作"});
+  const originalId=await row.locator("..").getAttribute("data-product-id");
+  expect(originalId).toBeTruthy();
+  const original=page.locator(`.product-swipe-row[data-product-id=${JSON.stringify(originalId)}] .product-swipe-content`);
   const c=await context.newCDPSession(page);
-  await hold(page,c,row);await expect(menu).toBeVisible();
+  await hold(page,c,original);await expect(menu).toBeVisible();
   await expect(menu.getByRole("button",{name:"削除"})).toHaveCount(0);
   await menu.getByRole("button",{name:"複製",exact:true}).click();
   await expect(page.getByText("新規商品",{exact:true})).toBeVisible();
   await expect(page.getByLabel("商品名",{exact:true})).toHaveValue("長押しテスト（コピー）");
   await button(page,"保存する").click();
   await expect(page.locator(".product-swipe-content")).toHaveCount(2);
-  const original=page.locator(".product-swipe-content").filter({has:page.getByText("長押しテスト",{exact:true})});
+  const copy=page.locator(".product-swipe-content").filter({has:page.getByText("長押しテスト（コピー）",{exact:true})});
+  await expect(copy).toHaveAttribute("aria-haspopup","dialog");
+  expect(await copy.locator("..").getAttribute("data-product-id")).not.toBe(originalId);
+  await expect(original.getByText("長押しテスト",{exact:true})).toBeVisible();
+  await expect(page.locator(".loading-overlay[data-loading]")).toHaveCount(0);
   await hold(page,c,original);await expect(menu).toBeVisible();
   await menu.getByRole("button",{name:"商品操作を閉じる"}).click();
   await expect(menu).toBeHidden();
