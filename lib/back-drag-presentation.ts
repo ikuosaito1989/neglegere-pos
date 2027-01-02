@@ -91,6 +91,7 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
           retained.scrollTop=priorRetainedScroll+Math.max(0,top-geometry.top);
           retained.dataset.backRetainedActive="";
           if(getComputedStyle(node).backgroundColor==="rgba(0, 0, 0, 0)")node.style.background="var(--bg)";node.style.zIndex="3";
+          if(getComputedStyle(node).position==="static")node.style.position="relative";
           // The original authorized list stays mounted. Shared chrome is
           // represented once behind the moving foreground as inert
           // decoration, not a second list, React screen or snapshot.
@@ -166,10 +167,10 @@ function liveMove(node:HTMLElement,retained?:HTMLElement,chrome:HTMLElement[]=[]
  * pair compatible while the rest of the screens adopt the same marker. */
 function retainedPair(surface:HTMLElement,control?:HTMLElement){
   return Array.from(surface.querySelectorAll<HTMLElement>("[hidden][data-back-retained]")).reverse().flatMap(list=>{
-    const form=list.nextElementSibling;
-    return form instanceof HTMLElement&&form.getClientRects().length>0&&
-      (form.hasAttribute("data-back-retained-front")||list.matches(".product-list-layout")&&form.matches("form"))&&
-      (!control||form.contains(control))&&retainedWitnesses.get(list)?.()?[{list,form}]:[];
+    const form=[list.nextElementSibling,list.previousElementSibling].find(candidate=>candidate instanceof HTMLElement&&candidate.getClientRects().length>0&&
+      (candidate.hasAttribute("data-back-retained-front")||list.matches(".product-list-layout")&&candidate.matches("form"))&&
+      (!control||candidate.contains(control)||candidate.hasAttribute("data-back-retained-shared-control")&&candidate.closest(".search-focus-surface")===control.closest(".search-focus-surface")));
+    return form instanceof HTMLElement&&retainedWitnesses.get(list)?.()?[{list,form}]:[];
   })[0];
 }
 export function moveMainBackDrag(surface:HTMLElement,dx:number,control?:HTMLElement){
@@ -186,7 +187,7 @@ export function moveMainBackDrag(surface:HTMLElement,dx:number,control?:HTMLElem
 export function moveSurfaceBackDrag(surface:HTMLElement,control:HTMLElement,dx:number){
   if(!active){
     const pair=retainedPair(surface,control.matches(".guide-toolbar > a[data-back]")?undefined:control);
-    if(pair){liveMove(pair.form,pair.list,Array.from(surface.querySelectorAll<HTMLElement>(":scope > .guide-toolbar")));active?.move(dx);return !!active;}
+    if(pair){liveMove(pair.form,pair.list,Array.from(surface.querySelectorAll<HTMLElement>(":scope > .guide-toolbar")));moveExistingBackDrag(dx);return !!active;}
     const dialog=surface.closest<HTMLDialogElement>("dialog[open]");
     const search=control.dataset.back==="search";
     // Only the outer-manual close reveals the mounted POS page. Internal

@@ -49,10 +49,15 @@ export function useCategorySuggestions(id:string|undefined,scope:string|undefine
         if(!valid())return;
         clearTimeout(state!.idle);state!.idle=undefined;
         const c=state!.client??(state!.client=new RuriClient("background"));
-        const deadline=setTimeout(()=>{if(state!.client===c)close(state!);},6500);
+        let deadline:ReturnType<typeof setTimeout>|undefined;
+        const arm=(ms:number)=>{clearTimeout(deadline);deadline=setTimeout(()=>{if(state!.client===c)close(state!);},ms);};
         try{
-          if(!state!.loaded){await c.request({operation:"load",download:false});if(state!.client!==c)return;state!.loaded=true;}
+          // Reading and verifying the cached model and initializing WASM are
+          // substantially slower than one embedding on older/loaded devices.
+          // Neither is on the save or input critical path; each has its own bound.
+          if(!state!.loaded){arm(15000);await c.request({operation:"load",download:false});if(state!.client!==c)return;state!.loaded=true;}
           if(!valid())return;
+          arm(6500);
           const reply=await c.request({operation:"embed",texts:[name.trim()],document:false});
           if(valid()){
             const result=categorySemanticResult(reply.vectors?.[0]);
@@ -63,8 +68,12 @@ export function useCategorySuggestions(id:string|undefined,scope:string|undefine
             publish({id:id!,scope:scope!,name,choices});
             if(result.automatic&&!localChoices.length)apply(id!,scope!,name,result.automatic);
           }
-          if(state!.client===c)state!.idle=setTimeout(()=>{if(state!.client===c)close(state!);},8000);
-        }finally{clearTimeout(deadline);}
+        }finally{
+          clearTimeout(deadline);
+          // A newer name can invalidate a load before an embedding starts.
+          // Release even that loaded-but-unused worker after the same idle bound.
+          if(state!.client===c){clearTimeout(state!.idle);state!.idle=setTimeout(()=>{if(state!.client===c)close(state!);},8000);}
+        }
       });
       state!.queue=work.then(()=>undefined,()=>undefined);
       await work;

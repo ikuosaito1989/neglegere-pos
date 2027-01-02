@@ -332,7 +332,7 @@ export function Products({
     const scope=listScope();
     try{
       await prepareNavigation("inventory:home",()=>loadInventoryDraft(),value=>{
-        returnView.current={top:getPageScrollPosition(),scope,database:db};
+        returnView.current={top:getPageScrollPosition(),scope,database:db,preview:captureBackListGeometry(listPane.current)};
         setInventoryScreen({scope,draft:value});
       },()=>inventoryCurrent(scope));
     }catch(error){fail(error);}
@@ -412,11 +412,11 @@ export function Products({
   const listPane=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
     const node=listPane.current,record=returnView.current;
-    if(!draftId||!node||!record?.preview)return;
+    if((!draftId&&!inventoryScreen)||!node||!record?.preview)return;
     return registerBackListWitness(node,()=>record===returnView.current&&record.database===db&&record.scope===listScope()&&
       (!remoteId||(()=>{const state=useShared.getState();return state.active?.id===remoteId&&state.active.role!=="cashier"&&
         !state.offline&&!state.pendingCount&&!state.error&&!state.syncError&&!state.syncingInitial;})()));
-  },[draftId]);
+  },[draftId,inventoryScreen]);
   const duplicateFromList = async (product:Product) => {
     if(busy||draft||inventoryScreen||!canDelete)return;
     const scope=listScope(), selectedDb=db;

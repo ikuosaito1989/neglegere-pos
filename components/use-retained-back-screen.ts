@@ -36,9 +36,10 @@ export function useRetainedBackScreen<T extends HTMLElement=HTMLDivElement>(acti
   const [record,setRecord]=useState<Capture>();
   useLayoutEffect(()=>{latestAllowed.current=allowed;},[allowed]);
   function capture(){
+    if(active)return;
     const node=ref.current,geometry=captureBackListGeometry(node);
     const scope=authorization(publicContent);
-    if(active||!node||!geometry||!scope()||!latestAllowed.current()){captureRef.current=undefined;setRecord(undefined);return;}
+    if(!node||!geometry||!scope()||!latestAllowed.current()){captureRef.current=undefined;setRecord(undefined);return;}
     const scroll=scrollContainer(node),next={node,geometry,scope,scroll,top:scroll?.scrollTop??window.scrollY};
     captureRef.current=next;setRecord(next);
   }
@@ -53,14 +54,15 @@ export function useRetainedBackScreen<T extends HTMLElement=HTMLDivElement>(acti
     }
     wasActive.current=true;
     if(!record||record!==captureRef.current||record.node!==ref.current)return;
-    const valid=()=>record===captureRef.current&&record.node===ref.current&&record.scope()&&latestAllowed.current();
-    const unregister=registerBackListWitness(record.node,valid);
+    const retainedRecord=record;
+    const valid=()=>retainedRecord===captureRef.current&&retainedRecord.node===ref.current&&retainedRecord.scope()&&latestAllowed.current();
+    const unregister=registerBackListWitness(retainedRecord.node,valid);
     function invalidate(){
       if(valid())return;
       captureRef.current=undefined;
-      record.node.removeAttribute("data-back-retained");
+      retainedRecord.node.removeAttribute("data-back-retained");
       unregister();
-      queueMicrotask(()=>setRecord(previous=>previous===record?undefined:previous));
+      queueMicrotask(()=>setRecord(previous=>previous===retainedRecord?undefined:previous));
     }
     const unsubscribe=useShared.subscribe(invalidate);
     window.addEventListener("storage",invalidate);window.addEventListener("pagehide",invalidate);
@@ -69,5 +71,5 @@ export function useRetainedBackScreen<T extends HTMLElement=HTMLDivElement>(acti
     return()=>{unregister();unsubscribe();window.removeEventListener("storage",invalidate);window.removeEventListener("pagehide",invalidate);
       window.removeEventListener("offline",invalidate);document.removeEventListener("visibilitychange",invalidate);};
   },[active,record]);
-  return {capture,props:{ref,hidden:active,inert:active,"data-back-retained":active&&record?JSON.stringify(record.geometry):undefined}};
+  return {capture,props:{ref,hidden:active,inert:active,"data-back-retained-pane":"","data-back-retained":active&&record?JSON.stringify(record.geometry):undefined}};
 }

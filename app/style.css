@@ -3027,6 +3027,7 @@ html[data-ios-standalone],html[data-ios-standalone] body {overscroll-behavior-x:
 .manual-image-caption {margin:0;padding:12px 16px;text-align:center;color:var(--sub);background:var(--paper);border-top:1px solid var(--line);font-size:13px;line-height:1.5;}
 
 /* Only unchanged chrome decoration accompanies the authorized retained list. */
+[data-back-retained-pane][hidden]{display:none!important;}
 [data-back-chrome-render]{position:fixed;inset:0;z-index:1;pointer-events:none!important;}
 [data-back-chrome-render] *{pointer-events:none!important;}
 /* Keep native scrollbar geometry stable while suppressing transient thumbs. */
