@@ -7,6 +7,11 @@ const guide=(page:Page)=>page.getByRole("dialog",{name:"操作マニュアル",e
 const scroll=(page:Page)=>page.evaluate(()=>document.documentElement.hasAttribute("data-ios-standalone")?document.querySelector("body > main")?.scrollTop??0:window.scrollY);
 const atRoot=(page:Page)=>expect(guide(page).getByRole("heading",{name:"機能別ガイド"})).toBeVisible();
 const origin=process.env.POS_URL||"http://localhost:3000";
+type SlideProbe={
+ frames:Array<{transform?:string;opacity?:string|number}>;
+ duration:number|string;
+ samples:Array<{opacity:string;background:string;x:number;width:number;height:number;viewportWidth:number;viewportHeight:number;retained:boolean;tab:string|null}>;
+};
 
 for(const mode of [
  {name:"PC・明るい画面",width:1280,height:800,mobile:false,ios:false,android:false,dark:false,reduced:false},
@@ -25,12 +30,30 @@ for(const mode of [
    const media=window.matchMedia.bind(window);
    window.matchMedia=query=>query==="(display-mode: standalone)"?media("(min-width: 0px)"):media(query);
   }
-  const calls:Array<{frames:unknown;options:unknown}>=[];
+  const calls:SlideProbe[]=[];
   Object.defineProperty(window,"manualSlides",{value:calls});
   const animate=Element.prototype.animate;
   Element.prototype.animate=function(frames,options){
-    if(this.classList.contains("pos-manual-dialog"))calls.push({frames,options});
-    return animate.call(this,frames,options);
+    const animation=animate.call(this,frames,options);
+    if(this instanceof HTMLDialogElement&&this.classList.contains("pos-manual-dialog")){
+      // Motion uses property-indexed keyframes. Inspect the browser's actual
+      // resolved effect, not the old raw array-shaped arguments to animate().
+      const effect=animation.effect as KeyframeEffect;
+      const slide:SlideProbe={frames:effect.getKeyframes().map(frame=>({transform:frame.transform as string|undefined,opacity:frame.opacity as string|number|undefined})),
+        duration:Number(effect.getComputedTiming().duration),samples:[]};
+      calls.push(slide);
+      const node=this,previous=document.querySelector("body > main");
+      function sample(){
+        if(!node.open||!node.isConnected)return;
+        const style=getComputedStyle(node),r=node.getBoundingClientRect();
+        slide.samples.push({opacity:style.opacity,background:style.backgroundColor,x:r.x,width:r.width,height:r.height,
+          viewportWidth:innerWidth,viewportHeight:innerHeight,
+          retained:!!previous&&previous.isConnected&&previous===document.querySelector("body > main"),tab:previous?.getAttribute("aria-label")??null});
+        if(animation.pending||animation.playState==="running")requestAnimationFrame(sample);
+      }
+      sample();
+    }
+    return animation;
   };
  },{ios:mode.ios,android:mode.android});
  try{
@@ -87,11 +110,31 @@ for(const mode of [
     await expect(button(page,"設定")).toHaveAttribute("aria-current","true");
   }
   await page.goForward();await atRoot(page);await page.goBack();await expect(guide(page)).not.toBeVisible();
-  const slides=await page.evaluate(()=> (window as unknown as {manualSlides:Array<{frames:Array<{transform:string;opacity:number}>}>}).manualSlides);
+  const slides=await page.evaluate(()=> (window as unknown as {manualSlides:SlideProbe[]}).manualSlides);
   if(mode.reduced)expect(slides).toHaveLength(0);
   else {
-   expect(slides.some(x=>x.frames[0].transform==="translate3d(100%,0,0)"&&x.frames[1].transform==="translate3d(0,0,0)"&&x.frames.every(f=>f.opacity===1))).toBe(true);
-   expect(slides.some(x=>x.frames[1].transform==="translate3d(100%,0,0)"&&x.frames.every(f=>f.opacity===1))).toBe(true);
+   // The transform-only Motion effect must keep the opaque CSS surface;
+   // any explicitly animated opacity must still be exactly 1.
+   const normalize=(value?:string)=>value?.replace(/\s+/g,"").replace(/(?<=[(,])0px(?=[,)])/g,"0");
+   expect(slides.length).toBeGreaterThanOrEqual(2);
+   for(const slide of slides){
+     expect(slide.frames).toHaveLength(2);
+     expect(slide.duration).toBe(260);
+     expect(slide.frames.every(f=>f.opacity===undefined||Number(f.opacity)===1)).toBe(true);
+     expect(slide.samples.length).toBeGreaterThan(0);
+     expect(slide.samples.every(f=>f.opacity==="1"&&f.background===slide.samples[0].background&&
+       /^rgb\(/.test(f.background)&&f.retained&&f.tab==="設定"&&
+       f.width>=f.viewportWidth-1&&f.height>=f.viewportHeight-1)).toBe(true);
+   }
+   const entered=slides.filter(s=>normalize(s.frames[0].transform)==="translate3d(100%,0,0)"&&normalize(s.frames[1].transform)==="translate3d(0,0,0)");
+   const exited=slides.filter(s=>normalize(s.frames[1].transform)==="translate3d(100%,0,0)");
+   expect(entered.length).toBeGreaterThan(0);
+   expect(exited.length).toBeGreaterThan(0);
+   // At least one real painted intermediate frame in both directions,
+   // not merely the existence of a recorded animation call.
+   const mid=(s:SlideProbe)=>s.samples.some(f=>f.x>1&&f.x<f.viewportWidth-1);
+   expect(entered.some(mid)).toBe(true);
+   expect(exited.some(mid)).toBe(true);
   }
   await button(page,"レジ").click();
   await expect(page.getByRole("region",{name:"カート"})).toContainText("架空マニュアル商品");
