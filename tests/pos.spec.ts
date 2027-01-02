@@ -4130,16 +4130,22 @@ test("複数ページ印刷は1ページだけプレビューし、全ページ�
   // PDF generation is in flight and then retry without losing the selection.
   await page.evaluate(() => {
     const original = HTMLCanvasElement.prototype.toBlob;
+    const hold = Promise.withResolvers<void>();
+    (window as unknown as { releasePrintBlob: () => void }).releasePrintBlob = hold.resolve;
     HTMLCanvasElement.prototype.toBlob = function(callback, type, quality) {
       HTMLCanvasElement.prototype.toBlob = original;
-      original.call(this, (blob) => setTimeout(() => callback(blob), 1200), type, quality);
+      original.call(this, (blob) => { void hold.promise.then(() => callback(blob)); }, type, quality);
     };
   });
   await button("PDFを保存").click();
   const overlay = page.locator(".loading-overlay:visible");
   await expect(overlay.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "2");
   await expect(overlay.getByText("0 / 2 ページ")).toBeVisible();
-  await overlay.getByRole("button", { name: "中止" }).click();
+  const cancel = overlay.getByRole("button", { name: "中止" });
+  await expect(cancel).toBeVisible({ timeout: 8000 });
+  await expect(cancel.locator("svg")).toBeVisible();
+  await cancel.click();
+  await page.evaluate(() => (window as unknown as { releasePrintBlob: () => void }).releasePrintBlob());
   await expect(overlay).toHaveCount(0);
   await expect(image).toHaveAttribute("alt", "プレビュー 1");
   await expect(page.getByText("1 / 2 ページ", { exact: true })).toBeVisible();

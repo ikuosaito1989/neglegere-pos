@@ -724,6 +724,19 @@ function Management({ account, store, onBack }: { account: Account; store: Share
     </>}
   </section>;
 }
+function OwnerAccountDetails({account}:{account:Account}){
+  const identity=account.identity;
+  return <div className="staff-account-membership" aria-label="ログイン中のアカウント">
+    <h3>ログイン中のアカウント</h3>
+    <dl>
+      <dt>名前</dt><dd>{identity?identity.displayName?.trim()||"未登録":"未確認"}</dd>
+      <dt>メールアドレス</dt><dd>{identity?.email||"未確認"}</dd>
+      <dt>ログイン方法</dt><dd>{identity?.provider==="google"?"Google":"未確認"}</dd>
+      <dt>権限</dt><dd>管理者</dd>
+    </dl>
+    {!identity&&<small>アカウント情報を取得できません。通信状況と更新を確認してください。</small>}
+  </div>;
+}
 function StaffAccountDetails({account,active,onLeave,disabled}:{
   account:Account;active:SharedShop|null;onLeave:(store:SharedShop)=>void;disabled:boolean;
 }){
@@ -732,6 +745,10 @@ function StaffAccountDetails({account,active,onLeave,disabled}:{
   const currentName=effectiveStaffDisplayName(current);
   const memberships=account.stores.filter(store=>store.role!=="owner");
   return <div className="staff-account">
+    <div className="staff-account-membership" aria-label="ログイン中のアカウント">
+      <h3>ログイン中のアカウント</h3>
+      <dl><dt>ログイン方法</dt><dd>招待コード（メールアドレス登録不要）</dd></dl>
+    </div>
     {current&&<div className="staff-account-current">
       <span>{currentName?"あなたの名前":"参加時の名前"}</span>
       <strong>{currentName??account.name??"未確認"}</strong>
@@ -928,7 +945,7 @@ export function Sharing({ panel = "all", onBack }: { panel?: "all" | "account" |
         </small>}
         {a ? (
           <>
-            {a.owner?<strong>管理者</strong>:<StaffAccountDetails account={a} active={active} onLeave={store=>void leave(store)} disabled={busy||signingIn}/>}
+            {a.owner?<OwnerAccountDetails account={a}/>:<StaffAccountDetails account={a} active={active} onLeave={store=>void leave(store)} disabled={busy||signingIn}/>}
             {a.owner && !remoteId && !archived && (
               <CloudStoreGuide busy={busy} label={busy?"切り替え中…":"共有店舗に切り替える"} action={()=>{
                 setBusy(true);void share().catch(fail).finally(()=>setBusy(false));

@@ -14,7 +14,12 @@ export const RURI_READY = "pos.manualRuri.ready";
 export const RURI_MAX_LENGTH = 200;
 export function assetUrl(url: string) { return new URL(url, globalThis.location.origin).href; }
 export async function ruriReady() {
-  if (!globalThis.caches || localStorage.getItem(RURI_READY) !== RURI_REVISION) return false;
+  return localStorage.getItem(RURI_READY) === RURI_REVISION && await ruriAssetsCached();
+}
+/** Check the files before publishing the ready marker. A cancelled download
+ * can leave an incomplete cache, but never a false ready state. */
+export async function ruriAssetsCached() {
+  if (!globalThis.caches) return false;
   try {
     const cache = await caches.open(RURI_CACHE);
     return (await Promise.all(RURI_ASSETS.map((a) => cache.match(assetUrl(a.url))))).every(Boolean);

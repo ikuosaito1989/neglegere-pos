@@ -717,6 +717,68 @@ for (const platform of ["ios", "android"]) {
   });
 }
 
+test("native manager sees own registered account and uses cloud AI and analysis without second login", async (t) => {
+  const {page,button}=await device(t,375,true,"ios");
+  const shop={id:crypto.randomUUID(),name:"合成AI店舗",role:"owner"};
+  const token="a".repeat(64);
+  const identity={provider:"google",email:"owner@example.invalid",displayName:"合成管理者"};
+  await page.addInitScript(({id,token})=>{
+    window.secure=JSON.stringify(token);
+    localStorage.setItem("pos.remote",id);
+    localStorage.setItem("pos.session","session-test");
+    localStorage.setItem("pos.tab","2");
+  },{id:shop.id,token});
+  const headers={"Access-Control-Allow-Origin":origin};
+  await page.route("https://neglegere.com/api/pos",async route=>{
+    assert.equal(route.request().headers().authorization,"Bearer "+token);
+    const {action}=route.request().postDataJSON();
+    let json={};
+    if(action==="account")json={owner:true,identity,stores:[shop],members:[],invitations:[]};
+    if(action==="read")json={role:"owner",version:1,data:{
+      products:[],sales:[],saleItems:[],categories:[],productImages:[],paymentQrs:[]
+    }};
+    await route.fulfill({headers,json});
+  });
+  let checks=0,analysis=0;
+  const scope="b".repeat(64);
+  await page.route("https://neglegere.com/api/pos/help",async route=>{
+    const headersIn=route.request().headers();
+    assert.equal(headersIn["x-pos-help"],"Owner "+token);
+    assert.equal(headersIn["x-pos-session"],token);
+    assert.equal(headersIn["x-pos-store"],shop.id);
+    const body=route.request().postDataJSON();
+    if(body.check)return route.fulfill({headers,json:{remaining:7,limit:10}});
+    if(body.insight==="check"){
+      checks++;
+      assert.equal(body.store,shop.id);
+      return route.fulfill({headers,json:{role:"owner",version:1,scope}});
+    }
+    assert.equal(body.question,"今日の売上は？");
+    analysis++;
+    const plan={action:"aggregate",metric:"net-sales",group:"total",period:"today",days:0,start:"",end:"",from:0,to:24,product:"",payment:"all",order:"natural",limit:5,stockLimit:-1,comparison:"none",includeEmpty:false,confirm:false};
+    return route.fulfill({headers,json:{analysis:{role:"owner",version:1,scope,plan}}});
+  });
+  await page.reload();
+  await expect(page.locator(".shop-select")).toContainText(shop.name);
+  await button("設定").click();
+  await button("アカウント管理").click();
+  const account=page.locator('[aria-label="ログイン中のアカウント"]');
+  await expect(account.getByText(identity.email,{exact:true})).toBeVisible();
+  await expect(account.getByText(identity.displayName,{exact:true})).toBeVisible();
+  await expect(account.getByText("Google",{exact:true})).toBeVisible();
+  await button("戻る").click();
+  await button("AIチャット").first().click();
+  await expect(page.getByText("本日残り7問 / 10問")).toBeVisible();
+  await expect(button("GoogleでクラウドAIにログイン")).toHaveCount(0);
+  assert.equal(await page.evaluate(()=>window.loginUrl),undefined);
+  await page.getByRole("textbox",{name:"質問"}).fill("今日の売上は？");
+  await button("送信").click();
+  await expect(page.getByText(/純売上.*0円/)).toBeVisible();
+  assert.equal(analysis,1);
+  assert.ok(checks>=1);
+  assert.ok(!JSON.stringify(await page.evaluate(()=>[localStorage,sessionStorage])).includes(token));
+});
+
 test("cloud AI login binds a browser callback to this app without Web storage", async (t) => {
   const { page, button } = await device(t, 375, true, "ios");
   const { createHash } = await import("node:crypto");

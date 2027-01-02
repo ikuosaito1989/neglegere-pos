@@ -2704,7 +2704,10 @@ section[aria-label="カート"] > .between h2 .quantity,
 }
 /* Short/rotated screens retain the same brand without clipping Cancel. */
 .loading-content{max-height:100%;overflow:auto;align-content:center;}
-.loading-content button{min-height:44px;min-width:96px;}
+.loading-cancel-button{width:44px;min-width:44px;height:44px;min-height:44px;padding:0;flex:none;color:var(--ink);}
+.loading-overlay > .loading-overlay-cancel{position:absolute;top:max(16px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));background:var(--paper);border:1px solid var(--line);border-radius:50%;}
+.loading-status-row{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.loading-status-row > :first-child{flex:1;min-width:0;}
 @media(max-height:520px){
   .loading-content{gap:10px;}
   .loading-content .pos-logo{width:min(36vw,116px);}

@@ -1,5 +1,6 @@
 "use client";
 import { native, bearer } from "../lib/platform";
+import { cloudHelpProof } from "../lib/help-auth";
 import { assertSharedAvailable } from "../lib/logout-state";
 import { publicErrorMessage } from "../lib/public-error";
 import { useThreads, type Message } from "./use-threads";
@@ -34,7 +35,8 @@ const login = "https://neglegere.com/login?callbackUrl=%2Fapi%2Fpos%2Fhelp";
 const offline = "オフラインです。接続後にもう一度お試しください。";
 export async function requestCloudHelp(body: object, abort?:AbortSignal) {
   assertSharedAvailable();
-  const proof = native?.helpProof();
+  const token = localStorage.getItem("pos.session");
+  const proof = cloudHelpProof(token);
   if (native && !proof) return new Response(null, { status: 401 });
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -43,7 +45,6 @@ export async function requestCloudHelp(body: object, abort?:AbortSignal) {
   if (proof) headers["X-Pos-Help"] = proof;
   const selected = localStorage.getItem("pos.remote") || null;
   if (selected !== (remoteId || null)) throw Error();
-  const token = localStorage.getItem("pos.session");
   if (remoteId) {
     if (!token) throw Error();
     headers["X-Pos-Store"] = remoteId;
@@ -67,7 +68,7 @@ export async function requestCloudHelp(body: object, abort?:AbortSignal) {
   assertSharedAvailable();
   if (
     (localStorage.getItem("pos.remote") || null) !== selected ||
-    localStorage.getItem("pos.session") !== token || native?.helpProof() !== proof
+    localStorage.getItem("pos.session") !== token || cloudHelpProof(token) !== proof
   )
     throw Error();
   return result;
@@ -83,6 +84,7 @@ export default function HelpChat({
   active = true,
   onClose,onModel,openHistory,consumeHistory,startFresh=false,cloudExhausted,reportCloudQuota,
 }: ModelProps & { startFresh?:boolean }) {
+  const nativeOwner = useShared(s=>!!native && s.account?.owner===true);
   const [balance, setBalance] = useState("");
   const refreshBalance = useRef<(() => Promise<void>) | null>(null);
   const remainingRef=useRef<number|null>(null);
@@ -160,7 +162,7 @@ export default function HelpChat({
           r.ok
             ? "ready"
             : r.status === 401
-              ? "login"
+              ? nativeOwner ? "reconnect" : "login"
               : r.status === 403
                 ? "reconnect"
                 : "failed",
@@ -250,7 +252,7 @@ export default function HelpChat({
       window.removeEventListener("focus", check);
       window.removeEventListener("offline", disconnected);
     };
-  }, [active, retry, connect, invalidate, resizeComposer,reportCloudQuota]);
+  }, [active, retry, connect, invalidate, resizeComposer,reportCloudQuota,nativeOwner]);
   async function ask() {
     if (
       historyUI.loading ||
@@ -308,8 +310,8 @@ export default function HelpChat({
       const response=await requestCloudHelp({question:protectedQuestion.text,id,version:await version(),mode:"query-v3",analysisNonce:nonce,
         ...(context?{context}:{}),...(history.length?{history}:{})});
       if(response.status===401){
-        auth("login");
-        finish({error:"ログインしてから、もう一度お試しください。"},true,false);
+        auth(nativeOwner?"reconnect":"login");
+        finish({error:nativeOwner?"アカウント管理でログイン状態を確認してください。":"ログインしてから、もう一度お試しください。"},true,false);
         return;
       }
       const data=await response.json();
@@ -635,7 +637,7 @@ export default function HelpChat({
             {status === "offline"
               ? offline
               : status === "reconnect"
-                ? "共有店舗に再接続してください。"
+                ? nativeOwner ? "アカウント管理でログイン状態と店舗接続を確認してください。" : "共有店舗に再接続してください。"
                 : "現在利用できません。"}{" "}
             <button
               onClick={() => {

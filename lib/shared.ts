@@ -79,6 +79,8 @@ export type Account = {
   accountHelpUsage?: boolean;
   owner: boolean;
   name: string;
+  // Fresh, authenticated account API only. Never stored in the POS database.
+  identity?: { provider:"google"; email:string; displayName:string|null };
   // The server's store-local effective name belongs to this account only.
   // Optional for compatibility with an older account API.
   stores: (SharedShop & {displayName?:string})[];

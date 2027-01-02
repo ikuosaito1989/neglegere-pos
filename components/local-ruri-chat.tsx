@@ -4,8 +4,9 @@ import { ArrowLeft, ArrowDown, BookOpen, Menu, SquarePen, Send, Download, Trash2
 import Link from "next/link";
 import { HistoryDrawer,type Thread } from "./history-drawer";
 import { ChatModelPicker,type ModelProps } from "./ai-chat-model";
-import { RURI_READY,RURI_REVISION,removeRuri,ruriReady } from "../lib/manual-ruri-model";
+import { RURI_READY,RURI_REVISION,removeRuri,ruriReady,ruriAssetsCached } from "../lib/manual-ruri-model";
 import { RuriClient } from "../lib/manual-ruri-client";
+import { LoadingCancelButton } from "./loading-cancel-button";
 import { resizeChatComposer } from "../lib/chat-composer";
 import { popQuestion,popReply,useConversationScroll } from "./chat-motion";
 import { manualScopeStamp,manualScopeKey,manualThreads,readManualThread,saveManualThread,deleteManualThread,type LocalManualThread,type LocalTurn } from "../lib/manual-ruri-history";
@@ -33,6 +34,8 @@ function asksActualData(q:string){
 }
 export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHistory,cloudExhausted}:ModelProps){
   const [ready,setReady]=useState(false),[checking,setChecking]=useState(true),[busy,setBusy]=useState(false),[status,setStatus]=useState("");
+  const [downloading,setDownloading]=useState(false);
+  const downloadAttempt=useRef<{cancelled:boolean}|null>(null);
   const [scope,setScope]=useState(""),[thread,setThread]=useState<LocalManualThread>(),[turns,setTurns]=useState<LocalTurn[]>([]);
   const [draft,setDraft]=useState(""),[drawer,setDrawer]=useState(false);
   const [animatedQuestion,setAnimatedQuestion]=useState<string>(),[animatedReply,setAnimatedReply]=useState<string>();
@@ -44,13 +47,13 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
     let active=true;
     const refresh=async()=>{
       let s:string;try{s=manualScopeStamp();}catch{return;}
-      if(s!==stamp.current){stamp.current=s;generation.current++;stop();locked.current=false;setScope("");setBusy(false);setThread(undefined);setTurns([]);setDraft("");setDrawer(false);}
+      if(s!==stamp.current){stamp.current=s;generation.current++;downloadAttempt.current=null;stop();locked.current=false;setScope("");setBusy(false);setDownloading(false);setThread(undefined);setTurns([]);setDraft("");setDrawer(false);}
       try{const key=await manualScopeKey(s);if(active&&s===stamp.current)setScope(key);}catch{}
       try{const ok=await ruriReady();if(active&&s===stamp.current){setReady(ok);setChecking(false);}}catch{if(active)setChecking(false);}
     };
     void refresh();const check=()=>{void refresh();};
     window.addEventListener("storage",check);window.addEventListener("focus",check);document.addEventListener("visibilitychange",check);
-    return()=>{active=false;generation.current++;stop();window.removeEventListener("storage",check);window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);};
+    return()=>{active=false;generation.current++;downloadAttempt.current=null;stop();window.removeEventListener("storage",check);window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);};
   },[]);
   useEffect(()=>{if(openHistory&&active&&scope){const frame=requestAnimationFrame(()=>{setDrawer(true);consumeHistory?.();});return()=>cancelAnimationFrame(frame);}},[openHistory,active,scope,consumeHistory]);
   const resizeComposer=useCallback(()=>resizeChatComposer(input.current),[]);
@@ -74,15 +77,35 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
   const valid=(s:string,n:number)=>{try{return stamp.current===s&&manualScopeStamp()===s&&generation.current===n;}catch{return false;}};
   async function boot(download:boolean,progress?:(file:string)=>void){
     if(!client.current)client.current=new RuriClient();
-    if(!loaded.current){await client.current.request({operation:"load",download},progress);loaded.current=true;}
+    const bootClient=client.current;
+    if(!loaded.current){await bootClient.request({operation:"load",download},progress);if(client.current!==bootClient)throw Error("closed");loaded.current=true;}
   }
   async function download(){
     if(locked.current||!scope)return;if(!navigator.onLine){setStatus("初回ダウンロードには通信が必要です。");return;}
-    locked.current=true;setBusy(true);setStatus("オフラインAIを使う準備をしています…");stop();const s=stamp.current,n=++generation.current;
-    try{await removeRuri();const files=new Set<string>();await boot(true,(file)=>{if(valid(s,n)){files.add(file);setStatus("使う準備をしています… "+files.size+" / 4");}});
-      if(!valid(s,n))return;localStorage.setItem(RURI_READY,RURI_REVISION);if(!await ruriReady())throw Error("cache");setReady(true);setStatus("");
-    }catch{stop();if(valid(s,n)){setReady(false);setStatus("オフラインAIを使えるようにできませんでした。通信と端末の空き容量をご確認ください。");}}
-    finally{if(valid(s,n)){locked.current=false;setBusy(false);}}
+    locked.current=true;setBusy(true);setDownloading(true);setStatus("オフラインAIを使う準備をしています…");stop();const s=stamp.current,n=++generation.current;
+    const attempt={cancelled:false};downloadAttempt.current=attempt;
+    const owns=()=>downloadAttempt.current===attempt&&valid(s,n);
+    const current=()=>owns()&&!attempt.cancelled;
+    try{
+      await removeRuri();if(!current())return;
+      const files=new Set<string>();
+      await boot(true,(file)=>{if(current()){files.add(file);setStatus("使う準備をしています… "+files.size+" / 4");}});
+      if(!current())return;
+      const cached=await ruriAssetsCached();if(!current())return;if(!cached)throw Error("cache");
+      localStorage.setItem(RURI_READY,RURI_REVISION);setReady(true);setStatus("");
+    }catch{
+      if(owns()&&!attempt.cancelled){stop();setReady(false);setStatus("オフラインAIを使えるようにできませんでした。通信と端末の空き容量をご確認ください。");}
+    }finally{
+      if(owns()){
+        downloadAttempt.current=null;
+        if(attempt.cancelled){stop();setReady(false);setStatus("ダウンロードを中止しました。もう一度準備できます。");}
+        locked.current=false;setBusy(false);setDownloading(false);
+      }
+    }
+  }
+  function cancelDownload(){
+    const attempt=downloadAttempt.current;if(!attempt||attempt.cancelled)return;
+    attempt.cancelled=true;setDownloading(false);setStatus("ダウンロードを中止しています…");stop();
   }
   async function remove(){if(locked.current)return;stop();await removeRuri().catch(()=>undefined);setReady(false);setStatus("オフラインAIのデータを削除しました。チャット履歴は残っています。");}
   function fresh(){if(locked.current)return;setThread(undefined);setTurns([]);setDraft("");setDrawer(false);restoreTurns();setAnimatedQuestion(undefined);setAnimatedReply(undefined);}
@@ -132,7 +155,7 @@ export function LocalRuriChat({active=true,onClose,onModel,openHistory,consumeHi
     </header>
     <div className="thread-context" title={thread?.title??"新しいチャット"}><BookOpen size={15} aria-hidden="true"/><b>操作案内のみ</b><span className="chat-mode-scope">通信不要</span></div>
     {cloudExhausted&&<small role="status" className="chat-quota-notice">クラウドAIは本日の質問回数に達しました。翌日0時（日本時間）以降に再確認します。</small>}
-    {status&&<small role="status" className="local-ruri-status">{status}</small>}
+    {status&&<div className="loading-status-row local-ruri-status"><small role="status">{status}</small>{downloading&&<LoadingCancelButton label="ダウンロードを中止" onCancel={cancelDownload}/>}</div>}
     <div ref={log} role="log" className="conversation" onScroll={e=>onScroll(e.currentTarget)} onWheel={interrupt} onTouchStart={interrupt}>
       {!turns.length?<div className="welcome"><span className="star">✦</span><h2>今日は何をお手伝いしますか？</h2><p>オフラインAIに使い方を質問できます。<br/>店舗の売上金額・在庫数などには回答できません。</p>
       {!checking&&!ready?<button disabled={!scope||busy} onClick={()=>void download()}><Download size={20}/>オフラインAIを使えるようにする（約60MB）</button>:<><button disabled={!usable||busy} onClick={()=>setDraft("商品を登録するには？")}><BookOpen size={20}/>商品を登録するには？</button><button disabled={!usable||busy} onClick={()=>setDraft("値札を作りたい")}>値札を作りたい</button></>}

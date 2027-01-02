@@ -75,7 +75,7 @@ export const accountCoverage={
  adHocCheckout:feature,checkoutNotes:feature,offlineCheckout:feature,deltaSync:feature,batchProductImages:feature,targetedPayment:feature,
  renewOfflineGrant:feature,keysetSync:feature,productBulkImport:feature,refundSignatures:feature,receipts:feature,storeProfiles:feature,staffDisplayNames:feature,
  storageUsage:"store_status.data_bytes/image_bytes (current store only)",accountStorageUsage:"excluded: account-wide cross-store total is not selected-store data",
- accountHelpUsage:"excluded: account-wide quota; use chat UI or account settings, not store analysis",inventoryManagement:feature,owner:auth,name:"excluded: account personal name",
+ accountHelpUsage:"excluded: account-wide quota; use chat UI or account settings, not store analysis",inventoryManagement:feature,owner:auth,name:"excluded: account personal name",identity:"excluded: owner private login identity (email, name, provider); account UI only, never passed to AI",
  stores:"selected store only; current store name and own role",members:"staff_members (owner only; selected store only)",invitations:"excluded: invitation codes/security and cross-store targets",
 } satisfies Coverage<Account>;
 export const memberCoverage={staff:identifier,role:"staff_members.role",name:"staff_members.display_name (business display name only)",store:auth,nameRevision:auth} satisfies Coverage<Account["members"][number]>;
