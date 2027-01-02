@@ -1461,3 +1461,24 @@ for (const platform of ["ios","android"]) test(platform+" native product categor
   await expect(page.getByRole("heading",{name:"新規商品"})).toBeHidden();
   await expect(page.getByText("クッキー",{exact:true})).toBeVisible();
 });
+
+for(const platform of ["ios","android"]) test(platform+" native tab glass follows real selection without changing navigation",async(t)=>{
+  const {page,button}=await device(t,platform==="ios"?375:320,false,platform);
+  await button("設定").click();await expect(button("設定")).toHaveAttribute("aria-current","true");
+  const mark=page.locator(".tab-marker");await expect(mark).not.toHaveAttribute("data-glass-moving","");
+  await page.evaluate(()=>{
+    const w=window;w.tabLensFrames=[];const end=performance.now()+950;
+    function frame(now){const m=document.querySelector(".tab-marker"),lens=m.querySelector(".tab-glass-shape"),b=m.getBoundingClientRect();w.tabLensFrames.push({x:b.x,scale:lens.getBoundingClientRect().width/b.width,moving:m.hasAttribute("data-glass-moving"),screen:document.querySelector("main")?.getAttribute("aria-label")});if(now<end)requestAnimationFrame(frame);}
+    requestAnimationFrame(frame);
+  });
+  await button("レジ").tap();
+  await expect(button("レジ")).toHaveAttribute("aria-current","true");
+  await expect(page.getByRole("main",{name:"レジ",exact:true})).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>window.tabLensFrames.some(f=>f.moving&&f.scale>1.1&&f.screen==="レジ"))).toBe(true);
+  await expect(mark).not.toHaveAttribute("data-glass-moving","");
+  const box=await mark.boundingBox(),selected=await button("レジ").boundingBox();assert.ok(Math.abs(box.x+box.width/2-selected.x-selected.width/2)<2);
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await button("設定").tap();await expect(button("設定")).toHaveAttribute("aria-current","true");
+  await expect(mark).not.toHaveAttribute("data-glass-moving","");
+  await expect(mark.locator(".tab-glass-shape")).toHaveCSS("visibility","hidden");
+});
