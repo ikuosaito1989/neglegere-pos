@@ -1,3 +1,4 @@
+import {useNativeResumeView,type NativeRestore} from "./use-native-resume";
 import { native } from "../lib/platform";
 import {GuideArt} from "./guide-art";
 import { shareCancelled } from "../lib/invite";
@@ -26,7 +27,7 @@ import { download, fail, notify } from "../lib/store";
 import {remoteId,useShared} from "../lib/shared";
 import {db,type Product} from "../lib/db";
 import {useLiveQuery} from "dexie-react-hooks";
-export function Print({ products,onProducts,onManual }: { products: Product[];onProducts?:()=>void;onManual?:()=>void }) {
+export function Print({ products,onProducts,onManual,nativeRestore }: { products: Product[];onProducts?:()=>void;onManual?:()=>void;nativeRestore?:NativeRestore }) {
   const confirmed=useShared(s=>!remoteId||Boolean(s.active?.id===remoteId&&!s.offline&&!s.syncingInitial&&!s.error&&!s.syncError&&!s.pendingCount));
   const cache=useLiveQuery(()=>remoteId?db.sharedSync.get("snapshot"):undefined);
   const [o, set] = useState(defaults),
@@ -39,6 +40,7 @@ export function Print({ products,onProducts,onManual }: { products: Product[];on
     }>(),
     [busy, wait] = useState(false);
   const [printFile, setPrintFile] = useState<File>();
+  useNativeResumeView(1,!preview&&!busy,nativeRestore);
   const operation = useRef<AbortController | null>(null);
   const previewUrl = useRef<string | undefined>(undefined);
   const sharing = useRef(false);

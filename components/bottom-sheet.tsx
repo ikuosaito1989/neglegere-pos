@@ -2,8 +2,9 @@
 import { useLayoutEffect, useRef } from "react";
 import { activeBackSurface, backControlEnabled } from "../lib/back-gesture";
 import "./bottom-sheet.css";
+import { dismissActiveKeyboard } from "../lib/keyboard-dismiss";
 
-type Drag = {id:number; x:number; y:number; t:number; control:HTMLButtonElement; fromGrip:boolean; engaged:boolean};
+type Drag = {id:number; x:number; y:number; t:number; control:HTMLButtonElement; fromGrip:boolean; engaged:boolean; keyboardFirst:boolean};
 const controls="button,a,input,textarea,select,label,summary,[contenteditable],[role=button],[role=slider],canvas,[inert],[data-sheet-gesture-ignore]";
 
 function atScrollStart(target:Element,surface:HTMLElement) {
@@ -45,7 +46,7 @@ export function BottomSheetGrip(){
       if(x<r.left||x>r.right||y<r.top||y>r.bottom)return; // native backdrop retargets to dialog
       const b=control();
       if(!b||!backControlEnabled(b))return;
-      drag={id,x,y,t,control:b,fromGrip:handle.contains(target),engaged:false};
+      drag={id,x,y,t,control:b,fromGrip:handle.contains(target),engaged:false,keyboardFirst:document.documentElement.hasAttribute("data-pos-keyboard-open")};
       // Only an active candidate needs document-wide interruption observation.
       // A second contact may start outside the panel while the first is down.
       interruption=new AbortController();
@@ -69,6 +70,7 @@ export function BottomSheetGrip(){
       if(!backControlEnabled(g.control)||!activeBackSurface(surface)||selected(g.fromGrip)){clear();return;}
       if(event.cancelable)event.preventDefault();
       // Motion follows the finger; no fading, content remount, or rerender per pixel.
+      if(g.keyboardFirst)return;
       surface.dataset.sheetDragging="";
       surface.style.setProperty("--sheet-offset",Math.max(0,Math.min(dy,surface.clientHeight))+"px");
     }
@@ -80,6 +82,7 @@ export function BottomSheetGrip(){
       blockClickUntil=performance.now()+350;
       if(Math.abs(x-g.x)>.55*dy||!(dy>=Math.min(110,Math.max(66,surface.clientHeight*.25))||
         (dy>=48&&dy/Math.max(t-g.t,1)>=.55)))return;
+      if(g.keyboardFirst){dismissActiveKeyboard();return;}
       if(activeBackSurface(surface)&&g.control===control()&&backControlEnabled(g.control)&&!selected(g.fromGrip))g.control.click();
     }
     const ts=(e:TouchEvent)=>{const p=e.touches[0];if(e.touches.length!==1||!p){clear();return;} begin(p.identifier,p.clientX,p.clientY,e.timeStamp,e.target);};

@@ -67,10 +67,13 @@ async function device(t, width = 375, online = false, platform = "android", guid
     else window.androidBridge = {};
     window.callbacks = {};
     window.exports = [];
+    window.feedbackEvents=[];
+    window.keyboardHides=0;
     const methods = {
       LiveUpdate: ["ready", "getNextBundle", "getBlockedBundles", "getBundles", "downloadBundle", "setNextBundle"],
       App: ["addListener", "minimizeApp"],
-      Keyboard: ["addListener"],
+      Keyboard: ["addListener", "hide"],
+      PosFeedback: ["acknowledge"],
       Filesystem: ["writeFile", "appendFile", "getUri", "readdir"],
       Share: ["share"],
       Browser: ["open", "close"],
@@ -94,6 +97,8 @@ async function device(t, width = 375, online = false, platform = "android", guid
       },
       async nativePromise(plugin, method, options) {
         switch (method) {
+          case "acknowledge": window.feedbackEvents.push(options.kind); return;
+          case "hide": window.keyboardHides++; return;
           case "ready": return { currentBundleId: window.otaActive ? mockId : null, rollback: false };
           case "getNextBundle": return { bundleId: window.otaActive ? mockId : null };
           case "getBlockedBundles":
@@ -104,10 +109,14 @@ async function device(t, width = 375, online = false, platform = "android", guid
             window.loginUrl = options.url;
             break;
           case "internalSetItem":
-            window.secure = options.data;
+            if(options.prefixedKey.endsWith("pos-native-ui-resume-v1"))sessionStorage.setItem("native-resume-fixture",options.data);
+            else window.secure = options.data;
             break;
           case "internalGetItem":
-            return { data: window.secure };
+            return { data: options.prefixedKey.endsWith("pos-native-ui-resume-v1")?sessionStorage.getItem("native-resume-fixture"):window.secure };
+          case "internalRemoveItem":
+            if(options.prefixedKey.endsWith("pos-native-ui-resume-v1"))sessionStorage.removeItem("native-resume-fixture");
+            return {success:true};
           case "readdir":
             return { files: [] };
           case "writeFile":
@@ -944,6 +953,14 @@ async function openIOSRuri(page,button){
   await page.getByRole("combobox",{name:"AIの種類"}).selectOption("local");
   await expect(page.locator(".local-ruri-chat")).toBeVisible();
 }
+async function reopenIOSRuriAfterColdStart(page,button){
+  await page.reload();
+  // A cold WebView starts at the safe originating tab, not with a previous
+  // help modal/history entry open. Open it through the same visible UI.
+  await expect(page.getByRole("main",{name:"設定"})).toBeVisible();
+  await expect(page.locator(".help-chat[data-active]")).toHaveCount(0);
+  await openIOSRuri(page,button);
+}
 async function noCloudRuri(page){
  await page.route("https://neglegere.com/api/pos/help",route=>route.fulfill({status:401,headers:{"Access-Control-Allow-Origin":origin},json:{}}));
 }
@@ -1038,8 +1055,7 @@ test("iOS Ruri preparation needs neither CacheStorage nor custom-scheme Worker; 
    ["model",37048575,true],["runtime",14848852,true],["tokenizer",6724873,true],["tokenizerConfig",3779,true],
  ].sort((a,b)=>a[0].localeCompare(b[0])));
  const before=requests;offline=true;
- await page.reload();
- await page.getByRole("combobox",{name:"AIの種類"}).selectOption("local");
+ await reopenIOSRuriAfterColdStart(page,button);
  await expect(question).toBeEnabled();
  await question.fill("商品登録の方法");await button("送信").click();
  await expect(page.locator(".reply").getByText("商品を登録する",{exact:true})).toBeVisible({timeout:45000});
@@ -1078,8 +1094,7 @@ if(process.env.POS_NATIVE_RURI_FIXTURES){
   await expect(question).toBeEnabled({timeout:120000});
   assert.equal(requests,3);
   offline=true;
-  await page.reload();
-  await page.getByRole("combobox",{name:"AIの種類"}).selectOption("local");
+  await reopenIOSRuriAfterColdStart(page,button);
   await expect(question).toBeEnabled();
   await question.fill("商品を登録するには？");
   await button("送信").click();
@@ -1106,3 +1121,284 @@ test("native manual uses bundled image skeleton with stable dimensions", async t
     const after=await image.boundingBox();assert.ok(Math.abs(after.width-before.width)<2&&Math.abs(after.height-before.height)<2);
   }finally{release();}
 });
+
+for(const platform of ["ios","android"]){
+  test(platform+" native touch feedback and keyboard dismiss are optional and do not change sales",async t=>{
+    const {page,button}=await device(t,platform==="ios"?375:320,false,platform);
+    await button("商品").click();await button("商品を登録").click();
+    const nameInput=page.getByLabel("商品名",{exact:true});await nameInput.fill("触覚テスト");
+    await page.evaluate(()=>window.callbacks.keyboardDidShow({keyboardHeight:220}));
+    await expect(page.locator("html")).toHaveAttribute("data-pos-keyboard-open","");
+    await page.getByRole("heading",{name:"新規商品"}).tap();
+    await expect(nameInput).toHaveValue("触覚テスト");await expect(nameInput).not.toBeFocused();
+    await expect.poll(()=>page.evaluate(()=>window.keyboardHides)).toBe(1);
+    await page.evaluate(()=>window.callbacks.keyboardDidHide({}));
+    await page.getByLabel("価格（円）").fill("350");
+    await button("保存する").click();
+    const row=page.locator(".product-swipe-content");await expect(row).toHaveAttribute("aria-haspopup","dialog");
+    const c=await page.context().newCDPSession(page);
+    const b=await row.boundingBox(),point={x:b.x+b.width/2,y:b.y+b.height/2,id:1};
+    await c.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point]});
+    await page.waitForTimeout(640);await c.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    const menu=page.getByRole("dialog",{name:"触覚テストの操作"});
+    await expect(menu).toBeVisible();assert.deepEqual(await page.evaluate(()=>window.feedbackEvents),["menu"]);
+    await menu.getByRole("button",{name:"商品操作を閉じる"}).click();
+    // Use a synthetic camera stream, never the user's camera. The actual
+    // product-number acquisition and scanner result are still exercised.
+    await page.evaluate(()=>Object.defineProperty(navigator,"mediaDevices",{configurable:true,value:{getUserMedia:async()=>{
+      const canvas=document.createElement("canvas");canvas.width=480;canvas.height=360;
+      const ctx=canvas.getContext("2d");ctx.fillStyle="white";ctx.fillRect(0,0,480,360);
+      const stream=canvas.captureStream(15);const timer=setInterval(()=>{if(!stream.active)clearInterval(timer);else ctx.fillRect(0,0,480,360);},60);return stream;
+    }}}));
+    await button("レジ").click();await button("QR・バーコードをスキャン").click();
+    const number=page.locator("#scan-product-number");await expect(number).toBeEnabled();
+    await number.fill("001");await expect(page.getByRole("dialog",{name:"スキャン結果"})).toContainText("触覚テスト");
+    await expect.poll(()=>page.evaluate(()=>window.feedbackEvents)).toEqual(["menu","scan"]);
+    await button("カートに入れる").click();await button("カートを見る").click();
+    await button("会計へ進む").click();
+    await page.getByRole("button",{name:/会計メモ・値引き理由/}).click();
+    const sheet=page.getByRole("dialog",{name:"会計メモ・値引き理由"}),memo=sheet.getByLabel("会計メモ",{exact:true});
+    await memo.fill("残すメモ");await page.evaluate(()=>window.callbacks.keyboardDidShow({keyboardHeight:220}));
+    await expect(page.locator("html")).toHaveAttribute("data-pos-keyboard-open","");
+    const g=await sheet.locator(".pos-sheet-grip").boundingBox(),start={x:g.x+g.width/2,y:g.y+g.height/2,id:1};
+    await c.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[start]});
+    for(let i=1;i<=4;i++)await c.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{...start,y:start.y+115*i/4}]});
+    await c.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await expect(sheet).toBeVisible();await expect(memo).toHaveValue("残すメモ");
+    await expect.poll(()=>page.evaluate(()=>window.keyboardHides)).toBe(2);
+    await page.evaluate(()=>window.callbacks.keyboardDidHide({}));
+    await sheet.getByRole("button",{name:"メモを反映"}).click();
+    await button("丁度").click();await button("会計を完了").click();
+    await expect(page.getByText(/会計完了/)).toBeVisible();
+    assert.deepEqual(await page.evaluate(()=>window.feedbackEvents),["menu","scan","checkout"]);
+    await button("商品").click();await expect(page.getByText("在庫なし",{exact:true})).toBeVisible();
+    assert.deepEqual(await page.evaluate(()=>window.feedbackEvents),["menu","scan","checkout"]);
+    await button("レジ").click();await button("QR・バーコードをスキャン").click();
+    await expect(number).toBeEnabled();await number.fill("001");
+    await expect.poll(()=>page.evaluate(()=>window.feedbackEvents)).toEqual(["menu","scan","checkout","error"]);
+  });
+}
+
+// The mock models device-local protected storage across WebView process
+// restarts (reload discards all JavaScript state; sessionStorage is fixture-only).
+async function nativeResumeRecord(page){
+  return page.evaluate(()=>{const raw=sessionStorage.getItem("native-resume-fixture");return raw?JSON.parse(JSON.parse(raw)):null;});
+}
+async function nativePause(page){
+  await page.evaluate(()=>window.callbacks.appStateChange({isActive:false}));
+}
+function nativeScroll(page,top){
+  return page.evaluate(value=>{
+    const main=document.querySelector("body > main");
+    if(document.documentElement.hasAttribute("data-ios-standalone"))main.scrollTo({top:value,behavior:"instant"});
+    else window.scrollTo({top:value,behavior:"instant"});
+  },top);
+}
+function nativePosition(page){
+  return page.evaluate(()=>document.documentElement.hasAttribute("data-ios-standalone")?document.querySelector("body > main").scrollTop:window.scrollY);
+}
+for(const platform of ["ios","android"]){
+  test(platform+" warm resume keeps the mounted list and cold resume restores only its protected search, page and position",async(t)=>{
+    const {page,button}=await device(t,375,false,platform);
+    await button("商品").click();
+    await page.evaluate(()=>new Promise((resolve,reject)=>{
+      const open=indexedDB.open("neglegere-pos");
+      open.onerror=()=>reject(open.error);
+      open.onsuccess=()=>{
+        const database=open.result,tx=database.transaction("products","readwrite");
+        for(let i=1;i<=45;i++)tx.objectStore("products").put({id:"P"+i.toString(16).toUpperCase().padStart(16,"0"),name:"Resume item "+i,category:"",stock:1,price:100,taxRate:0,createdAt:i,updatedAt:i});
+        tx.oncomplete=()=>{database.close();resolve();};tx.onerror=()=>reject(tx.error);
+      };
+    }));
+    await page.reload();
+    await button("商品").click();
+    const search=page.getByRole("searchbox",{name:"商品検索"});
+    await search.fill("Resume item");
+    const done=button("検索を閉じる");
+    if(await done.isVisible())await done.click();
+    const paging=page.getByRole("group",{name:"商品一覧のページ切り替え"});
+    await expect(paging).toContainText("1 / 3");
+    await paging.getByRole("button",{name:"次へ"}).click();
+    await expect(paging).toContainText("2 / 3");
+    await nativeScroll(page,650);await expect.poll(()=>nativePosition(page)).toBeGreaterThan(500);
+    const position=await nativePosition(page);
+    await page.evaluate(()=>window.resumeList=document.querySelector(".product-list-layout"));
+    await nativePause(page);await expect.poll(async()=>{const row=await nativeResumeRecord(page);return [row?.product?.page,row?.top];}).toEqual([1,position]);
+    const saved=await nativeResumeRecord(page);
+    assert.equal(saved.product.query,"Resume item");assert.equal(saved.top,position);
+    assert.equal(await page.evaluate(()=>JSON.stringify({...localStorage}).includes("Resume item")),false);
+    await page.evaluate(()=>window.callbacks.appStateChange({isActive:true}));
+    await expect(search).toHaveValue("Resume item");
+    assert.equal(await page.evaluate(()=>window.resumeList===document.querySelector(".product-list-layout")),true);
+    assert.equal(await nativePosition(page),position);
+    await page.reload();
+    await expect(search).toHaveValue("Resume item");
+    await expect(paging).toContainText("2 / 3");
+    await expect.poll(()=>nativePosition(page)).toBe(position);
+    // Opening and editing a product may be interrupted by OS eviction. Only
+    // the preceding list is restored, never the unsaved input or mutation.
+    await page.locator(".product-swipe-row").first().locator("button").first().click();
+    const name=page.getByLabel("商品名",{exact:true});
+    await expect(name).toBeVisible();
+    await name.fill("NEVER-SAVED");
+    await nativePause(page);
+    await expect.poll(async()=>{const checkpoint=await nativeResumeRecord(page);return [checkpoint?.tab,checkpoint?.product?.query];}).toEqual([0,"Resume item"]);
+    const safe=await nativeResumeRecord(page);
+    assert.equal(safe.tab,0);assert.equal(safe.product.query,"Resume item");
+    assert.equal(JSON.stringify(safe).includes("NEVER-SAVED"),false);
+    await page.reload();
+    await expect(search).toHaveValue("Resume item");
+    await expect(name).toHaveCount(0);
+    await expect(page.getByText("NEVER-SAVED",{exact:true})).toHaveCount(0);
+    // Expired state cannot restore its tab/query, despite legacy pos.tab.
+    await nativePause(page);await expect.poll(async()=>!!await nativeResumeRecord(page)).toBe(true);
+    await page.addInitScript(()=>{
+      // Simulate the clock age before the new process reads protected state,
+      // not during the old document's final pagehide checkpoint.
+      const stored=sessionStorage.getItem("native-resume-fixture");
+      if(!stored)return;
+      const raw=JSON.parse(JSON.parse(stored));raw.at=Date.now()-25*60*60*1000;
+      sessionStorage.setItem("native-resume-fixture",JSON.stringify(JSON.stringify(raw)));
+    });
+    await page.reload();
+    await expect(page.getByRole("main",{name:"レジ"})).toBeVisible();
+    await expect(search).toHaveCount(0);
+  });
+}
+test("native cold startup rejects a former staff scope before publishing its product search",async(t)=>{
+  const {page,button}=await device(t,375,true,"ios");
+  const store={id:crypto.randomUUID(),name:"復帰検証店舗",role:"owner"};
+  const handle="session-"+crypto.randomUUID();
+  let role="owner";
+  let calls=[];
+  await page.addInitScript(({store,handle})=>{
+    window.secure=JSON.stringify("a".repeat(64));
+    localStorage.setItem("pos.remote",store.id);localStorage.setItem("pos.session",handle);
+  },{store,handle});
+  await page.route("https://neglegere.com/api/pos",async route=>{
+    const {action}=route.request().postDataJSON();calls.push(action);
+    const current={...store,role};
+    const json=action==="account"?{owner:role==="owner",stores:[current],members:[],invitations:[]}:action==="read"?{role,version:1,data:{products:[],productImages:[],categories:[],sales:[],saleItems:[],paymentQrs:[]}}:null;
+    if(!json)throw Error("unexpected action "+action);
+    await route.fulfill({json,headers:{"Access-Control-Allow-Origin":origin}});
+  });
+  await page.reload();
+  await expect(page.locator(".shop-select")).toContainText(store.name);
+  await button("商品").click();
+  await expect(page.getByRole("main",{name:"商品"})).toBeVisible();
+  await nativePause(page);
+  await expect.poll(async()=>{const state=await nativeResumeRecord(page);return state?.role;}).toBe("owner");
+  const saved=await nativeResumeRecord(page);
+  // Protected store checkpoint is from the old owner. The new authorized
+  // response is cashier; no old query/role can be applied before or after it.
+  await page.addInitScript(()=>{
+    const stored=sessionStorage.getItem("native-resume-fixture");if(!stored)return;
+    const state=JSON.parse(JSON.parse(stored));
+    state.product={query:"PRIVATE-OLD-SCOPE",sort:"updated-new",stock:"all",page:0};
+    sessionStorage.setItem("native-resume-fixture",JSON.stringify(JSON.stringify(state)));
+  });
+  role="cashier";calls=[];
+  await page.reload();
+  await expect(page.getByRole("main",{name:"レジ"})).toBeVisible();
+  await expect(page.getByRole("searchbox",{name:"商品検索"})).toHaveCount(0);
+  await expect(page.getByText("PRIVATE-OLD-SCOPE",{exact:true})).toHaveCount(0);
+  assert.equal(saved.role,"owner");
+  assert.ok(calls.includes("account"));
+  assert.ok(calls.every(action=>action==="account"||action==="read"));
+});
+
+test("native cold resume of checkout retains the existing cart but never completes or reopens payment",async(t)=>{
+  const {page,button}=await device(t,375,false,"ios");
+  await button("レジ").click();
+  await button("未登録商品を追加").click();
+  const entry=page.getByRole("dialog",{name:"未登録商品を追加"});
+  await entry.getByLabel("商品名").fill("復帰試験");
+  await entry.getByLabel("単価（円）").fill("350");
+  await entry.getByRole("button",{name:"カートに追加"}).click();
+  await button("会計へ進む").click();
+  await expect(button("会計を完了")).toBeVisible();
+  await nativePause(page);
+  await expect.poll(async()=>{const checkpoint=await nativeResumeRecord(page);return checkpoint?.tab;}).toBe(2);
+  const saved=await nativeResumeRecord(page);
+  assert.equal(saved.top,0);assert.equal(saved.product,undefined);assert.equal(saved.sales,undefined);
+  assert.equal(JSON.stringify(saved).includes("復帰試験"),false);
+  await page.reload();
+  await expect(page.getByRole("main",{name:"レジ"})).toBeVisible();
+  await expect(button("会計へ進む")).toBeVisible();
+  await expect(page.getByText("復帰試験",{exact:true})).toBeVisible();
+  await expect(button("会計を完了")).toHaveCount(0);
+  const count=await page.evaluate(()=>new Promise((resolve,reject)=>{
+    const open=indexedDB.open("neglegere-pos");open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{const db=open.result,request=db.transaction("sales","readonly").objectStore("sales").count();
+      request.onsuccess=()=>{resolve(request.result);db.close();};request.onerror=()=>reject(request.error);};
+  }));
+  assert.equal(count,0);
+});
+test("native cold resume re-reads the current authorized sales history page without reopening sale details",async(t)=>{
+  const {page,button}=await device(t,375,false,"ios");
+  await page.evaluate(()=>new Promise((resolve,reject)=>{
+    const open=indexedDB.open("neglegere-pos");open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{
+      const db=open.result,tx=db.transaction(["sales","saleItems"],"readwrite"),now=Date.now();
+      for(let i=1;i<=55;i++){
+        const id="resume-sale-"+i;
+        tx.objectStore("sales").put({id,createdAt:now+i,updatedAt:now+i,total:100,paid:100,discount:0,method:"現金",void:false});
+        tx.objectStore("saleItems").put({id:"resume-item-"+i,saleId:id,productId:"P0000000000000001",name:"履歴試験",taxRate:0,price:100,quantity:1,tracked:false,net:100,createdAt:now+i,updatedAt:now+i});
+      }
+      tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>reject(tx.error);
+    };
+  }));
+  await page.reload();
+  await button("売上").click();
+  await page.getByRole("button",{name:/すべて見る（55件）/}).click();
+  const paging=page.getByRole("group",{name:"売上履歴のページ切り替え"});
+  await expect(paging).toContainText("1 / 3");
+  await paging.getByRole("button",{name:"次へ"}).click();
+  await expect(paging).toContainText("2 / 3");
+  await nativeScroll(page,350);
+  const position=await nativePosition(page);assert.ok(position>200);
+  await nativePause(page);
+  await expect.poll(async()=>{const checkpoint=await nativeResumeRecord(page);return [checkpoint?.sales?.page,checkpoint?.top];}).toEqual([1,position]);
+  await page.reload();
+  await expect(page.getByRole("heading",{name:"売上履歴一覧"})).toBeVisible();
+  await expect(paging).toContainText("2 / 3");
+  await expect.poll(()=>nativePosition(page)).toBe(position);
+  await expect(page.locator(".sale-history-entry[open]")).toHaveCount(0);
+});
+
+for(const platform of ["ios","android"]){
+  test(platform+" short and slow right flicks begin over actual text without losing taps",async(t)=>{
+    const {page,button}=await device(t,375,false,platform);
+    await button("設定").click();await button("アカウント管理").click();
+    const heading=page.getByRole("heading",{name:"アカウント管理",exact:true});
+    const description=page.getByText(/共有店舗は通信切断時に会計のみ一時継続/);
+    await expect(heading).toBeVisible();await page.waitForTimeout(350);
+    async function flick(dx,dy,ms){
+      await description.evaluate(node=>node.scrollIntoView({block:"center",behavior:"instant"}));
+      const point=await description.evaluate(node=>{
+        const walk=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);let text;
+        while((text=walk.nextNode())){
+          if(!text.textContent.trim())continue;
+          const range=document.createRange();range.selectNodeContents(text);
+          for(const r of range.getClientRects()){
+            const x=r.left+r.width*.5,y=r.top+r.height*.5;
+            if(x>33&&x+60<innerWidth&&node.contains(document.elementFromPoint(x,y)))return {x,y};
+          }
+        }
+        throw Error("visible description glyph missing");
+      });
+      const client=await page.context().newCDPSession(page),base=Date.now()/1000-ms/1000-.1;
+      for(const [type,fraction] of [["touchStart",0],["touchMove",.25],["touchMove",1],["touchEnd",1]]){
+        await client.send("Input.dispatchTouchEvent",{type,timestamp:base+ms*fraction/1000,touchPoints:type==="touchEnd"?[]:[{x:point.x+dx*fraction,y:point.y+dy*fraction}]});
+      }
+      await client.detach();
+    }
+    await flick(20,0,50);await expect(heading).toBeVisible();
+    await flick(28,0,400);await expect(heading).toBeVisible();
+    await flick(30,28,90);await expect(heading).toBeVisible();
+    await flick(30,2,90);await expect(heading).not.toBeVisible();
+    await button("アカウント管理").tap();await expect(heading).toBeVisible();await page.waitForTimeout(350);
+    await flick(42,2,550);await expect(heading).not.toBeVisible();
+    await expect(button("アカウント管理")).toBeVisible();
+  });
+}

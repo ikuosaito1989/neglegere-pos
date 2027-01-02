@@ -12,6 +12,22 @@ import { shareFile, shareText } from "./share.mts";
 
 const key = "pos.session";
 const proof = /^[0-9a-f]{64}$/;
+const resumeKey="pos-native-ui-resume-v1",resumeMarker="pos.resume.available";
+let resumeWrite=Promise.resolve(),resumeSequence=0;
+function saveResumeCheckpoint(value:string|undefined){
+  const sequence=++resumeSequence;
+  // Remove the non-sensitive presence marker synchronously on invalidation.
+  // A delayed previous write cannot publish it again after logout/revocation.
+  if(value===undefined)localStorage.removeItem(resumeMarker);
+  resumeWrite=resumeWrite.catch(()=>{}).then(async()=>{
+    if(sequence!==resumeSequence)return;
+    if(value===undefined){await SecureStorage.remove(resumeKey,false).catch(()=>{});return;}
+    await SecureStorage.set(resumeKey,value,false,false,KeychainAccess.whenUnlockedThisDeviceOnly);
+    if(sequence===resumeSequence)localStorage.setItem(resumeMarker,"1");
+  });
+  return resumeWrite;
+}
+
 type Attempt = {
   verifier: string;
   challenge: string;
@@ -22,6 +38,18 @@ let pending: Attempt | undefined;
 let credential: { handle: string; token: string } | undefined;
 
 export async function authorizeDevice() {
+  async function readResumeCheckpoint(){
+    if(localStorage.getItem(resumeMarker)!=="1")return undefined;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    try{
+      // Optional restoration cannot hold the splash indefinitely if device
+      // secure storage is temporarily unavailable (e.g. screen locked).
+      const stored=await Promise.race([SecureStorage.get(resumeKey,false,false),new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),1000);})]);
+      return typeof stored==="string"?stored:null;
+    }catch{return null;}
+    finally{clearTimeout(timer);}
+  }
+  const resumeRead=readResumeCheckpoint();
   const handle = localStorage.getItem(key);
   if (handle) {
     const token = await SecureStorage.get(handle, false, false);
@@ -51,8 +79,10 @@ export async function authorizeDevice() {
     void Browser.close().catch(() => {}); // Android closes the Custom Tab via back.
     window.dispatchEvent(new Event("pos:native-resume"));
   });
+  const resumeCheckpoint=await resumeRead;
   installNative({
     editorClient: Capacitor.getPlatform() === "ios" ? "ios" : "android",
+    resumeCheckpoint,saveResumeCheckpoint,
     loginHelp,
     helpProof,
     shareFile,
@@ -93,6 +123,7 @@ export async function authorizeDevice() {
     },
     async clearSession() {
       clearHelp();
+      void saveResumeCheckpoint(undefined).catch(()=>{});
       const handle = localStorage.getItem(key);
       localStorage.removeItem(key);
       credential = undefined;

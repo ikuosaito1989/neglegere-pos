@@ -8,7 +8,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
 
         window = UIWindow(windowScene: windowScene)
-        window?.rootViewController = CAPBridgeViewController()
+        window?.rootViewController = PosBridgeViewController()
         window?.makeKeyAndVisible()
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
@@ -20,5 +20,42 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
         SceneDelegateProxy.shared.scene(scene, continue: userActivity)
+    }
+}
+
+
+// Local Capacitor plugin: uses UIKit interaction generators, not raw vibration.
+// Missing hardware or disabled system feedback leaves the interaction silent.
+@objc(PosFeedbackPlugin)
+final class PosFeedbackPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "PosFeedbackPlugin"
+    public let jsName = "PosFeedback"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "acknowledge", returnType: CAPPluginReturnPromise)
+    ]
+    @objc func acknowledge(_ call: CAPPluginCall) {
+        let kind = call.getString("kind") ?? ""
+        DispatchQueue.main.async {
+            guard UIApplication.shared.applicationState == .active else {
+                call.resolve()
+                return
+            }
+            switch kind {
+            case "scan", "menu":
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            case "checkout":
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            case "error":
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            default: break
+            }
+            call.resolve()
+        }
+    }
+}
+
+final class PosBridgeViewController: CAPBridgeViewController {
+    override func capacitorDidLoad() {
+        bridge?.registerPluginInstance(PosFeedbackPlugin())
     }
 }

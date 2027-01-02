@@ -1,16 +1,26 @@
-import { useEffect, useRef, useState, type ReactNode, type PointerEvent } from "react";
-import { Trash2 } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent } from "react";
+import { Copy, Pencil, Trash2, X } from "lucide-react";
+import { BottomSheetGrip } from "./bottom-sheet";
+import { Button } from "./button";
+import { activeBackSurface, backControlEnabled, suppressCompatibilityClick } from "../lib/back-gesture";
+import { interactionFeedback } from "../lib/interaction-feedback";
+import "./product-actions.css";
 import type { Product } from "../lib/db";
 
 const revealWidth = 74;
 
-export function ProductSwipeRows({ products, select, remove, renderContent }: {
+export function ProductSwipeRows({ products, select, remove, duplicate, renderContent }: {
   products: Product[];
   select: (product: Product) => void;
   remove: (product: Product) => void;
+  duplicate?: (product: Product) => void;
   renderContent: (product: Product) => ReactNode;
 }) {
   const [openId, setOpenId] = useState<string>();
+  const [action, setAction] = useState<{id:string;updatedAt:number}>();
+  const actionProduct=duplicate&&products.find(p=>action&&p.id===action.id&&p.updatedAt===action.updatedAt);
+  const openActions=(p:Product)=>{if(!duplicate)return;setOpenId(undefined);setAction({id:p.id,updatedAt:p.updatedAt});interactionFeedback("menu");};
+  if(action&&!actionProduct)setAction(undefined);
   const list = useRef<HTMLDivElement>(null);
   const dismissedRow = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -50,26 +60,34 @@ export function ProductSwipeRows({ products, select, remove, renderContent }: {
     <div className="product-swipe-list" ref={list}>
       {products.map(p => <SwipeRow key={p.id} product={p} open={openId === p.id}
         onOpen={value => setOpenId(value ? p.id : undefined)}
-        onSelect={() => select(p)} onDelete={() => { setOpenId(undefined); remove(p); }}>
+        onSelect={() => select(p)} onActions={duplicate?()=>openActions(p):undefined} onDelete={() => { setOpenId(undefined); remove(p); }}>
         {renderContent(p)}
       </SwipeRow>)}
+      {actionProduct&&<ProductActionSheet key={actionProduct.id} product={actionProduct}
+        close={()=>setAction(undefined)} edit={()=>select(actionProduct)}
+        duplicate={()=>duplicate?.(actionProduct)}/>}
     </div>
   );
 }
 
-function SwipeRow({ product, open, onOpen, onSelect, onDelete, children }: {
+function SwipeRow({ product, open, onOpen, onSelect, onDelete, onActions, children }: {
   product: Product;
   open: boolean;
   onOpen: (open: boolean) => void;
   onSelect: () => void;
   onDelete: () => void;
+  onActions?: () => void;
   children: ReactNode;
 }) {
   const [drag, setDrag] = useState<number>();
-  const gesture = useRef<{ id: number; x: number; y: number; horizontal: boolean } | undefined>(undefined);
+  const gesture = useRef<{ id: number; x: number; y: number; horizontal: boolean; started:number } | undefined>(undefined);
   const suppressClick = useRef(false);
   const rowButton = useRef<HTMLButtonElement>(null);
+  const contactGuard=useRef<AbortController|undefined>(undefined);
+  const touchContext=useRef(-Infinity);
+  useEffect(()=>()=>contactGuard.current?.abort(),[]);
   function reset() {
+    contactGuard.current?.abort();contactGuard.current=undefined;
     gesture.current = undefined;
     setDrag(undefined);
   }
@@ -96,35 +114,58 @@ function SwipeRow({ product, open, onOpen, onSelect, onDelete, children }: {
       const dx = event.clientX - g.x;
       if (Math.abs(event.clientY - g.y) <= Math.abs(dx) * .65 && Math.abs(dx) >= 36)
         onOpen(dx < 0);
+    } else if(!open&&onActions&&performance.now()-g.started>=500&&
+      Math.max(Math.abs(event.clientX-g.x),Math.abs(event.clientY-g.y))<8&&
+      rowButton.current&&backControlEnabled(rowButton.current)&&activeBackSurface(rowButton.current)){
+      suppressClick.current=true;
+      if(event.cancelable)event.preventDefault();
+      // The release may retarget a compatibility click onto the newly
+      // displayed dialog or backdrop; block just that click, not the next tap.
+      suppressCompatibilityClick();
+      onActions();
     }
     reset();
   }
   return (
     <div className="product-swipe-row" data-product-id={product.id} data-open={open ? "" : undefined}
       onPointerDown={event => {
+        if (!event.isPrimary) { if(gesture.current)suppressClick.current=true; reset(); return; }
         suppressClick.current = false;
-        if (!event.isPrimary) { reset(); return; }
         if (event.pointerType !== "touch" || event.clientX < 32 ||
           (event.target as Element).closest(".product-swipe-delete")) return;
-        gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, horizontal: false };
+        touchContext.current=performance.now();
+        if(window.getSelection()?.toString())return;
+        gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, horizontal: false, started:performance.now() };
+        const interruption=new AbortController();contactGuard.current=interruption;
+        const abort=()=>{if(gesture.current)suppressClick.current=true;reset();};
+        const signal=interruption.signal;
+        const pointerId=event.pointerId;
+        document.addEventListener("pointerdown",e=>{if(e.pointerId!==pointerId)abort();},{capture:true,passive:true,signal});
+        document.addEventListener("touchstart",e=>{if(e.touches.length!==1)abort();},{capture:true,passive:true,signal});
+        document.addEventListener("visibilitychange",()=>{if(document.hidden)abort();},{signal});
+        window.addEventListener("blur",abort,{signal});
+        window.addEventListener("pagehide",abort,{signal});
       }}
       onPointerMove={move}
       onPointerUp={finish}
-      onPointerCancel={reset}
+      onPointerCancel={()=>{if(gesture.current)suppressClick.current=true;reset();}}
       onLostPointerCapture={reset}
+      onContextMenu={event=>{if(onActions&&(gesture.current||performance.now()-touchContext.current<900))event.preventDefault();}}
       onClickCapture={event => {
-        if (!suppressClick.current) return;
+        if (!event.detail || !suppressClick.current) return;
         suppressClick.current = false;
         event.preventDefault();
         event.stopPropagation();
       }}
     >
       <button className="line text-left product-swipe-content" ref={rowButton}
-        type="button" aria-keyshortcuts="ArrowLeft ArrowRight Escape"
+        type="button" aria-keyshortcuts={onActions?"ArrowLeft ArrowRight Escape Shift+F10":"ArrowLeft ArrowRight Escape"}
+        aria-haspopup={onActions?"dialog":undefined}
         data-dragging={drag !== undefined ? "" : undefined}
         style={{ transform: `translateX(${drag ?? (open ? -revealWidth : 0)}px)` }}
         onClick={() => open ? onOpen(false) : onSelect()}
         onKeyDown={event => {
+          if(onActions&&(event.key==="ContextMenu"||(event.shiftKey&&event.key==="F10"))){event.preventDefault();onActions();return;}
           if (event.key === "ArrowLeft" || ((event.key === "ArrowRight" || event.key === "Escape") && open)) {
             event.preventDefault();
             onOpen(event.key === "ArrowLeft");
@@ -146,4 +187,27 @@ function SwipeRow({ product, open, onOpen, onSelect, onDelete, children }: {
       </button>
     </div>
   );
+}
+
+/** Non-destructive shortcuts only; deletion retains its existing reveal and
+ * confirmation. The original row stays mounted and is restored on cancel. */
+function ProductActionSheet({product,close,edit,duplicate}:{product:Product;close:()=>void;edit:()=>void;duplicate:()=>void}){
+  const dialog=useRef<HTMLDialogElement>(null);
+  useLayoutEffect(()=>{
+    const d=dialog.current;if(!d)return;
+    d.showModal();
+    return()=>{if(d.open)d.close();};
+  },[]);
+  function dismiss(action?:()=>void){
+    dialog.current?.close();close();action?.();
+  }
+  return <dialog ref={dialog} className="product-action-sheet" data-sheet-panel
+    aria-label={product.name+"の操作"} onCancel={e=>{e.preventDefault();dismiss();}}
+    onClick={e=>{if(e.target===dialog.current&&e.clientY<dialog.current.getBoundingClientRect().top)dismiss();}}>
+    <BottomSheetGrip/>
+    <div className="product-action-heading"><h2>{product.name}</h2><Button type="button" variant="ghost" size="icon"
+      data-sheet-dismiss aria-label="商品操作を閉じる" onClick={()=>dismiss()}><X/></Button></div>
+    <Button type="button" variant="outline" onClick={()=>dismiss(edit)}><Pencil/>編集</Button>
+    <Button type="button" variant="outline" onClick={()=>dismiss(duplicate)}><Copy/>複製</Button>
+  </dialog>;
 }
