@@ -795,7 +795,7 @@ test("native manager sees own registered account and uses cloud AI and analysis 
     }};
     await route.fulfill({headers,json});
   });
-  let checks=0,analysis=0;
+  let checks=0,analysis=0,operation=0;
   const scope="b".repeat(64);
   await page.route("https://neglegere.com/api/pos/help",async route=>{
     const headersIn=route.request().headers();
@@ -808,6 +808,12 @@ test("native manager sees own registered account and uses cloud AI and analysis 
       checks++;
       assert.equal(body.store,shop.id);
       return route.fulfill({headers,json:{role:"owner",version:1,scope}});
+    }
+    if(body.question==="商品登録の方法は？"){
+      operation++;
+      assert.equal(body.images,undefined);assert.equal(body.figure,undefined);
+      assert.ok(!JSON.stringify(body).includes("/manual-shots/"));
+      return route.fulfill({headers,json:{answer:"商品登録の操作案内",article:"new-product"}});
     }
     assert.equal(body.question,"今日の売上は？");
     analysis++;
@@ -830,7 +836,18 @@ test("native manager sees own registered account and uses cloud AI and analysis 
   await page.getByRole("textbox",{name:"質問"}).fill("今日の売上は？");
   await button("送信").click();
   await expect(page.getByText(/純売上.*0円/)).toBeVisible();
+  await expect(page.locator(".reply .manual-figure")).toHaveCount(0);
   assert.equal(analysis,1);
+  const question=page.getByRole("textbox",{name:"質問"});
+  await expect(question).toBeEnabled();await question.fill("商品登録の方法は？");await button("送信").click();
+  const figure=page.locator('.reply [data-manual-article="new-product"]');
+  await figure.scrollIntoViewIfNeeded();
+  await expect.poll(()=>figure.locator("img").evaluate(el=>el.naturalWidth)).toBeGreaterThan(0);
+  await figure.getByRole("button",{name:/新規商品画面を拡大/}).click();
+  const expanded=page.getByRole("dialog",{name:"操作画面の拡大表示"});
+  await expect(expanded.getByRole("button",{name:"画像を閉じる"})).toBeVisible();
+  await expanded.getByRole("button",{name:"画像を閉じる"}).click();
+  await expect(expanded).not.toBeVisible();assert.equal(operation,1);
   assert.ok(checks>=1);
   assert.ok(!JSON.stringify(await page.evaluate(()=>[localStorage,sessionStorage])).includes(token));
 });
