@@ -1,4 +1,5 @@
 import UIKit
+import WebKit
 import Capacitor
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
@@ -56,6 +57,9 @@ final class PosFeedbackPlugin: CAPPlugin, CAPBridgedPlugin {
 
 final class PosBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
+        // POS owns its in-app right-swipe navigation; do not show a second
+        // WKWebView history snapshot over the same settings surface.
+        webView?.allowsBackForwardNavigationGestures = false
         bridge?.registerPluginInstance(PosFeedbackPlugin())
     }
 }

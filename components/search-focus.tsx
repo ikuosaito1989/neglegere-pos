@@ -5,6 +5,7 @@ import { useCallback,useEffect,useLayoutEffect,useRef,useState,type ReactNode,ty
 import { ChevronLeft,SlidersHorizontal } from "lucide-react";
 import { Button } from "./button";
 import "./search-focus.css";
+import {lockSearchScroll} from "../lib/search-scroll-guard";
 
 /** Keep the original search input mounted while the native keyboard opens.
  * A mobile viewport overlay uses visualViewport rather than a keyboard-height
@@ -62,12 +63,14 @@ export function useSearchFocus(enabled=true,providedRoot?:RefObject<HTMLElement|
       if(e.key==="Escape"){e.preventDefault();e.stopPropagation();finish();}
     }
     measure();
+    const unlockSearchScroll=lockSearchScroll(surface);
     viewport?.addEventListener("resize",measure);
     viewport?.addEventListener("scroll",measure);
     window.addEventListener("resize",measure);
     window.addEventListener("popstate",back);
     surface.addEventListener("keydown",escape,true);
     return()=>{
+      unlockSearchScroll();
       document.body.style.overflow=previousOverflow;
       viewport?.removeEventListener("resize",measure);
       viewport?.removeEventListener("scroll",measure);

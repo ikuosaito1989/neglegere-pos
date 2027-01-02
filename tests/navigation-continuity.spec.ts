@@ -263,6 +263,8 @@ test("写真付き1万商品: 戻る途中の固定ボタン・一覧DOMと画�
   const client=await context.newCDPSession(page);
   const save=button(page,"保存する");
   const saveBefore=(await save.boundingBox())!,y=saveBefore.y;
+  const shop=page.locator("body > main > .shop-bar"),nav=page.locator("body > nav");
+  const shopBefore=(await shop.boundingBox())!,navBefore=(await nav.boundingBox())!;
   const hd=(await page.getByRole("heading",{name:"商品を編集"}).boundingBox())!;
   const x=hd.x+10,sy=hd.y+hd.height/2;
   const send=(type:"touchStart"|"touchMove"|"touchEnd",dx:number)=>client.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x:x+dx,y:sy}]});
@@ -270,12 +272,25 @@ test("写真付き1万商品: 戻る途中の固定ボタン・一覧DOMと画�
   await start(page,"drag");
   await send("touchStart",0);await send("touchMove",45);
   await expect.poll(async()=>Math.abs((await save.boundingBox())!.x-saveBefore.x-45)).toBeLessThanOrEqual(2);
+  const dim1=await list.evaluate(el=>Number(getComputedStyle(el).filter.match(/brightness\(([\d.]+)\)/)?.[1]));
+  expect(dim1).toBeGreaterThan(.86);expect(dim1).toBeLessThan(.96);
   await send("touchMove",90);
   await expect.poll(async()=>Math.abs((await save.boundingBox())!.x-saveBefore.x-90)).toBeLessThanOrEqual(2);
   await send("touchMove",130);
   await expect(page.locator("body[data-back-gesture]")).toHaveCount(1);
   await expect(page.locator(".back-preview")).toHaveCount(0);
   await expect(list).toHaveAttribute("data-back-retained-active","");
+  await expect(page.locator("[data-back-chrome-render][inert][aria-hidden=true]")).toHaveCount(1);
+  await expect(page.locator("[data-back-front-paper][inert]")).toHaveCount(1);
+  await expect(page.locator("body > main")).toHaveCount(1);
+  await expect.poll(async()=>Math.abs((await shop.boundingBox())!.x-shopBefore.x-130)).toBeLessThanOrEqual(2);
+  await expect.poll(async()=>Math.abs((await nav.boundingBox())!.x-navBefore.x-130)).toBeLessThanOrEqual(2);
+  expect(Math.abs((await shop.boundingBox())!.height-shopBefore.height)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await shop.boundingBox())!.width-shopBefore.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await nav.boundingBox())!.y-navBefore.y)).toBeLessThanOrEqual(1);
+  const dim2=await list.evaluate(el=>Number(getComputedStyle(el).filter.match(/brightness\(([\d.]+)\)/)?.[1]));
+  expect(dim2).toBeGreaterThan(dim1);expect(dim2).toBeLessThan(1);
+  expect(await save.evaluate(el=>getComputedStyle(el).filter)).toBe("none");
   // The real existing list is revealed and the detail follows the actual
   // finger, including its fixed action, but neither action width nor Y jumps.
   await expect.poll(async()=>Math.abs((await save.boundingBox())!.x-saveBefore.x-130)).toBeLessThanOrEqual(2);
@@ -286,13 +301,18 @@ test("写真付き1万商品: 戻る途中の固定ボタン・一覧DOMと画�
   await send("touchMove",10);await send("touchEnd",10);
   await expect(save).toBeVisible();
   await expect(list).not.toHaveAttribute("data-back-retained-active",/.*/);
+  await expect(page.locator("[data-back-chrome-render],[data-back-front-paper],[data-back-rear-paper]")).toHaveCount(0);
+  await expect.poll(async()=>Math.abs((await shop.boundingBox())!.x-shopBefore.x)).toBeLessThanOrEqual(1);
+  await expect.poll(async()=>Math.abs((await nav.boundingBox())!.x-navBefore.x)).toBeLessThanOrEqual(1);
+  expect(await list.evaluate(el=>getComputedStyle(el).filter)).toBe("none");
   await expect.poll(async()=>Math.abs((await save.boundingBox())!.x-saveBefore.x)).toBeLessThanOrEqual(1);
   expect(Math.abs((await save.boundingBox())!.y-y)).toBeLessThanOrEqual(1);
   await start(page,"back");
   await send("touchStart",0);await send("touchMove",170);await send("touchEnd",0);
   await expect(list).toBeVisible();
   const back=await finish(page);checkOpaque(back);
-  if(await page.evaluate(()=>typeof document.startViewTransition==="function"))expect(back.slides).toEqual(["back"]);
+  expect(back.slides).toEqual([]); // the finger already animated the live surface; no second snapshot
+  await expect(page.locator("[data-back-chrome-render],[data-back-front-paper],[data-back-rear-paper]")).toHaveCount(0);
   await expect.poll(()=>page.locator("body > main").evaluate(el=>el.scrollTop)).toBe(offset);
   expect(await page.evaluate(()=>{
     const saved=(window as unknown as {retainedList:Element;retainedImages:Element[]});
@@ -317,11 +337,14 @@ test("連続した戻る操作でスナップショットに吸われたタッ�
   // dispatch the next complete touch sequence to HTML instead of the main.
   const client=await page.context().newCDPSession(page);
   const send=(type:"touchStart"|"touchMove"|"touchEnd",x:number)=>client.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x,y:250}]});
+  // Physical browser edge belongs to OS; native edge is tested separately.
   await send("touchStart",5);await send("touchMove",220);await send("touchEnd",0);
+  await expect(button(page,"全データを保存")).toBeVisible();
+  await send("touchStart",40);await send("touchMove",220);await send("touchEnd",0);
   await expect(button(page,"バックアップ")).toBeVisible();
   await page.evaluate(()=>{
     const pane=document.querySelector("body>main")!.getBoundingClientRect();
-    for(const [type,x] of [["touchstart",5],["touchmove",200],["touchend",200]] as const){
+    for(const [type,x] of [["touchstart",40],["touchmove",200],["touchend",200]] as const){
       const e=new Event(type,{bubbles:true,cancelable:true});
       const point={identifier:1,clientX:pane.left+x,clientY:pane.top+250};
       Object.defineProperties(e,{touches:{value:type==="touchend"?[]:[point]},changedTouches:{value:[point]}});
@@ -334,6 +357,8 @@ test("連続した戻る操作でスナップショットに吸われたタッ�
   const input=page.getByLabel("商品名",{exact:true});
   await expect(input).toBeVisible();await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
   await input.scrollIntoViewIfNeeded();
+  await input.fill("保護する入力");
+  await input.evaluate(el=>(el as HTMLInputElement).setSelectionRange(0,3));
   await input.evaluate(el=>{
     const r=el.getBoundingClientRect();
     for(const [type,x] of [["touchstart",r.left+10],["touchmove",r.left+180],["touchend",r.left+180]] as const){
@@ -382,23 +407,28 @@ test("AIチャットの不透明な実画面が指に追従し、下の元画面
   await client.detach();
 });
 
-test("一般詳細が指に追従してもショップバーは離指時に跳ねない",async({page,context})=>{
+test("一般詳細の全画面が同一量だけ指に追従して戻り、離指で跳ねない",async({page,context})=>{
   await instrument(page);await page.goto("/");
   await button(page,"設定").click();await button(page,"アカウント管理").click();
-  const title=page.getByRole("heading",{name:"アカウント管理",exact:true}),shop=page.locator("body > main > .shop-bar");
+  const title=page.getByRole("heading",{name:"アカウント管理",exact:true}),shop=page.locator("body > main > .shop-bar"),nav=page.locator("body > nav");
   await expect(title).toBeVisible();await page.waitForTimeout(350);
-  const before=(await title.boundingBox())!,shopBefore=(await shop.boundingBox())!;
+  const before=(await title.boundingBox())!,shopBefore=(await shop.boundingBox())!,navBefore=(await nav.boundingBox())!;
   const x=before.x+before.width*.4,y=before.y+before.height*.5,client=await context.newCDPSession(page);
   const send=(type:"touchStart"|"touchMove"|"touchEnd",dx:number)=>client.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x:x+dx,y}]});
   await send("touchStart",0);await send("touchMove",65);
   await expect.poll(async()=>Math.abs((await title.boundingBox())!.x-before.x-65)).toBeLessThanOrEqual(2);
-  expect(Math.abs((await shop.boundingBox())!.x-shopBefore.x)).toBeLessThanOrEqual(1);
+  await expect.poll(async()=>Math.abs((await shop.boundingBox())!.x-shopBefore.x-65)).toBeLessThanOrEqual(2);
+  await expect.poll(async()=>Math.abs((await nav.boundingBox())!.x-navBefore.x-65)).toBeLessThanOrEqual(2);
+  expect(Math.abs((await shop.boundingBox())!.y-shopBefore.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await nav.boundingBox())!.y-navBefore.y)).toBeLessThanOrEqual(1);
   await send("touchMove",8);await send("touchEnd",8);
   await expect.poll(async()=>Math.abs((await title.boundingBox())!.x-before.x)).toBeLessThanOrEqual(1);
   expect(Math.abs((await shop.boundingBox())!.x-shopBefore.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await nav.boundingBox())!.x-navBefore.x)).toBeLessThanOrEqual(1);
   await send("touchStart",0);await send("touchMove",65);await send("touchEnd",65);
   await expect(title).toHaveCount(0);
   await expect(button(page,"アカウント管理")).toBeVisible();
   expect(Math.abs((await shop.boundingBox())!.x-shopBefore.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await nav.boundingBox())!.x-navBefore.x)).toBeLessThanOrEqual(1);
   await client.detach();
 });

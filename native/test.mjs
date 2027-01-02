@@ -1461,3 +1461,110 @@ for (const platform of ["ios","android"]) test(platform+" native product categor
   await expect(page.getByRole("heading",{name:"新規商品"})).toBeHidden();
   await expect(page.getByText("クッキー",{exact:true})).toBeVisible();
 });
+
+for(const platform of ["ios","android"])test(platform+" right flick from text input preserves composition, selected text and unsaved confirmation",async(t)=>{
+  const {page,button}=await device(t,platform==="ios"?375:320,false,platform);
+  await button("商品").click();await button("商品を登録").click();
+  const input=page.getByLabel("商品名",{exact:true});
+  await expect(input).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+  await input.scrollIntoViewIfNeeded();
+  const box=await input.boundingBox(),x=box.x+box.width*.45,y=box.y+box.height/2,dx=box.width*.4;
+  const client=await page.context().newCDPSession(page);
+  async function flick(distance,dy=0,ms=100){
+    const ts=Date.now()/1000-ms/1000-.1;
+    for(const [type,fraction] of [["touchStart",0],["touchMove",.25],["touchMove",1],["touchEnd",1]]){
+      await client.send("Input.dispatchTouchEvent",{type,timestamp:ts+ms*fraction/1000,touchPoints:type==="touchEnd"?[]:[{x:x+distance*fraction,y:y+dy*fraction}]});
+    }
+  }
+  await input.fill("合成未保存");
+  await input.evaluate(el=>el.dispatchEvent(new CompositionEvent("compositionstart",{bubbles:true})));
+  await flick(dx);await expect(input).toHaveValue("合成未保存");
+  await input.evaluate(el=>el.dispatchEvent(new CompositionEvent("compositionend",{bubbles:true})));
+  await input.evaluate(el=>el.setSelectionRange(0,3));
+  await flick(dx);await expect(input).toHaveValue("合成未保存");
+  await input.evaluate(el=>el.setSelectionRange(5,5));
+  await flick(12);await expect(input).toBeVisible();
+  await flick(dx,0,220);
+  await expect(page.getByRole("dialog",{name:"変更を破棄しますか？"})).toBeVisible();
+  await button("編集を続ける").click();await expect(input).toHaveValue("合成未保存");
+  await input.fill("");await input.blur();
+  await flick(dx);await expect(button("商品を登録")).toBeVisible();
+  await client.detach();
+});
+
+for(const platform of ["ios","android"])test(platform+" physical left edge uses one POS manual surface and one dimmed background",async(t)=>{
+  const {page,button}=await device(t,platform==="ios"?375:320,false,platform);
+  await button("設定").click();
+  await page.getByRole("link",{name:"操作マニュアル",exact:true}).click();
+  const dialog=page.getByRole("dialog",{name:"操作マニュアル"});await expect(dialog).toBeVisible();
+  await expect.poll(()=>dialog.evaluate(el=>el.getAnimations().every(a=>a.playState!=="running"))).toBe(true);
+  const c=await page.context().newCDPSession(page);
+  await c.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:5,y:182}]});
+  await c.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:70,y:182}]});
+  await expect(dialog).toHaveAttribute("data-back-live","");
+  await expect.poll(()=>dialog.evaluate(el=>el.getBoundingClientRect().x)).toBeGreaterThan(50);
+  await expect(page.locator("body > main")).toHaveCount(1);
+  await expect(page.locator("[data-back-live]")).toHaveCount(1);
+  const color=await dialog.evaluate(el=>getComputedStyle(el,"::backdrop").backgroundColor);
+  const dim=Number(color.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)/)?.[1]);
+  assert.ok(dim>0&&dim<=.14);
+  await c.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});await c.detach();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.locator("body > main")).toHaveCount(1);
+  await expect(button("設定")).toHaveAttribute("aria-current","true");
+  await expect(page.locator("[data-back-live],[data-back-exit]")).toHaveCount(0);
+});
+
+for(const platform of ["ios","android"])test(platform+" entire app chrome moves together with retained product editor",async(t)=>{
+  const {page,button}=await device(t,platform==="ios"?375:320,false,platform);
+  await button("商品").click();await button("商品を登録").click();
+  await page.getByLabel("商品名",{exact:true}).fill("全画面検証商品");
+  await page.getByLabel("価格（円）").fill("200");await button("保存する").click();
+  const row=page.getByText("全画面検証商品",{exact:true});await expect(row).toBeVisible();await row.click();
+  const title=page.getByRole("heading",{name:"商品を編集"});
+  await expect(title).toBeVisible();await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+  const parts=[title,page.locator("body > main > .shop-bar"),page.locator("body > nav"),button("保存する")];
+  const rects=await Promise.all(parts.map(p=>p.boundingBox()));assert.ok(rects.every(Boolean));
+  const x=rects[0].x+Math.max(40,rects[0].width*.3),y=rects[0].y+rects[0].height/2;
+  const client=await page.context().newCDPSession(page);
+  const send=(type,dx)=>client.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x:x+dx,y}]});
+  await send("touchStart",0);await send("touchMove",75);
+  for(let i=0;i<parts.length;i++){
+    await expect.poll(async()=>Math.abs((await parts[i].boundingBox()).x-rects[i].x-75)).toBeLessThanOrEqual(2);
+    const box=await parts[i].boundingBox();assert.ok(Math.abs(box.y-rects[i].y)<=1&&Math.abs(box.width-rects[i].width)<=1);
+  }
+  await expect(page.locator("[data-back-chrome-render][inert][aria-hidden=true]")).toHaveCount(1);
+  await expect(page.locator(".product-list-layout")).toHaveCount(1);
+  await send("touchEnd",0);await client.detach();await expect(row).toBeVisible();
+  await expect(page.locator("[data-back-chrome-render],[data-back-rear-paper],[data-back-front-paper]")).toHaveCount(0);
+});
+
+for(const platform of ["ios","android"]){
+ test(platform+" native keyboard search scrolls only actual overflowing results",async t=>{
+  const {page}=await device(t,platform==="ios"?375:320,false,platform);
+  const {exerciseSearchScroll}=await import("../tests/search-scroll-scenario.mjs");
+  await exerciseSearchScroll(page,{nativeKeyboard:true});
+ });
+}
+
+for(const platform of ["ios","android"]) test(platform+" native tab glass follows real selection without changing navigation",async(t)=>{
+  const {page,button}=await device(t,platform==="ios"?375:320,false,platform);
+  await button("設定").click();await expect(button("設定")).toHaveAttribute("aria-current","true");
+  const mark=page.locator(".tab-marker");await expect(mark).not.toHaveAttribute("data-glass-moving","");
+  await page.evaluate(()=>{
+    const w=window;w.tabLensFrames=[];const end=performance.now()+950;
+    function frame(now){const m=document.querySelector(".tab-marker"),lens=m.querySelector(".tab-glass-shape"),b=m.getBoundingClientRect();w.tabLensFrames.push({x:b.x,scale:lens.getBoundingClientRect().width/b.width,moving:m.hasAttribute("data-glass-moving"),screen:document.querySelector("main")?.getAttribute("aria-label")});if(now<end)requestAnimationFrame(frame);}
+    requestAnimationFrame(frame);
+  });
+  await button("レジ").tap();
+  await expect(button("レジ")).toHaveAttribute("aria-current","true");
+  await expect(page.getByRole("main",{name:"レジ",exact:true})).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>window.tabLensFrames.some(f=>f.moving&&f.scale>1.1&&f.screen==="レジ"))).toBe(true);
+  await expect(mark).not.toHaveAttribute("data-glass-moving","");
+  const box=await mark.boundingBox(),selected=await button("レジ").boundingBox();assert.ok(Math.abs(box.x+box.width/2-selected.x-selected.width/2)<2);
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await button("設定").tap();await expect(button("設定")).toHaveAttribute("aria-current","true");
+  await expect(mark).not.toHaveAttribute("data-glass-moving","");
+  await expect(mark.locator(".tab-glass-shape")).toHaveCSS("visibility","hidden");
+});

@@ -1,36 +1,26 @@
-import {SkeletonImage,SkeletonBlock} from "./skeleton";
+import {SkeletonBlock} from "./skeleton";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { useMemo, useState, useRef, useLayoutEffect, type RefObject } from "react";
 import "./quick-products.css";
-import { ArrowDown, ArrowUp, ChevronRight, LayoutGrid, Plus, Search, Pin, X, Package } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, LayoutGrid, Plus, Search, Pin, X } from "lucide-react";
 import { Button } from "./button";
 import { Paginated } from "./paginated";
-import {remoteId,useShared} from "../lib/shared";
 import { db, type Product } from "../lib/db";
 import { useLiveQuery } from "dexie-react-hooks";
 import type { Line } from "../lib/store";
 import { yen } from "../lib/store";
+import {formatProductNumber} from "../lib/product-number";
 import { QUICK_PRODUCT_LIMIT } from "../lib/quick-product-ranking";
 import { quickSelectionMayDisplay, type QuickSelection } from "../lib/quick-products";
-
-// Emoji choices are stored as the same JPEG as ordinary product photos.
-function QuickProductThumb({src,pending}:{src?:string;pending?:boolean}) {
-  const [failed,setFailed]=useState(false);
-  return <span className="quick-tile-thumb" aria-hidden="true">
-    {src&&!failed?<SkeletonImage src={src} alt="" decoding="async" onError={()=>setFailed(true)}/>:pending?<SkeletonBlock className="quick-tile-image-skeleton"/>:<Package size={16}/>}
-  </span>;
-}
 
 export function QuickProductCard({selection,loading,loadingFailed,cart,disabled,open,add}:{
   selection?:QuickSelection;loading?:boolean;loadingFailed?:boolean;cart:Line[];disabled:boolean;
   open:()=>void;add:(p:Product)=>void;
 }) {
 
-  const imageKey=selection?JSON.stringify([selection.scope.store,selection.scope.key,selection.scope.role,selection.scope.epoch,selection.ids]):"";
-  // Shared binary images may finish their asynchronous download after the
-  // catalog is usable. Refresh only these three thumbnails, never the frozen
-  // ordering or the reserved 24px geometry.
-  const productKey=JSON.stringify([imageKey,selection?.catalogVersion,selection?.products.map(p=>[p.id,p.updatedAt])]);
+  // Resolve current catalog fields, including the actual number, while
+  // preserving the prepared ranking and verified store/user scope.
+  const productKey=JSON.stringify([selection?.scope.store,selection?.scope.key,selection?.scope.role,selection?.scope.epoch,selection?.ids,selection?.catalogVersion,selection?.products.map(p=>[p.id,p.updatedAt,p.productNumber])]);
   const latestProducts=useLiveQuery(async()=>{
     if(!selection||!quickSelectionMayDisplay(selection))return undefined;
     try{
@@ -43,17 +33,6 @@ export function QuickProductCard({selection,loading,loadingFailed,cart,disabled,
     const products=latestProducts?.key===productKey?latestProducts.products:selection?.products??[];
     return new Map(products.filter(p=>!p.deleted).map(p=>[p.id,p]));
   },[latestProducts,productKey,selection]);
-  const fetching=useShared(s=>!!s.active&&s.imageFetchStore===s.active.id&&!s.offline&&!s.error);
-  const latestImages=useLiveQuery(async()=>{
-    if(!selection||!quickSelectionMayDisplay(selection))return undefined;
-    try{
-      const rows=await db.productImages.bulkGet(selection.ids);
-      const refs=remoteId?await db.sharedImageRefs.bulkGet(selection.ids):[];
-      if(!quickSelectionMayDisplay(selection))return undefined;
-      return {key:imageKey,fetching,pending:refs.filter(ref=>ref?.pending===1).map(ref=>ref!.id),images:Object.fromEntries(rows.filter(row=>row!==undefined).map(row=>[row.id,row.src]))};
-    }catch{return undefined}
-  },[imageKey,fetching]);
-  const images=latestImages?.key===imageKey?latestImages.images:selection?.images;
   return <section className="quick-products-card">
     <Button variant="ghost" className="quick-products-list-button" disabled={disabled} onClick={open}>
       <span><LayoutGrid size={20}/>商品一覧から追加</span>
@@ -67,16 +46,14 @@ export function QuickProductCard({selection,loading,loadingFailed,cart,disabled,
           const p=catalog.get(id);
           const chars=p?typeof Intl.Segmenter==="function"?Array.from(new Intl.Segmenter("ja",{granularity:"grapheme"}).segment(p.name),entry=>entry.segment):Array.from(p.name):[];
           const long=chars.length>12;
-          const similar=Boolean(p&&selection.ids.some(other=>other!==id&&catalog.get(other)?.name===p.name));
           // Long product names can share a prefix. Keep the identifying suffix
           // (capacity/variant) and number rather than hiding every difference.
-          const label=long?chars.slice(0,6).join("")+"…"+chars.slice(-5).join(""):p?.name??"販売不可";
+          const number=formatProductNumber(p?.productNumber);
           const unavailable=!p||p.stock!==null&&(cart.find(line=>line.p.id===id)?.q??0)>=p.stock;
           return <Button key={id} variant="outline" className="quick-product-tile" disabled={disabled||unavailable}
-            aria-label={p?p.name+" "+yen(p.price)+" カートに追加"+(unavailable?"（在庫不足）":""):"販売不可"} onClick={()=>p&&add(p)}>
-            <span className="quick-tile-icons"><QuickProductThumb key={p?images?.[id]:undefined} src={p?images?.[id]:undefined} pending={!!p&&(latestImages?.key===imageKey?latestImages.pending.includes(id)&&(fetching||latestImages.fetching!==fetching):fetching)}/>{selection.pins.includes(id)&&<Pin size={13} aria-label="固定商品"/>}<span className="quick-tile-plus"><Plus size={16}/></span></span>
-            <b title={p?.name}>{label}</b>
-            {p?.productNumber&&(long||similar)&&<small className="quick-tile-number">No.{p.productNumber}</small>}
+            aria-label={p?p.name+" "+yen(p.price)+" カートに追加"+(number?" No."+number:"")+(selection.pins.includes(id)?"（固定商品）":"")+(unavailable?"（在庫不足）":""):"販売不可"} onClick={()=>p&&add(p)}>
+            <span className="quick-tile-number-row"><small className={"quick-tile-number"+(number.length>7?" quick-tile-number-wide":"")} aria-hidden={!number||undefined}>{number?"No."+number:""}</small><span className="quick-tile-plus" aria-hidden="true"><Plus size={13}/></span></span>
+            <b title={p?.name}>{long?<><span className="quick-tile-name-prefix">{chars.slice(0,6).join("")}</span><span className="quick-tile-name-suffix">…{chars.slice(-5).join("")}</span></>:p?.name??"販売不可"}</b>
             <span className={"quick-tile-price"+(p&&yen(p.price).length>=10?" quick-tile-price-wide":"")}>{p?yen(p.price):"―"}</span>
           </Button>;
         })}

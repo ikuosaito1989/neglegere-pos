@@ -25,7 +25,7 @@
   .search-focus-heading button{color:var(--brand-ink);min-height:44px;flex:none;font-size:14px}
   .search-focus-surface[data-search-focus] .search-focus-hide{display:none!important}
   .search-focus-surface[data-search-focus] .search-focus-controls{flex:none;min-height:0}
-  .search-focus-surface[data-search-focus] .search-focus-results{flex:1 1 auto;min-height:0;overflow:auto!important;overscroll-behavior:contain;padding-bottom:8px}
+  .search-focus-surface[data-search-focus] .search-focus-results{flex:1 1 auto;min-height:0;overflow:auto!important;overscroll-behavior:none;padding-bottom:8px}
   .search-focus-surface[data-search-focus] .search-list-toolbar{margin:2px 0;flex:none}
   .search-focus-surface[data-search-focus] .search-filter-trigger{font-size:11px}
   .search-focus-surface[data-search-focus] .search-focus-results .line{min-height:56px}
@@ -43,3 +43,11 @@
 .search-stock-grid button[data-stock=low][aria-pressed=true]{background:var(--warning-bg);color:var(--warning);border-color:var(--warning-line)}
 
 .search-focus-surface[data-search-focus],.search-focus-surface[data-search-focus] .search-focus-results{touch-action:pan-y}
+
+/* Stop visual-viewport/body scroll chaining only while the mobile search
+   overlay is active. Other list/pull-to-refresh interactions are unchanged. */
+@media(max-width:600px){
+  html:has(.search-focus-surface[data-search-focus]){overflow:hidden;overscroll-behavior:none}
+  .search-focus-surface[data-search-focus]{overscroll-behavior:none}
+  .search-focus-surface[data-search-focus] .search-focus-results[data-search-scrollable="false"]{overflow-y:hidden!important;touch-action:none}
+}
