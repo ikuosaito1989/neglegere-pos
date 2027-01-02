@@ -1359,3 +1359,16 @@ test("native cold resume re-reads the current authorized sales history page with
   await expect.poll(()=>nativePosition(page)).toBe(position);
   await expect(page.locator(".sale-history-entry[open]")).toHaveCount(0);
 });
+
+for (const platform of ["ios","android"]) test(platform+" native product category defaults, manual override and save",async(t)=>{
+  const {page,button}=await device(t,platform==="ios"?375:320,false,platform);
+  await button("商品").click();await button("商品を登録").click();
+  const name=page.getByLabel("商品名",{exact:true}),cat=page.getByLabel("カテゴリー",{exact:true});
+  await name.fill("なっちゃん");await expect(cat).toHaveValue("category:飲料");
+  await name.fill("コーラ味グミ");await expect(cat).toHaveValue("category:食品");
+  await name.fill("ジンジャエール");await expect(cat).toHaveValue("category:飲料");
+  await cat.selectOption("category:");await name.fill("クッキー");await expect(cat).toHaveValue("category:");
+  await page.getByLabel("価格（円）").fill("100");await button("保存する").click();
+  await expect(page.getByRole("heading",{name:"新規商品"})).toBeHidden();
+  await expect(page.getByText("クッキー",{exact:true})).toBeVisible();
+});

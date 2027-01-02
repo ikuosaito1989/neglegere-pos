@@ -55,10 +55,11 @@ import { sortProducts, type ProductSort } from "../lib/product-sort";
 import { findProductName, isRegistrationBarcode, isRegistrationCodeText, registrationBarcodeNotice, registrationMasterKey, type ScannedCode } from "../lib/product-code";
 import { productMasterLabels, productMasterShortLabels, productMasterLink, productMasterOriginalLinks, type ProductMasterSource } from "../lib/jan-product-master";
 import { currentRegistrationHandoff, registeredScanCode, type ProductRegistrationHandoff } from "../lib/product-registration";
+import {categoryKey,suggestedProductCategory,type DefaultProductCategory} from "../lib/product-category-default";
+import {useCategorySuggestions} from "./use-category-suggestions";
 const categoryExamples = [
   ["食品","お弁当・お菓子",Soup],["飲料","コーヒー・ジュース",CupSoda],["衣類","服・靴下",Shirt],["アクセサリー","ピアス・小物",Gem],["雑貨","文具・日用品",Package],["本・CD","本・同人誌・音楽",BookOpen],["おもちゃ","玩具・ゲーム",Gamepad2],["ハンドメイド","手作り作品",HandHeart],["美容・コスメ","化粧品・ケア用品",Sparkles],["スポーツ・アウトドア","運動・キャンプ用品",Dumbbell],["花・植物","花・観葉植物",Flower2]
 ] as const;
-const categoryKey=(value:string)=>value.normalize("NFKC").trim().toLocaleLowerCase("ja");
 function ProductCodes({product}:{product:Product}) {
   return product.scanCode&&isRegistrationCodeText(product.scanCode)?<div className="product-code-chips"><span><Barcode size={14} aria-hidden="true"/>市販品バーコード</span></div>:null;
 }
@@ -82,6 +83,7 @@ export function List({
   select,
   category,
   hideSearch = false,
+  semanticEnabled=true,
   sort,
   onFiltersChange,
   categories = [],
@@ -99,6 +101,7 @@ export function List({
   select: (p: Product) => void;
   category?: string;
   hideSearch?: boolean;
+  semanticEnabled?:boolean;
   sort?: ProductSort;
   onFiltersChange?: (filters:ProductFilters)=>void;
   categories?:string[];
@@ -130,7 +133,7 @@ export function List({
       return sort?sortProducts(rows,sort):rows;
     });
   },[groups,category,sort,stock]);
-  const related=useProductSemanticSearch(products,pending?"":effectiveQuery,matches,!hideSearch);
+  const related=useProductSemanticSearch(products,pending?"":effectiveQuery,matches,!hideSearch&&semanticEnabled);
   const relatedVisible=related.filter(p=>(category===undefined||p.category===category)&&matchesStock(p,stock));
   return (
     <div className={hideSearch?"":"search-list-wrap search-focus-surface"} ref={attach} data-search-focus={hideSearch?undefined:searchAttribute}>
@@ -281,22 +284,35 @@ export function Products({
   const [masterStatus, setMasterStatus] = useState<"" | "loading" | "found" | "missing" | "manual" | "offline" | "error">("");
   const [masterName, setMasterName] = useState("");
   const [masterSource, setMasterSource] = useState<ProductMasterSource>();
+  const [masterCategoryHint,setMasterCategoryHint]=useState<DefaultProductCategory>();
+  // Only a genuine new-item draft participates. Selecting even the current
+  // blank option protects the user's category choice for this entire draft.
+  const automaticCategory=useRef<{id:string;manual:boolean;composing:boolean}|undefined>(undefined);
+  const [categoryAssist,setCategoryAssist]=useState(false);
   const masterRequest = useRef(0);
   const nameEdited = useRef(false);
   useEffect(() => () => { masterRequest.current++; }, []);
-  const savedCategories = useLiveQuery(() => db.categories.toArray()) ?? [];
-  const categories = Array.from(
-    new Set(
-      [
-        ...savedCategories.map((category) => category.name),
-        ...products.map((product) => product.category),
-        draft?.category ?? "",
-      ].filter(Boolean),
-    ),
-  ).sort((a, b) => a.localeCompare(b, "ja"));
-  const existingCategoryKeys = addingCategory ? new Set(categories.map(categoryKey)) : undefined;
+  const savedCategories = useLiveQuery(() => db.categories.toArray());
+  const availableCategoryNames=useMemo(()=>[...(savedCategories??[]).map(category=>category.name),...products.map(product=>product.category)].filter(Boolean),[savedCategories,products]);
+  const categories = Array.from(new Set([...availableCategoryNames,draft?.category??""].filter(Boolean))).sort((a,b)=>a.localeCompare(b,"ja"));
+  const existingCategoryKeys = addingCategory ? new Set(availableCategoryNames.map(categoryKey)) : undefined;
   const categoryCandidates = existingCategoryKeys ? categoryExamples.filter(([name]) => !existingCategoryKeys.has(categoryKey(name))) : [];
   const draftScope = useRef("");
+  const withProductName=useCallback((current:Product,name:string,knownCategories:readonly string[],hint?:DefaultProductCategory)=>{
+    const state=automaticCategory.current;
+    if(state?.id!==current.id||state.manual||draftScope.current!==listScope())return {...current,name};
+    return {...current,name,category:state.composing?"":suggestedProductCategory(name,knownCategories,hint)};
+  },[]);
+  function protectCategory(id:string){const state=automaticCategory.current;if(state?.id===id){state.manual=true;setCategoryAssist(false);}}
+  const categoryScopeCurrent=useCallback((scope:string,id:string)=>scope===listScope()&&draftScope.current===scope&&automaticCategory.current?.id===id&&!automaticCategory.current.manual&&!automaticCategory.current.composing,[]);
+  const currentCategoryNames=useRef(availableCategoryNames);
+  useLayoutEffect(()=>{currentCategoryNames.current=availableCategoryNames;},[availableCategoryNames]);
+  const applyAutomaticCategory=useCallback((id:string,scope:string,name:string,category:DefaultProductCategory)=>{
+    if(!categoryScopeCurrent(scope,id))return;
+    set(current=>current?.id===id&&current.name===name&&!current.category&&categoryScopeCurrent(scope,id)?{...current,category:suggestedProductCategory(name,currentCategoryNames.current,category)}:current);
+  },[categoryScopeCurrent]);
+  const semanticCategories=useCategorySuggestions(draft?.id,draft?listScope():undefined,draft?.name??"",Boolean(draft&&categoryAssist&&!draft.category&&!busy&&!addingCategory),categoryScopeCurrent,applyAutomaticCategory);
+  const semanticCategoryNames=draft&&!draft.category?semanticCategories.map(category=>suggestedProductCategory(draft.name,availableCategoryNames,category)).filter(Boolean):[];
   const [photoKind, setPhotoKind] = useState<"photo" | "emoji">("photo");
   const [background, setBackground] = useState<(BackgroundEditorSession & { productId: string; scope: string; original: string })>();
   const backgroundPermission = useShared(backgroundWriteAllowed);
@@ -354,7 +370,7 @@ export function Products({
     }
   }
 
-  const open = useCallback(async (p: Product, existing = false, photo = "", guard?: () => boolean) => {
+  const open = useCallback(async (p: Product, existing = false, photo = "", guard?: () => boolean, suggestCategory=false) => {
     const scope = listScope();
     photoRequest.current++;
     masterRequest.current++;
@@ -362,12 +378,15 @@ export function Products({
     setMasterStatus("");
     setMasterName("");
     setMasterSource(undefined);
+    setMasterCategoryHint(undefined);
     const current=()=>scope===listScope()&&(!guard||guard());
     return prepareNavigation("product:"+p.id,async()=>{
       const [productImage,qrImage]=await Promise.all([existing?db.productImages.get(p.id).then(v=>v?.src??""):Promise.resolve(photo),QR.toDataURL(p.id,{margin:4,scale:6})]);
       return {productImage,qrImage};
     },({productImage,qrImage})=>{
       draftScope.current = scope;
+      automaticCategory.current=suggestCategory&&!existing?{id:p.id,manual:false,composing:false}:undefined;
+      setCategoryAssist(suggestCategory&&!existing);
       initialPhoto.current = productImage;
       photoChanged.current = !existing && !!productImage;
       image(productImage);
@@ -383,7 +402,7 @@ export function Products({
   }, [setPhotoKind, setBackground]);
   function openFromList(product: Product, existing = false) {
     returnView.current={top:getPageScrollPosition(),scope:listScope(),database:db};
-    void open(product, existing).catch(error => {
+    void open(product, existing,"",undefined,!existing).catch(error => {
       returnView.current = undefined;
       fail(error);
     });
@@ -408,7 +427,7 @@ export function Products({
   useEffect(()=>{
     if(!initialNew)return;
     let current=true;
-    queueMicrotask(()=>{if(current)void open(blank(),false,"",()=>current).catch(fail).finally(()=>{if(current)onNewOpened?.();});});
+    queueMicrotask(()=>{if(current)void open(blank(),false,"",()=>current,true).catch(fail).finally(()=>{if(current)onNewOpened?.();});});
     return()=>{current=false;};
   },[initialNew,onNewOpened,open]);
   useEffect(() => {
@@ -435,6 +454,7 @@ export function Products({
     setMasterStatus("");
     setMasterName("");
     setMasterSource(undefined);
+    setMasterCategoryHint(undefined);
     const masterKey = registrationMasterKey(value);
     if (!masterKey) {
       setMasterStatus("manual");
@@ -451,12 +471,13 @@ export function Products({
       setMasterStatus(name ? "found" : navigator.onLine ? "missing" : "offline");
       setMasterName(name);
       setMasterSource(candidate?.source);
-      if (name && !nameEdited.current) set((p) => p?.id === draftId && p.scanCode === value.code && !p.name.trim() && !nameEdited.current ? { ...p, name } : p);
+      setMasterCategoryHint(candidate?.categoryHint);
+      if (name && !nameEdited.current) set((p) => p?.id === draftId && p.scanCode === value.code && !p.name.trim() && !nameEdited.current ? withProductName(p,name,currentCategoryNames.current,candidate?.categoryHint) : p);
     }).catch(() => {
       if (request === masterRequest.current) setMasterStatus(navigator.onLine ? "error" : "offline");
     });
     return true;
-  }, [products]);
+  }, [products,withProductName]);
   const capture = useCallback((value: ScannedCode) =>
     draft ? applyScanCode(value, draft) : false, [draft, applyScanCode]);
   const scanLatest = useRef(applyScanCode);
@@ -476,7 +497,7 @@ export function Products({
       }
       if (!guard()) return;
       const product = { ...blank(), scanCode: handoff.value.code };
-      if (!await open(product, false, "", guard) || !guard()) return;
+      if (!await open(product, false, "", guard,true) || !guard()) return;
       if (!scanLatest.current(handoff.value, product)) set(undefined);
     })().catch(fail).finally(() => {
       if (launch === launchSequence.current) onRegistrationOpened?.(undefined);
@@ -571,6 +592,7 @@ export function Products({
         {products.length>0&&<small className="search-focus-hide">市販のバーコードも使えます。</small>}
         {trulyEmpty ? <div className="pos-empty-guide"><GuideArt name="first-guide/product"/><h2>まずは商品を登録しましょう</h2><p>商品名と価格を登録すると、レジや値札・QRコードで使えます。</p><Button type="button" onClick={()=>openFromList(blank())}><Plus/>商品を登録</Button></div> : <List
           products={products}
+          semanticEnabled={listVisible}
           category={categoryFilter}
           sort={sort}
           categories={categories}
@@ -759,6 +781,7 @@ export function Products({
                   masterRequest.current++;
                   setMasterName("");
                   setMasterSource(undefined);
+                  setMasterCategoryHint(undefined);
                   setMasterStatus("");
                   set({ ...p, scanCode: null });
                 }}>商品コードを外す</button>
@@ -773,9 +796,20 @@ export function Products({
             maxLength={100}
             value={p.name}
             loading={masterStatus === "loading"}
+            onCompositionStart={()=>{
+              nameEdited.current=true;
+              const state=automaticCategory.current;
+              if(state?.id===p.id){state.composing=true;setCategoryAssist(false);if(!state.manual)set(current=>current?.id===p.id?{...current,category:""}:current);}
+            }}
+            onCompositionEnd={event=>{
+              const state=automaticCategory.current;if(state?.id===p.id){state.composing=false;if(!state.manual)setCategoryAssist(true);}
+              nameEdited.current=true;
+              const name=event.currentTarget.value;
+              set(current=>current?.id===p.id?withProductName(current,name,availableCategoryNames):current);
+            }}
             onValueChange={(name) => {
               nameEdited.current = true;
-              set((current) => current ? { ...current, name } : current);
+              set(current=>current?.id===p.id?withProductName(current,name,availableCategoryNames):current);
             }}
             placeholder="例：手作りクッキー"
           />
@@ -799,7 +833,7 @@ export function Products({
                     <button type="button" disabled={busy} className="productMasterApply"
                       onClick={() => {
                         nameEdited.current = true;
-                        set(current => current?.id === p.id ? { ...current, name: masterName } : current);
+                        set(current => current?.id === p.id ? withProductName(current,masterName,availableCategoryNames,masterCategoryHint) : current);
                       }}>
                       <span className="productMasterCandidateName">{masterName}</span>
                       <span className="productMasterAction">反映 <ChevronRight size={16} aria-hidden="true" /></span>
@@ -922,11 +956,14 @@ export function Products({
             }} />}
         </div>
         <label>
-          カテゴリー
+          <span>カテゴリー {categoryAssist&&p.category&&<small>（自動候補・変更可）</small>}</span>
           <select
             aria-label="カテゴリー"
             value={addingCategory ? "new" : "category:" + p.category}
+            onPointerDown={()=>protectCategory(p.id)}
+            onKeyDown={event=>{if(event.key!=="Tab"&&event.key!=="Escape"&&event.key!=="Shift"&&event.key!=="Control"&&event.key!=="Alt"&&event.key!=="Meta")protectCategory(p.id);}}
             onChange={(e) => {
+              protectCategory(p.id);
               setAddingCategory(e.target.value === "new");setNewCategory("");
               if (e.target.value !== "new")
                 set({
@@ -936,7 +973,8 @@ export function Products({
             }}
           >
             <option value="category:">カテゴリーなし</option>
-            {categories.map((name) => (
+            {semanticCategoryNames.length>0&&<optgroup label="商品名からの候補（自動選択なし）">{semanticCategoryNames.map(name=><option key={name} value={"category:"+name}>{name}</option>)}</optgroup>}
+            {categories.filter(name=>!semanticCategoryNames.includes(name)).map((name) => (
               <option key={name} value={"category:" + name}>
                 {name}
               </option>
