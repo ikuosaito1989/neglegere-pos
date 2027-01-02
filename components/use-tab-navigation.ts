@@ -146,7 +146,7 @@ export function useTabNavigation(initial: number, count: number, disabled: numbe
     if(document.fullscreenElement||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
     // Move the actual surface; do not clone screens or shift fixed-child geometry.
     document.body.dataset.backGesture="";
-    const following=pane.current&&moveMainBackDrag(pane.current,dx);
+    const following=pane.current&&moveMainBackDrag(pane.current,dx,g.back);
     if(!cue.current)cue.current=createMotionTrack(0,value=>document.body.style.setProperty("--back-gesture-x",value+"px"));
     cue.current.jump(following?0:Math.min(36,dx/5));
   }
