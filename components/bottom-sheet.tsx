@@ -7,12 +7,12 @@ import { dismissActiveKeyboard } from "../lib/keyboard-dismiss";
 
 type Drag = {id:number; x:number; y:number; origin:number; control:HTMLButtonElement; fromGrip:boolean; engaged:boolean; keyboardFirst:boolean; motion:BackMotionSample[]};
 import {detailMotionSeconds as sheetTransitionSeconds} from "../lib/motion-timing";
-const dismissals=new WeakMap<HTMLElement,(close:()=>void)=>void>();
+const dismissals=new WeakMap<HTMLElement,(close:()=>void,onAccepted?:()=>void)=>void>();
 /** Only call after the existing cancel/unsaved guard has authorized closing.
  * Save/confirm/file-picker/scope invalidation paths still close directly. */
-export function dismissBottomSheet(surface:HTMLElement|null|undefined,close:()=>void){
+export function dismissBottomSheet(surface:HTMLElement|null|undefined,close:()=>void,onAccepted?:()=>void){
   const dismiss=surface&&dismissals.get(surface);
-  if(dismiss)dismiss(close);else close();
+  if(dismiss)dismiss(close,onAccepted);else {onAccepted?.();close();}
 }
 const controls="input,textarea,select,label,[contenteditable],[role=slider],[role=checkbox],[role=radio],[role=switch],canvas,video,[inert],[data-sheet-gesture-ignore]";
 
@@ -53,12 +53,13 @@ export function BottomSheetGrip(){
     const clear=()=>{detachDrag();if(!closing)returnToRest();};
     const closed=()=>{clearTimeout(refusedClose);entrance?.cancel();entrance=undefined;surface.style.removeProperty("transform");detachDrag();closing=false;surface.removeAttribute("data-sheet-closing");track.jump(0);surface.style.removeProperty("--sheet-offset");surface.style.removeProperty("--sheet-dim");surface.removeAttribute("data-sheet-motion");};
     const openNow=()=>surface.isConnected&&(surface instanceof HTMLDialogElement?surface.open:surface.getClientRects().length>0);
-    function dismiss(close:()=>void){
+    function dismiss(close:()=>void,onAccepted?:()=>void){
       if(closing||!openNow()||!activeBackSurface(surface))return;
       const b=control();
       if(!b||!backControlEnabled(b))return;
 
       detachDrag();closing=true;surface.dataset.sheetClosing="";
+      onAccepted?.();
       track.jump(painted);const velocity=releaseVelocity;releaseVelocity=0;
       // Complete the *real* sheet's remaining travel; keep the top layer
       // and backdrop until departure. No stale motion after a forced close.

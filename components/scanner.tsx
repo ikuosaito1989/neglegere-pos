@@ -949,6 +949,16 @@ export function Scanner({
                 void add?.(p);
               }}
               close={() => display("")}
+              cancelBusy={() => {
+                // Cancel the pending photo result as soon as the sheet accepts
+                // dismissal. Keep the old opaque sheet and live scan paused
+                // until Motion finishes; never discard a newer read/scope.
+                const cancelled=++version.current;
+                const scope=cameraScope.current;
+                return ()=>{
+                  if(activeRef.current&&scope===cameraScope.current&&cancelled===version.current) display("");
+                };
+              }}
             />
           )}
         </>

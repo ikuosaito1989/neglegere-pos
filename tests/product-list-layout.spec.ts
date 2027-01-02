@@ -65,7 +65,17 @@ for(const [width,height] of [[320,568],[375,667]]){
       const rect=(e:Element)=>e.getBoundingClientRect();
       const heights=nodes.map(n=>rect(n).height);
       return {
-        compact:heights[0]>heights[4]+12&&heights[2]<heights[0]&&heights[4]<heights[0],
+        // At 320px the barcode-only title can also wrap to two lines:
+        // compare every row with its own real content, not another item's name.
+        compact:heights[0]>heights[4]+12&&nodes.every(n=>{
+          const detail=n.querySelector(".product-row-detail")!;
+          const style=getComputedStyle(detail),rowStyle=getComputedStyle(n);
+          const blocks=[...detail.children];
+          const content=blocks.reduce((sum,child)=>sum+rect(child).height,0)+Math.max(0,blocks.length-1)*parseFloat(style.rowGap);
+          const chrome=parseFloat(rowStyle.paddingTop)+parseFloat(rowStyle.paddingBottom)+parseFloat(rowStyle.borderTopWidth)+parseFloat(rowStyle.borderBottomWidth);
+          const expected=Math.max(parseFloat(rowStyle.minHeight),Math.max(...[...n.children].map(child=>rect(child).height))+chrome);
+          return Math.abs(rect(detail).height-content)<=1&&Math.abs(rect(n).height-expected)<=1;
+        }),
         fits:nodes.every(n=>{
           const detail=n.querySelector(".product-row-detail")!,title=n.querySelector(".product-row-title")!,price=n.querySelector(".product-row-price")!,photo=n.querySelector(".thumb")!;
           const a=rect(n),b=rect(detail),c=rect(title),d=rect(price),e=rect(photo);
@@ -78,7 +88,11 @@ for(const [width,height] of [[320,568],[375,667]]){
     await extreme.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
     await expect(extreme).toBeInViewport();
     await page.screenshot({path:info.outputPath("compact-product-edge-"+width+".png")});
-    await full.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+    await full.evaluate(el=>{
+      const main=el.closest("main"),shop=main?.querySelector(".shop-bar");
+      if(main&&shop)main.scrollTop+=el.getBoundingClientRect().top-shop.getBoundingClientRect().bottom-10;
+      else el.scrollIntoView({block:"center",behavior:"instant"});
+    });
     await expect(full).toBeInViewport();
     await page.screenshot({path:info.outputPath("compact-products-"+width+".png")});
     await full.click();

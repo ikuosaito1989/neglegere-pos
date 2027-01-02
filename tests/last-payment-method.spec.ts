@@ -136,7 +136,9 @@ test("決済QRは同じ表示名でも個別IDを記憶し、設定変更や削�
   await addItem(page,"QR引継ぎ試験");await enterCheckout(page,"楽天ペイ");
   await button(page,"お客さま向けに反転").click();
   await expect(page.getByRole("dialog",{name:"お客さま向け会計表示"}).getByAltText("同じ表示名の決済QRコード")).toBeVisible();
-  await page.getByRole("dialog",{name:"お客さま向け会計表示"}).getByRole("button",{name:"戻る"}).click();
+  const customer=page.getByRole("dialog",{name:"お客さま向け会計表示"});
+  await customer.getByRole("button",{name:"戻る"}).click();
+  await expect(customer).toBeHidden();
   await button(page,"戻る").click();
   // Test re-opening the persisted cart after changing its QR configuration.
   // The existing pos.spec cross-document QR test separately covers live

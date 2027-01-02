@@ -11,13 +11,16 @@ test("未保存商品：初期値復帰、画像、タブ、戻る、削除承�
  await name.fill("未保存");
  await b("レジ").click();await expect(confirm).toBeVisible();
  await expect(confirm.getByRole("button",{name:"編集を続ける"})).toBeFocused();
- await b("編集を続ける").click();await expect(name).toHaveValue("未保存");
- await name.fill("");await b("戻る").click();await expect(b("商品を登録")).toBeVisible();await expect(confirm).not.toBeVisible();
+ await confirm.getByRole("button",{name:"編集を続ける",exact:true}).click();
+ await expect(page.locator("dialog.confirmation-dialog[open]")).toHaveCount(0);
+ await expect(name).toHaveValue("未保存");await expect(name).toBeEditable();
+ await name.click();await name.fill("");await expect(name).toHaveValue("");await b("戻る").click();await expect(b("商品を登録")).toBeVisible();await expect(confirm).not.toBeVisible();
  await b("商品を登録").click();await name.fill("画像付き商品");await price.fill("500");
  await page.getByLabel("商品写真").setInputFiles({name:"sample.png",mimeType:"image/png",buffer:await QR.toBuffer("synthetic")});
  await expect(page.getByAltText("商品画像プレビュー")).toBeVisible();
  await b("戻る").click();await expect(confirm).toBeVisible();
- await page.keyboard.press("Escape");await expect(confirm).not.toBeVisible();
+ await page.keyboard.press("Escape");await expect(page.locator("dialog.confirmation-dialog[open]")).toHaveCount(0);
+ await expect(confirm).not.toBeVisible();
  await expect(page.getByAltText("商品画像プレビュー")).toBeVisible();
  await page.emulateMedia({colorScheme:"dark"});
  // iPhone-style swipe outside controls invokes the same confirmation.
@@ -31,7 +34,8 @@ test("未保存商品：初期値復帰、画像、タブ、戻る、削除承�
  await client.send("Input.dispatchTouchEvent",{type:"touchMove",timestamp:at+.06,touchPoints:[{x:x+150,y}]});
  await client.send("Input.dispatchTouchEvent",{type:"touchEnd",timestamp:at+.08,touchPoints:[]});
  await client.detach();
- await expect(confirm).toBeVisible();await b("編集を続ける").click();
+ await expect(confirm).toBeVisible();await confirm.getByRole("button",{name:"編集を続ける",exact:true}).click();
+ await expect(page.locator("dialog.confirmation-dialog[open]")).toHaveCount(0);
  await b("保存する").click();await expect(page.getByRole("button",{name:/画像付き商品/})).toBeVisible();
  await expect(confirm).not.toBeVisible();
  await page.getByRole("button",{name:/画像付き商品/}).click();await b("画像を外す").click();
@@ -64,9 +68,13 @@ test("会計仮入力ダイアログ：閉じる・キャンセルで保存さ�
  await form.getByLabel("商品名").fill("仮の品");
  await form.getByLabel("単価（円）").fill("300");
  await form.getByRole("button",{name:"閉じる"}).click();
- await expect(confirm).toBeVisible();await b("編集を続ける").click();
+ await expect(confirm).toBeVisible();await confirm.getByRole("button",{name:"編集を続ける",exact:true}).click();
+ await expect(page.locator("dialog.confirmation-dialog[open]")).toHaveCount(0);
  await expect(form.getByLabel("商品名")).toHaveValue("仮の品");
- await page.keyboard.press("Escape");await b("破棄して戻る").click();
+ await expect(form.getByLabel("単価（円）")).toHaveValue("300");
+ await expect(form.getByLabel("商品名")).toBeEditable();
+ await page.keyboard.press("Escape");await expect(confirm).toBeVisible();
+ await confirm.getByRole("button",{name:"破棄して戻る",exact:true}).click();
  await expect(form).not.toBeVisible();await expect(page.getByRole("region",{name:"カート"})).not.toContainText("仮の品");
 });
 

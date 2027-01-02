@@ -46,11 +46,41 @@ for(const width of [320,390]){
     await sheet.evaluate(n=>n.scrollTop=0);
     await drag(c,grip,115);
     const guard=page.getByRole("dialog",{name:"変更を破棄しますか？"});await expect(guard).toBeVisible();
-    await guard.getByRole("button",{name:"編集を続ける"}).click();await expect(memo).toHaveValue("消さないメモ");
-    await sheet.evaluate(n=>n.scrollTop=0);await drag(c,grip,115);await guard.getByRole("button",{name:"破棄して戻る"}).click();
+    await guard.getByRole("button",{name:"編集を続ける"}).click();
+    await expect(guard).toHaveCount(0);
+    await expect(memo).toHaveValue("消さないメモ");
+    await expect(sheet).not.toHaveAttribute("data-sheet-motion","");
+    await sheet.evaluate(n=>n.scrollTop=0);
+    await expect.poll(()=>grip.evaluate(el=>{
+      const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    })).toBe(true);
+    await drag(c,grip,115);await expect(guard).toBeVisible();
+    await guard.getByRole("button",{name:"破棄して戻る"}).click();
     await expect(sheet).toBeHidden();await expect(page.locator(".payment-amount-summary")).toContainText("¥270");
     await page.getByRole("button",{name:/会計メモ・値引き理由/}).click();await expect(memo).toHaveValue("");
-    await drag(c,sheet.getByRole("heading"),110);await expect(sheet).toBeHidden();
+    // Reopened clean sheet: perform a physically directed flick from the
+    // actual heading after native opening/scroll restoration has completed.
+    const heading=sheet.getByRole("heading");
+    await expect.poll(()=>sheet.evaluate(el=>el.getAnimations().every(animation=>animation.playState!=="running"))).toBe(true);
+    await expect(sheet).not.toHaveAttribute("data-sheet-motion","");
+    await sheet.evaluate(el=>el.scrollTop=0);
+    let point:{x:number;y:number}|null=null;
+    await expect.poll(async()=>{
+      point=await heading.evaluate(el=>{
+        const r=el.getBoundingClientRect(),x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);
+        return y+110<innerHeight&&el.contains(document.elementFromPoint(x,y))?{x,y}:null;
+      });return Boolean(point);
+    }).toBe(true);
+    if(!point)throw Error("heading touch point missing");
+    const {x,y}=point as {x:number;y:number};
+    // A 110px/100ms physical flick, independent of shared CI CDP transport
+    // latency. Integer coordinates avoid browser-specific subpixel rounding.
+    const base=Date.now()/1000-.2;
+    await c.send("Input.dispatchTouchEvent",{type:"touchStart",timestamp:base,touchPoints:[{x,y,id:1}]});
+    for(let i=1;i<=4;i++)await c.send("Input.dispatchTouchEvent",{type:"touchMove",timestamp:base+i*.025,touchPoints:[{x,y:y+Math.round(110*i/4),id:1}]});
+    await expect(sheet).toHaveAttribute("data-sheet-dragging","");
+    await c.send("Input.dispatchTouchEvent",{type:"touchEnd",timestamp:base+.108,touchPoints:[]});
+    await expect(sheet).toBeHidden();
   });
 }
 test("補助シートの登場演出は操作領域内に収め、開いた直後も閉じられる",async({page})=>{

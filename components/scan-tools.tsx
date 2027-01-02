@@ -51,12 +51,14 @@ export function ScanSheet({
   createUnregistered,
   confirm,
   close,
+  cancelBusy,
 }: {
   detail: string | Product;
   editOutOfStock?: (p: Product) => void;
   createUnregistered?: () => void;
   confirm: (product: Product) => void;
   close: () => void;
+  cancelBusy?: () => (()=>void);
 }) {
   const productId = typeof detail === "string" ? undefined : detail.id;
   useProductImagePriority(productId?[productId]:[],Boolean(productId));
@@ -93,7 +95,11 @@ export function ScanSheet({
             <p>別のコードで再度お試しください</p>
           </>
         )}
-        <button type="button" data-back data-sheet-dismiss onClick={event=>dismissBottomSheet(event.currentTarget.closest<HTMLElement>("[data-sheet-panel]"),close)}>
+        <button type="button" data-back data-sheet-dismiss onClick={event=>{
+          let finish=close;
+          dismissBottomSheet(event.currentTarget.closest<HTMLElement>("[data-sheet-panel]"),()=>finish(),
+            detail==="busy"&&cancelBusy?()=>{finish=cancelBusy();}:undefined);
+        }}>
           {typeof detail === "string" ? "閉じる" : "キャンセル"}
         </button>
         {detail === "未登録の商品コードです" && createUnregistered && (
