@@ -52,9 +52,9 @@ export function QuickProductCard({selection,loading,loadingFailed,cart,disabled,
           const unavailable=!p||p.stock!==null&&(cart.find(line=>line.p.id===id)?.q??0)>=p.stock;
           return <Button key={id} variant="outline" className="quick-product-tile" disabled={disabled||unavailable}
             aria-label={p?p.name+" "+yen(p.price)+" カートに追加"+(number?" No."+number:"")+(selection.pins.includes(id)?"（固定商品）":"")+(unavailable?"（在庫不足）":""):"販売不可"} onClick={()=>p&&add(p)}>
-            <span className="quick-tile-number-row"><small className={"quick-tile-number"+(number.length>7?" quick-tile-number-wide":"")} aria-hidden={!number||undefined}>{number?"No."+number:""}</small><span className="quick-tile-plus" aria-hidden="true"><Plus size={13}/></span></span>
+            <span className="quick-tile-number-row"><small className={"quick-tile-number"+(number.length>7?" quick-tile-number-wide":"")} aria-hidden={!number||undefined}>{number?"No."+number:""}</small></span>
             <b title={p?.name}>{long?<><span className="quick-tile-name-prefix">{chars.slice(0,6).join("")}</span><span className="quick-tile-name-suffix">…{chars.slice(-5).join("")}</span></>:p?.name??"販売不可"}</b>
-            <span className={"quick-tile-price"+(p&&yen(p.price).length>=10?" quick-tile-price-wide":"")}>{p?yen(p.price):"―"}</span>
+            <span className="quick-tile-price-row"><span className={"quick-tile-price"+(p&&yen(p.price).length>=10?" quick-tile-price-wide":"")}>{p?yen(p.price):"―"}</span><span className="quick-tile-plus" aria-hidden="true"><Plus size={13}/></span></span>
           </Button>;
         })}
       </div>

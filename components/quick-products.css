@@ -1,21 +1,29 @@
-/* Three compact rows: actual product number/add affordance, name, price.
-   Keep all three cards on narrow mobile screens, and let long prices wrap
-   instead of cutting off digits. Titles must never occupy a second line. */
+/* Three compact rows: the immutable number gets the entire width; the add
+   affordance shares the price row, whose amount may wrap but never truncate.
+   Keep all three cards aligned at 320px, independent of system font metrics. */
 .quick-products-body>.quick-products-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-.quick-products-grid .quick-product-tile{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:19px 15px minmax(17px,1fr);align-items:start;align-content:start;gap:4px;min-height:76px;padding:6px 7px}
-.quick-products-grid .quick-tile-number-row{display:flex;align-items:center;justify-content:space-between;gap:2px;min-width:0;height:19px}
-.quick-products-grid .quick-tile-number{font-size:11px;line-height:1.2;color:var(--sub);font-variant-numeric:tabular-nums;white-space:nowrap;min-width:0;min-height:1.2em}
-/* An exceptionally large allocated number must remain legible without truncation. */
-.quick-products-grid:has(.quick-tile-number-wide) .quick-product-tile{grid-template-rows:34px 15px minmax(17px,1fr)}
-.quick-products-grid:has(.quick-tile-number-wide) .quick-tile-number-row{height:34px;align-items:start}
-.quick-products-grid .quick-tile-number-wide{font-size:10px;white-space:normal;overflow-wrap:anywhere}
+.quick-products-grid .quick-product-tile{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(19px,auto) 15px minmax(17px,1fr);align-items:start;align-content:start;gap:4px;min-height:76px;padding:6px 7px}
+.quick-products-grid .quick-tile-number-row{display:flex;align-items:flex-start;min-width:0;min-height:19px;padding-top:2px}
+.quick-products-grid .quick-tile-number{display:block;width:100%;min-width:0;min-height:1.2em;font-size:11px;line-height:1.2;color:var(--sub);font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+.quick-products-grid .quick-tile-number-wide{font-size:10px}
+/* Older WebViews without subgrid get an expanded number row for unusually
+   large numbers; no neighboring icon can consume their number width. */
+.quick-products-grid:has(.quick-tile-number-wide) .quick-product-tile{grid-template-rows:minmax(38px,auto) 15px minmax(17px,1fr)}
+.quick-products-grid .quick-product-tile>b{display:block;min-width:0;height:15px;max-height:15px;font-size:12px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
+.quick-products-grid .quick-product-tile>b:has(.quick-tile-name-suffix){display:flex;align-items:center}
+.quick-tile-name-prefix{flex:1;min-width:0;overflow:hidden}
+.quick-tile-name-suffix{flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.quick-products-grid .quick-tile-price-row{display:flex;align-items:flex-start;justify-content:space-between;gap:3px;min-width:0;min-height:17px}
+.quick-products-grid .quick-tile-price{flex:1 1 0;min-width:0;font-size:14px;font-weight:750;line-height:1.2;white-space:normal;overflow-wrap:anywhere}
+.quick-products-grid .quick-tile-price-wide{font-size:clamp(12px,3.4vw,14px)}
 .quick-products-grid .quick-tile-plus{flex:none;width:17px;height:17px;background:var(--primary);color:var(--primary-text)}
-.quick-products-grid .quick-product-tile>b{display:block;min-width:0;font-size:12px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
-.quick-products-grid .quick-product-tile>b:has(.quick-tile-name-suffix){display:flex}
-.quick-tile-name-prefix{min-width:0;overflow:hidden}
-.quick-tile-name-suffix{flex:none}
-.quick-products-grid .quick-tile-price{font-size:14px;font-weight:750;line-height:1.2;min-width:0}
-.quick-products-grid .quick-tile-price-wide{font-size:clamp(12px,3.4vw,14px);white-space:normal;overflow-wrap:anywhere}
+/* Real shared rows adapt to font/user text-size differences and the actual
+   wrapping height, so no hard-coded character threshold can clip numbers. */
+@supports(grid-template-rows:subgrid){
+  .quick-products-body>.quick-products-grid{grid-template-rows:auto 15px auto;row-gap:4px}
+  .quick-products-grid .quick-product-tile,.quick-products-grid:has(.quick-tile-number-wide) .quick-product-tile{grid-row:span 3;grid-template-rows:subgrid}
+  .quick-products-grid .quick-product-placeholder{grid-row:span 3}
+}
 .quick-products-grid .quick-product-placeholder{min-height:76px;border:1px solid var(--line);border-radius:13px;background:var(--brand-muted,var(--line));opacity:.35}
 .register-preparation{min-height:12rem;display:grid;place-content:center;text-align:center;gap:1rem;padding:1.5rem}
 .quick-products-grid .quick-product-placeholder.pos-skeleton{opacity:1}

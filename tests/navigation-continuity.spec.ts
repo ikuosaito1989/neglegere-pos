@@ -337,10 +337,9 @@ test("連続した戻る操作でスナップショットに吸われたタッ�
   // dispatch the next complete touch sequence to HTML instead of the main.
   const client=await page.context().newCDPSession(page);
   const send=(type:"touchStart"|"touchMove"|"touchEnd",x:number)=>client.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x,y:250}]});
-  // Physical browser edge belongs to OS; native edge is tested separately.
+  // This Chromium PWA has no Apple system history gesture. Even the actual
+  // edge must support Back; Apple OS ownership is tested separately.
   await send("touchStart",5);await send("touchMove",220);await send("touchEnd",0);
-  await expect(button(page,"全データを保存")).toBeVisible();
-  await send("touchStart",40);await send("touchMove",220);await send("touchEnd",0);
   await expect(button(page,"バックアップ")).toBeVisible();
   await page.evaluate(()=>{
     const pane=document.querySelector("body>main")!.getBoundingClientRect();

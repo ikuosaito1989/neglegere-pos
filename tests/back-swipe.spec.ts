@@ -28,7 +28,9 @@ for(const mode of [{name:"375 PWA",w:375,h:667,installed:true},{name:"390 Web",w
     await page.waitForTimeout(350);
     await swipe(page,chat,50,190,20);await expect(chat).toBeVisible();
     await swipe(page,chat,50,190,15,160);await expect(chat).toBeVisible();
-    await swipe(page,chat,5,190);await expect(chat).toBeVisible();
+    await swipe(page,chat,5,190);await expect(chat).not.toBeVisible(); // no Apple OS gesture on Chromium
+    await button(page,"AIチャット").click();await expect(chat).toBeVisible();
+    await expect.poll(()=>chat.evaluate(el=>el.closest("dialog")!.getAnimations().every(a=>a.playState!=="running"))).toBe(true);
     await swipe(page,chat,Math.round(mode.w*.58),190,Math.round(mode.w*.35));await expect(chat).not.toBeVisible();
     await expect(page.getByRole("heading",{name:"アカウント管理",exact:true})).toBeVisible();
     await button(page,"AIチャット").click();
@@ -472,3 +474,25 @@ for(const installed of [false,true])test("商品編集のヘッダー・店舗�
   await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
   await client.detach();
 });
+
+for(const mode of [{name:"iPhone Web",installed:false,pad:false},{name:"iPhone PWA",installed:true,pad:false},{name:"iPad desktop UA",installed:true,pad:true}]){
+  test("実Apple物理左端だけOS優先 "+mode.name,async({page})=>{
+    await page.setViewportSize({width:375,height:667});
+    await page.addInitScript(mode=>{
+      Object.defineProperty(navigator,"userAgent",{value:mode.pad?
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Version/27.0 Safari/605.1.15":
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 Version/27.0 Mobile/15E148 Safari/604.1"});
+      Object.defineProperty(navigator,"platform",{value:mode.pad?"MacIntel":"iPhone"});
+      Object.defineProperty(navigator,"maxTouchPoints",{value:5});
+      if(mode.installed)Object.defineProperty(navigator,"standalone",{value:true});
+    },mode);
+    await page.goto("/");await button(page,"設定").click();await button(page,"アカウント管理").click();
+    const title=page.getByRole("heading",{name:"アカウント管理",exact:true});
+    await expect(title).toBeVisible();await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+    const main=page.locator("body > main");
+    await swipe(page,main,5,120,100);
+    await expect(title).toBeVisible();await expect(page.locator("[data-back-live]")).toHaveCount(0);
+    await swipe(page,main,40,120,100);
+    await expect(title).not.toBeVisible();await expect(button(page,"アカウント管理")).toBeVisible();
+  });
+}

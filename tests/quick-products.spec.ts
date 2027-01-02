@@ -234,6 +234,40 @@ test("準備済みの共有売れ筋は通信断で即失効し、同じレジ�
  expect(writes).toBe(0);
 });
 
+
+async function settledTileGeometry(page:Page,width:number,height:number){
+ await page.setViewportSize({width,height});
+ await page.evaluate(async()=>{await document.fonts.ready;await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame)});
+ const geometry=await tiles(page).evaluateAll(nodes=>nodes.map(node=>{
+  const r=node.getBoundingClientRect(),name=node.querySelector("b")!,number=node.querySelector(".quick-tile-number")!,price=node.querySelector(".quick-tile-price")!;
+  const nr=number.getBoundingClientRect(),pr=price.getBoundingClientRect(),title=name.getBoundingClientRect();
+  const glyphs=(element:Element)=>{const range=document.createRange();range.selectNodeContents(element);return [...range.getClientRects()].map(x=>({left:x.left,right:x.right,top:x.top,bottom:x.bottom}));};
+  const numberGlyphs=glyphs(number),priceGlyphs=glyphs(price);
+  return {height:r.height,y:r.y,nameHeight:title.height,nameY:title.y-r.y,numberY:nr.y-r.y,priceY:pr.y-r.y,
+   numberWidth:number.clientWidth,numberScrollWidth:number.scrollWidth,numberHeight:number.clientHeight,numberScrollHeight:number.scrollHeight,
+   numberFits:number.scrollWidth<=number.clientWidth+1&&number.scrollHeight<=number.clientHeight+1&&numberGlyphs.every(g=>g.left>=r.left-1&&g.right<=r.right+1&&g.bottom<=title.top+1),
+   priceFits:price.scrollWidth<=price.clientWidth+1&&price.scrollHeight<=price.clientHeight+1&&priceGlyphs.every(g=>g.left>=pr.left-1&&g.right<=pr.right+1&&g.bottom<=r.bottom+1)
+  };
+ }));
+ expect(geometry).toHaveLength(3);
+ // Every number/price glyph remains within its own slot/card; names have one
+ // physical line regardless of font metrics, and corresponding rows align.
+ expect(geometry.every(row=>row.nameHeight<=15.5&&row.numberFits&&row.priceFits),JSON.stringify(geometry)).toBeTruthy();
+ for(const row of geometry){
+  expect(Math.abs(row.y-geometry[0].y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(row.height-geometry[0].height)).toBeLessThanOrEqual(1);
+  expect(Math.abs(row.nameY-geometry[0].nameY)).toBeLessThanOrEqual(1);
+  expect(Math.abs(row.numberY-geometry[0].numberY)).toBeLessThanOrEqual(1);
+  expect(Math.abs(row.priceY-geometry[0].priceY)).toBeLessThanOrEqual(1);
+ }
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+}
+async function useWideCardFont(page:Page){
+ // Linux distributions/CJK fallbacks and accessibility spacing have
+ // different glyph widths. Use a wider fallback than our normal system font
+ // to exercise actual wrapping, not an assumed fixed character width.
+ return page.addStyleTag({content:".quick-products-grid .quick-product-tile{font-family:'DejaVu Sans Mono',monospace!important;letter-spacing:.75px!important}"});
+}
 test("長い似た商品名の末尾・商品番号と大きな金額を小画面で判別できる",async({page},info)=>{
  await seed(page);
  await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
@@ -256,16 +290,12 @@ test("長い似た商品名の末尾・商品番号と大きな金額を小画�
  await expect(tiles(page).last().locator("b")).toHaveText("一味");
  await expect(tiles(page).last().locator(".quick-tile-number")).toHaveText("");
  for(const [width,height] of [[320,568],[360,640],[375,667],[390,844],[844,390]]){
-  await page.setViewportSize({width,height});
-  for(const tile of [tiles(page).first(),tiles(page).nth(1)]){
-   await expect(tile.locator(".quick-tile-price")).toHaveText("¥98,765,432");
-   expect(await tile.locator(".quick-tile-price").evaluate(el=>el.scrollWidth<=el.clientWidth&&el.scrollHeight<=el.clientHeight+1)).toBeTruthy();
-  }
-  const geometry=await tiles(page).evaluateAll(nodes=>nodes.map(node=>{const r=node.getBoundingClientRect(),name=node.querySelector("b")!,number=node.querySelector(".quick-tile-number")!,price=node.querySelector(".quick-tile-price")!;return {height:r.height,y:r.y,nameHeight:name.getBoundingClientRect().height,nameY:name.getBoundingClientRect().y-r.y,numberY:number.getBoundingClientRect().y-r.y,priceY:price.getBoundingClientRect().y-r.y,numberFits:number.scrollWidth<=number.clientWidth+1}}));
-  expect(geometry.every(row=>row.nameHeight<=15.5&&row.numberFits)).toBeTruthy();
-  for(const row of geometry){expect(Math.abs(row.y-geometry[0].y)).toBeLessThanOrEqual(1);expect(Math.abs(row.height-geometry[0].height)).toBeLessThanOrEqual(1);expect(Math.abs(row.nameY-geometry[0].nameY)).toBeLessThanOrEqual(1);expect(Math.abs(row.numberY-geometry[0].numberY)).toBeLessThanOrEqual(1);expect(Math.abs(row.priceY-geometry[0].priceY)).toBeLessThanOrEqual(1);}
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  await settledTileGeometry(page,width,height);
+  for(const tile of [tiles(page).first(),tiles(page).nth(1)])await expect(tile.locator(".quick-tile-price")).toHaveText("¥98,765,432");
  }
+ const wide=await useWideCardFont(page);
+ for(const [width,height] of [[320,568],[375,667],[844,390]])await settledTileGeometry(page,width,height);
+ await wide.evaluate(el=>{el.parentNode?.removeChild(el);});
  await page.setViewportSize({width:320,height:568});
  await page.screenshot({path:info.outputPath("quick-long-amount-320.png"),animations:"disabled"});
 });
@@ -286,12 +316,10 @@ test("短い商品も実番号を表示し、割当上限の番号を切らな�
  await page.reload();
  await expect(tiles(page).locator(".quick-tile-number")).toHaveText(["No.10038","No.10020","No.9007199254740991"]);
  await expect(tiles(page).last().locator("b")).toHaveText("一味");
- for(const width of [320,375]){
-  await page.setViewportSize({width,height:667});
-  const numbers=await tiles(page).locator(".quick-tile-number").evaluateAll(nodes=>nodes.map(node=>({width:node.clientWidth,scrollWidth:node.scrollWidth,height:node.clientHeight,scrollHeight:node.scrollHeight})));
-  expect(numbers.every(row=>row.scrollWidth<=row.width+1&&row.scrollHeight<=row.height+1)).toBeTruthy();
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
- }
+ for(const width of [320,375])await settledTileGeometry(page,width,667);
+ const wide=await useWideCardFont(page);
+ for(const width of [320,375])await settledTileGeometry(page,width,667);
+ await wide.evaluate(el=>{el.parentNode?.removeChild(el);});
  await page.setViewportSize({width:375,height:667});
  await page.screenshot({path:info.outputPath("quick-number-375.png"),animations:"disabled"});
  await tiles(page).last().click();

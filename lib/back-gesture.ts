@@ -44,6 +44,14 @@ export function findBackControl(surface:HTMLElement, selector="button[data-back]
 export function backControlEnabled(control:HTMLElement){
   return control.isConnected&&!control.matches(":disabled,[aria-disabled=true]")&&!control.closest("[inert]");
 }
+// Only Apple's mobile browser/PWA compositor has an independent physical
+// history swipe even when CSS scroll overshoot is disabled. Native POS
+// explicitly disables WKWebView history gestures. Other touch hosts may
+// start from the edge; OS interruptions deliver touchcancel instead.
+export function osOwnsBackEdge(){
+  return !native&&(/iPhone|iPad|iPod/i.test(navigator.userAgent)||
+    navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+}
 export function canStartBackGesture(surface:HTMLElement,target:Element,clientX:number,clientY:number,options:StartOptions={}){
   if(!activeBackSurface(surface)||!surface.contains(target)||hasBackTextSelection(surface))return false;
   const hit=options.physicalTarget?document.elementFromPoint(clientX,clientY):target;
@@ -52,9 +60,9 @@ export function canStartBackGesture(surface:HTMLElement,target:Element,clientX:n
   if(dialog&&dialog!==surface&&!dialog.contains(surface))return false;
   const box=surface.getBoundingClientRect();
 
-  // Browser/OS owns its physical left edge. Everywhere else on the actual
-  // application surface may begin a return, including the right half.
-  if(clientX<box.left||clientX>box.right||clientY<box.top||clientY>box.bottom||(!native&&clientX<32))return false;
+  // Do not reserve the edge on Android, native, or desktop touch surfaces
+  // simply because a standalone layout attribute is present.
+  if(clientX<box.left||clientX>box.right||clientY<box.top||clientY>box.bottom||(osOwnsBackEdge()&&clientX<32))return false;
   if(hit.closest("select,[contenteditable],[role=slider],[role=checkbox],[role=radio],[role=switch],canvas,video,.product-swipe-row[data-open],.product-swipe-delete,.print-zoom-stage,.first-guide-art,.generic-drag,.print-picker-copy,.cart-quantity-stepper,.scanNumber,.scanner.active .target,.scanFoot,.payment-completion-action,.checkout-sticky-cart,[data-back-swipe-ignore],[data-sheet-panel]"))return false;
   if(hit.closest("input,textarea")&&!backGestureInput(hit))return false;
   if(backInputProtected(backGestureInput(hit)))return false;
