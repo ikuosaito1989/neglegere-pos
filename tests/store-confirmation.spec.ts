@@ -4,7 +4,6 @@ test.beforeEach(async({page,context})=>{await skipOptionalCashOpening(page);cont
 test.use({serviceWorkers:"block",viewport:{width:375,height:667}});
 const id="11111111-1111-4111-8111-111111111111", token="a".repeat(64);
 const timeout="店舗の確認が止まりました。もう一度読み込むか、店舗を選び直してください。";
-const cancelled="店舗の確認を中止しました。もう一度読み込むか、店舗を選び直してください。";
 const shop={id,name:"架空確認店舗",role:"owner"};
 const alternate={id:"22222222-2222-4222-8222-222222222222",name:"別の合成共有店舗",role:"owner"};
 const now=Date.now();
@@ -112,11 +111,13 @@ test("実10,221件の進捗が5秒を超えて続く初回同期を中断しな�
   try{await expect(scan(page)).toBeEnabled({timeout:45000});}catch(error){console.log(JSON.stringify({accounts:f.accounts,reads:f.reads,pages:f.pages,diagnostics}));throw error;}
   expect(Date.now()-start).toBeGreaterThan(5000);expect(f.pages).toBe(21);expect(await dataCount(page,"products")).toBe(10221);expect(f.writes).toBe(0);
 });
-test("同期中止後にページを再開して安全に正常同期",async({page,context})=>{
+test("初回同期の中止操作を出さず、無進捗タイムアウト後に安全に正常同期",async({page,context})=>{
   const gate=Promise.withResolvers<void>();
   const f:Fixture={version:1,accounts:0,reads:0,pages:0,writes:0,holdRead:gate.promise};await api(context,f);
   await select(page);await page.goto("/");await expect.poll(()=>f.reads).toBeGreaterThan(0);
-  await btn(page,"中止").click();await errorScreen(page,cancelled);
+  const overlay=page.locator(".loading-overlay[data-loading]");await expect(overlay).toBeVisible();
+  await page.waitForTimeout(2500);await expect(overlay.getByRole("button",{name:"中止",exact:true})).toHaveCount(0);
+  await errorScreen(page);
   f.holdRead=undefined;gate.resolve();
   await wake(page);await expect(scan(page)).toBeEnabled({timeout:15000});
   expect(await dataCount(page,"products")).toBe(1);expect(f.writes).toBe(0);

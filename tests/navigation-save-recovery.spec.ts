@@ -47,7 +47,11 @@ test("遷移前に店舗情報を準備、短時間はオーバーレイなし�
   await expect(page.locator(".navigation-preparation-overlay")).toBeVisible();
   await expect(page.getByText("店舗・アカウント",{exact:true})).toBeVisible();
   await expect(page.getByRole("heading",{name:"店舗情報",exact:true})).toHaveCount(0);
-  await page.getByRole("button",{name:"中止",exact:true}).click();release();
+  const cancel=page.getByRole("button",{name:"中止",exact:true});
+  await expect(cancel).toBeVisible();
+  await expect(cancel.locator("svg")).toBeVisible();await expect(cancel).toHaveText("");
+  const hit=(await cancel.boundingBox())!;expect(hit.width).toBeGreaterThanOrEqual(44);expect(hit.height).toBeGreaterThanOrEqual(44);
+  await cancel.click();release();
   await expect(row).toBeVisible();await expect(page.getByRole("heading",{name:"店舗情報",exact:true})).toHaveCount(0);
   release=f.delayProfile();await row.click();await expect(page.locator(".navigation-preparation-overlay")).toBeVisible();
   await f.button("レジ").click();release();await expect(f.button("QR・バーコードをスキャン")).toBeVisible();

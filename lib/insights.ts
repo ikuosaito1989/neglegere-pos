@@ -1,4 +1,5 @@
 import { native, bearer } from "./platform";
+import { cloudHelpProof } from "./help-auth";
 import { assertSharedAvailable } from "./logout-state";
 import { lookup, lookupRange, type Lookup, type DetailTarget } from "./store-questions";
 import { executeStoreQuery, QUERY_MAX_ROWS, type QuerySupplement } from "./query-runtime";
@@ -198,7 +199,7 @@ export function identity() {
 }
 export async function permission(nonce: string, action: object) {
   const { token, store, role } = identity();
-  const proof=native?.helpProof();
+  const proof=cloudHelpProof(token);
   if(native&&!proof)throw Error();
   const r = await fetch("https://neglegere.com/api/pos/help", {
     method: "POST",
@@ -213,7 +214,7 @@ export async function permission(nonce: string, action: object) {
   if (!r.ok) throw Error();
   const grant = await r.json();
   const current = identity();
-  if (native?.helpProof()!==proof || current.token !== token || current.role !== role || current.store!==store) throw Error();
+  if (cloudHelpProof(token)!==proof || current.token !== token || current.role !== role || current.store!==store) throw Error();
   if (grant.updated === true && role === "owner" && "staff" in action)
     return grant;
   if (role === "staff" && /^[a-f0-9]{16}$/.test(grant.code)) return grant;

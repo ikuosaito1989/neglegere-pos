@@ -158,3 +158,59 @@ test("クラウドAI利用枠が0なら選択と送信を止め、復活を確�
  await expect(page.getByText("本日残り10問 / 10問")).toBeVisible();
  expect(asked).toBe(1);
 });
+
+
+for(const entry of ["chat","manual"] as const){
+ test("オフラインAI準備中のみアイコンで中止、部分取得から再試行できる "+entry,async({page})=>{
+  await page.route("https://neglegere.com/api/pos/help",route=>route.fulfill({status:401,headers:{"Access-Control-Allow-Origin":new URL(page.url()).origin,"Access-Control-Allow-Credentials":"true"},json:{}}));
+  await page.addInitScript(({assets,cache})=>{
+   const Original=Worker;let attempts=0;
+   const controls=window as unknown as {lateReady?:()=>void;finishRetry?:()=>Promise<void>};
+   class MockDownload{
+    onmessage:((e:MessageEvent)=>void)|null=null;
+    onerror:(()=>void)|null=null;
+    terminate(){}
+    async postMessage(m:{id:number;operation:string;download?:boolean}){
+      if(m.operation!=="load"||!m.download)return;
+      const attempt=++attempts,c=await caches.open(cache);
+      const ready=()=>this.onmessage?.(new MessageEvent("message",{data:{id:m.id,kind:"ready"}}));
+      if(attempt<=2){
+       await c.put(new URL(assets[0].url,location.origin).href,new Response("partial"));
+       if(attempt===1){ready();return;} // an erroneous ready response is not enough
+       controls.lateReady=ready;
+       this.onmessage?.(new MessageEvent("message",{data:{id:m.id,kind:"progress",file:assets[0].id}}));
+       return;
+      }
+      controls.finishRetry=async()=>{
+       for(const a of assets)await c.put(new URL(a.url,location.origin).href,new Response("mock"));
+       ready();
+      };
+    }
+   }
+   window.Worker=new Proxy(Original,{construct(target,args){return String(args[0]).includes("manual-ruri-worker.js")?new MockDownload():Reflect.construct(target,args);}}) as typeof Worker;
+  },{assets:RURI_ASSETS,cache:RURI_CACHE});
+  if(entry==="chat"){await page.goto("/help");await page.getByRole("combobox",{name:"AIの種類"}).selectOption("local");}
+  else await page.goto("/manual#ai=1");
+  const start=page.getByRole("button",{name:entry==="chat"?/オフラインAIを使えるようにする/:/普段の言葉で探せるようにする/});
+  const cancel=page.getByRole("button",{name:"ダウンロードを中止",exact:true});
+  await expect(start).toBeEnabled();await expect(cancel).toHaveCount(0);
+  await start.click();
+  await expect(page.getByText(entry==="chat"?/オフラインAIを使えるようにできませんでした/:/検索の準備ができませんでした/)).toBeVisible();
+  expect(await page.evaluate(key=>localStorage.getItem(key),RURI_READY)).toBeNull();
+  await expect(start).toBeEnabled();await start.click();
+  await expect(page.getByText("使う準備をしています… 1 / 4")).toBeVisible();
+  await expect(cancel.locator("svg")).toBeVisible();await expect(cancel).toHaveText("");
+  const hit=(await cancel.boundingBox())!;expect(hit.width).toBeGreaterThanOrEqual(44);expect(hit.height).toBeGreaterThanOrEqual(44);
+  await cancel.click();await expect(page.getByText("ダウンロードを中止しました。もう一度準備できます。")).toBeVisible();
+  expect(await page.evaluate(key=>localStorage.getItem(key),RURI_READY)).toBeNull();
+  await expect(start).toBeEnabled();await expect(cancel).toHaveCount(0);await start.click();
+  await expect.poll(()=>page.evaluate(()=>typeof (window as unknown as {finishRetry?:()=>Promise<void>}).finishRetry)).toBe("function");
+  await page.evaluate(()=>(window as unknown as {lateReady:()=>void}).lateReady());
+  await expect(cancel).toBeVisible();await expect(start).toBeDisabled();
+  expect(await page.evaluate(key=>localStorage.getItem(key),RURI_READY)).toBeNull();
+  await page.evaluate(()=>(window as unknown as {finishRetry:()=>Promise<void>}).finishRetry());
+  await expect(entry==="chat"?page.getByRole("textbox",{name:"質問"}):page.getByRole("searchbox",{name:"オフラインAIへの質問"})).toBeVisible();
+  expect(await page.evaluate(key=>localStorage.getItem(key),RURI_READY)).toBe(RURI_REVISION);
+  await expect(cancel).toHaveCount(0);
+ });
+}

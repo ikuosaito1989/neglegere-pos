@@ -52,6 +52,7 @@ test("短いCSV確認は表示なし、長い処理は先にロックし300ms後
   await page.getByLabel("CSV取込").setInputFiles(file);
   await expect(page.locator("body > main")).toHaveAttribute("inert","");
   await expect(overlay(page)).toContainText("商品CSVを確認中…",{timeout:20000});
+  await expect(overlay(page).getByRole("button",{name:"中止",exact:true})).toHaveCount(0);
   await page.evaluate(()=>(window as unknown as {releaseCsv:()=>void}).releaseCsv());
   await expect(confirm).toBeVisible();await expect(overlay(page)).toHaveCount(0);
   await confirm.getByRole("button",{name:"キャンセル",exact:true}).click();
@@ -71,6 +72,7 @@ test("短いCSV確認は表示なし、長い処理は先にロックし300ms後
   await delayPng(page);await receipt.getByRole("button",{name:"発行してPDFを作成"}).click();
   await expect(receipt.locator(".loading-overlay[data-loading]")).toContainText("領収書PDFを作成中…",{timeout:20000});
   await expect(receipt.locator(".receipt-issuance-content")).toHaveAttribute("inert","");
+  await page.waitForTimeout(2200);await expect(receipt.locator(".loading-overlay[data-loading]").getByRole("button",{name:"中止",exact:true})).toHaveCount(0);
   await releasePng(page);await expect(receipt.getByRole("button",{name:"PDF保存・共有"})).toBeVisible({timeout:20000});
   await expect(overlay(page)).toHaveCount(0);
   // Native share may remain open arbitrarily long: it is not processing.

@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {loadingDelay} from "../lib/loading";
 import { Logo } from "./logo";
+import { LoadingCancelButton } from "./loading-cancel-button";
 import { initialSyncPresentation, type SharedSyncProgress } from "../lib/shared-sync-progress";
 
 type LoadingProgress = { loaded: number; total: number };
@@ -25,6 +26,7 @@ export function LoadingOverlay({
   navigation?: boolean;
 }) {
   const initialSync = initialSyncProgress !== undefined;
+  const canCancel = Boolean(cancel && visible && !initialSync);
   const presentation = initialSync ? initialSyncPresentation(initialSyncProgress) : undefined;
   const total = progress?.total;
   const loaded = progress && Math.min(progress.loaded, progress.total);
@@ -67,10 +69,18 @@ export function LoadingOverlay({
           {status && <p className="loading-count">{status}</p>}
         </div>
         <p className="loading-help">完了するまでお待ちください</p>
-        {cancel && <button type="button" onClick={cancel}>中止</button>}
       </div>
+      {canCancel&&cancel&&<DelayedCancel key={label} onCancel={cancel}/>}
     </div>
   );
+}
+
+// Ordinary waits have no extra control. Only a sustained, explicitly
+// cancellable read/export offers a way out, without shifting the logo.
+function DelayedCancel({onCancel}:{onCancel:()=>void}){
+  const [ready,setReady]=useState(false);
+  useEffect(()=>{const id=setTimeout(()=>setReady(true),2000);return()=>clearTimeout(id);},[]);
+  return ready?<LoadingCancelButton className="loading-overlay-cancel" onCancel={onCancel}/>:null;
 }
 
 // The caller can block controls immediately, but brief work does not show

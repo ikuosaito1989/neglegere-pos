@@ -46,6 +46,7 @@
   max-width:100%;
   overflow-wrap:anywhere;
 }
+.staff-account-membership h3 {margin:0;font-size:15px;}
 .staff-account-membership dl {
   margin:0;
   display:grid;
@@ -55,3 +56,5 @@
 .staff-account-membership dt {font-size:13px;color:var(--sub);}
 .staff-account-membership dd {margin:0;overflow-wrap:anywhere;}
 .staff-account-membership>button {margin-top:4px;min-height:44px;}
+
+.staff-account-membership dt:not(:first-child) {margin-top:8px;}
