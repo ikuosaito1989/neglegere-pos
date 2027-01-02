@@ -1,0 +1,114 @@
+import {test,expect,type Page,type Locator} from "@playwright/test";
+import {skipOptionalCashOpening} from "./support/cash-opening";
+test.beforeEach(async({page})=>{await skipOptionalCashOpening(page);
+  await page.route("https://neglegere.com/api/pos/help",r=>r.fulfill({status:401,json:{},headers:{"Access-Control-Allow-Origin":new URL(page.url()).origin,"Access-Control-Allow-Credentials":"true"}}));
+});
+const button=(p:Page,n:string)=>p.getByRole("button",{name:n,exact:true});
+async function swipe(p:Page,surface:Locator,start=50,y=120,dx=190,dy=0){
+  const box=await surface.boundingBox();if(!box)throw Error("missing swipe surface");
+  const x=box.x+start,sy=box.y+y;
+  const client=await p.context().newCDPSession(p);
+  const send=(type:"touchStart"|"touchMove"|"touchEnd",offset:number,d:number)=>client.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x:x+offset,y:sy+d}]});
+  await send("touchStart",0,0);await send("touchMove",dx*.2,dy*.2);await send("touchMove",dx,dy);await send("touchEnd",0,0);await client.detach();
+}
+for(const mode of [{name:"375 PWA",w:375,h:667,installed:true},{name:"390 Web",w:390,h:844,installed:false}]){
+  test("AI両モード・履歴・マニュアルを右スワイプで階層ごとに戻す "+mode.name,async({page})=>{
+    await page.setViewportSize({width:mode.w,height:mode.h});
+    if(mode.installed)await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{get:()=>true}));
+    await page.goto("/");
+    await button(page,"設定").click();
+    await button(page,"アカウント管理").click();
+    await expect(page.getByRole("heading",{name:"アカウント管理",exact:true})).toBeVisible();
+    // Body remains mounted while the full-screen chat dialog is open.
+    await button(page,"AIチャット").click();
+    const chat=page.locator(".help-chat[data-active]");
+    await expect(chat).toBeVisible();
+    await page.waitForTimeout(350);
+    await swipe(page,chat,50,190,20);await expect(chat).toBeVisible();
+    await swipe(page,chat,50,190,15,160);await expect(chat).toBeVisible();
+    if(!mode.installed){await swipe(page,chat,5,190);await expect(chat).toBeVisible();}
+    await swipe(page,chat,50,190);await expect(chat).not.toBeVisible();
+    await expect(page.getByRole("heading",{name:"アカウント管理",exact:true})).toBeVisible();
+    await button(page,"AIチャット").click();
+    await page.getByLabel("AIの種類").selectOption("local");
+    await expect(chat).toHaveAttribute("data-chat-model","local");
+    await button(page,"チャット履歴").click();
+    const drawer=page.getByRole("dialog",{name:"チャット履歴",exact:true});
+    await expect(drawer).toBeVisible();await page.waitForTimeout(300);
+    // Swipe should close only the top-level drawer, not the whole chat.
+    const results=await drawer.locator(".thread-results").boundingBox(),d=await drawer.boundingBox();if(!results||!d)throw Error("drawer results missing");
+    await swipe(page,drawer,48,results.y-d.y+8,125);await expect(drawer).not.toBeVisible();await expect(chat).toBeVisible();
+    await swipe(page,chat,50,190);await expect(chat).not.toBeVisible();
+    // The underlying state and tab remain intact.
+    await expect(page.getByRole("heading",{name:"アカウント管理",exact:true})).toBeVisible();
+    await button(page,"戻る").click();
+    await page.getByRole("link",{name:"操作マニュアル",exact:true}).click();
+    const guide=page.getByRole("dialog",{name:"操作マニュアル",exact:true});
+    const paper=guide.locator(".op-guide");
+    await expect(guide).toBeVisible();await page.waitForTimeout(350);
+    await guide.getByRole("link",{name:/商品 登録・在庫/}).click();
+    await expect(guide.getByRole("heading",{name:"商品",exact:true})).toBeVisible();
+    await guide.getByRole("link",{name:/商品を登録する/,exact:false}).first().click();
+    await expect(guide.locator("article")).toBeVisible();
+    await page.waitForTimeout(350);await swipe(page,paper,50,180);await expect(guide.locator("article")).toHaveCount(0);await expect(guide.getByRole("heading",{name:"商品",exact:true})).toBeVisible();
+    await page.waitForTimeout(350);await swipe(page,paper,50,180);await expect(guide.getByRole("heading",{name:"機能別ガイド"})).toBeVisible();
+    await page.waitForTimeout(350);await swipe(page,paper,50,180);await expect(guide).not.toBeVisible();
+    await expect(button(page,"設定")).toHaveAttribute("aria-current","true");
+  });
+}
+test("直接Webのマニュアル・AIにも同じ戻る動作と入力保護",async({page})=>{
+  await page.goto("/manual#article=new-product");
+  const paper=page.locator(".op-guide");
+  await expect(paper.locator("article")).toBeVisible();
+  await swipe(page,paper,50,180);await expect(paper.getByRole("heading",{name:"商品",exact:true})).toBeVisible();
+  const q=paper.getByRole("searchbox",{name:"機能名・操作で検索"});
+  await q.fill("CSV");
+  const search=paper.locator("[data-search-focus]");
+  await expect(search).toBeVisible();
+  const qbox=await q.boundingBox();const rbox=await paper.boundingBox();if(!qbox||!rbox)throw Error("input missing");
+  await swipe(page,paper,qbox.x-rbox.x+4,qbox.y-rbox.y+10,140);
+  await expect(search).toBeVisible();await expect(q).toHaveValue("CSV");
+  await swipe(page,search,42,120,180);await expect(search).toHaveCount(0);await expect(q).toHaveValue("CSV");
+  await swipe(page,paper,50,180);await expect(paper.getByRole("heading",{name:"機能別ガイド"})).toBeVisible();
+  await page.goto("/help");
+  const chat=page.locator(".help-chat[data-active]");await expect(chat).toBeVisible();
+  await swipe(page,chat,50,190);await expect(page.locator("body > main")).toBeVisible();
+});
+
+test("通常の売上・商品・検索・確認ダイアログも安全な戻る操作",async({page})=>{
+  await page.goto("/");
+  await button(page,"売上").click();
+  await button(page,"売上の詳細を見る").click();
+  const sales=page.locator("body > main");
+  const title=sales.getByRole("heading",{name:"売上の詳細",exact:true});await expect(title).toBeVisible();await page.waitForTimeout(350);
+  const titleBox=await title.boundingBox(),mainBox=await sales.boundingBox();if(!titleBox||!mainBox)throw Error("heading missing");
+  await swipe(page,sales,Math.max(42,titleBox.x-mainBox.x+6),titleBox.y-mainBox.y+8);
+  await expect(button(page,"売上の詳細を見る")).toBeVisible();
+  await button(page,"商品").click();await button(page,"商品を登録").click();
+  const name=page.getByLabel("商品名",{exact:true});await name.fill("未保存データ");
+  await name.blur();
+  const main=page.locator("body > main"),heading=main.getByRole("heading",{name:"新規商品",exact:true});
+  await heading.scrollIntoViewIfNeeded();await page.waitForTimeout(350);
+  const h=await heading.boundingBox(),m=await main.boundingBox();if(!h||!m)throw Error("heading missing");
+  await swipe(page,main,h.x-m.x+8,h.y-m.y+h.height/2);
+  const confirm=page.getByRole("dialog",{name:"変更を破棄しますか？"});await expect(confirm).toBeVisible();
+  await swipe(page,confirm,50,60,120);await expect(confirm).toBeVisible();
+  await button(page,"編集を続ける").click();await expect(name).toHaveValue("未保存データ");
+});
+
+test("お客さま向けの会計表示をスワイプで戻しても会計しない",async({page})=>{
+  await page.goto("/");await button(page,"レジ").click();
+  await button(page,"未登録商品を追加").click();
+  const entry=page.getByRole("dialog",{name:"未登録商品を追加"});
+  await entry.getByLabel("商品名").fill("合成商品");
+  await entry.getByLabel("単価（円）").fill("500");
+  await entry.getByRole("button",{name:"カートに追加"}).click();
+  await button(page,"会計へ進む").click();
+  await button(page,"お客さま向けに反転").click();
+  const customer=page.getByRole("dialog",{name:"お客さま向け会計表示"});
+  await expect(customer).toContainText("¥500");
+  await swipe(page,customer,50,160);await expect(customer).not.toBeVisible();
+  await expect(button(page,"会計を完了")).toBeVisible();
+  await expect(page.getByRole("region",{name:"お支払い"})).toContainText("¥500");
+  await expect(page.getByRole("status").filter({hasText:"会計完了"})).toHaveCount(0);
+});

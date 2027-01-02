@@ -35,3 +35,5 @@ body:has(>.op-guide){max-width:780px}.op-guide *{box-sizing:border-box}.guide-to
 :root[data-pos-detail-slide]:has(.pos-manual-dialog[open]) body > header,
 :root[data-pos-detail-slide]:has(.pos-manual-dialog[open]) body > nav,
 :root[data-pos-detail-slide]:has(.pos-manual-dialog[open]) body > main > .shop-bar {view-transition-name:none;}
+
+.op-guide,.pos-manual-dialog{touch-action:pan-y}

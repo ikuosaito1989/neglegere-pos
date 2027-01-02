@@ -32,3 +32,5 @@
 @media(max-height:550px){.first-guide-dialog{padding:10px 14px 12px;}.first-guide-art{max-height:150px;}.first-guide-progress{margin-bottom:8px;}.first-guide-content h2{font-size:19px;}.first-guide-controls{margin-top:8px;}}
 
 .op-guide .first-guide-manual-open{width:100%;text-align:left;margin-top:10px;color:var(--ink);min-height:48px;}
+
+.first-guide-dialog,.first-guide-content{touch-action:pan-y}

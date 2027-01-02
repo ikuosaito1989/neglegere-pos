@@ -31,3 +31,5 @@
   .cart .line:has(.cart-quantity-stepper) > .flex-1 {grid-column:1/-1;}
   .cart-quantity-stepper {grid-column:2;}
 }
+
+.customer-view,.customer-view-content{touch-action:pan-y}

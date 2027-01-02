@@ -1,3 +1,5 @@
+import {useSurfaceBackSwipe} from "./use-surface-back-swipe";
+import {findBackControl} from "../lib/back-gesture";
 import {slideDetailDialog} from "../lib/detail-transition";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { DetailLink } from "./insight-panel";
@@ -16,6 +18,7 @@ export function HelpDetail({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closing=useRef(false);
+  useSurfaceBackSwipe(true,()=>dialog.current,surface=>findBackControl(surface,".help-detail-head > button"),true);
   function closeButton(){
     const node=dialog.current;
     if(!node?.open||closing.current)return;

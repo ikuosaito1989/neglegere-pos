@@ -2,6 +2,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { Manual } from "../app/manual/manual";
 import "../app/manual/manual.css";
+import {findBackControl} from "../lib/back-gesture";
 import { slideDetailDialog } from "../lib/detail-transition";
 
 export default function ManualOverlay({open, close}: {open:boolean;close:()=>void}) {
@@ -48,7 +49,7 @@ export default function ManualOverlay({open, close}: {open:boolean;close:()=>voi
     }
   },[open]);
   return <dialog className="pos-manual-dialog" aria-label="操作マニュアル" ref={dialog}
-    onCancel={event=>{if(event.target!==event.currentTarget)return;event.preventDefault();dialog.current?.querySelector<HTMLAnchorElement>('a[aria-label="戻る"]')?.click();}}>
+    onCancel={event=>{if(event.target!==event.currentTarget)return;event.preventDefault();if(dialog.current)findBackControl(dialog.current,'.guide-toolbar > a[aria-label="戻る"]')?.click();}}>
     <Manual embedded={true} active={open} onExit={close} />
   </dialog>;
 }

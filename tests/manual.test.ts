@@ -1,6 +1,7 @@
 import {describe,it,expect} from "vitest";
 import {existsSync,readFileSync} from "node:fs";
 import {assertCloudManual} from "../scripts/manual-cloud-contract.mjs";
+import sizes from "../app/manual/image-sizes.json";
 import guide from "../public/manual-content/ja.json";
 describe("公開操作マニュアル",()=>{
  const ids = guide.articles.map(a=>a.id);
@@ -25,6 +26,32 @@ describe("公開操作マニュアル",()=>{
   expect(a.id).toMatch(/^[a-z0-9-]+$/);expect(guide.categories.some(c=>c.id===a.category)).toBe(true);
   expect(a.purpose.length).toBeGreaterThan(5);expect(a.steps.length).toBeGreaterThanOrEqual(3);expect(a.notice.length).toBeGreaterThan(8);
   expect(a.section.length).toBeGreaterThan(0);expect(a.figure.step).toBeGreaterThanOrEqual(1);expect(a.figure.step).toBeLessThanOrEqual(a.steps.length);expect(a.figure.src).toMatch(/^\/(manual-shots|lp)\/[a-z-]+\.webp$/);expect(existsSync("public"+a.figure.src)).toBe(true);expect(a.figure.alt.length).toBeGreaterThan(4);
+  const size=(sizes as Record<string,number[]>)[a.figure.src];expect(size?.length).toBe(2);expect(size.every(n=>Number.isInteger(n)&&n>0)).toBe(true);
   expect(a.related.length).toBeGreaterThan(0);for(const peer of a.related){expect(peer).not.toBe(a.id);expect(ids).toContain(peer);}
+ });
+});
+
+describe("オフラインAIの固定モデル資産",()=>{
+ it("カスタムスキームでoriginがnullでも同梱WASMのURLを解決できる",async()=>{
+  const {assetUrl,isNativeRuriStorage}=await import("../lib/manual-ruri-model");
+  const {vi}=await import("vitest");
+  try{
+   vi.stubGlobal("location",{origin:"null",href:"capacitor://pos.neglegere.invalid/index.html",protocol:"capacitor:"});
+   expect(assetUrl("/manual-ruri-ort-1.31.1.wasm")).toBe("capacitor://pos.neglegere.invalid/manual-ruri-ort-1.31.1.wasm");
+   expect(isNativeRuriStorage()).toBe(true);
+   vi.stubGlobal("location",{origin:"https://pos.neglegere.com",href:"https://pos.neglegere.com/",protocol:"https:"});
+   expect(isNativeRuriStorage()).toBe(false);
+  }finally{vi.unstubAllGlobals();}
+ });
+ it("SHA-256で同サイズの破損を拒否し、固定npm WASMのサイズとハッシュも一致する",async()=>{
+  const {verifyRuriBytes,RURI_ASSETS}=await import("../lib/manual-ruri-model");
+  const abc=new TextEncoder().encode("abc").buffer;
+  const fixture={bytes:3,sha256:"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"};
+  await expect(verifyRuriBytes(abc,fixture)).resolves.toBeUndefined();
+  await expect(verifyRuriBytes(new TextEncoder().encode("abd").buffer,fixture)).rejects.toMatchObject({reason:"integrity"});
+  await expect(verifyRuriBytes(new TextEncoder().encode("ab").buffer,fixture)).rejects.toMatchObject({reason:"integrity"});
+  const runtime=RURI_ASSETS.find(asset=>asset.id==="runtime")!;
+  const wasm=readFileSync("node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm");
+  await expect(verifyRuriBytes(Uint8Array.from(wasm).buffer,runtime)).resolves.toBeUndefined();
  });
 });

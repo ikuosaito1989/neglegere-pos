@@ -125,6 +125,7 @@ export const useShared = create(() => ({
   pendingCount: 0,
   syncError: "",
   syncingInitial: false,
+  imageFetchStore: null as string | null,
   syncProgress: null as SharedSyncProgress | null,
   confirmationPaused:false,
 }));
@@ -419,11 +420,11 @@ async function forgetSnapshot(db: typeof shopDatabase, guard:()=>void=()=>{},che
 // store-wide write/read lock; we publish any returned binary only if its
 // reference and authenticated snapshot are STILL current in one IDB commit.
 let imageJob: { token:string;lifecycle:number;store:string;role:Role;tokenHash:string;controller:AbortController;again:boolean } | undefined;
-function interruptProductImages(){imageJob?.controller.abort();imageJob=undefined;}
+function interruptProductImages(){imageJob?.controller.abort();imageJob=undefined;if(useShared.getState().imageFetchStore!==null)useShared.setState({imageFetchStore:null});}
 function queueProductImages(db: typeof shopDatabase, shop: SharedShop, tokenHash: string, token: string, lifecycle:number, canBatch:boolean){
   if(imageJob?.token===token && imageJob.lifecycle===lifecycle && imageJob.store===shop.id && imageJob.role===shop.role && imageJob.tokenHash===tokenHash && !imageJob.controller.signal.aborted){imageJob.again=true;return;}
   interruptProductImages();
-  const job={token,lifecycle,store:shop.id,role:shop.role,tokenHash,controller:new AbortController(),again:false};imageJob=job;
+  const job={token,lifecycle,store:shop.id,role:shop.role,tokenHash,controller:new AbortController(),again:false};imageJob=job;useShared.setState({imageFetchStore:shop.id});
   const signal=job.controller.signal;
   const guard=()=>{
     signal.throwIfAborted();assertRefreshScope(token,lifecycle);
@@ -476,7 +477,7 @@ function queueProductImages(db: typeof shopDatabase, shop: SharedShop, tokenHash
   };
   void run().catch(error=>{
     if(!signal.aborted&&noteStorageFailure(error))notify("端末の空き容量が不足し、一部の商品画像を保存できませんでした");
-  }).finally(()=>{if(imageJob===job)imageJob=undefined;});
+  }).finally(()=>{if(imageJob===job){imageJob=undefined;useShared.setState({imageFetchStore:null});}});
 }
 
 export async function ensureSharedProductImage(id:string,scope:MutationScope&{token:string}) {

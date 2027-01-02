@@ -1,3 +1,4 @@
+import {SkeletonImage,SkeletonRows} from "./skeleton";
 import { native } from "../lib/platform";
 import {useUnsavedGuard} from "./unsaved-guard";
 import {guardUnsaved} from "../lib/unsaved-drafts";
@@ -23,7 +24,7 @@ export function PaymentQrCard({ payment }: { payment: PaymentQr }) {
   return (
     <div className="payment-qr">
       <strong>{payment.name}</strong>
-      <img src={payment.src} alt={payment.name + "の決済QRコード"} />
+      <SkeletonImage width={230} height={230} src={payment.src} alt={payment.name + "の決済QRコード"} />
       <p>QRコードを読み取ってお支払いください。</p>
     </div>
   );
@@ -32,7 +33,7 @@ export function PaymentQrCard({ payment }: { payment: PaymentQr }) {
 export function PaymentQrSettings({ onBack, prepared }: {onBack?: () => void;prepared?:PaymentQr[]} = {}) {
   const [method, select] = useState("PayPay");
   const saved = useLiveQuery(() => db.paymentQrs.toArray()) ?? prepared;
-  if (!saved) return onBack ? <section><BackHeading title="決済方法の設定" onBack={onBack} /><p role="status">読み込み中…</p></section> : null;
+  if (!saved) return <section>{onBack?<BackHeading title="決済方法の設定" onBack={onBack}/>:<h2>決済方法の設定</h2>}<SkeletonRows label="決済方法を読み込み中" rows={3}/></section>;
   return (
     <section>
       {onBack ? <BackHeading title="決済方法の設定" onBack={onBack} /> : <h2>決済方法の設定</h2>}
@@ -176,7 +177,7 @@ function PaymentQrForm({
         <div className="payment-qr payment-qr-placeholder" aria-label="未登録の決済QRプレビュー">
           <div className="payment-qr-name"><strong>{name.trim() || method}</strong><span className="payment-qr-unregistered">画像未登録</span></div>
           {/* Display-only artwork: never a payment object or source field. */}
-          <img src={native?"/qr-payment-sample.webp":"/lp/qr-payment-sample.webp"} alt="決済できないQR画像の見本"/>
+          <SkeletonImage width={230} height={230} src={native?"/qr-payment-sample.webp":"/lp/qr-payment-sample.webp"} alt="決済できないQR画像の見本"/>
           <p>QR画像を登録するとここに表示されます</p>
         </div>
       )}

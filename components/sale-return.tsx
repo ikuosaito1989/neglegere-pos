@@ -1,3 +1,4 @@
+import {SignatureSkeletonImage} from "./refund-sign-preview";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { Paginated } from "./paginated";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -199,7 +200,7 @@ export function SaleReturn({
           {visibleSignature && (previewFailed ? <>
             <div role="alert" className="muted text-sm"><p>署名画像をこの端末で表示できません。署名は受領済みです。必要に応じて書き直すか削除してください。</p><details><summary>サポート用の番号</summary>V03</details></div>
             <Button variant="outline" onClick={()=>setPreviewFailed(false)}>再表示</Button>
-          </> : <img src={visibleSignature} alt="受領サインの確認画像" className="refund-sign-preview" onError={()=>setPreviewFailed(true)}/>)}
+          </> : <SignatureSkeletonImage src={visibleSignature} alt="受領サインの確認画像" onError={()=>setPreviewFailed(true)}/>)}
           {current && !stale && online && canUseRefundSignature() && <Button type="button" variant="outline" disabled={busy || !!submitted}
             onClick={()=>setEditor(crypto.randomUUID())}><PenLine aria-hidden="true" size={18}/>{signature ? "サインを書き直す" : "受領サインを追加"}</Button>}
           {!signature && (!online || !canUseRefundSignature()) && <small>{online ? "署名保存はこの店舗では利用できません。" : "署名画面は通信接続時に利用できます。"}署名なしで返品を登録できます。</small>}

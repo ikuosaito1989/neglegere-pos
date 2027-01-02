@@ -38,7 +38,7 @@ export default function HelpOverlay({ open, close }: { open: boolean; close: () 
     }
   }, [open]);
   return <dialog className="pos-help-dialog" aria-label="AIチャット" ref={dialog}
-    onCancel={(event) => { event.preventDefault(); closeButton(); }}>
+    onCancel={(event) => { if(event.target!==event.currentTarget)return;event.preventDefault(); closeButton(); }}>
     <AiChat active={open} onClose={closeButton} />
   </dialog>;
 }

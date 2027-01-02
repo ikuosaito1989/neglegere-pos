@@ -45,6 +45,8 @@ async function device(t, width = 375, online = false, platform = "android", guid
   });
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
+    // Blob workers are local browser resources, not files in native/www.
+    if(url.protocol==="blob:"&&url.origin===origin)return route.continue();
     if (url.origin === origin)
       return route.fulfill({
         path: asset(url.pathname === "/" ? "index.html" : url.pathname.slice(1))
@@ -717,6 +719,49 @@ for (const platform of ["ios", "android"]) {
   });
 }
 
+for(const platform of ["ios","android"]){
+  test(platform+" swipes back one surface at a time from cloud/local chat and in-app manual",async(t)=>{
+    const {page,button}=await device(t,platform==="ios"?375:320,false,platform);
+    const client=await page.context().newCDPSession(page);
+    async function swipe(surface,start=8,y=185,dx=170,dy=0){
+      const box=await surface.boundingBox();
+      assert.ok(box);
+      const send=(type,m,d)=>client.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x:box.x+start+m,y:box.y+y+d}]});
+      await send("touchStart",0,0);await send("touchMove",dx*.2,dy*.2);await send("touchMove",dx,dy);await send("touchEnd",0,0);
+    }
+    await button("設定").click();await button("アカウント管理").click();
+    const account=page.getByRole("heading",{name:"アカウント管理",exact:true});
+    await expect(account).toBeVisible();
+    await button("AIチャット").click();
+    const chat=page.locator(".help-chat[data-active]");
+    await expect(chat).toBeVisible();await page.waitForTimeout(350);
+    await swipe(chat,8,185,20);await expect(chat).toBeVisible();
+    await swipe(chat,8,185,10,100);await expect(chat).toBeVisible();
+    await swipe(chat);await expect(chat).not.toBeVisible();await expect(account).toBeVisible();
+    await button("AIチャット").click();await page.getByLabel("AIの種類").selectOption("local");
+    await expect(chat).toHaveAttribute("data-chat-model","local");
+    await button("チャット履歴").click();
+    const drawer=page.getByRole("dialog",{name:"チャット履歴",exact:true});
+    await expect(drawer).toBeVisible();await page.waitForTimeout(350);
+    await swipe(drawer,8,230,140);await expect(drawer).not.toBeVisible();await expect(chat).toBeVisible();
+    await swipe(chat);await expect(chat).not.toBeVisible();await expect(account).toBeVisible();
+    await button("戻る").click();
+    await page.getByRole("link",{name:"操作マニュアル",exact:true}).click();
+    const dialog=page.getByRole("dialog",{name:"操作マニュアル",exact:true});
+    const manual=dialog.locator(".op-guide");
+    await expect(dialog).toBeVisible();await page.waitForTimeout(350);
+    await dialog.getByRole("link",{name:/商品 登録・在庫/}).click();
+    await dialog.getByRole("link",{name:"商品を登録する",exact:true}).click();
+    await expect(dialog.locator("article")).toBeVisible();
+    await page.waitForTimeout(350);await swipe(manual,8,185);await expect(dialog.locator("article")).toHaveCount(0);
+    await expect(dialog.getByRole("heading",{name:"商品",exact:true})).toBeVisible();
+    await page.waitForTimeout(350);await swipe(manual,8,185);await expect(dialog.getByRole("heading",{name:"機能別ガイド"})).toBeVisible();
+    await page.waitForTimeout(350);await swipe(manual,8,185);await expect(dialog).not.toBeVisible();await expect(button("設定")).toHaveAttribute("aria-current","true");
+    assert.equal(await page.evaluate(()=>window.loginUrl),undefined);
+    await client.detach();
+  });
+}
+
 test("native manager sees own registered account and uses cloud AI and analysis without second login", async (t) => {
   const {page,button}=await device(t,375,true,"ios");
   const shop={id:crypto.randomUUID(),name:"合成AI店舗",role:"owner"};
@@ -882,3 +927,180 @@ if (manifest) for (const platform of ["ios","android"]) {
     await expect(button("商品を登録")).toBeVisible();
   });
 }
+
+// iOS route is simulated with a secure origin plus the actual iOS Capacitor
+// adapter. Disabling CacheStorage reproduces the hidden old prerequisite.
+// The real WKWebView custom scheme remains an explicit physical-device check.
+const ruriFixtures = [
+  { id:"model", path:"model.onnx", url:"https://huggingface.co/onnx-community/ruri-v3-30m-ONNX/resolve/1b41a27f31213fc55a9c4653c067770e39406408/onnx/model_int8.onnx",bytes:37048575,sha:"bd07545fa4eb8e7765939536944da1138a7e61441d81633adfa1faf218df6bb1" },
+  { id:"tokenizer", path:"tokenizer.json",url:"https://huggingface.co/cl-nagoya/ruri-v3-30m/resolve/24899e5de370b56d179604a007c0d727bf144504/tokenizer.json",bytes:6724873,sha:"0a94ac9a0a02c067bdef25b72ae9f4ee33f48f552e55988d444f6d25eeb1d062" },
+  { id:"tokenizerConfig", path:"tokenizer_config.json",url:"https://huggingface.co/cl-nagoya/ruri-v3-30m/resolve/24899e5de370b56d179604a007c0d727bf144504/tokenizer_config.json",bytes:3779,sha:"34004511993472f15c7202074284c57788c161fb6567de164b8e0c0266f155e4"},
+];
+async function openIOSRuri(page,button){
+  await button("設定").click();
+  await button("AIチャット").first().click();
+  await page.getByRole("combobox",{name:"AIの種類"}).selectOption("local");
+  await expect(page.locator(".local-ruri-chat")).toBeVisible();
+}
+async function noCloudRuri(page){
+ await page.route("https://neglegere.com/api/pos/help",route=>route.fulfill({status:401,headers:{"Access-Control-Allow-Origin":origin},json:{}}));
+}
+test("iOS Ruri preparation needs neither CacheStorage nor custom-scheme Worker; integrity, cancellation, offline restart and removal",async(t)=>{
+ const {page,button}=await device(t,375,true,"ios");
+ await noCloudRuri(page);
+ await page.addInitScript((fixtures)=>{
+  Object.defineProperty(window,"caches",{get(){throw new Error("CacheStorage unavailable on custom scheme")},configurable:true});
+  // Fixture bytes are deliberately synthetic in CI. The real WASM is still
+  // verified. Only these marked model fixtures receive a synthetic digest;
+  // all other data (including user-scope hashes) uses WebCrypto unchanged.
+  const digest=crypto.subtle.digest.bind(crypto.subtle);
+  crypto.subtle.digest=async(algorithm,data)=>{
+    const bytes=data instanceof ArrayBuffer?new Uint8Array(data):new Uint8Array(data.buffer,data.byteOffset,data.byteLength);
+    const fixture=fixtures.find(f=>f.bytes===bytes.length);
+    if(fixture&&bytes[0]===1)return Uint8Array.from(fixture.sha.match(/../g).map(x=>parseInt(x,16))).buffer;
+    return digest(algorithm,data);
+  };
+  // Force the local same-bundle XHR fallback for the runtime.
+  const fetchOriginal=window.fetch.bind(window);
+  window.fetch=(url,...rest)=>String(url).endsWith("/manual-ruri-ort-1.31.1.wasm")?Promise.reject(new TypeError("custom scheme fetch unavailable")):fetchOriginal(url,...rest);
+  const Original=Worker;
+  window.nativeRuriLoads=[];window.nativeRuriWorkers=[];
+  class FakeRuriWorker {
+   constructor(url,options){window.nativeRuriWorkers.push([String(url).startsWith("blob:"),options.type]);}
+   terminate(){}
+   postMessage(message,transfer){
+    if(message.operation==="load"){
+     window.nativeRuriLoads.push([message.download, message.assets.map(v=>v.byteLength),transfer.length]);
+     this.onmessage?.(new MessageEvent("message",{data:{id:message.id,kind:"ready"}}));
+    }else if(message.operation==="search"){
+     this.onmessage?.(new MessageEvent("message",{data:{id:message.id,kind:"result",results:["new-product"],scores:[0.91]}}));
+    }
+   }
+  }
+  window.Worker=new Proxy(Original,{construct(target,args){return args[1]?.name==="pos-manual-ruri-chat"?new FakeRuriWorker(...args):Reflect.construct(target,args);}});
+ },ruriFixtures);
+ let corrupt=true,held=false,offline=false;
+ let requests=0,release,waiting=false;
+ for(const fixture of ruriFixtures)await page.route(fixture.url,async route=>{
+   requests++;
+   assert.equal(offline,false);
+   assert.equal(route.request().headers().cookie,undefined);
+   if(held&&fixture.id==="tokenizer"){waiting=true;await new Promise(r=>release=r);}
+   const body=Buffer.alloc(fixture.bytes);
+   body[0]=corrupt&&fixture.id==="tokenizerConfig"?2:1;
+   await route.fulfill({body,headers:{"Access-Control-Allow-Origin":origin,"Content-Type":"application/octet-stream"}}).catch(()=>{});
+ });
+ await page.reload();
+ // A stale marker and partial records from the earlier representation must
+ // not be accepted. The explicit retry replaces only the dedicated AI DB.
+ await page.evaluate(()=>new Promise((resolve,reject)=>{
+   const req=indexedDB.open("pos-manual-ruri-native-v1",1);
+   req.onupgradeneeded=()=>req.result.createObjectStore("assets",{keyPath:"id"});
+   req.onerror=()=>reject(req.error);
+   req.onsuccess=()=>{
+     const db=req.result,tx=db.transaction("assets","readwrite");
+     tx.objectStore("assets").put({id:"runtime",blob:new Blob(["old-partial"]),revision:"1b41a27f31213fc55a9c4653c067770e39406408"});
+     tx.oncomplete=()=>{db.close();localStorage.setItem("pos.manualRuri.ready","1b41a27f31213fc55a9c4653c067770e39406408");resolve();};
+     tx.onabort=()=>{db.close();reject(tx.error);};
+   };
+ }));
+ await openIOSRuri(page,button);
+ const start=page.getByRole("button",{name:/オフラインAIを使えるようにする/});
+ await expect(start).toBeEnabled();
+ const cancel=page.getByRole("button",{name:"ダウンロードを中止"});
+ await start.click();
+ await expect(page.getByText(/ファイルを検証できませんでした.*R14/)).toBeVisible({timeout:45000});
+ assert.equal(await page.evaluate(()=>localStorage.getItem("pos.manualRuri.ready")),null);
+ assert.equal(await page.evaluate(()=>window.nativeRuriWorkers.length),0);
+ corrupt=false;held=true;
+ await start.click();await expect.poll(()=>waiting).toBe(true);
+ try{await cancel.click();await expect(page.getByText(/ダウンロードを中止しました/)).toBeVisible();}
+ finally{held=false;release?.();}
+ assert.equal(await page.evaluate(()=>localStorage.getItem("pos.manualRuri.ready")),null);
+ await start.click();
+ const question=page.getByRole("textbox",{name:"質問"});
+ await expect(question).toBeVisible({timeout:45000});
+ assert.deepEqual(await page.evaluate(()=>window.nativeRuriWorkers),[[true,"module"]]);
+ const expectedSizes=[37048575,6724873,3779,14848852];
+ assert.deepEqual(await page.evaluate(()=>window.nativeRuriLoads),[[true,expectedSizes,4]]);
+ assert.deepEqual(await page.evaluate(()=>new Promise((resolve,reject)=>{
+   const req=indexedDB.open("pos-manual-ruri-native-v1",1);
+   req.onerror=()=>reject(req.error);
+   req.onsuccess=()=>{
+     const db=req.result,tx=db.transaction("assets","readonly"),rows=tx.objectStore("assets").getAll();
+     tx.oncomplete=()=>{db.close();resolve(rows.result.map(row=>[row.id,row.bytes,row.data instanceof ArrayBuffer]).sort((a,b)=>a[0].localeCompare(b[0])));};
+     tx.onabort=()=>{db.close();reject(tx.error);};
+   };
+ })),[
+   ["meta:model",37048575,false],["meta:runtime",14848852,false],["meta:tokenizer",6724873,false],["meta:tokenizerConfig",3779,false],
+   ["model",37048575,true],["runtime",14848852,true],["tokenizer",6724873,true],["tokenizerConfig",3779,true],
+ ].sort((a,b)=>a[0].localeCompare(b[0])));
+ const before=requests;offline=true;
+ await page.reload();
+ await page.getByRole("combobox",{name:"AIの種類"}).selectOption("local");
+ await expect(question).toBeEnabled();
+ await question.fill("商品登録の方法");await button("送信").click();
+ await expect(page.locator(".reply").getByText("商品を登録する",{exact:true})).toBeVisible({timeout:45000});
+ assert.deepEqual(await page.evaluate(()=>window.nativeRuriLoads),[[false,expectedSizes,4]]);
+ assert.equal(requests,before);
+ await button("オフラインAIのデータを削除").click();
+ await expect(start).toBeVisible();
+ assert.equal(await page.evaluate(()=>localStorage.getItem("pos.manualRuri.ready")),null);
+ assert.equal(requests,before);
+});
+
+// Optional real engine integration. Supply the three already obtained public
+// files from their fixed revisions (never fetch a model as part of CI).
+if(process.env.POS_NATIVE_RURI_FIXTURES){
+ test("iOS route real bundled blob worker, verified model and offline inference",async(t)=>{
+  const {page,button}=await device(t,375,true,"ios");
+  await noCloudRuri(page);
+  const {resolve}=await import("node:path");
+  const {createHash}=await import("node:crypto");
+  await page.addInitScript(()=>{
+   Object.defineProperty(window,"caches",{get(){throw new Error("CacheStorage unavailable")},configurable:true});
+  });
+  let offline=false,requests=0;
+  for(const fixture of ruriFixtures){
+   const body=readFileSync(resolve(process.env.POS_NATIVE_RURI_FIXTURES,fixture.path));
+   assert.equal(body.length,fixture.bytes);
+   assert.equal(createHash("sha256").update(body).digest("hex"),fixture.sha);
+   await page.route(fixture.url,route=>{
+    assert.equal(offline,false);requests++;
+    return route.fulfill({body,headers:{"Access-Control-Allow-Origin":origin,"Content-Type":"application/octet-stream"}});
+   });
+  }
+  await page.reload();await openIOSRuri(page,button);
+  await page.getByRole("button",{name:/オフラインAIを使えるようにする/}).click();
+  const question=page.getByRole("textbox",{name:"質問"});
+  await expect(question).toBeEnabled({timeout:120000});
+  assert.equal(requests,3);
+  offline=true;
+  await page.reload();
+  await page.getByRole("combobox",{name:"AIの種類"}).selectOption("local");
+  await expect(question).toBeEnabled();
+  await question.fill("商品を登録するには？");
+  await button("送信").click();
+  await expect(page.locator(".reply").getByText("商品を登録する",{exact:true})).toBeVisible({timeout:120000});
+  assert.equal(requests,3);
+ });
+}
+
+test("native manual uses bundled image skeleton with stable dimensions", async t=>{
+  const {page,button}=await device(t,375,false,"ios");
+  let release;const hold=new Promise(resolve=>{release=resolve;});
+  await page.route(origin+"/manual-shots/lp-sharing.webp",async route=>{await hold;await route.fulfill({path:asset("manual-shots/lp-sharing.webp").pathname});});
+  try{
+    await button("設定").click();
+    await page.getByRole("link",{name:/操作マニュアル/}).click();
+    const modal=page.getByRole("dialog",{name:"操作マニュアル"});
+    await modal.getByRole("link",{name:/初めてスマホレジ「ぽす」を使う方/}).click();
+    await modal.getByRole("link",{name:/ひとりで使う・スタッフと使う/}).click();
+    const image=modal.locator('img[src="/manual-shots/lp-sharing.webp"]');
+    await image.scrollIntoViewIfNeeded();
+    await expect(image).toHaveAttribute("data-skeleton-image","loading");
+    const before=await image.boundingBox();assert.ok(before.width>0&&before.height>0);
+    release();await expect(image).toHaveAttribute("data-skeleton-image","ready");
+    const after=await image.boundingBox();assert.ok(Math.abs(after.width-before.width)<2&&Math.abs(after.height-before.height)<2);
+  }finally{release();}
+});

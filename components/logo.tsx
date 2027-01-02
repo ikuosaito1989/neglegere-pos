@@ -1,4 +1,4 @@
-import Image from "next/image";
+import {SkeletonImage} from "./skeleton";
 import { useId } from "react";
 
 export function Logo(props: { width: number; height: number; alt: string }) {
@@ -24,11 +24,10 @@ export function Logo(props: { width: number; height: number; alt: string }) {
           </filter>
         </defs>
       </svg>
-      <Image
+      <SkeletonImage
         {...props}
         alt={props.alt}
         src="/pos-logo.webp"
-        unoptimized
         className="pos-logo"
         style={{ filter: `url(#${id}) var(--logo-tone, brightness(1))` }}
       />

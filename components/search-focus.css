@@ -41,3 +41,5 @@
   .guide-paper[data-search-focus] .guide-search{flex:none}
 }
 .search-stock-grid button[data-stock=low][aria-pressed=true]{background:var(--warning-bg);color:var(--warning);border-color:var(--warning-line)}
+
+.search-focus-surface[data-search-focus],.search-focus-surface[data-search-focus] .search-focus-results{touch-action:pan-y}
