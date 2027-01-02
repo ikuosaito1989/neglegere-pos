@@ -1,3 +1,4 @@
+import {BottomSheetGrip} from "./bottom-sheet";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { Pencil, ChevronRight, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -62,13 +63,13 @@ export function CheckoutNotesEditor({ disabled }: { disabled: boolean }) {
       <small>{notes?.memo || notes?.discountReason ? "入力済み" : ""}</small>
       <ChevronRight className="payment-option-chevron" size={17} aria-hidden="true"/>
     </Button>
-    <dialog className="payment-amount-editor" ref={dialog} aria-labelledby={id+"-title"}
+    <dialog data-sheet-panel className="payment-amount-editor" ref={dialog} aria-labelledby={id+"-title"}
       onClose={() => { opened.current = null; }} onCancel={e=>{e.preventDefault();if(!saving)guard(close);}}>
       <div className="payment-amount-content" tabIndex={-1}>
-        <div className="payment-amount-handle" aria-hidden="true"/>
+        <BottomSheetGrip/>
         <div className="payment-amount-heading">
           <h2 id={id+"-title"}>会計メモ・値引き理由</h2>
-          <Button type="button" size="icon" variant="ghost" aria-label="会計メモを閉じる" disabled={saving} onClick={()=>guard(close)}><X/></Button>
+          <Button data-sheet-dismiss type="button" size="icon" variant="ghost" aria-label="会計メモを閉じる" disabled={saving} onClick={()=>guard(close)}><X/></Button>
         </div>
         <form className="stack" onSubmit={event => { event.preventDefault(); void apply(); }}>
           <label htmlFor={id+"-memo"}>会計メモ</label>

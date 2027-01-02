@@ -38,7 +38,7 @@ import { db } from "../lib/db";
 import {authorizedCatalogScope,prepareProductCatalog,useProductCatalog} from "../components/use-product-catalog";
 import {ProductReadingContext,useProductReadingPreparation} from "../components/product-reading-context";
 import type { Product } from "../lib/db";
-import { Products, type ProductListView } from "../components/products";
+import { Products } from "../components/products";
 import { Print } from "../components/print";
 import { Register } from "../components/register";
 import { useQuickPreparation } from "../components/use-quick-preparation";
@@ -118,7 +118,6 @@ export default function App() {
   const [createProductEntry,setCreateProductEntry]=useState(false);
   const consumeProductEntry=useCallback(()=>setCreateProductEntry(false),[setCreateProductEntry]);
   const [scanNew, setScanNew] = useState<ProductRegistrationHandoff>();
-  const [productReturnView, setProductReturnView] = useState<ProductListView>();
   const { active, error, archived, offline, syncError, syncingInitial, syncProgress,refreshing,account,offlineExpiryStatus } = useShared();
   const disabledTabs = offline && active ? offlineDisabledTabs :
     active?.role === "cashier" ? cashierDisabledTabs : allTabsEnabled;
@@ -137,22 +136,7 @@ export default function App() {
     const scope=tabScope();
     void prepareNavigation("tab:reports",()=>prepareReports(),data=>{setPreparedReports({data,scope});commit();},()=>tabScope()===scope&&!useShared.getState().offline,false).catch(fail);
   }
-  const { tab, restored, visit, gestures, preview, cancelPreview, menu } = useTabNavigation(
-    2,
-    tabs.length,
-    disabledTabs,
-    prepareTab,
-    next=>next<=1?!!tabReadiness.current.catalogScope&&tabReadiness.current.catalogScope===authorizedCatalogScope():next===2?tabReadiness.current.quickScope===tabScope():next===4,
-    (next,signal,ready)=>{
-      if(next>1)return;
-      const scope=authorizedCatalogScope();
-      if(!scope)return;
-      void prepareProductCatalog(signal).then(data=>{
-        if(signal.aborted||authorizedCatalogScope()!==scope||data.scope!==scope||data.version!==useShared.getState().catalogVersion||useShared.getState().offline||useShared.getState().active?.role==="cashier")return;
-        ready(()=>{},()=>{});
-      }).catch(()=>undefined); // Released/failed previews fall back to ordinary prepared navigation.
-    },
-  );
+  const { tab, restored, visit, gestures, menu } = useTabNavigation(2,tabs.length,disabledTabs,prepareTab,tabScope);
   function openCloudSettings(){
     if(tab===4)guardUnsaved(()=>{flushSync(()=>{setSettingsAccountEntry(true);setSettingsMenuVisit(n=>n+1);});visit(4);});
     else visit(4,()=>{setSettingsAccountEntry(true);setSettingsMenuVisit(n=>n+1);});
@@ -182,15 +166,12 @@ export default function App() {
   usePullToRefresh(gestures.ref, canRefresh, tab);
   const canReadCatalog=sharedId!==undefined&&(!sharedId||active?.id===sharedId);
   const catalogAllowed=canReadCatalog&&!external&&!(!sharedId&&archived);
-  const catalogScreen=[0,1].includes(tab)||Boolean(preview&&[0,1].includes(preview.tab)&&!disabledTabs.includes(preview.tab));
+  const catalogScreen=[0,1].includes(tab);
   const {products:loadedProducts,denied:catalogDenied}=useProductCatalog(catalogAllowed&&catalogScreen);
   const products = loadedProducts ?? [];
   const readings=useProductReadingPreparation(loadedProducts,catalogAllowed&&catalogScreen);
   const preparedQuick = useQuickPreparation(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
   useLayoutEffect(()=>{tabReadiness.current={catalogScope:loadedProducts!==undefined?authorizedCatalogScope():undefined,quickScope:preparedQuick!==undefined?tabScope():undefined};},[loadedProducts,preparedQuick,active?.id,active?.role,sharedId]);
-  useLayoutEffect(()=>{
-    if(preview&&(disabledTabs.includes(preview.tab)||(preview.tab<=1&&loadedProducts===undefined)))cancelPreview();
-  },[preview,disabledTabs,loadedProducts,cancelPreview]);
   useReportWarm(sharedId !== undefined && !external && !(!sharedId && archived) && (!sharedId || active?.id === sharedId),tab);
   const cachedPendingCount=useShared(s=>s.pendingCount);
   const pendingCount = useLiveQuery(async()=>{
@@ -223,12 +204,12 @@ export default function App() {
         {visibleOperation&&<LoadingOverlay label={visibleOperation.label} progress={visibleOperation.progress} progressUnit="ページ" cancel={visibleOperation.cancel}/>}
       </>
     );
-  function screen(index: number, isPreview = false) {
+  function screen(index: number) {
     if (!sharedId && archived)
       return (
         <>
-          <ShopSwitcher onHelp={isPreview ? undefined : openHelp} onCloud={isPreview?undefined:openCloudSettings}/>
-          <DeviceStorageWarning preview={isPreview}/>
+          <ShopSwitcher onHelp={openHelp} onCloud={openCloudSettings}/>
+          <DeviceStorageWarning/>
           <section>
             <h2>店舗を選択してください</h2>
             <p>店舗を選ぶか、設定からログインしてください。</p>
@@ -256,7 +237,7 @@ export default function App() {
     if (sharedId && !active)
       return (
         <>
-        <DeviceStorageWarning preview={isPreview}/>
+        <DeviceStorageWarning/>
         <section>
           <p role="alert">{publicErrorMessage(error,"店舗データを読み込めませんでした。もう一度読み込んでください。")}</p>
           {error===offlineCheckoutExpiredMessage && <>
@@ -294,8 +275,8 @@ export default function App() {
       );
     return (
       <>
-        <ShopSwitcher onHelp={isPreview ? undefined : openHelp} onCloud={isPreview?undefined:openCloudSettings}/>
-        <DeviceStorageWarning preview={isPreview}/>
+        <ShopSwitcher onHelp={openHelp} onCloud={openCloudSettings}/>
+        <DeviceStorageWarning/>
         {sharedId && !checkoutInProgress && (offline || pendingCount > 0) && (
           <section role="status" className="stack shared-sync-notice">
             <strong>{offline ? "オフライン（会計のみ）" : "共有店舗の同期中"}</strong>
@@ -311,30 +292,28 @@ export default function App() {
             <button type="button" className="primary" onClick={()=>window.location.reload()}>開き直す</button>
           </section>
         ) : <section className="catalog-preparing"><SkeletonRows label="商品一覧を準備中" thumbnails rows={4}/></section> : index === 0 ? (
-          <Products products={products} initialEdit={isPreview ? undefined : scanEdit} onEditOpened={setScanEdit} initialNew={!isPreview&&createProductEntry} onNewOpened={consumeProductEntry}
-            initialRegistration={isPreview ? undefined : scanNew} onRegistrationOpened={setScanNew}
-            previewView={isPreview && tab === 0 ? productReturnView : undefined}
-            onReturnView={isPreview ? undefined : setProductReturnView} />
+          <Products products={products} initialEdit={scanEdit} onEditOpened={setScanEdit} initialNew={createProductEntry} onNewOpened={consumeProductEntry}
+            initialRegistration={scanNew} onRegistrationOpened={setScanNew}/>
         ) : index === 1 ? (
-          <Print products={products} onProducts={isPreview?undefined:()=>visit(0,()=>setCreateProductEntry(true))} onManual={isPreview?undefined:()=>openManual("labels")}/>
+          <Print products={products} onProducts={()=>visit(0,()=>setCreateProductEntry(true))} onManual={()=>openManual("labels")}/>
         ) : index === 2 ? (
           <Register
-            preview={isPreview}
+            preview={false}
             catalogAllowed={catalogAllowed}
-            onProducts={!isPreview&&active?.role!=="cashier"&&!offline?()=>visit(0,()=>setCreateProductEntry(true)):undefined}
+            onProducts={active?.role!=="cashier"&&!offline?()=>visit(0,()=>setCreateProductEntry(true)):undefined}
             preparedQuick={preparedQuick}
-            onCreateProduct={!isPreview && canRegisterScannedProduct() ? (handoff) => {
+            onCreateProduct={canRegisterScannedProduct() ? (handoff) => {
               if (!currentRegistrationHandoff(handoff)) return;
               visit(0,()=>{if(!currentRegistrationHandoff(handoff))return false;setScanEdit(undefined);setScanNew(handoff);});
             } : undefined}
-            editOutOfStock={!isPreview && !offline && active?.role !== "cashier" ? (product) => {
+            editOutOfStock={!offline && active?.role !== "cashier" ? (product) => {
               visit(0,()=>setScanEdit(product));
             } : undefined}
           />
         ) : index === 3 ? (
-          <Reports onRegister={isPreview?undefined:()=>visit(2)} prepared={!isPreview&&preparedReports&&preparedReports.scope===tabScope()?preparedReports.data:undefined}/>
+          <Reports onRegister={()=>visit(2)} prepared={preparedReports&&preparedReports.scope===tabScope()?preparedReports.data:undefined}/>
         ) : (
-          <Preferences initialAccount={settingsAccountEntry} onAccountOpened={consumeAccountEntry} key={db.name + ":" + (active?.role ?? "local") + ":" + settingsMenuVisit + ":" + (isPreview ? "preview" : "live")} preview={isPreview} onHelp={isPreview ? undefined : openHelp} onManual={isPreview ? undefined : ()=>openManual()} />
+          <Preferences initialAccount={settingsAccountEntry} onAccountOpened={consumeAccountEntry} key={db.name + ":" + (active?.role ?? "local") + ":" + settingsMenuVisit} onHelp={openHelp} onManual={()=>openManual()} />
         )}
       </>
     );
@@ -385,17 +364,6 @@ export default function App() {
           progressUnit="ページ"
           cancel={shopLoading ? undefined : visibleOperation?.cancel}
         />
-      )}
-      {preview !== null && !disabledTabs.includes(preview.tab) && (
-        <div
-          className="back-preview"
-          data-product-list={preview.tab === 0 && tab === 0 && productReturnView ? "" : undefined}
-          style={{ top: preview.top }}
-          inert
-          aria-hidden="true"
-        >
-          <main>{screen(preview.tab, true)}</main>
-        </div>
       )}
       <UpdateNotice settings={tab === 4 || blocked} />
       {message && (

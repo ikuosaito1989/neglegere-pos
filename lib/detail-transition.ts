@@ -5,7 +5,6 @@ type Direction = "forward" | "back";
 type DetailUpdate=()=>void|false;
 const duration=260;
 const easing="cubic-bezier(.22,.76,.23,1)";
-let suppressed=0;
 let active:{apply:()=>void;discard:()=>void;transition:ViewTransition}|undefined;
 let cancelPreparation=()=>{};
 export function setNavigationCancellation(handler:()=>void){cancelPreparation=handler;}
@@ -38,12 +37,6 @@ if(typeof window!=="undefined"){
   });
 }
 
-/** A completed interactive swipe already moved the outgoing screen. */
-export function withoutDetailTransition(action:()=>void){
-  suppressed++;
-  try { action(); } finally { suppressed--; }
-}
-
 /** Presentation only: never put persistence, camera permission, or network
  * requests inside the callback. The callback is guaranteed to run once. */
 export async function detailTransition(direction:Direction,update:DetailUpdate,options:{scroll?:boolean;backSteps?:number;capturedScroll?:ReturnType<typeof captureDetailScroll>;immediate?:boolean}={}){
@@ -58,7 +51,7 @@ export async function detailTransition(direction:Direction,update:DetailUpdate,o
   // the operation is complete, while capturing just after hiding it exposes
   // an intermediate old page. Commit the next screen immediately instead.
   const overlay=Array.from(document.querySelectorAll(".loading-overlay[data-loading],.navigation-preparation-overlay")).some(node=>node.getClientRects().length>0);
-  if(options.immediate||overlay||suppressed||reduced()||document.body.hasAttribute("data-swiping")||
+  if(options.immediate||overlay||reduced()||
     document.querySelector(".scanner.active")||!document.querySelector("body > main")||
     typeof document.startViewTransition!=="function"){
     // A single arriving-pane animation on old WebViews exposes blank space

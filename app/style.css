@@ -1190,60 +1190,28 @@ html[data-theme="dark"] .notification-toast svg { color: var(--camera-accent); }
 body > main {
   touch-action: pan-y;
 }
-body[data-swiping] {
-  overflow-x: clip;
-}
-body[data-swiping]:not(:has(> .scanner.active)) > main:not(:has(.scanner.active)),
-body[data-swiping] > main .scanner.active,
-body[data-swiping] > .scanner.active {
-  transform: translate3d(var(--swipe-x, 0px), 0, 0);
-}
-/* A cancelled swipe must never expose the whole preview during unmount. */
-body:not([data-swiping]) > .back-preview {
-  display: none;
-}
-.back-preview {
+/* Swipe feedback is a small opaque edge cue, never a second screen or a
+   transform on the actual scroll/fixed-position containing block. */
+body[data-back-gesture]::after {
+  content: "‹";
   position: fixed;
-  inset: 0;
-  z-index: 4;
-  width: min(100%, var(--app-width));
-  margin-inline: auto;
+  top: 46%;
+  left: max(0px, calc((100vw - var(--app-width)) / 2));
+  z-index: 6;
+  width: 34px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+  line-height: 1;
+  font-weight: 700;
+  background: var(--primary);
+  color: var(--primary-text);
+  border-radius: 0 22px 22px 0;
   pointer-events: none;
-  background: var(--bg);
-  clip-path: inset(0 calc(100% - var(--swipe-x, 0px)) 0 0);
+  transform: translateX(calc(var(--back-gesture-x, 0px) - 34px));
 }
-.back-preview main {
-  transform: translate3d(calc((var(--swipe-x, 0px) - min(100vw, var(--app-width))) * 0.2), 0, 0);
-  animation: none;
-}
-/* When returning to a product detail's list, preview its saved page and offset. */
-.back-preview[data-product-list] main {
-  max-height: 100%;
-  overflow-y: auto;
-}
-.back-preview * {
-  animation: none !important;
-}
-.back-preview::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(to left, #4b2e1e35, transparent 16px) right / 100% 100%
-      no-repeat,
-    #4b2e1e12;
-  transform: translateX(calc(var(--swipe-x, 0px) - min(100vw, var(--app-width))));
-}
-body[data-swiping="settle"] > main,
-body[data-swiping="settle"] > main .scanner.active,
-body[data-swiping="settle"] > .scanner.active,
-body[data-swiping="settle"] .back-preview main,
-body[data-swiping="settle"] .back-preview::after {
-  transition: transform 180ms ease-out;
-}
-body[data-swiping="settle"] .back-preview {
-  transition: clip-path 180ms ease-out;
-}
+.product-list-layout[hidden] {display:none !important;}
 
 .update-notice {
   position: fixed;
@@ -2380,7 +2348,13 @@ body[data-swiping="settle"] .back-preview {
 :root:not([data-pos-detail-slide])::view-transition { display: none; }
 
 /* Only the visual snapshot animates; once the new DOM exists, allow a gesture to cancel the transition. */
-:root[data-pos-detail-ready]::view-transition { pointer-events:none; }
+/* Snapshot pseudo-elements are not the real DOM. Older WebViews can hit
+   their child groups even when the overlay root itself is non-interactive. */
+:root[data-pos-detail-ready]::view-transition,
+:root[data-pos-detail-ready]::view-transition-group(*),
+:root[data-pos-detail-ready]::view-transition-image-pair(*),
+:root[data-pos-detail-ready]::view-transition-old(*),
+:root[data-pos-detail-ready]::view-transition-new(*) { pointer-events:none; }
 
 .store-info-screen .store-postcode-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px;align-items:center;}
 .store-info-screen .store-postcode-row input{width:100%;min-width:0;}

@@ -117,7 +117,7 @@ test("10,221件の共有店舗：通常復帰とIDB中断は差分のみ、期�
   // Verify the accepted catalog, without causing another tab-triggered sync
   // during the strict previous wake/delta-count assertion.
   await button("商品").click();
-  const search=page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
+  const search=page.getByRole("searchbox",{name:"商品検索"});
   await search.fill("合成かふぇらて");
   await expect(page.getByText("該当する商品はありません。",{exact:true})).toBeVisible();
   await search.fill("期間限定抹茶らて");

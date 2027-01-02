@@ -703,7 +703,7 @@ for (const platform of ["ios", "android"]) {
       await send("touchMove", start + 14);
       await send("touchMove", end);
       await send("touchEnd");
-      await expect(page.locator("body[data-swiping]")).toHaveCount(0);
+      await expect(page.locator("body[data-back-gesture]")).toHaveCount(0);
     }
     await button("設定").click();
     await button("バックアップ").click();

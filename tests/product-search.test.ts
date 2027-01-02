@@ -41,11 +41,13 @@ describe("local scoped product search", () => {
     expect(search.search("CUSTOM-03")).toEqual([]);
     expect(search.search("4901234567891")).toEqual([]);
   });
-  it("never fuzzy-matches short, numeric, size, code, memo or punctuation", () => {
+  it("never fuzzy-matches short, numeric, size, code, memo typos or punctuation", () => {
     expect(search.search("マグ")[0]).toBe(products[2]);
     expect(search.searchGroups("マグ")[3]).toEqual([]);
     expect(search.search("マグカップ600ml")).toEqual([]);
-    expect(search.search("秘密の単語")).toEqual([]);
+    expect(search.search("秘密の単語")).toEqual([products[0]]);
+    expect(search.search("秘密の単")).toEqual([products[0]]);
+    expect(search.search("秘密の単悟")).toEqual([]);
     expect(search.search("😺!?")).toEqual([]);
     expect(search.search("ZZZZ")).toEqual([]);
   });
@@ -119,4 +121,29 @@ describe("offline dictionary-backed kana aliases",()=>{
      console.log("kana benchmark",JSON.stringify({rows:n,deriveMs:Math.round(derived-start),indexMs:Math.round(indexed-derived),kanaQueryMs:Math.round(searched-indexed)}));
    }
  },30000);
+});
+
+import {relatedProducts,semanticQueryAllowed,semanticText,semanticVector} from "../lib/product-semantic";
+describe("local semantic product candidates",()=>{
+ it("keeps strict codes out, omits private memo and returns only current eligible products",()=>{
+   const rows=[{id:"A",name:"コーヒー",category:"飲料",memo:"個人の氏名",scanCode:"4901234567890",productNumber:1},{id:"B",name:"クッキー",category:"食品",memo:"秘匿"}];
+   expect(semanticText(rows[0])).toBe("コーヒー。飲料");
+   expect(semanticQueryAllowed("飲み物",rows)).toBe(true);
+   for(const q of ["4901234","No.1","CUSTOM-01","1","A","コ","😺","4５６","コーヒー2"])expect(semanticQueryAllowed(q,rows)).toBe(false);
+   const q=semanticVector([1,...Array(255).fill(0)])!;
+   const near=semanticVector([.9,Math.sqrt(.19),...Array(254).fill(0)])!;
+   const far=semanticVector([.4,Math.sqrt(.84),...Array(254).fill(0)])!;
+   const map=new Map([[semanticText(rows[0]),near],[semanticText(rows[1]),far]]);
+   expect(relatedProducts(rows,new Set(),map,q)).toEqual([rows[0]]);
+   expect(relatedProducts(rows,new Set(["A"]),map,q)).toEqual([]);
+   expect(relatedProducts([{...rows[0],name:"靴下"}],new Set(),map,q)).toEqual([]);
+   expect(relatedProducts([{...rows[0],deleted:true}],new Set(),map,q)).toEqual([]);
+   expect(relatedProducts([rows[1]],new Set(),map,q)).toEqual([]);
+   expect(semanticVector(Array(256).fill(0))).toBeUndefined();
+   expect(semanticVector(Array(256).fill(NaN))).toBeUndefined();
+ });
+ it("keeps exact code first even when a product memo or name matches",()=>{
+   const rows=[{id:"1",name:"4901234567890",category:"",memo:"abc"},{id:"2",name:"商品",category:"",scanCode:"4901234567890"}];
+   expect(createProductSearch(rows).search("4901234567890")[0]).toBe(rows[1]);
+ });
 });

@@ -157,7 +157,7 @@ test("300ms以上の準備・保存オーバーレイの解除は確定した画
   expect(writes).toBe(1);
 });
 
-for(const stage of ["pending","settled"] as const)test("権限無効化で商品タブの戻りプレビューを破棄する: "+stage,async({page})=>{
+for(const stage of ["pending","settled"] as const)test("権限無効化で商品タブの戻りジェスチャーを破棄する: "+stage,async({page})=>{
   test.setTimeout(60000);
   await page.addInitScript(()=>{
     Object.defineProperty(navigator,"standalone",{value:true,configurable:true});
@@ -196,17 +196,142 @@ for(const stage of ["pending","settled"] as const)test("権限無効化で商品
     }
   },{type,x,revoke});
   await event("touchstart",12);
-  // Pending: revoke in the same task as movement. Settled: revoke before
-  // the completed swipe's 180ms commit timer can navigate to the old scope.
+  // Revoke either during movement or immediately before release. Nothing
+  // from another tab is mounted or read merely because a finger moved.
   await event("touchmove",190,stage==="pending");
   if(stage==="settled"){
-    await expect(page.locator(".back-preview").getByText("商品を登録",{exact:true})).toBeVisible();
-    expect(await reads()).toBeGreaterThan(before);
-    await event("touchend",190,true);
+    await expect(page.locator("body[data-back-gesture]")).toHaveCount(1);
+    expect(await reads()).toBe(before);
+    await event("touchmove",200,true);
+    await event("touchend",200);
   }
   await expect(page.locator(".back-preview")).toHaveCount(0);
-  await expect(page.locator("body")).not.toHaveAttribute("data-swiping",/.+/);
+  await expect(page.locator("body[data-back-gesture]")).toHaveCount(0);
   await page.waitForTimeout(350);
   await expect(page.locator(".back-preview")).toHaveCount(0);
   expect(await page.evaluate(()=>(window as unknown as {previewAudit:{exposedAfterLogout:boolean}}).previewAudit.exposedAfterLogout)).toBe(false);
+});
+
+test("写真付き1万商品: 戻る途中の固定ボタン・一覧DOMと画像を再生成しない",async({page,context},info)=>{
+  test.setTimeout(120000);
+  await instrument(page);
+  await page.addInitScript(()=>{
+    const audit={catalogReads:0,imageReads:0};
+    Object.assign(window,{backReadAudit:audit});
+    const get=IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get=function(...args:Parameters<typeof get>){if(this.name==="productImages")audit.imageReads++;return get.apply(this,args);};
+    for(const key of ["openCursor","getAll"] as const){
+      const original=IDBIndex.prototype[key] as (...args:unknown[])=>unknown;
+      Object.defineProperty(IDBIndex.prototype,key,{configurable:true,writable:true,value:function(this:IDBIndex,...args:unknown[]){
+        if(this.objectStore.name==="products"&&this.name==="updatedAt")audit.catalogReads++;
+        return original.apply(this,args);
+      }});
+    }
+  });
+  const origin=new URL(info.project.use.baseURL!).origin;
+  await context.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+  await page.goto("/");
+  await expect(button(page,"商品一覧から追加")).toBeEnabled({timeout:30000});
+  await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
+    const request=indexedDB.open("neglegere-pos");
+    request.onerror=()=>reject(request.error);request.onsuccess=()=>{
+      const db=request.result,tx=db.transaction(["products","productImages"],"readwrite");
+      tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>reject(tx.error);
+      const pixels="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40' fill='%23408040'/%3E%3C/svg%3E";
+      for(let i=1;i<=10000;i++){
+        const id="P"+String(i).padStart(16,"0");
+        tx.objectStore("products").put({id,productNumber:i,name:"合成商品"+i,price:100,stock:10,taxRate:0,category:"雑貨",createdAt:i,updatedAt:i});
+        if(i>9980)tx.objectStore("productImages").put({id,src:pixels});
+      }
+    };
+  }));
+  await button(page,"商品").click();
+  const list=page.locator(".product-list-layout");
+  await expect(list.getByText("10,000件の商品",{exact:true})).toBeVisible({timeout:35000});
+  await expect(list.locator("img.thumb[data-skeleton-image=ready]")).toHaveCount(20);
+  const row=list.locator(".product-swipe-row").nth(6);
+  await row.scrollIntoViewIfNeeded();
+  const offset=await page.locator("body > main").evaluate(el=>el.scrollTop);
+  await page.evaluate(()=>{
+    const list=document.querySelector(".product-list-layout")!;
+    Object.assign(window,{retainedList:list,retainedImages:Array.from(list.querySelectorAll("img.thumb"))});
+  });
+  await row.locator(".product-swipe-content").click();
+  await expect(page.getByRole("heading",{name:"商品を編集"})).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+  const before=await page.evaluate(()=>({...((window as unknown as {backReadAudit:{catalogReads:number;imageReads:number}}).backReadAudit)}));
+  const client=await context.newCDPSession(page);
+  const save=button(page,"保存する");
+  const y=(await save.boundingBox())!.y;
+  const hd=(await page.getByRole("heading",{name:"商品を編集"}).boundingBox())!;
+  const x=hd.x+10,sy=hd.y+hd.height/2;
+  const send=(type:"touchStart"|"touchMove"|"touchEnd",dx:number)=>client.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x:x+dx,y:sy}]});
+  let documents=0;page.on("request",r=>{if(r.resourceType()==="document")documents++;});
+  await start(page,"drag");
+  await send("touchStart",0);await send("touchMove",130);
+  await expect(page.locator("body[data-back-gesture]")).toHaveCount(1);
+  await expect(page.locator(".back-preview")).toHaveCount(0);
+  expect(Math.abs((await save.boundingBox())!.y-y)).toBeLessThanOrEqual(1);
+  checkOpaque(await finish(page));
+  await send("touchMove",10);await send("touchEnd",10);
+  await expect(save).toBeVisible();
+  expect(Math.abs((await save.boundingBox())!.y-y)).toBeLessThanOrEqual(1);
+  await start(page,"back");
+  await send("touchStart",0);await send("touchMove",170);await send("touchEnd",0);
+  await expect(list).toBeVisible();
+  const back=await finish(page);checkOpaque(back);
+  if(await page.evaluate(()=>typeof document.startViewTransition==="function"))expect(back.slides).toEqual(["back"]);
+  await expect.poll(()=>page.locator("body > main").evaluate(el=>el.scrollTop)).toBe(offset);
+  expect(await page.evaluate(()=>{
+    const saved=(window as unknown as {retainedList:Element;retainedImages:Element[]});
+    const list=document.querySelector(".product-list-layout");
+    const now=Array.from(list?.querySelectorAll("img.thumb")??[]);
+    return list===saved.retainedList&&now.length===20&&now.every((img,i)=>img===saved.retainedImages[i]&&img.getAttribute("data-skeleton-image")==="ready");
+  })).toBe(true);
+  expect(await page.evaluate(()=>({...((window as unknown as {backReadAudit:{catalogReads:number;imageReads:number}}).backReadAudit)}))).toEqual(before);
+  expect(documents).toBe(0);
+  await client.detach();
+});
+
+test("連続した戻る操作でスナップショットに吸われたタッチを実画面で再判定する",async({page})=>{
+  await instrument(page);
+  await page.goto("/");
+  await expect(button(page,"商品一覧から追加")).toBeEnabled({timeout:25000});
+  await button(page,"設定").click();
+  await button(page,"バックアップ").click();
+  await expect(button(page,"全データを保存")).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+  // First Back enters the real settings destination. Some WebViews still
+  // dispatch the next complete touch sequence to HTML instead of the main.
+  const client=await page.context().newCDPSession(page);
+  const send=(type:"touchStart"|"touchMove"|"touchEnd",x:number)=>client.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x,y:250}]});
+  await send("touchStart",5);await send("touchMove",220);await send("touchEnd",0);
+  await expect(button(page,"バックアップ")).toBeVisible();
+  await page.evaluate(()=>{
+    const pane=document.querySelector("body>main")!.getBoundingClientRect();
+    for(const [type,x] of [["touchstart",5],["touchmove",200],["touchend",200]] as const){
+      const e=new Event(type,{bubbles:true,cancelable:true});
+      const point={identifier:1,clientX:pane.left+x,clientY:pane.top+250};
+      Object.defineProperties(e,{touches:{value:type==="touchend"?[]:[point]},changedTouches:{value:[point]}});
+      document.documentElement.dispatchEvent(e);
+    }
+  });
+  await expect(page.getByRole("main",{name:"レジ"})).toBeVisible();
+  await expect(page.locator("body[data-back-gesture]")).toHaveCount(0);
+  await button(page,"商品").click();await button(page,"商品を登録").click();
+  const input=page.getByLabel("商品名",{exact:true});
+  await expect(input).toBeVisible();await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
+  await input.scrollIntoViewIfNeeded();
+  await input.evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    for(const [type,x] of [["touchstart",r.left+10],["touchmove",r.left+180],["touchend",r.left+180]] as const){
+      const point={identifier:2,clientX:x,clientY:r.top+r.height/2};
+      const e=new Event(type,{bubbles:true,cancelable:true});
+      Object.defineProperties(e,{touches:{value:type==="touchend"?[]:[point]},changedTouches:{value:[point]}});
+      document.documentElement.dispatchEvent(e);
+    }
+  });
+  await expect(input).toBeVisible();
+  await expect(page.locator("body[data-back-gesture]")).toHaveCount(0);
+  await client.detach();
 });

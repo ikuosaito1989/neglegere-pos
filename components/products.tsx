@@ -42,6 +42,7 @@ import { importRows, productRows, exportRows, exportSharedProductCsv, previewImp
 import { Button } from "./button";
 import { Scanner } from "./scanner";
 import {createProductSearch} from "../lib/product-search";
+import {RelatedProductResults,useProductSemanticSearch} from "./product-semantic-search";
 import {useProductSearchQuery} from "./product-search-query";
 import {InventoryScreen} from "./inventory";
 import {isLowStock,loadInventoryDraft,type InventoryDraft} from "../lib/inventory";
@@ -125,11 +126,13 @@ export function List({
       return sort?sortProducts(rows,sort):rows;
     });
   },[groups,category,sort,stock]);
+  const related=useProductSemanticSearch(products,pending?"":effectiveQuery,matches,!hideSearch);
+  const relatedVisible=related.filter(p=>(category===undefined||p.category===category)&&matchesStock(p,stock));
   return (
     <div className={hideSearch?"":"search-list-wrap search-focus-surface"} ref={attach} data-search-focus={hideSearch?undefined:searchAttribute}>
       {!hideSearch&&<>
         <SearchFocusHeader title="商品を検索" finish={finishSearch}/>
-        <ClearableInput aria-label="商品検索" placeholder="商品名・カテゴリー・商品番号・コードで検索"
+        <ClearableInput aria-label="商品検索" placeholder="商品名・メモ・番号・コードで検索"
           type="search" value={query} onValueChange={set} {...compositionEvents}
           onFocus={focusSearch} onBlur={event=>{compositionEvents.onBlur();blurSearch();}}/>
         <div className="search-list-toolbar">
@@ -166,6 +169,7 @@ export function List({
           </button>
         ));
       }} />
+      {!hideSearch&&!pending&&<RelatedProductResults rows={relatedVisible} choose={set}/>}
       {!pending&&(hideSearch||readingStatus==="ready")&&products.length > 0 && matches.length === 0 && (
         <div className="stack"><p>該当する商品はありません。</p><small>検索する言葉や絞り込みを変更してください。</small>{!hideSearch&&<Button type="button" variant="outline" onClick={()=>{set("");onFiltersChange?.({category:undefined,stock:"all",sort:sort??"updated-new"});}}>検索・絞り込みを解除</Button>}</div>
       )}
@@ -176,16 +180,6 @@ export function List({
     </div>
   );
 }
-export type ProductListView = {
-  query: string;
-  page: number;
-  category?: string;
-  stock?:StockFilter;
-  sort: ProductSort;
-  scrollTop: number;
-  previewTop: number;
-};
-
 function subscribeNetwork(callback: () => void) {
   window.addEventListener("online", callback);
   window.addEventListener("offline", callback);
@@ -220,8 +214,6 @@ export function Products({
   onNewOpened,
   initialRegistration,
   onRegistrationOpened,
-  previewView,
-  onReturnView,
 }: {
   products: Product[];
   initialEdit?: Product;
@@ -230,8 +222,6 @@ export function Products({
   onEditOpened?: (value: undefined) => void;
   initialRegistration?: ProductRegistrationHandoff;
   onRegistrationOpened?: (value: undefined) => void;
-  previewView?: ProductListView;
-  onReturnView?: (view?: ProductListView) => void;
 }) {
   const inventoryAvailable=useShared(state=>!remoteId ? !state.archived : state.account?.inventoryManagement===true&&state.active?.id===remoteId&&(state.active.role==="owner"||state.active.role==="staff")&&state.account.stores.some(shop=>shop.id===remoteId&&shop.role===state.active?.role));
   const [inventoryScreen,setInventoryScreen]=useState<{scope:string;draft?:InventoryDraft}>();
@@ -255,13 +245,12 @@ export function Products({
     [src, image] = useState(""),
     [busy, wait] = useState(false),
     [qr, code] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState<string | undefined>(previewView?.category);
-  const [sort, setSort] = useState<ProductSort>(previewView?.sort ?? "updated-new");
-  const [stock,setStock]=useState<StockFilter>(previewView?.stock??"all");
-  const [query, setQuery] = useState(previewView?.query ?? "");
-  const [page, setPage] = useState(previewView?.page ?? 0);
-  const listSection = useRef<HTMLElement>(null);
-  const returnView = useRef<{ view: ProductListView; scope: string; database: typeof db } | undefined>(undefined);
+  const [categoryFilter, setCategoryFilter] = useState<string | undefined>(undefined);
+  const [sort, setSort] = useState<ProductSort>("updated-new");
+  const [stock,setStock]=useState<StockFilter>("all");
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
+  const returnView = useRef<{ top: number; scope: string; database: typeof db } | undefined>(undefined);
   const draftId = draft?.id;
   const wasDraft=useRef(false);
   const {attach:attachProductForm,guard:guardProductForm}=useFormGuard(draftId,[src,draft?.scanCode ?? null]);
@@ -269,11 +258,7 @@ export function Products({
   // Both the back button and the existing swipe invoke the same detail close.
   // Restore when React has committed the list, before the browser paints it.
   useLayoutEffect(() => {
-    if (previewView) {
-      listSection.current?.closest("main")?.scrollTo(0, previewView.previewTop);
-      return;
-    }
-    if (draftId) {
+    if (draftId||inventoryScreen) {
       wasDraft.current=true;
       scrollToPageTop();
       return;
@@ -282,11 +267,8 @@ export function Products({
     const saved = returnView.current;
     if (!saved) return;
     returnView.current = undefined;
-    scrollToPagePosition(saved.database === db && saved.scope === listScope() ? saved.view.scrollTop : 0);
-    onReturnView?.(undefined);
-  }, [draftId, onReturnView, previewView]);
-
-  useEffect(() => () => { onReturnView?.(undefined); }, [onReturnView]);
+    scrollToPagePosition(saved.database === db && saved.scope === listScope() ? saved.top : 0);
+  }, [draftId, inventoryScreen]);
   const [addingCategory, setAddingCategory] = useState(false);
   const [newCategory,setNewCategory]=useState("");
   const [masterStatus, setMasterStatus] = useState<"" | "loading" | "found" | "missing" | "manual" | "offline" | "error">("");
@@ -325,10 +307,7 @@ export function Products({
     const scope=listScope();
     try{
       await prepareNavigation("inventory:home",()=>loadInventoryDraft(),value=>{
-        const scrollTop=getPageScrollPosition();
-        const main=listSection.current?.closest("main");
-        const previewTop=document.documentElement.hasAttribute("data-ios-standalone")?scrollTop:Math.max(0,-(main?.getBoundingClientRect().top??0));
-        onReturnView?.({query,page,category:categoryFilter,stock,sort,scrollTop,previewTop});
+        returnView.current={top:getPageScrollPosition(),scope,database:db};
         setInventoryScreen({scope,draft:value});
       },()=>inventoryCurrent(scope));
     }catch(error){fail(error);}
@@ -396,16 +375,9 @@ export function Products({
     },current);
   }, [setPhotoKind, setBackground]);
   function openFromList(product: Product, existing = false) {
-    const scrollTop = getPageScrollPosition();
-    const main = listSection.current?.closest("main");
-    const previewTop = document.documentElement.hasAttribute("data-ios-standalone")
-      ? scrollTop : Math.max(0, -(main?.getBoundingClientRect().top ?? 0));
-    const view = { query, page, category: categoryFilter, stock, sort, scrollTop, previewTop };
-    returnView.current = { view, scope: listScope(), database: db };
-    onReturnView?.(view);
+    returnView.current={top:getPageScrollPosition(),scope:listScope(),database:db};
     void open(product, existing).catch(error => {
       returnView.current = undefined;
-      onReturnView?.(undefined);
       fail(error);
     });
   }
@@ -548,13 +520,12 @@ export function Products({
     finally{wait(false);}
   }
   const trulyEmpty=products.length===0&&catalogConfirmed&&(!remoteId||sharedSnapshot?.shop.id===remoteId)&&pendingSaves.length===0&&pendingSaveView.ready;
-  if(inventoryScreen)return <InventoryScreen key={inventoryScreen.scope} products={products}
-    initialDraft={inventoryScreen.draft} canWrite={inventoryWritable&&inventoryCurrent(inventoryScreen.scope)}
-    current={()=>inventoryCurrent(inventoryScreen.scope)}
-    onBack={()=>{setInventoryScreen(undefined);onReturnView?.(undefined);}}/>;
-  if (!draft)
-    return (
-      <div className="product-list-layout">
+  // Keep the actual list, including its decoded thumbnails and search index,
+  // mounted behind the detail. Hidden+inert means no duplicate interactive
+  // controls, and the parent retains its existing authorized catalog gate.
+  const listVisible=!draft&&!inventoryScreen;
+  const list=(
+      <div className="product-list-layout" hidden={!listVisible} inert={!listVisible}>
         {!trulyEmpty&&<Button className="product-list-create" onClick={() => openFromList(blank())}>
           <Plus />
           商品を登録
@@ -562,14 +533,14 @@ export function Products({
         {lowStockCount>0&&<Button type="button" variant="outline" className="product-low-stock-alert" onClick={()=>{
           setCategoryFilter(undefined);setQuery("");setStock("low");setPage(0);scrollToPageTop();
         }}><Bell size={25} aria-hidden="true"/><span><strong>在庫が少ない商品があります</strong><small>設定した数以下の商品：{lowStockCount.toLocaleString("ja-JP")}件</small></span><ChevronRight size={18} aria-hidden="true"/></Button>}
-        {!!pendingSaves.length&&<section className="stack" role="status">
+        {listVisible&&!!pendingSaves.length&&<section className="stack" role="status">
           <h2>商品保存結果の確認が必要です</h2><p>保存結果が未確定の商品が {pendingSaves.length} 件あります。同じ商品番号・入力内容で結果を確認します。新規登録を繰り返さないでください。</p>
           {pendingSaves.map(entry=><div className="stack" key={entry.id}><strong>{entry.item.name}</strong>
             <Button disabled={busy} onClick={()=>void confirmPending(entry)}>商品保存結果を確認</Button>
             <Button variant="outline" disabled={busy} onClick={()=>void discardPending(entry)}>現在の商品を確認して保留入力を破棄</Button>
           </div>)}
         </section>}
-        <section ref={listSection} className="product-list-card">
+        <section className="product-list-card">
         {inventoryAvailable&&<div className="product-list-inventory-header"><h2>商品一覧</h2><Button type="button" variant="outline" disabled={!inventoryWritable||busy}
           onClick={()=>void openInventory()}><Package size={18} aria-hidden="true"/>在庫管理</Button></div>}
         {inventoryAvailable&&!inventoryWritable&&<small>在庫管理は同期・通信の確認後に利用できます。</small>}
@@ -587,8 +558,8 @@ export function Products({
           onQueryChange={value => {  setQuery(value); setPage(0); }}
           page={page}
           onPageChange={setPage}
-          onDelete={canDelete && !busy ? deleteProduct : undefined}
-          select={(p) => openFromList(p, true)}
+          onDelete={canDelete ? deleteProduct : undefined}
+          select={(p) => {if(!busy)openFromList(p, true);}}
         />}
         {(canBulkImport || canSharedExport) && (
           <details className="product-csv-actions">
@@ -669,8 +640,13 @@ export function Products({
         </section>
       </div>
     );
-  const p = draft;
-  return (
+  if(inventoryScreen)return <>{list}<InventoryScreen key={inventoryScreen.scope} products={products}
+    initialDraft={inventoryScreen.draft} canWrite={inventoryWritable&&inventoryCurrent(inventoryScreen.scope)}
+    current={()=>inventoryCurrent(inventoryScreen.scope)}
+    onBack={()=>setInventoryScreen(undefined)}/></>;
+  if(!draft)return <>{list}</>;
+  const p=draft;
+  return (<>{list}
     <form
       ref={attachProductForm}
       onSubmit={async (e) => {
@@ -994,7 +970,7 @@ export function Products({
           </div>
         )}
       </section>
-    </form>
+    </form></>
   );
 }
 function stampCopy() {

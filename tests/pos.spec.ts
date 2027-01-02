@@ -1152,7 +1152,7 @@ test("売上履歴の最新5件と一覧、設定順、タッチ端末の文字�
   await expect(rows).toHaveCount(5);
 });
 
-test("指に追従する戻り先とキャンセル、下部メニューのドラッグ", async ({
+test("戻るスワイプの安定描画・キャンセル、下部メニューのドラッグ", async ({
   page,
 }) => {
   await page.addInitScript(() =>
@@ -1179,31 +1179,22 @@ test("指に追従する戻り先とキャンセル、下部メニューのド�
   await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide", /.+/);
   await touch("touchStart", 12);
   await touch("touchMove", 168);
-  const preview = page.locator(".back-preview");
-  await expect(preview.getByText("商品を登録", { exact: true })).toBeVisible();
-  await expect
-    .poll(async () => (await page.locator("body > main").boundingBox())?.x)
-    .toBeGreaterThan(120);
-  // Watch the instant the swipe styles are cleared, before React unmounts the preview.
-  await page.evaluate(() => {
-    const observer = new MutationObserver(() => {
-      if (document.body.hasAttribute("data-swiping")) return;
-      const layer = document.querySelector(".back-preview");
-      if (layer?.getClientRects().length && getComputedStyle(layer).clipPath === "none")
-        document.body.dataset.previewFlash = "true";
-      observer.disconnect();
-    });
-    observer.observe(document.body, { attributes: true, attributeFilter: ["data-swiping"] });
-  });
-  await touch("touchMove", 27);
-  await touch("touchEnd", 27);
+  const preview=page.locator(".back-preview");
+  const cue=page.locator("body[data-back-gesture]");
+  await expect(cue).toHaveCount(1);
   await expect(preview).toHaveCount(0);
-  await expect(page.locator("body")).not.toHaveAttribute("data-preview-flash", "true");
+  // Dragging does not change the actual scroll/fixed-position containing
+  // block or mount a second list. Reverse the gesture to cancel.
+  expect(await page.locator("body > main").evaluate(el=>getComputedStyle(el).transform)).toBe("none");
+  await touch("touchMove",27);
+  await touch("touchEnd",27);
+  await expect(cue).toHaveCount(0);
   await expect(page.getByLabel("商品名")).toHaveValue("");
-  await touch("touchStart", 12);
-  await touch("touchMove", 235);
-  await touch("touchEnd", 235);
+  await touch("touchStart",12);
+  await touch("touchMove",235);
+  await touch("touchEnd",235);
   await expect(button("商品を登録")).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-pos-detail-slide",/.+/);
   const bar = await page.locator("nav > div").boundingBox();
   const y = bar!.y + 32;
   await touch("touchStart", 50, y);
@@ -1215,21 +1206,21 @@ test("指に追従する戻り先とキャンセル、下部メニューのド�
   await touch("touchMove", 340, y);
   await touch("touchEnd", 340, y);
   await expect(button("設定")).toHaveAttribute("aria-current", "true");
-  // Catalog is detached while Settings is active. The gesture must prepare
-  // it on demand, not reveal a loading placeholder or retain an aborted pane.
-  await touch("touchStart", 12);
-  await touch("touchMove", 200);
-  await expect(preview.getByText("商品を登録", { exact: true })).toBeVisible();
-  await expect(preview.locator('[aria-label="商品一覧を読み込み中"]')).toHaveCount(0);
-  await touch("touchMove", 27);
-  await touch("touchEnd", 27);
+  // An abandoned tab gesture must never read/mount a detached catalog.
+  await touch("touchStart",12);
+  await touch("touchMove",200);
+  await expect(cue).toHaveCount(1);
   await expect(preview).toHaveCount(0);
-  await expect(button("設定")).toHaveAttribute("aria-current", "true");
-  await touch("touchStart", 12);
-  await touch("touchMove", 200);
-  await expect(preview.getByText("商品を登録", { exact: true })).toBeVisible();
-  await touch("touchEnd", 200);
-  await expect(button("商品")).toHaveAttribute("aria-current", "true");
+  await touch("touchMove",27);
+  await touch("touchEnd",27);
+  await expect(cue).toHaveCount(0);
+  await expect(button("設定")).toHaveAttribute("aria-current","true");
+  await touch("touchStart",12);
+  await touch("touchMove",200);
+  await touch("touchEnd",200);
+  await expect(button("商品")).toHaveAttribute("aria-current","true");
+  await expect(button("商品を登録")).toBeVisible();
+
 });
 
 test("ピンチ・ダブルタップ・入力で拡大せず縦スクロールできる", async ({
@@ -3272,7 +3263,7 @@ test("商品メイン一覧を絞込後に全件並べ替え、ページを先�
   const rows = page.locator("main section button.line.text-left");
   const nameOf = (index: number) => rows.nth(index).locator("b").first();
   const count = page.getByText("25件の商品", { exact: true });
-  const search = page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
+  const search = page.getByRole("searchbox",{name:"商品検索"});
   const initialSheet=await productFilterSheet(page);
   const initialSort=initialSheet.getByLabel("並べ替え");
   await expect(initialSort).toHaveValue("updated-new");
@@ -3488,7 +3479,7 @@ for (const standalone of [false, true]) {
     }));
     await page.reload();
     if (standalone) await expect(page.locator("html")).toHaveAttribute("data-ios-standalone", "");
-    const search = page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
+    const search = page.getByRole("searchbox",{name:"商品検索"});
     await search.fill("対象");
     await productFilter(page,{category:"category:食品",sort:"price-desc"});
     const rows = page.locator(".product-swipe-row");
@@ -3552,14 +3543,15 @@ for (const standalone of [false, true]) {
     const client = await page.context().newCDPSession(page);
     await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
     await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 100, y }] });
-    const preview = page.locator(".back-preview[data-product-list]");
-    await expect(preview).toHaveCount(1);
-    await expect(preview.locator(".product-swipe-row").first().locator("b").first()).toHaveText("対象商品25");
-    await expect(preview.getByText("2 / 3 ページ", { exact: true })).toHaveCount(1);
-    await expect.poll(() => preview.locator("main").evaluate(main => main.scrollTop)).toBeGreaterThan(100);
+    // The selected page is the real retained list, not a transient clone.
+    const retained=page.locator(".product-list-layout[hidden][inert]");
+    await expect(retained).toHaveCount(1);
+    await expect(retained.locator(".product-swipe-row").first().locator("b").first()).toHaveText("対象商品25");
+    await expect(retained.getByText("2 / 3 ページ",{exact:true})).toHaveCount(1);
+    await expect(page.locator(".back-preview")).toHaveCount(0);
     await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 160, y }] });
     await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await expect(preview).toHaveCount(0);
+    await expect(retained).toHaveCount(0);
     await expect(firstName).toHaveText("対象商品25");
     await expect(page.getByText("2 / 3 ページ", { exact: true })).toBeVisible();
     await expect.poll(async () => Math.abs((await position()) - swipeOffset)).toBeLessThanOrEqual(2);
@@ -3603,7 +3595,7 @@ test("共有店舗の商品CSVは最後の完全同期の全件を出力し、�
   await expect(button("QR・バーコードをスキャン")).toBeEnabled();
   await button("商品").click();
   await expect(page.getByText("30件の商品", { exact: true })).toBeVisible();
-  await page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索").fill("共通");
+  await page.getByRole("searchbox",{name:"商品検索"}).fill("共通");
   await productFilter(page,{category:"category:食品",sort:"price-desc"});
   await expect(page.getByText("15件の商品", { exact: true })).toBeVisible();
   await page.getByText("商品の一括登録・保存（CSV）", { exact: true }).click();
@@ -4661,7 +4653,7 @@ test("商品登録ボタンは一覧カードの外、絞り込みシートの�
     await productFilter(page,{sort:value});
     await expect.poll(()=>rows.evaluateAll(elements=>elements.map(el=>el.querySelector(".product-swipe-content b")?.textContent))).toEqual(order.map(i=>names[i]));
   }
-  const search=page.getByPlaceholder("商品名・カテゴリー・商品番号・コードで検索");
+  const search=page.getByRole("searchbox",{name:"商品検索"});
   await search.fill("あめ2");
   await expect(rows).toHaveCount(1);
   await finishSearch(page);
@@ -6171,7 +6163,7 @@ test("商品ごとの円・率値引きと会計全体率割引を併用して�
   await dialog.getByLabel("値引き方法").selectOption("percent");
   await dialog.getByLabel("割引率（%）",{exact:true}).fill("10");
   await dialog.getByRole("button",{name:"値引きを反映"}).click();
-  await page.getByLabel("会計全体の値引き方法").selectOption("percent");
+  await page.getByRole("group",{name:"会計全体の値引き方法"}).getByRole("radio",{name:"割引率（%）"}).click();
   await page.getByLabel("割引（％）").fill("15");
   await expect(page.getByLabel("合計金額（円）")).toHaveValue("387");
   await page.reload();

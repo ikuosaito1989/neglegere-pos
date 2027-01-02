@@ -1,8 +1,10 @@
-import { nativeRuriAssets,isNativeRuriStorage } from "./manual-ruri-model";
+import { nativeRuriAssets,isNativeRuriStorage,usesRuriPageStorage,interruptRuriBackground } from "./manual-ruri-model";
 import { RuriError,ruriFailure } from "./manual-ruri-error";
 declare const POS_IOS_RURI_WORKER_SOURCE:string|undefined;
-type Command={operation:"load";download:boolean}|{operation:"search";query:string};
-type Reply = { id: number; kind: "ready" | "error" | "result" | "progress" | "initializing"; file?: string; results?: string[]; scores?: number[]; code?:string };
+type Command={operation:"load";download:boolean}|{operation:"search";query:string}|{operation:"embed";texts:string[];document:boolean};
+type Reply = { id: number; kind: "ready" | "error" | "result" | "progress" | "initializing"; file?: string; results?: string[]; scores?: number[]; vectors?: number[][]; code?:string };
+const activeManualClients=new Set<RuriClient>();
+export function ruriManualWorking(){return activeManualClients.size>0;}
 type Pending={controller:AbortController;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>};
 export class RuriClient {
   private worker?: Worker;
@@ -11,6 +13,8 @@ export class RuriClient {
   private pending?:Pending;
   private closed=false;
   private ios=isNativeRuriStorage();
+  private pageStorage=usesRuriPageStorage();
+  constructor(private purpose:"manual"|"background"="manual"){}
   private startWorker(){
     if(this.worker)return this.worker;
     try{
@@ -31,24 +35,26 @@ export class RuriClient {
   }
   request(command:Command,progress?:(file:string)=>void,initializing?:()=>void){
     if(this.closed||this.pending)return Promise.reject(new RuriError("closed"));
+    if(this.purpose==="manual"&&command.operation==="load"){activeManualClients.add(this);interruptRuriBackground();}
+    if(this.purpose==="background"&&ruriManualWorking())return Promise.reject(new RuriError("closed"));
     const id = ++this.next;
     return new Promise<Reply>((resolve,reject)=>{
       const controller=new AbortController();
-      const timeout=this.ios&&command.operation==="load"&&command.download?300000:120000;
+      const timeout=this.pageStorage&&command.operation==="load"&&command.download?300000:120000;
       const pending:Pending={controller,reject,timer:setTimeout(()=>failure(new RuriError("timeout")),timeout)};
       this.pending=pending;
       const current=()=>this.pending===pending&&!controller.signal.aborted;
       const finish=()=>{clearTimeout(pending.timer);if(this.pending===pending)this.pending=undefined;};
       const failure=(error:unknown)=>{
         if(!current())return;
-        finish();controller.abort();this.disposeWorker();
+        finish();controller.abort();this.disposeWorker();activeManualClients.delete(this);
         reject(error instanceof RuriError?error:new RuriError("worker"));
       };
       void (async()=>{
-        // Page-side IDB and download are used only by the native iOS path.
+        // Page-side IDB and download support iOS and WebKit web/PWA.
         // All assets are checked against fixed SHA-256 + length. On an
         // offline load no network is ever used, including after cache loss.
-        const assets=this.ios&&command.operation==="load"?await nativeRuriAssets(command.download,controller.signal,progress):undefined;
+        const assets=this.pageStorage&&command.operation==="load"?await nativeRuriAssets(command.download,controller.signal,progress):undefined;
         if(!current())return;
         if(assets)initializing?.();
         const worker=this.startWorker();
@@ -67,7 +73,7 @@ export class RuriClient {
     });
   }
   close(){
-    this.closed=true;
+    this.closed=true;activeManualClients.delete(this);
     const pending=this.pending;this.pending=undefined;
     if(pending){clearTimeout(pending.timer);pending.controller.abort();pending.reject(new RuriError("closed"));}
     this.disposeWorker();

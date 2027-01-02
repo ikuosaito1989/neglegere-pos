@@ -25,7 +25,6 @@ export async function startVisualContinuity(page:Page,options:{forbid?:string[]}
       "body > main > section","body > main > form","body > main > .product-list-layout",
       "body > main > .split","body > main > .stack","body > main > .settings-groups",
       "body > main > .scanner","body > main .scanner.active","dialog[open]",
-      ".back-preview main > section",".back-preview main > .product-list-layout",
     ].join(",");
     const overlaySelector='.loading-overlay[data-loading],.navigation-preparation-overlay';
     const result:Result={frames:0,mutations:0,steps:{},faults:[]};
@@ -50,7 +49,7 @@ export async function startVisualContinuity(page:Page,options:{forbid?:string[]}
     }
     function semanticCheck(){
       // Search just semantic headings/status/alerts in the *live* app. Never
-      // scan the inert swipe preview or arbitrary hidden text.
+      // scan arbitrary hidden text.
       for(const el of document.querySelectorAll('body > main h2,body > main [role="alert"],body > main [role="status"],dialog[open] [role="alert"],dialog[open] h2')){
         const value=el.textContent?.trim()??"";
         if(forbid.some(phrase=>value.includes(phrase))&&el.getClientRects().length>0){

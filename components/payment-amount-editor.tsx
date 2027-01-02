@@ -1,3 +1,4 @@
+import {BottomSheetGrip} from "./bottom-sheet";
 import {useUnsavedGuard} from "./unsaved-guard";
 import { Pencil, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -84,14 +85,14 @@ export function PaymentAmountEditor({
           </p>
         )}
       </div>
-      <dialog className="payment-amount-editor" ref={dialog}
+      <dialog data-sheet-panel className="payment-amount-editor" ref={dialog}
         aria-labelledby={id + "-title"}
         onClose={() => { if (!dialog.current?.open) snapshot.current = null; }} onCancel={e=>{e.preventDefault();if(!disabled)guard(close);}}>
         <div className="payment-amount-content" tabIndex={-1} ref={node => { node?.setAttribute("autofocus", ""); }}>
-          <div className="payment-amount-handle" aria-hidden="true" />
+          <BottomSheetGrip/>
           <div className="payment-amount-heading">
             <h2 id={id + "-title"}>会計金額を変更</h2>
-            <Button type="button" size="icon" variant="ghost" aria-label="金額変更を閉じる" onClick={()=>guard(close)}><X aria-hidden="true" /></Button>
+            <Button data-sheet-dismiss disabled={disabled} type="button" size="icon" variant="ghost" aria-label="金額変更を閉じる" onClick={()=>guard(close)}><X aria-hidden="true" /></Button>
           </div>
           <div className="between payment-amount-original"><span>{discountBase===subtotal?"商品合計":"商品値引き後の合計"}</span><b>{yen(discountBase)}</b></div>
           <form className="stack" onSubmit={event => { event.preventDefault(); apply(); }}>
